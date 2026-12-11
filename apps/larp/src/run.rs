@@ -329,6 +329,16 @@ fn bvh_builder(image: &larp_loader::LoadedImage, hash: &str) -> Result<()> {
     ];
     // All four first: one missing, or bound to nothing (the prebuild's is called without host
     // ray tracing), leaves every slot as it was.
+    // Shiraz, experimental (`SHIRAZ_CONSOLE_BVH=1`, software ray tracing without forced misses):
+    // nothing is hooked, so the console's builder builds the title's structures in title memory
+    // with its own programs (`pipeline::of_builder` keeps them under `LARP_SOFT_RT`), and the
+    // emulated walks read those.
+    if larp_shader::console_bvh() {
+        tracing::warn!(
+            "SHIRAZ_CONSOLE_BVH: the console's structure builder is left to run; rays are walked in software over its structures (experimental)"
+        );
+        return Ok(());
+    }
     let bound = |symbol: &str| image.bound_import(DLL, symbol).is_some_and(|(_, at)| at != 0);
     if let Some((missing, _)) = imports.iter().find(|(symbol, _)| !bound(symbol)) {
         tracing::warn!("hook: none for the ray-tracing structure builder: no bound import {missing}");

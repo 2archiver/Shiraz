@@ -128,6 +128,22 @@ pub fn soft_rt_miss() -> bool {
     })
 }
 
+/// Shiraz, experimental: `SHIRAZ_CONSOLE_BVH=1` (with [`soft_rt`], without [`soft_rt_miss`]):
+/// the console's own structure builder (`XboxBvhBuilder.dll`) is left to build the title's
+/// structures in title memory, its compute programs translated and run like any other, so the
+/// emulated walks have real structures to walk instead of missing every ray. Off by default:
+/// untested, and every ray is walked in plain DXIL, which may be far too slow on small cards.
+/// Read once.
+pub fn console_bvh() -> bool {
+    static CONSOLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CONSOLE.get_or_init(|| {
+        soft_rt()
+            && !soft_rt_miss()
+            && std::env::var("SHIRAZ_CONSOLE_BVH")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+    })
+}
+
 pub const SWITCHES: &[&str] = &[
     "LARP_CLASSIFIER_UINT",
     "LARP_F16_NATIVE",

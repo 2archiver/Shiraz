@@ -93,9 +93,16 @@ $env:LARP_RESOLUTION = '1600x900'
 | `LARP_SOFT_RT`, `LARP_SOFT_RT_MISS` | `1` below DXR 1.1 | Run ray-traced programs with every ray missing. |
 | `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
+| `SHIRAZ_CONSOLE_BVH` | off | **Experimental, untested.** `1` lets the console's own builder make the ray-tracing structures and walks rays over them in software, instead of every ray missing. Likely slow; see below. |
 | `frame_generator` | auto | Adds `neural` and `flow` to `fsr`, `xess` and `dlss`. |
 
 Everything else (`settings.ini` keys, the `F9` HUD, `F10` menu, keyboard and mouse controls, mods folder, ultrawide and 16:10, screen-effect toggles) works as it does in VODKA 0.5.5. See [CHANGELOG.md](CHANGELOG.md) for the details.
+
+### Experimental: software ray tracing (`SHIRAZ_CONSOLE_BVH=1`)
+
+By default the no-RT path makes every ray miss, which keeps the passes alive but gives no ray-traced light, shadows or reflections. `SHIRAZ_CONSOLE_BVH=1` tries the real thing without an RTX card: the game's own console structure builder is left to run as ordinary compute work, and Shiraz's software ray walker traces against those structures. The forced misses and the indoor light estimate are left off in this mode.
+
+This has never been run. It may crash, show garbage or be far too slow on a GTX 1650, because every ray is walked in plain shader code. The structures live in the game's own memory, so whatever doesn't fit in the card's 4 GB is kept in system RAM, which is where the 32 GB helps. Remove the variable to go back to the default.
 
 ## Build from source
 

@@ -20,6 +20,10 @@ release: report what you see.
   into the in-between frame. The weights are inside `vodka.exe`, so there is nothing to download. Same
   needs as optical flow (no runtime, no upscaler, no motion vectors); only used when you pick it.
   Its licence ships as `licenses/Open-Frame-gen-LICENSE.txt`.
+- **Experimental software ray tracing, off by default** (`SHIRAZ_CONSOLE_BVH=1`, untested): on cards below
+  DXR 1.1, leaves the console's own structure builder unhooked so it builds the title's structures in
+  title memory, and the software walks trace against them instead of every ray missing. The forced
+  misses and the ambient stand-in are not set in this mode. Expect it to be slow or to fail.
 - **AMD FidelityFX 2.4.0 (FSR 3.1 upscaling and frame generation) and Intel XeSS 3.0.2 come in the
   zip**: no separate runtime download for them.
 - **Own updates:** the launcher checks `2archiver/Shiraz` releases for `shiraz-win64.zip`, never

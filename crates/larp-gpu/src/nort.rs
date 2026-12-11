@@ -14,6 +14,9 @@
 //! - `LARP_FG_MIN_FPS=25`: frame generation, when it is on, stands aside under 25 real frames a
 //!   second (`crate::fg_guard`, from Veshiru). Cards this old are the ones that drop that low.
 //!
+//! With the experimental `SHIRAZ_CONSOLE_BVH=1` (`larp_shader::console_bvh`) the forced misses and
+//! the ambient stand-in are left off, since rays then walk the console builder's real structures.
+//!
 //! `SHIRAZ_NO_RT_DEFAULTS=0` leaves all of them as the environment has them. The first three ideas
 //! and their code come from AURA (`nogueiraaaabb/aura`) and Larp-Fall, GPL-3.0.
 
@@ -71,8 +74,16 @@ pub unsafe fn apply_defaults() -> Option<String> {
     if tier >= D3D12_RAYTRACING_TIER_1_1.0 {
         return Some(format!("Shiraz no-RT defaults: not needed, the card's ray-tracing tier is {shown}"));
     }
+    // Experimental `SHIRAZ_CONSOLE_BVH=1`: rays walk real structures, so no forced misses and no
+    // ambient stand-in for the light they now give (`larp_shader::console_bvh`).
+    let console_bvh = std::env::var_os("SHIRAZ_CONSOLE_BVH").is_some_and(|v| {
+        v.to_str().is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+    });
     let mut set = Vec::new();
     for (key, value) in DEFAULTS {
+        if console_bvh && matches!(key, "LARP_SOFT_RT_MISS" | "LARP_RDNA1_AMBIENT") {
+            continue;
+        }
         if std::env::var_os(key).is_none() {
             // SAFETY: the caller's: no other thread exists yet.
             unsafe { std::env::set_var(key, value) };
