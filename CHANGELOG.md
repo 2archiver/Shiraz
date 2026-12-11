@@ -14,6 +14,12 @@ release: report what you see.
   (launcher: Optical flow). Estimates motion from the pictures alone at up to 640x360, so it needs no
   runtime, no upscaler, no motion vectors and no camera, and runs on any D3D12 card. Rougher than FSR
   on fast motion and thin moving things. Chosen by default only where DLSS and FSR cannot run.
+- **Neural frame generation built in** (Open-Frame-Gen NanoModel v17, about 88,000 FP16 weights, MIT,
+  as Veshiru runs it): `frame_generator = neural` (launcher: Neural (Open-Frame-Gen)). A small network
+  estimates motion and an occlusion mask from the two latest pictures at up to 640x360, then warps them
+  into the in-between frame. The weights are inside `vodka.exe`, so there is nothing to download. Same
+  needs as optical flow (no runtime, no upscaler, no motion vectors); only used when you pick it.
+  Its licence ships as `licenses/Open-Frame-gen-LICENSE.txt`.
 - **AMD FidelityFX 2.4.0 (FSR 3.1 upscaling and frame generation) and Intel XeSS 3.0.2 come in the
   zip**: no separate runtime download for them.
 - **Own updates:** the launcher checks `2archiver/Shiraz` releases for `shiraz-win64.zip`, never

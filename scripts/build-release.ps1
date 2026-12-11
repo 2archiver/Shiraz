@@ -258,6 +258,7 @@ $copies = [ordered]@{
     'licenses/D3D12MA-LICENSE.txt' = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
     'licenses/D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
     'licenses/VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
+    'licenses/Open-Frame-gen-LICENSE.txt' = 'third-party\open-frame-gen\LICENSE.txt'
 }
 
 # A release folder where someone installed runtimes or copied personal data is in use.

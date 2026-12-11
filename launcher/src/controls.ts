@@ -492,7 +492,7 @@ export const friendlyDescriptions: Record<string, string> = {
   upscaler_sharpening: 'Post-upscale sharpening strength (HDR-safe AMD RCAS/CAS for DLSS, built-in RCAS for FSR).',
   upscaler_sharpener: 'DLSS sharpening filter: RCAS prevents halos and damps RT grain (default); CAS adds extra micro-contrast pop.',
   frame_generation: 'Inserts generated frames between rendered frames for smoother motion (FSR is 2×; XeSS is 2× on NVIDIA/AMD and up to 4× on Intel Arc).',
-  frame_generator: 'DLSS uses NVIDIA Streamline (2×–4×); FSR works on any GPU (2×); XeSS runs at 2× on NVIDIA/AMD and 2×–4× on Intel Arc; Optical flow is built into Shiraz (from Veshiru), works on any GPU without an upscaler, and is rougher on fast motion.',
+  frame_generator: 'DLSS uses NVIDIA Streamline (2×–4×); FSR works on any GPU (2×); XeSS runs at 2× on NVIDIA/AMD and 2×–4× on Intel Arc; Optical flow and Neural (Open-Frame-Gen) are built into Shiraz (from Veshiru) and work on any GPU without an upscaler; Optical flow is the cheapest, Neural uses a small neural network for motion and occlusion and costs more.',
   reflex: 'Reduces input latency, especially helpful with DLSS Frame Generation.',
   texture_detail: 'Lowering texture detail saves VRAM on 8 GB GPUs.',
   motion_blur: 'Camera and object motion blur.',
@@ -558,6 +558,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
     { value: 'flow', label: 'Optical flow' },
+    { value: 'neural', label: 'Neural (Open-Frame-Gen)' },
   ],
   reflex: [
     { value: 'default', label: 'Auto' },

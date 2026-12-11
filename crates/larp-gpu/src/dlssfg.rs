@@ -130,10 +130,14 @@ pub enum Generator {
     /// Shiraz: built in, from the pictures alone ([`crate::flowfg`], ported
     /// from Veshiru): no runtime, no motion vectors, no camera.
     Flow,
+    /// Shiraz: built in, Open-Frame-gen's NanoModel ([`crate::neuralfg`],
+    /// ported from Veshiru): a small neural network estimates the motion
+    /// and occlusion between the pictures.
+    Neural,
 }
 
 impl Generator {
-    const BOTH: [Generator; 3] = [Generator::Dlss, Generator::Fsr, Generator::Flow];
+    const BOTH: [Generator; 4] = [Generator::Dlss, Generator::Fsr, Generator::Flow, Generator::Neural];
 
     fn index(self) -> usize {
         self as usize
@@ -144,6 +148,22 @@ impl Generator {
             Generator::Dlss => "DLSS",
             Generator::Fsr => "FSR",
             Generator::Flow => "Optical flow",
+            Generator::Neural => "Neural (Open-Frame-Gen)",
+        }
+    }
+
+    /// Built into Shiraz: runs from the pictures alone, without the layer's
+    /// upscaler.
+    fn built_in(self) -> bool {
+        matches!(self, Generator::Flow | Generator::Neural)
+    }
+
+    /// Why a built-in generator was given up for the run, if it was.
+    fn built_in_given_up(self) -> Option<&'static String> {
+        match self {
+            Generator::Flow => crate::flowfg::given_up(),
+            Generator::Neural => crate::neuralfg::given_up(),
+            _ => None,
         }
     }
 }
@@ -152,12 +172,12 @@ impl Generator {
 static ASKED: AtomicU32 = AtomicU32::new(0);
 
 /// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 XeSS,
-/// 4 optical flow (Shiraz), 0 the default.
+/// 4 optical flow, 5 neural (both Shiraz's), 0 the default.
 static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
 
 /// [`prepare`]'s findings by generator: the most frames it generates to one
 /// of the title's, or why it is not there.
-static OFFERED: [OnceLock<Result<u32, String>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+static OFFERED: [OnceLock<Result<u32, String>>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
 
 /// The versions of FSR frame generation AMD's runtime offers on the card,
 /// newest first; and the one it runs for the last context made.
@@ -165,7 +185,7 @@ static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
 static FSR_RUNS: Mutex<Option<String>> = Mutex::new(None);
 
 /// Why a generator was given up for the run, once it was.
-static GAVE_UP: [OnceLock<String>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+static GAVE_UP: [OnceLock<String>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
 
 /// Frame generation does without [`prepare`] only where the layer does not
 /// answer the title's upscaler.
@@ -178,7 +198,7 @@ const NO_CAMERA_HOOK: &str = "no hook for this build (the title's viewport recor
 fn can(generator: Generator) -> bool {
     GAVE_UP[generator.index()].get().is_none()
         && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
-        && (generator != Generator::Flow || crate::flowfg::given_up().is_none())
+        && generator.built_in_given_up().is_none()
 }
 
 /// The most frames `generator` can generate to one of the title's, or why
@@ -187,7 +207,7 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
     if let Some(why) = GAVE_UP[generator.index()].get() {
         return Err(format!("given up for the rest of the run: {why}"));
     }
-    if generator == Generator::Flow && let Some(why) = crate::flowfg::given_up() {
+    if let Some(why) = generator.built_in_given_up() {
         return Err(format!("given up for the rest of the run: {why}"));
     }
     OFFERED[generator.index()]
@@ -227,7 +247,7 @@ fn most_now(generator: Generator, offered: u32) -> u32 {
 fn most_for(generator: Generator, offered: u32, said: u32) -> u32 {
     match generator {
         Generator::Dlss => offered.max(said).min(MOST_GENERATED),
-        Generator::Fsr | Generator::Flow => offered,
+        Generator::Fsr | Generator::Flow | Generator::Neural => offered,
     }
 }
 
@@ -239,6 +259,7 @@ fn chosen() -> Generator {
         1 => Generator::Dlss,
         2 => Generator::Fsr,
         4 => Generator::Flow,
+        5 => Generator::Neural,
         _ if can(Generator::Dlss) => Generator::Dlss,
         _ if can(Generator::Fsr) => Generator::Fsr,
         _ if can(Generator::Flow) => Generator::Flow,
@@ -257,7 +278,8 @@ pub fn offered() -> Result<(Generator, u32), String> {
         if ASKED_GENERATOR.load(Relaxed) == 0 {
             let fsr = offered_by(Generator::Fsr).err().unwrap_or_default();
             let flow = offered_by(Generator::Flow).err().unwrap_or_default();
-            format!("DLSS: {why}; FSR: {fsr}; optical flow: {flow}")
+            let neural = offered_by(Generator::Neural).err().unwrap_or_default();
+            format!("DLSS: {why}; FSR: {fsr}; optical flow: {flow}; neural: {neural}")
         } else {
             format!("{}: {why}", generator.name())
         }
@@ -272,14 +294,14 @@ pub fn ask(count: u32) -> u32 {
     wanted().1
 }
 
-/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS, 4 Shiraz's optical flow;
+/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS, 4 Shiraz's optical flow, 5 Shiraz's neural;
 /// `None`: the default, DLSS where it can generate, else FSR, else optical
 /// flow), from any thread at any time; taken at the title's next present
 /// (XeSS is picked up at startup by [`crate::xefg`]).
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
         match which {
-            Some(n @ (1..=4)) => n,
+            Some(n @ (1..=5)) => n,
             _ => 0,
         },
         Relaxed,
@@ -321,7 +343,7 @@ pub fn status() -> String {
     };
     // The layer's upscaler, whose dispatch gives the inputs: as the title
     // was last told, without fixing what it is told first.
-    if generator != Generator::Flow && !crate::dlss::on() {
+    if !generator.built_in() && !crate::dlss::on() {
         return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
     }
     let count = asked.min(most);
@@ -333,6 +355,10 @@ pub fn status() -> String {
             Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
             Generator::Flow => format!(
                 "Optical flow (built in, from Veshiru) generates {count} to each frame ({}x) from the pictures alone.",
+                count + 1
+            ),
+            Generator::Neural => format!(
+                "Neural (Open-Frame-Gen, built in, from Veshiru) generates {count} to each frame ({}x) from the pictures alone.",
                 count + 1
             ),
         }
@@ -433,7 +459,7 @@ pub fn prepare() -> Vec<String> {
                 Generator::Fsr => available_fsr(),
                 // Built in: its shaders are made at its first frame, and it
                 // is given up for the run if they cannot be.
-                Generator::Flow => Ok(MOST_GENERATED),
+                Generator::Flow | Generator::Neural => Ok(MOST_GENERATED),
             })
             .clone();
         let name = generator.name();
@@ -444,7 +470,7 @@ pub fn prepare() -> Vec<String> {
                 match generator {
                     Generator::Dlss => String::new(),
                     Generator::Fsr => format!("; versions {}", FSR_VERSIONS.get().map_or(String::new(), |v| v.join(", "))),
-                    Generator::Flow => "; built in, from the pictures alone".to_owned(),
+                    Generator::Flow | Generator::Neural => "; built in, from the pictures alone".to_owned(),
                 }
             ),
             Err(why) => format!("frame generation by {name} not there: {why}"),
@@ -577,11 +603,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
 
 // Since the last report.
 /// By generator ([`Generator::index`]).
-static GENERATED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static GENERATED: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static PRESENTED: AtomicU64 = AtomicU64::new(0);
 static TITLE_FRAMES: AtomicU64 = AtomicU64::new(0);
 /// By generator.
-static FAILED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static FAILED: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static NO_INPUTS: AtomicU64 = AtomicU64::new(0);
 static NO_CAMERA: AtomicU64 = AtomicU64::new(0);
 static STEPPED_ASIDE: AtomicU64 = AtomicU64::new(0);
@@ -979,14 +1005,85 @@ struct Presenting {
     failures: u32,
     /// Shiraz: hitches, stalls and the real-rate floor ([`crate::fg_guard`]).
     guard: crate::fg_guard::Guard,
-    /// Shiraz: the optical flow generator's last picture and motion
-    /// ([`crate::flowfg`]).
-    flow: Option<crate::flowfg::Targets>,
+    /// Shiraz: a built-in generator's last picture and what it keeps
+    /// ([`crate::flowfg`], [`crate::neuralfg`]).
+    flow: Option<Engine>,
 }
 
 // SAFETY: host objects that are free-threaded (a swap chain, a fence, lists
 // used by whoever holds the lock) and plain values.
 unsafe impl Send for Presenting {}
+
+/// The state a built-in generator's last picture rests in between our
+/// lists: the same for both.
+const PREVIOUS_REST: D3D12_RESOURCE_STATES = crate::flowfg::PREVIOUS_REST;
+const _: () = assert!(crate::flowfg::PREVIOUS_REST.0 == crate::neuralfg::PREVIOUS_REST.0);
+
+/// Shiraz: what a built-in generator keeps between frames.
+enum Engine {
+    Flow(crate::flowfg::Targets),
+    Neural(crate::neuralfg::Targets),
+}
+
+impl Engine {
+    /// Made for `generator` (a built-in one) for pictures of `size` and
+    /// `format`, or `None` and that generator given up where it cannot run.
+    fn new(generator: Generator, size: [u32; 2], format: DXGI_FORMAT) -> Option<Engine> {
+        match generator {
+            Generator::Flow => crate::flowfg::Targets::new(size, format, texture).map(Engine::Flow),
+            Generator::Neural => crate::neuralfg::Targets::new(size, format, texture).map(Engine::Neural),
+            _ => None,
+        }
+    }
+
+    fn by(&self) -> Generator {
+        match self {
+            Engine::Flow(_) => Generator::Flow,
+            Engine::Neural(_) => Generator::Neural,
+        }
+    }
+
+    fn made_for(&self) -> (u32, u32, i32) {
+        match self {
+            Engine::Flow(t) => t.made_for,
+            Engine::Neural(t) => t.made_for,
+        }
+    }
+
+    fn previous(&self) -> &ID3D12Resource {
+        match self {
+            Engine::Flow(t) => &t.previous,
+            Engine::Neural(t) => &t.previous,
+        }
+    }
+
+    fn has_previous(&self) -> bool {
+        match self {
+            Engine::Flow(t) => t.has_previous,
+            Engine::Neural(t) => t.has_previous,
+        }
+    }
+
+    /// Our list ran (`ran`) or did not: `previous` holds the title's last
+    /// picture only if it did.
+    fn ran(&mut self, ran: bool) {
+        match self {
+            Engine::Flow(t) => t.has_previous = ran,
+            Engine::Neural(t) => {
+                t.has_previous = ran;
+                t.ran(ran);
+            }
+        }
+    }
+
+    /// As each generator's `record`.
+    fn record(&self, list: &ID3D12GraphicsCommandList, current: &ID3D12Resource, outputs: &[ID3D12Resource]) -> bool {
+        match self {
+            Engine::Flow(t) => t.record(list, current, outputs),
+            Engine::Neural(t) => t.record(list, current, outputs),
+        }
+    }
+}
 
 static PRESENTING: Mutex<Option<Presenting>> = Mutex::new(None);
 
@@ -1415,7 +1512,7 @@ pub(crate) fn present(
         {
             // The layer's own generation (FSR's) goes off first.
             let mut presenting = held(&PRESENTING);
-            if let Some(ours @ (Generator::Fsr | Generator::Flow)) = running() {
+            if let Some(ours @ (Generator::Fsr | Generator::Flow | Generator::Neural)) = running() {
                 switch(&mut presenting, host, swap_chain, (window, format), (ours, 0));
             } else {
                 drop_finished(&mut presenting);
@@ -1477,7 +1574,7 @@ pub(crate) fn present(
         crate::fg_guard::Plan::Jump => return aside(p, &HITCH_SKIPPED),
         crate::fg_guard::Plan::Slow => return aside(p, &UNDER_FLOOR),
     }
-    if generator == Generator::Flow {
+    if generator.built_in() {
         drop(inputs);
         let failed = &FAILED[generator.index()];
         let Some(pictures) = p.pictures_for(size, format, each as usize, over) else {
@@ -1485,9 +1582,9 @@ pub(crate) fn present(
             return aside(p, failed);
         };
         let key = (size[0], size[1], format.0);
-        if p.flow.as_ref().is_none_or(|f| f.made_for != key) {
-            let Some(made) = crate::flowfg::Targets::new(size, format, texture) else {
-                let why = crate::flowfg::given_up().map_or("no textures for its last picture and motion", |why| why.as_str());
+        if p.flow.as_ref().is_none_or(|f| f.made_for() != key || f.by() != generator) {
+            let Some(made) = Engine::new(generator, size, format) else {
+                let why = generator.built_in_given_up().map_or("no textures for its last picture and motion", |why| why.as_str());
                 give_up(generator, format_args!("{why}"));
                 return aside(p, failed);
             };
@@ -1497,7 +1594,7 @@ pub(crate) fn present(
         }
         let Some(mut flow) = p.flow.take() else { return aside(p, failed) };
         // Only with the title's picture before this one in ours.
-        let generate = flow.has_previous && !p.anew;
+        let generate = flow.has_previous() && !p.anew;
         let mut recorded = false;
         let ran = p.run(host, |list| {
             // SAFETY: an open list of ours; the title's textures as
@@ -1523,11 +1620,11 @@ pub(crate) fn present(
                 // This picture is the one before the next.
                 list.ResourceBarrier(&[
                     transition(&pictures.kept, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE),
-                    transition(&flow.previous, crate::flowfg::PREVIOUS_REST, D3D12_RESOURCE_STATE_COPY_DEST),
+                    transition(flow.previous(), PREVIOUS_REST, D3D12_RESOURCE_STATE_COPY_DEST),
                 ]);
-                list.CopyResource(&flow.previous, &pictures.kept);
+                list.CopyResource(flow.previous(), &pictures.kept);
                 list.ResourceBarrier(&[
-                    transition(&flow.previous, D3D12_RESOURCE_STATE_COPY_DEST, crate::flowfg::PREVIOUS_REST),
+                    transition(flow.previous(), D3D12_RESOURCE_STATE_COPY_DEST, PREVIOUS_REST),
                     transition(&pictures.kept, D3D12_RESOURCE_STATE_COPY_SOURCE, PICTURE_REST),
                 ]);
             }
@@ -1535,7 +1632,7 @@ pub(crate) fn present(
         // What the list names, until it has run; ours stay in `p.flow`
         // and are retired when replaced.
         p.retire(Box::new(pictures.clone()));
-        flow.has_previous = ran;
+        flow.ran(ran);
         p.flow = Some(flow);
         if !ran {
             give_up(generator, format_args!("a list of ours did not run"));
@@ -1687,7 +1784,8 @@ pub(crate) fn present(
     if feature.is_none() || failure.is_some() {
         failed.fetch_add(1, Relaxed);
         if let Some(why) = failure {
-            static SAID: [AtomicBool; 3] = [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
+            static SAID: [AtomicBool; 4] =
+                [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
             if !SAID[generator.index()].swap(true, Relaxed) {
                 tracing::error!(
                     "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
@@ -2147,13 +2245,13 @@ pub(crate) fn report(frames: f64) {
     }
     let take = |v: &AtomicU64| v.swap(0, Relaxed) as f64;
     let per_second = |v: f64| if seconds > 0.0 { v / seconds } else { 0.0 };
-    let [dlss, fsr, flow] = Generator::BOTH.map(|g| g.index());
+    let [dlss, fsr, flow, neural] = Generator::BOTH.map(|g| g.index());
     let (presented, title) = (take(&PRESENTED), take(&TITLE_FRAMES));
     tracing::debug!(
-        "  frame generation {}: per second {:.1} frames generated by DLSS, {:.1} by FSR and {:.1} by optical \
-         flow, {:.1} presented by it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
+        "  frame generation {}: per second {:.1} frames generated by DLSS, {:.1} by FSR, {:.1} by optical \
+         flow and {:.1} by neural, {:.1} presented by it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
          for no submitted dispatch, {:.2} for no camera, {:.2} read back at once, {:.2} failed with DLSS, \
-         {:.2} with FSR and {:.2} with optical flow (generation, feature or list), {:.2} after a hitch or stall, {:.2} under the real-rate \
+         {:.2} with FSR, {:.2} with optical flow and {:.2} with neural (generation, feature or list), {:.2} after a hitch or stall, {:.2} under the real-rate \
          floor, {:.2} resets, {:.2} of its own pictures shown late (the \
          next frame was there), {:.2} generated pictures let go; {} inputs of lists never submitted; since the \
          start {} FSR contexts made, {} input copy pairs",
@@ -2164,6 +2262,7 @@ pub(crate) fn report(frames: f64) {
         per_second(take(&GENERATED[dlss])),
         per_second(take(&GENERATED[fsr])),
         per_second(take(&GENERATED[flow])),
+        per_second(take(&GENERATED[neural])),
         per_second(presented),
         per_second(title),
         take(&COPIED) / frames,
@@ -2173,6 +2272,7 @@ pub(crate) fn report(frames: f64) {
         take(&FAILED[dlss]) / frames,
         take(&FAILED[fsr]) / frames,
         take(&FAILED[flow]) / frames,
+        take(&FAILED[neural]) / frames,
         take(&HITCH_SKIPPED) / frames,
         take(&UNDER_FLOOR) / frames,
         take(&RESETS) / frames,
