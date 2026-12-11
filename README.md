@@ -1,3 +1,13 @@
+# Shiraz
+
+Shiraz is a personal fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched from **VODKA v0.5.5** (`8c65543`). It aims at image fidelity and steady frame pacing on one target PC: a GTX 1650 4 GB laptop (Turing, no DXR, no DLSS) with an i7-10750H and 32 GB RAM.
+
+Shiraz is licensed under **GPL-3.0-or-later**, like VODKA. All credit for VODKA and the projects it builds on goes to their authors (see "License and credits" below). Shiraz contains no game files, game code or proprietary SDK binaries; supply your own copy of the title.
+
+Nothing below this line has been changed yet: it is VODKA's own README as of v0.5.5.
+
+---
+
 # VODKA
 
 **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**
