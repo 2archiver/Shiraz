@@ -346,6 +346,12 @@ fn bvh_builder(image: &larp_loader::LoadedImage, hash: &str) -> Result<()> {
         }
         tracing::debug!("hook: {symbol} (host ray tracing)");
     }
+    if larp_shader::soft_rt() {
+        tracing::warn!(
+            miss = larp_shader::soft_rt_miss(),
+            "LARP_SOFT_RT: ray tracing in software: the walks are emulated, no host structures are built"
+        );
+    }
     bvh::now_hooked(console_prebuild);
     Ok(())
 }

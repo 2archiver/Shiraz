@@ -184,6 +184,15 @@ fn main() -> Result<()> {
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
     let cli = Cli::parse();
+    // Shiraz: below DXR tier 1.1 (the GTX 1650 has no DXR), software ray misses and the
+    // ambient stand-in, before anything reads those switches (`larp_gpu::nort`).
+    if matches!(cli.command, Command::Run { .. } | Command::PrepareShaders { .. } | Command::Translate { .. }) {
+        // SAFETY: on Windows the environment is guarded by the OS; nothing has read these
+        // switches yet (each is read once, later, by the translator and the layer).
+        if let Some(line) = unsafe { larp_gpu::nort::apply_defaults() } {
+            tracing::warn!("{line}");
+        }
+    }
     match cli.command {
         Command::Inspect {
             file,

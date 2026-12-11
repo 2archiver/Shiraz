@@ -106,6 +106,8 @@ pub mod root;
 pub mod rootsize;
 mod renderopt;
 mod rt;
+mod ambient_rdna1;
+pub mod nort;
 mod sampler;
 pub mod shader_cache;
 pub mod shader_replace;

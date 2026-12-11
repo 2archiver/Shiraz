@@ -1,0 +1,80 @@
+//! Shiraz: defaults for a card below DXR tier 1.1.
+//!
+//! VODKA translates the title's ray walks into host ray queries, which need DXR tier 1.1. A card
+//! without it (GTX 16 at tier 1.0; the GTX 1650, which has no DXR at all) gets no host
+//! structures, and every program translated with host queries is dropped (`crate::rt`): its
+//! outputs keep whatever memory they held. The title's lighting reads those outputs, so rooms go
+//! dark, and glossy surfaces (eyes, phone glass, floors) pick up stale or sky-only reflections.
+//!
+//! Below tier 1.1 this turns on, unless each is already set:
+//! - `LARP_SOFT_RT=1` and `LARP_SOFT_RT_MISS=1`: the walks stay as translated and every ray misses,
+//!   so those programs run and write a miss instead of being dropped (`larp_shader::soft_rt`).
+//! - `LARP_RDNA1_AMBIENT=0.85`: the ambient stand-in estimates the indirect light that ray-traced
+//!   GI would have given, and caps missed reflections (`crate::ambient_rdna1`).
+//!
+//! `SHIRAZ_NO_RT_DEFAULTS=0` leaves all three as the environment has them. Both ideas and their
+//! code come from AURA (`nogueiraaaabb/aura`) and Larp-Fall, GPL-3.0.
+
+use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+use windows::Win32::Graphics::Direct3D12::{
+    D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_DATA_D3D12_OPTIONS5, D3D12_RAYTRACING_TIER_1_1, D3D12CreateDevice,
+    ID3D12Device,
+};
+
+/// The switches set below tier 1.1, with their values.
+pub const DEFAULTS: [(&str, &str); 3] =
+    [("LARP_SOFT_RT", "1"), ("LARP_SOFT_RT_MISS", "1"), ("LARP_RDNA1_AMBIENT", "0.85")];
+
+/// The ray-tracing tier of the default adapter (the one `crate::host` makes its device on), as
+/// D3D12 numbers it (10 is 1.0, 11 is 1.1); 0 without DXR. `None` when no device could be made.
+fn default_adapter_tier() -> Option<i32> {
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain D3D12 calls; the device is let go of before this returns.
+    unsafe {
+        D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
+        let device = device?;
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+        let asked = device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5,
+            (&raw mut options).cast(),
+            size_of_val(&options) as u32,
+        );
+        Some(if asked.is_ok() { options.RaytracingTier.0 } else { 0 })
+    }
+}
+
+/// Whether a value turns a switch off.
+fn off(value: &std::ffi::OsStr) -> bool {
+    value.to_str().is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+}
+
+/// Sets [`DEFAULTS`] that are not already set when the default adapter is below DXR tier 1.1.
+/// Returns a line to log once logging is up (this runs before it, and before any thread that
+/// reads the environment is started).
+///
+/// # Safety
+/// Call before any other thread exists (it sets environment variables).
+pub unsafe fn apply_defaults() -> Option<String> {
+    if std::env::var_os("SHIRAZ_NO_RT_DEFAULTS").is_some_and(|v| off(&v)) {
+        return Some("Shiraz no-RT defaults: off (SHIRAZ_NO_RT_DEFAULTS=0)".into());
+    }
+    let Some(tier) = default_adapter_tier() else {
+        return Some("Shiraz no-RT defaults: no D3D12 device to ask its ray-tracing tier; nothing set".into());
+    };
+    let shown = format!("{}.{}", tier / 10, tier % 10);
+    if tier >= D3D12_RAYTRACING_TIER_1_1.0 {
+        return Some(format!("Shiraz no-RT defaults: not needed, the card's ray-tracing tier is {shown}"));
+    }
+    let mut set = Vec::new();
+    for (key, value) in DEFAULTS {
+        if std::env::var_os(key).is_none() {
+            // SAFETY: the caller's: no other thread exists yet.
+            unsafe { std::env::set_var(key, value) };
+            set.push(format!("{key}={value}"));
+        }
+    }
+    Some(format!(
+        "Shiraz no-RT defaults: the card's ray-tracing tier is {shown} (below 1.1); set {} (already set ones kept)",
+        if set.is_empty() { "nothing".to_owned() } else { set.join(" ") }
+    ))
+}
