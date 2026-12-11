@@ -3,7 +3,9 @@ name: Release
 # Shiraz: builds the portable Windows x64 release on GitHub's Windows runner
 # and publishes it as a GitHub release, which the launcher's updater reads
 # (launcher/src-tauri/src/updater.rs: releases/latest, shiraz-win64.zip and
-# SHA256SUMS.txt). Runs when a v* tag is pushed, or by hand for an existing tag.
+# SHA256SUMS.txt). Runs when a v* tag is pushed, or by hand (Actions > Release >
+# Run workflow) on a branch with a tag name such as v0.1.0: the release and its
+# tag are then made at that branch's commit.
 
 on:
   push:
@@ -11,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build and release, e.g. v0.1.0'
+        description: 'Tag to release, e.g. v0.1.0 (made at the chosen branch if it does not exist)'
         required: true
 
 permissions:
@@ -31,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Rust toolchain (rust-toolchain.toml)
@@ -84,6 +86,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
           } else {
-            gh release create $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Shiraz $env:VERSION" --notes-file notes.md --verify-tag
+            gh release create $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Shiraz $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
           }
           if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }
