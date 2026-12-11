@@ -534,7 +534,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.",
+            "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.",
         );
     };
     let audit = audit_shader_replace(&dir);
@@ -566,7 +566,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.",
+            "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from shiraz-win64.zip.",
         );
     }
     Check::new(

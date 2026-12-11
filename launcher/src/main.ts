@@ -342,11 +342,11 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     }
   }
   if (key === 'frame_generator') {
-    if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to choose DLSS, FSR, or XeSS.' }
+    if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to choose DLSS, FSR, XeSS, or Optical flow.' }
   }
   if (key === 'useMfgUnlocker') {
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to use MFG-Unlocker.' }
-    if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
+    if (gen === 'fsr' || gen === 'xess' || gen === 'flow') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   return { disabled: false }
 }
@@ -1086,7 +1086,7 @@ function renderMfgBannerOnPlay(): string {
   const fgVal = settingValue('frame_generation')
   const fgActive = fgVal !== 'default' && fgVal !== 'off'
   const genVal = settingValue('frame_generator')
-  const usingDlssFg = fgActive && genVal !== 'fsr' && genVal !== 'xess'
+  const usingDlssFg = fgActive && genVal !== 'fsr' && genVal !== 'xess' && genVal !== 'flow'
 
   if (!stack.checked) return ''
 
@@ -3726,7 +3726,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
 }
 
 /* ============================================================================
- * Auto-Updater (GitHub Releases, git.gtahub.st mirror)
+ * Auto-Updater (Shiraz GitHub Releases)
  * ============================================================================ */
 
 function drawUpdateUi(): void {
@@ -3744,7 +3744,7 @@ function drawUpdateUi(): void {
       railBtn.title = `VODKA v${updateInfo.latestVersion} is available — click to install`
     } else {
       railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span><span class="rail-update-label">Check updates</span>`
-      railBtn.title = `VODKA v${version} — check for updates (GitHub, mirror git.gtahub.st)`
+      railBtn.title = `Shiraz v${version} — check for updates (GitHub)`
     }
   }
 
@@ -4376,7 +4376,7 @@ function mountShell(): void {
                 <span class="rail-link-text"><strong>Support VODKA</strong><small>Buy me a Ko-fi</small></span>
               </button>
             </div>
-            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="Check for updates (GitHub, mirror git.gtahub.st)">
+            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="Check for updates (GitHub)">
               <span class="rail-update-ver">v0.2.0</span>
               <span class="rail-update-label">Check updates</span>
             </button>

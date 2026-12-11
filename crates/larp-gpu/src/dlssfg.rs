@@ -127,10 +127,13 @@ pub enum Generator {
     Dlss,
     /// AMD's, through its FidelityFX runtime ([`crate::fsrfg`]).
     Fsr,
+    /// Shiraz: built in, from the pictures alone ([`crate::flowfg`], ported
+    /// from Veshiru): no runtime, no motion vectors, no camera.
+    Flow,
 }
 
 impl Generator {
-    const BOTH: [Generator; 2] = [Generator::Dlss, Generator::Fsr];
+    const BOTH: [Generator; 3] = [Generator::Dlss, Generator::Fsr, Generator::Flow];
 
     fn index(self) -> usize {
         self as usize
@@ -140,6 +143,7 @@ impl Generator {
         match self {
             Generator::Dlss => "DLSS",
             Generator::Fsr => "FSR",
+            Generator::Flow => "Optical flow",
         }
     }
 }
@@ -148,12 +152,12 @@ impl Generator {
 static ASKED: AtomicU32 = AtomicU32::new(0);
 
 /// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 XeSS,
-/// 0 the default.
+/// 4 optical flow (Shiraz), 0 the default.
 static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
 
 /// [`prepare`]'s findings by generator: the most frames it generates to one
 /// of the title's, or why it is not there.
-static OFFERED: [OnceLock<Result<u32, String>>; 2] = [OnceLock::new(), OnceLock::new()];
+static OFFERED: [OnceLock<Result<u32, String>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
 
 /// The versions of FSR frame generation AMD's runtime offers on the card,
 /// newest first; and the one it runs for the last context made.
@@ -161,7 +165,7 @@ static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
 static FSR_RUNS: Mutex<Option<String>> = Mutex::new(None);
 
 /// Why a generator was given up for the run, once it was.
-static GAVE_UP: [OnceLock<String>; 2] = [OnceLock::new(), OnceLock::new()];
+static GAVE_UP: [OnceLock<String>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
 
 /// Frame generation does without [`prepare`] only where the layer does not
 /// answer the title's upscaler.
@@ -172,13 +176,18 @@ const NO_CAMERA_HOOK: &str = "no hook for this build (the title's viewport recor
 
 /// `generator` can generate in this run.
 fn can(generator: Generator) -> bool {
-    GAVE_UP[generator.index()].get().is_none() && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
+    GAVE_UP[generator.index()].get().is_none()
+        && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
+        && (generator != Generator::Flow || crate::flowfg::given_up().is_none())
 }
 
 /// The most frames `generator` can generate to one of the title's, or why
 /// it cannot in this run.
 fn offered_by(generator: Generator) -> Result<u32, String> {
     if let Some(why) = GAVE_UP[generator.index()].get() {
+        return Err(format!("given up for the rest of the run: {why}"));
+    }
+    if generator == Generator::Flow && let Some(why) = crate::flowfg::given_up() {
         return Err(format!("given up for the rest of the run: {why}"));
     }
     OFFERED[generator.index()]
@@ -218,17 +227,21 @@ fn most_now(generator: Generator, offered: u32) -> u32 {
 fn most_for(generator: Generator, offered: u32, said: u32) -> u32 {
     match generator {
         Generator::Dlss => offered.max(said).min(MOST_GENERATED),
-        Generator::Fsr => offered,
+        Generator::Fsr | Generator::Flow => offered,
     }
 }
 
 /// The generator [`ask_generator`] named; unless it named one, DLSS where it
-/// can generate, else FSR where it can.
+/// can generate, else FSR where it can, else Shiraz's optical flow where it
+/// can.
 fn chosen() -> Generator {
     match ASKED_GENERATOR.load(Relaxed) {
         1 => Generator::Dlss,
         2 => Generator::Fsr,
-        _ if !can(Generator::Dlss) && can(Generator::Fsr) => Generator::Fsr,
+        4 => Generator::Flow,
+        _ if can(Generator::Dlss) => Generator::Dlss,
+        _ if can(Generator::Fsr) => Generator::Fsr,
+        _ if can(Generator::Flow) => Generator::Flow,
         _ => Generator::Dlss,
     }
 }
@@ -243,7 +256,8 @@ pub fn offered() -> Result<(Generator, u32), String> {
     offered_by(generator).map(|most| (generator, most)).map_err(|why| {
         if ASKED_GENERATOR.load(Relaxed) == 0 {
             let fsr = offered_by(Generator::Fsr).err().unwrap_or_default();
-            format!("DLSS: {why}; FSR: {fsr}")
+            let flow = offered_by(Generator::Flow).err().unwrap_or_default();
+            format!("DLSS: {why}; FSR: {fsr}; optical flow: {flow}")
         } else {
             format!("{}: {why}", generator.name())
         }
@@ -258,13 +272,14 @@ pub fn ask(count: u32) -> u32 {
     wanted().1
 }
 
-/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS; `None`: the default, DLSS
-/// where it can generate, else FSR), from any thread at any time; taken at the
-/// title's next present (XeSS is picked up at startup by [`crate::xefg`]).
+/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS, 4 Shiraz's optical flow;
+/// `None`: the default, DLSS where it can generate, else FSR, else optical
+/// flow), from any thread at any time; taken at the title's next present
+/// (XeSS is picked up at startup by [`crate::xefg`]).
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
         match which {
-            Some(n @ (1..=3)) => n,
+            Some(n @ (1..=4)) => n,
             _ => 0,
         },
         Relaxed,
@@ -306,7 +321,7 @@ pub fn status() -> String {
     };
     // The layer's upscaler, whose dispatch gives the inputs: as the title
     // was last told, without fixing what it is told first.
-    if !crate::dlss::on() {
+    if generator != Generator::Flow && !crate::dlss::on() {
         return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
     }
     let count = asked.min(most);
@@ -316,9 +331,13 @@ pub fn status() -> String {
         match generator {
             Generator::Dlss => format!("DLSS generates {count} to each frame ({}x); Streamline shows and paces them.", count + 1),
             Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
+            Generator::Flow => format!(
+                "Optical flow (built in, from Veshiru) generates {count} to each frame ({}x) from the pictures alone.",
+                count + 1
+            ),
         }
     };
-    if generator == Generator::Fsr && SLOW_NOW.load(Relaxed) {
+    if generator != Generator::Dlss && SLOW_NOW.load(Relaxed) {
         let floor = f32::from_bits(FLOOR_SHOWN.load(Relaxed));
         said.push_str(&format!(" Standing aside: under {floor:.0} real FPS (LARP_FG_MIN_FPS)."));
     }
@@ -412,6 +431,9 @@ pub fn prepare() -> Vec<String> {
             .get_or_init(|| match generator {
                 Generator::Dlss => available_dlss(),
                 Generator::Fsr => available_fsr(),
+                // Built in: its shaders are made at its first frame, and it
+                // is given up for the run if they cannot be.
+                Generator::Flow => Ok(MOST_GENERATED),
             })
             .clone();
         let name = generator.name();
@@ -422,6 +444,7 @@ pub fn prepare() -> Vec<String> {
                 match generator {
                     Generator::Dlss => String::new(),
                     Generator::Fsr => format!("; versions {}", FSR_VERSIONS.get().map_or(String::new(), |v| v.join(", "))),
+                    Generator::Flow => "; built in, from the pictures alone".to_owned(),
                 }
             ),
             Err(why) => format!("frame generation by {name} not there: {why}"),
@@ -554,11 +577,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
 
 // Since the last report.
 /// By generator ([`Generator::index`]).
-static GENERATED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static GENERATED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static PRESENTED: AtomicU64 = AtomicU64::new(0);
 static TITLE_FRAMES: AtomicU64 = AtomicU64::new(0);
 /// By generator.
-static FAILED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static FAILED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static NO_INPUTS: AtomicU64 = AtomicU64::new(0);
 static NO_CAMERA: AtomicU64 = AtomicU64::new(0);
 static STEPPED_ASIDE: AtomicU64 = AtomicU64::new(0);
@@ -956,6 +979,9 @@ struct Presenting {
     failures: u32,
     /// Shiraz: hitches, stalls and the real-rate floor ([`crate::fg_guard`]).
     guard: crate::fg_guard::Guard,
+    /// Shiraz: the optical flow generator's last picture and motion
+    /// ([`crate::flowfg`]).
+    flow: Option<crate::flowfg::Targets>,
 }
 
 // SAFETY: host objects that are free-threaded (a swap chain, a fence, lists
@@ -989,6 +1015,7 @@ impl Presenting {
             step: Duration::from_micros(33_333),
             failures: 0,
             guard: crate::fg_guard::Guard::new(crate::fg_guard::floor_from_env()),
+            flow: None,
         })
     }
 
@@ -1328,6 +1355,40 @@ fn switch(
     wanted
 }
 
+/// Records copies of the title's picture `shown` and the planes `over` it
+/// into ours, reading the title's textures where the layouts they have hold
+/// a copy's read or bracketed to where one does
+/// (`crate::barriers::bracket`); our kept picture is left readable by
+/// non-pixel shaders, our plane copies at rest.
+///
+/// # Safety
+/// `list` is open; `pictures` are in their states of rest.
+unsafe fn copy_in(list: &ID3D12GraphicsCommandList, shown: &crate::resource::HostTexture, over: &[Over], pictures: &Pictures) {
+    // SAFETY: as the caller says.
+    unsafe {
+        let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+        for plane in over {
+            let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_COPY_SOURCE);
+            read.extend(there);
+            unread.extend(from);
+        }
+        crate::barriers::record_textures(list, &read);
+        list.ResourceBarrier(&[transition(&pictures.kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+        list.CopyResource(&pictures.kept, &shown.texture);
+        for ((ours, _), plane) in pictures.over.iter().zip(over) {
+            list.ResourceBarrier(&[transition(ours, OVER_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            list.CopyResource(ours, &plane.0.texture);
+            list.ResourceBarrier(&[transition(ours, D3D12_RESOURCE_STATE_COPY_DEST, OVER_REST)]);
+        }
+        crate::barriers::record_textures(list, &unread);
+        list.ResourceBarrier(&[transition(
+            &pictures.kept,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+        )]);
+    }
+}
+
 /// The title presents `shown` (a title texture's host copy of `size`)
 /// with the planes `over` it, in a window of `window`; `format` is the
 /// swap chain's, which fits `shown`. True: its picture is shown by us,
@@ -1354,8 +1415,8 @@ pub(crate) fn present(
         {
             // The layer's own generation (FSR's) goes off first.
             let mut presenting = held(&PRESENTING);
-            if running() == Some(Generator::Fsr) {
-                switch(&mut presenting, host, swap_chain, (window, format), (Generator::Fsr, 0));
+            if let Some(ours @ (Generator::Fsr | Generator::Flow)) = running() {
+                switch(&mut presenting, host, swap_chain, (window, format), (ours, 0));
             } else {
                 drop_finished(&mut presenting);
             }
@@ -1415,6 +1476,95 @@ pub(crate) fn present(
         crate::fg_guard::Plan::Generate => {}
         crate::fg_guard::Plan::Jump => return aside(p, &HITCH_SKIPPED),
         crate::fg_guard::Plan::Slow => return aside(p, &UNDER_FLOOR),
+    }
+    if generator == Generator::Flow {
+        drop(inputs);
+        let failed = &FAILED[generator.index()];
+        let Some(pictures) = p.pictures_for(size, format, each as usize, over) else {
+            give_up(generator, format_args!("no textures for the generated frames"));
+            return aside(p, failed);
+        };
+        let key = (size[0], size[1], format.0);
+        if p.flow.as_ref().is_none_or(|f| f.made_for != key) {
+            let Some(made) = crate::flowfg::Targets::new(size, format, texture) else {
+                let why = crate::flowfg::given_up().map_or("no textures for its last picture and motion", |why| why.as_str());
+                give_up(generator, format_args!("{why}"));
+                return aside(p, failed);
+            };
+            if let Some(old) = p.flow.replace(made) {
+                p.retire(Box::new(old));
+            }
+        }
+        let Some(mut flow) = p.flow.take() else { return aside(p, failed) };
+        // Only with the title's picture before this one in ours.
+        let generate = flow.has_previous && !p.anew;
+        let mut recorded = false;
+        let ran = p.run(host, |list| {
+            // SAFETY: an open list of ours; the title's textures as
+            // `copy_in` says; our pictures and targets in their states of
+            // rest, which they are left in.
+            unsafe {
+                copy_in(list, shown, over, &pictures);
+                if generate {
+                    let to_write: Vec<_> = pictures
+                        .generated
+                        .iter()
+                        .map(|g| transition(g, PICTURE_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
+                        .collect();
+                    list.ResourceBarrier(&to_write);
+                    recorded = flow.record(list, &pictures.kept, &pictures.generated);
+                    let to_show: Vec<_> = pictures
+                        .generated
+                        .iter()
+                        .map(|g| transition(g, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PICTURE_REST))
+                        .collect();
+                    list.ResourceBarrier(&to_show);
+                }
+                // This picture is the one before the next.
+                list.ResourceBarrier(&[
+                    transition(&pictures.kept, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                    transition(&flow.previous, crate::flowfg::PREVIOUS_REST, D3D12_RESOURCE_STATE_COPY_DEST),
+                ]);
+                list.CopyResource(&flow.previous, &pictures.kept);
+                list.ResourceBarrier(&[
+                    transition(&flow.previous, D3D12_RESOURCE_STATE_COPY_DEST, crate::flowfg::PREVIOUS_REST),
+                    transition(&pictures.kept, D3D12_RESOURCE_STATE_COPY_SOURCE, PICTURE_REST),
+                ]);
+            }
+        });
+        // What the list names, until it has run; ours stay in `p.flow`
+        // and are retired when replaced.
+        p.retire(Box::new(pictures.clone()));
+        flow.has_previous = ran;
+        p.flow = Some(flow);
+        if !ran {
+            give_up(generator, format_args!("a list of ours did not run"));
+            return aside(p, failed);
+        }
+        p.anew = false;
+        if !generate || !recorded {
+            if generate {
+                failed.fetch_add(1, Relaxed);
+                p.failures += 1;
+                if p.failures >= FAILURES_TO_GIVE_UP {
+                    give_up(generator, format_args!("{FAILURES_TO_GIVE_UP} generations failed in a row"));
+                }
+            }
+            // The title's picture is in ours: shown from there, once.
+            p.show(host, Shown::Kept);
+            return true;
+        }
+        p.failures = 0;
+        GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
+        p.show(host, Shown::Generated(0));
+        let step = p.interval / (each + 1);
+        for k in 1..each {
+            p.waiting.push_back((now + step * k, Shown::Generated(k as usize)));
+        }
+        p.waiting.push_back((now + step * each, Shown::Kept));
+        drop(presenting);
+        WAITING.notify_one();
+        return true;
     }
     let Some(inputs) = inputs else { return aside(p, &NO_INPUTS) };
     let Some(view) = inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) else {
@@ -1478,26 +1628,7 @@ pub(crate) fn present(
         // one does (`crate::barriers::bracket`); our pictures and copies in
         // their states of rest, which they are left in.
         unsafe {
-            let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
-            for plane in over {
-                let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_COPY_SOURCE);
-                read.extend(there);
-                unread.extend(from);
-            }
-            crate::barriers::record_textures(list, &read);
-            list.ResourceBarrier(&[transition(&pictures.kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
-            list.CopyResource(&pictures.kept, &shown.texture);
-            for ((ours, _), plane) in pictures.over.iter().zip(over) {
-                list.ResourceBarrier(&[transition(ours, OVER_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
-                list.CopyResource(ours, &plane.0.texture);
-                list.ResourceBarrier(&[transition(ours, D3D12_RESOURCE_STATE_COPY_DEST, OVER_REST)]);
-            }
-            crate::barriers::record_textures(list, &unread);
-            list.ResourceBarrier(&[transition(
-                &pictures.kept,
-                D3D12_RESOURCE_STATE_COPY_DEST,
-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-            )]);
+            copy_in(list, shown, over, &pictures);
             if let Some(feature) = &feature {
                 let to_write: Vec<_> = pictures
                     .generated
@@ -1556,7 +1687,7 @@ pub(crate) fn present(
     if feature.is_none() || failure.is_some() {
         failed.fetch_add(1, Relaxed);
         if let Some(why) = failure {
-            static SAID: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+            static SAID: [AtomicBool; 3] = [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
             if !SAID[generator.index()].swap(true, Relaxed) {
                 tracing::error!(
                     "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
@@ -2016,13 +2147,13 @@ pub(crate) fn report(frames: f64) {
     }
     let take = |v: &AtomicU64| v.swap(0, Relaxed) as f64;
     let per_second = |v: f64| if seconds > 0.0 { v / seconds } else { 0.0 };
-    let [dlss, fsr] = [Generator::Dlss, Generator::Fsr].map(|g| g.index());
+    let [dlss, fsr, flow] = Generator::BOTH.map(|g| g.index());
     let (presented, title) = (take(&PRESENTED), take(&TITLE_FRAMES));
     tracing::debug!(
-        "  frame generation {}: per second {:.1} frames generated by DLSS and {:.1} by FSR, {:.1} presented by \
-         it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
-         for no submitted dispatch, {:.2} for no camera, {:.2} read back at once, {:.2} failed with DLSS and \
-         {:.2} with FSR (generation, feature or list), {:.2} after a hitch or stall, {:.2} under the real-rate \
+        "  frame generation {}: per second {:.1} frames generated by DLSS, {:.1} by FSR and {:.1} by optical \
+         flow, {:.1} presented by it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
+         for no submitted dispatch, {:.2} for no camera, {:.2} read back at once, {:.2} failed with DLSS, \
+         {:.2} with FSR and {:.2} with optical flow (generation, feature or list), {:.2} after a hitch or stall, {:.2} under the real-rate \
          floor, {:.2} resets, {:.2} of its own pictures shown late (the \
          next frame was there), {:.2} generated pictures let go; {} inputs of lists never submitted; since the \
          start {} FSR contexts made, {} input copy pairs",
@@ -2032,6 +2163,7 @@ pub(crate) fn report(frames: f64) {
         },
         per_second(take(&GENERATED[dlss])),
         per_second(take(&GENERATED[fsr])),
+        per_second(take(&GENERATED[flow])),
         per_second(presented),
         per_second(title),
         take(&COPIED) / frames,
@@ -2040,6 +2172,7 @@ pub(crate) fn report(frames: f64) {
         take(&STEPPED_ASIDE) / frames,
         take(&FAILED[dlss]) / frames,
         take(&FAILED[fsr]) / frames,
+        take(&FAILED[flow]) / frames,
         take(&HITCH_SKIPPED) / frames,
         take(&UNDER_FLOOR) / frames,
         take(&RESETS) / frames,

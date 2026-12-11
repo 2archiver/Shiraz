@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.0 — Shiraz: first release (fork of VODKA 0.5.5 for GTX 1650-class cards)
+
+Shiraz is a fork of VODKA 0.5.5 by skuza (GPL-3.0-or-later). Untested in game at the time of this
+release: report what you see.
+
+- **No-RT path for cards below DXR tier 1.1** (GTX 1650 has no DXR): ray-tracing programs run with
+  every ray missing instead of being dropped, plus an estimated indoor light and a cap on missed
+  reflections (from AURA and Larp-Fall). On by default on such cards; `SHIRAZ_NO_RT_DEFAULTS=0` off.
+- **Frame generation guard** (from Veshiru's pacer): no frame generated across a hitch or a loading
+  stall; `LARP_FG_MIN_FPS` floor (default 25 on cards below DXR 1.1).
+- **Optical flow frame generation built in** (from Veshiru's "FSR3" generator): `frame_generator = flow`
+  (launcher: Optical flow). Estimates motion from the pictures alone at up to 640x360, so it needs no
+  runtime, no upscaler, no motion vectors and no camera, and runs on any D3D12 card. Rougher than FSR
+  on fast motion and thin moving things. Chosen by default only where DLSS and FSR cannot run.
+- **AMD FidelityFX 2.4.0 (FSR 3.1 upscaling and frame generation) and Intel XeSS 3.0.2 come in the
+  zip**: no separate runtime download for them.
+- **Own updates:** the launcher checks `2archiver/Shiraz` releases for `shiraz-win64.zip`, never
+  VODKA's, and has no mirror.
+
 ## 0.5.5 — Warm Pipeline Manifest, Red Smoke Compiler Fix, Ray Reconstruction Moiré Fix, 16:10, Languages & Launcher Polish
 
 > **First launch after upgrading (~5–7 min one-time, >92% cache preserved):** Fixing the `narrow_guarded_selects` shader compiler bug triggers a one-time CPU DXIL re-translation and recompiles only the ~5% of pipelines (`~5,520` of `107,356`) whose DXIL actually changed — **over 92% of your existing D3D12 pipeline blobs remain cached on disk**. Every launch after that uses the new **Warm Pipeline Manifest** (`warm-manifest-v1.bin`) and completes startup in **~10 seconds**.

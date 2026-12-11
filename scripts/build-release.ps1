@@ -233,7 +233,7 @@ $shaderFiles = foreach ($source in $sources) {
 }
 
 
-$package = 'vodka-win64'
+$package = 'shiraz-win64'
 $zipName = "$package.zip"
 $dist = Join-Path $repo 'dist'
 $release = Join-Path $dist $package
@@ -246,6 +246,9 @@ $subfolders = @{
     'scripts' = '^get-runtimes\.ps1$'
     'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS)\.txt$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface)$'
+    # Shiraz: the FSR 3.1 and XeSS runtimes ship in the zip (get-runtimes.ps1, pinned and verified).
+    'fsr' = '^(amd_fidelityfx_(loader|upscaler|framegeneration)_dx12\.dll|LICENSE\.md)$'
+    'xess' = '^(libxess(_fg)?\.dll|libxell\.dll|LICENSE\.txt)$'
 }
 $copies = [ordered]@{
     'LICENSE' = 'LICENSE'
@@ -294,12 +297,22 @@ try {
     foreach ($shader in $shaderFiles) {
         Copy-Item -LiteralPath $shader.FullName -Destination (Join-Path $payload 'shader-replace')
     }
+    # Shiraz: FSR 3.1 (AMD FidelityFX 2.4.0, MIT) and XeSS 3.0.2 (Intel, redistributable) in the zip,
+    # downloaded from their publishers and checked against get-runtimes.ps1's pinned hashes and signers.
+    & (Join-Path $repo 'scripts\get-runtimes.ps1') -Destination $payload -Components FSR, XeSS
+    $runtimeEntries = foreach ($folder in @('fsr', 'xess')) {
+        foreach ($file in Get-ChildItem -LiteralPath (Join-Path $payload $folder) -File) {
+            if ($file.Name -notmatch $subfolders[$folder]) { throw "Unexpected runtime file '$($file.FullName)'." }
+            "$folder/$($file.Name)"
+        }
+    }
+    if (@($runtimeEntries).Count -ne 8) { throw "Expected 8 bundled runtime files, found $(@($runtimeEntries).Count)." }
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
     $entryNames = @('vodka.exe', 'vodka-launcher.exe') + @($copies.Keys) +
-        @($shaderFiles | ForEach-Object { "shader-replace/$($_.Name)" })
+        @($shaderFiles | ForEach-Object { "shader-replace/$($_.Name)" }) + @($runtimeEntries)
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entryName in $entryNames) {

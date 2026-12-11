@@ -1,0 +1,89 @@
+name: Release
+
+# Shiraz: builds the portable Windows x64 release on GitHub's Windows runner
+# and publishes it as a GitHub release, which the launcher's updater reads
+# (launcher/src-tauri/src/updater.rs: releases/latest, shiraz-win64.zip and
+# SHA256SUMS.txt). Runs when a v* tag is pushed, or by hand for an existing tag.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and release, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw launcher/package.json | ConvertFrom-Json).version
+          if ($env:TAG -ne "v$version") { throw "Tag $env:TAG does not match launcher version v$version." }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compile the built-in frame generation shaders
+        shell: pwsh
+        run: cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc flowfg
+
+      - name: Build and package
+        shell: pwsh
+        run: .\scripts\build-release.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiraz-win64-${{ env.TAG }}
+          path: |
+            dist/shiraz-win64.zip
+            dist/SHA256SUMS.txt
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The notes: this version's section of CHANGELOG.md.
+          $lines = Get-Content CHANGELOG.md
+          $start = ($lines | Select-String -Pattern "^## $([regex]::Escape($env:VERSION))\b" | Select-Object -First 1).LineNumber
+          if (-not $start) { throw "CHANGELOG.md has no section for $env:VERSION." }
+          $rest = $lines[$start..($lines.Count - 1)]
+          $end = ($rest | Select-String -Pattern '^## ' | Select-Object -First 1).LineNumber
+          $body = if ($end) { $rest[0..($end - 2)] } else { $rest }
+          $body | Out-File -FilePath notes.md -Encoding utf8
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Shiraz $env:VERSION" --notes-file notes.md --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }

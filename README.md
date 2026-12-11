@@ -2,12 +2,15 @@
 
 Shiraz is a personal fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched from **VODKA v0.5.5** (`8c65543`). It aims at image fidelity and steady frame pacing on one target PC: a GTX 1650 4 GB laptop (Turing, no DXR, no DLSS) with an i7-10750H and 32 GB RAM.
 
-Shiraz is licensed under **GPL-3.0-or-later**, like VODKA. All credit for VODKA and the projects it builds on goes to their authors (see "License and credits" below). Shiraz contains no game files, game code or proprietary SDK binaries; supply your own copy of the title.
+Shiraz is licensed under **GPL-3.0-or-later**, like VODKA. All credit for VODKA and the projects it builds on goes to their authors (see "License and credits" below). The repository contains no game files, game code or SDK binaries; supply your own copy of the title. The release zip carries AMD's FidelityFX 2.4.0 DLLs (FSR 3.1, MIT) and Intel's XeSS 3.0.2 DLLs (Intel's redistribution licence) with their licence files, downloaded from their publishers and checked against pinned hashes and signatures.
 
 What Shiraz changes so far (none of it tested in game yet):
 
 - **Cards below DXR tier 1.1** (the GTX 1650 has no DXR): ray-tracing programs run with every ray missing instead of being dropped, and an estimated indoor light and reflection cap stand in for ray-traced GI (from AURA and Larp-Fall). On by default on such cards; `SHIRAZ_NO_RT_DEFAULTS=0` turns the defaults off.
 - **FSR frame generation guard** (from Veshiru's frame-gen pacer): no frame is generated across a hitch (over 100 ms) or a loading stall (400 ms or more), and with `LARP_FG_MIN_FPS` set, generation stands aside below that many real frames a second, retrying with a growing wait. On cards below DXR 1.1 the floor defaults to 25.
+- **Optical flow frame generation, built in** (from Veshiru): `frame_generator = flow` (launcher: Optical flow). It works from the pictures alone at up to 640x360, so it needs no download, no upscaler and no RT, and runs on the GTX 1650. It is rougher than FSR on fast motion; the same guard applies.
+- **FSR 3.1 and XeSS ship in the zip**: no separate runtime download for them.
+- **Own releases and updates:** Shiraz is released at [2archiver/Shiraz](https://github.com/2archiver/Shiraz/releases) as `shiraz-win64.zip`, and its launcher updates only from there (never from VODKA or VODKA's mirror). The program files are still named `vodka.exe` and `vodka-launcher.exe`.
 
 Everything below this line is VODKA's own README as of v0.5.5.
 
