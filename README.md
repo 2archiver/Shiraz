@@ -4,7 +4,12 @@ Shiraz is a personal fork of [VODKA](https://github.com/skuza-oss/vodka) by **sk
 
 Shiraz is licensed under **GPL-3.0-or-later**, like VODKA. All credit for VODKA and the projects it builds on goes to their authors (see "License and credits" below). Shiraz contains no game files, game code or proprietary SDK binaries; supply your own copy of the title.
 
-Nothing below this line has been changed yet: it is VODKA's own README as of v0.5.5.
+What Shiraz changes so far (none of it tested in game yet):
+
+- **Cards below DXR tier 1.1** (the GTX 1650 has no DXR): ray-tracing programs run with every ray missing instead of being dropped, and an estimated indoor light and reflection cap stand in for ray-traced GI (from AURA and Larp-Fall). On by default on such cards; `SHIRAZ_NO_RT_DEFAULTS=0` turns the defaults off.
+- **FSR frame generation guard** (from Veshiru's frame-gen pacer): no frame is generated across a hitch (over 100 ms) or a loading stall (400 ms or more), and with `LARP_FG_MIN_FPS` set, generation stands aside below that many real frames a second, retrying with a growing wait. On cards below DXR 1.1 the floor defaults to 25.
+
+Everything below this line is VODKA's own README as of v0.5.5.
 
 ---
 

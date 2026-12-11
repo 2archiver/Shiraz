@@ -11,9 +11,11 @@
 //!   so those programs run and write a miss instead of being dropped (`larp_shader::soft_rt`).
 //! - `LARP_RDNA1_AMBIENT=0.85`: the ambient stand-in estimates the indirect light that ray-traced
 //!   GI would have given, and caps missed reflections (`crate::ambient_rdna1`).
+//! - `LARP_FG_MIN_FPS=25`: frame generation, when it is on, stands aside under 25 real frames a
+//!   second (`crate::fg_guard`, from Veshiru). Cards this old are the ones that drop that low.
 //!
-//! `SHIRAZ_NO_RT_DEFAULTS=0` leaves all three as the environment has them. Both ideas and their
-//! code come from AURA (`nogueiraaaabb/aura`) and Larp-Fall, GPL-3.0.
+//! `SHIRAZ_NO_RT_DEFAULTS=0` leaves all of them as the environment has them. The first three ideas
+//! and their code come from AURA (`nogueiraaaabb/aura`) and Larp-Fall, GPL-3.0.
 
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::{
@@ -22,8 +24,12 @@ use windows::Win32::Graphics::Direct3D12::{
 };
 
 /// The switches set below tier 1.1, with their values.
-pub const DEFAULTS: [(&str, &str); 3] =
-    [("LARP_SOFT_RT", "1"), ("LARP_SOFT_RT_MISS", "1"), ("LARP_RDNA1_AMBIENT", "0.85")];
+pub const DEFAULTS: [(&str, &str); 4] = [
+    ("LARP_SOFT_RT", "1"),
+    ("LARP_SOFT_RT_MISS", "1"),
+    ("LARP_RDNA1_AMBIENT", "0.85"),
+    ("LARP_FG_MIN_FPS", "25"),
+];
 
 /// The ray-tracing tier of the default adapter (the one `crate::host` makes its device on), as
 /// D3D12 numbers it (10 is 1.0, 11 is 1.1); 0 without DXR. `None` when no device could be made.
