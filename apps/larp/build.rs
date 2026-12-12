@@ -40,6 +40,51 @@ fn main() {
     }
     replacements();
     build_id();
+    runtimes();
+}
+
+/// Shiraz: puts the Agility SDK runtime (`D3D12\`) and SDL3 beside the built program, with
+/// `scripts/get-runtimes.ps1` (pinned versions, SHA-256 and signature checked; nothing is
+/// downloaded again once they are there). Americas Launcher's custom runners only run `cargo
+/// build`, and without `D3D12\` Windows' own runtime is used, which on a GTX 1650 with driver
+/// 621.47 has no enhanced barriers: no host device, a white window. A failure is a warning, not a
+/// failed build. `SHIRAZ_NO_RUNTIME_FETCH=1` skips it.
+fn runtimes() {
+    println!("cargo:rerun-if-env-changed=SHIRAZ_NO_RUNTIME_FETCH");
+    println!("cargo:rerun-if-changed=../../scripts/get-runtimes.ps1");
+    if std::env::var("SHIRAZ_NO_RUNTIME_FETCH").is_ok_and(|v| v.trim() == "1")
+        || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || !cfg!(windows)
+    {
+        return;
+    }
+    // OUT_DIR is <target>/<profile>/build/<pkg>-<hash>/out: the program goes in <target>/<profile>.
+    let Some(out) = std::env::var_os("OUT_DIR").map(PathBuf::from) else { return };
+    let Some(dest) = out.ancestors().nth(3).map(Path::to_path_buf) else { return };
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/get-runtimes.ps1");
+    let Ok(script) = script.canonicalize() else { return };
+    // `-Command` (not `-File`), so the list reaches the script as a list.
+    let quote = |p: &Path| {
+        let text = p.display().to_string();
+        format!("'{}'", text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\'', "''"))
+    };
+    let command = format!("& {} -Destination {} -Components D3D12,SDL3", quote(&script), quote(&dest));
+    let ran = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &command])
+        .output();
+    match ran {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            let said = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            let last = said.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").trim().to_owned();
+            println!("cargo:warning=runtimes not fetched into {} ({}): {last}", dest.display(), o.status);
+        }
+        Err(e) => println!("cargo:warning=runtimes not fetched (powershell: {e})"),
+    }
+    // Run again when one of them is taken away (a missing file counts as changed).
+    for file in ["D3D12/D3D12Core.dll", "SDL3.dll"] {
+        println!("cargo:rerun-if-changed={}", dest.join(file).display());
+    }
 }
 
 /// Embeds `VODKA_BUILD_ID` (set by `scripts/build-release.ps1` to the commit

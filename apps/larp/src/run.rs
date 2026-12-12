@@ -20,6 +20,8 @@ pub fn run(
 
     // A title that relaunched itself: the old process must be gone first.
     larp_hle::modules::lifecycle::wait_for_previous();
+    // Shiraz: no host device ends the run with the reason (`larp_gpu::require_host_device`).
+    larp_gpu::require_host_device();
     let cfg = larp_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let prepared = larp_loader::prepare(&original)?;

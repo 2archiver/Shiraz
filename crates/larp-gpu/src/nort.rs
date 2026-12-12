@@ -24,8 +24,8 @@
 
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_DATA_D3D12_OPTIONS5, D3D12_RAYTRACING_TIER_1_1, D3D12CreateDevice,
-    ID3D12Device,
+    D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_D3D12_OPTIONS12, D3D12_FEATURE_DATA_D3D12_OPTIONS5,
+    D3D12_FEATURE_DATA_D3D12_OPTIONS12, D3D12_RAYTRACING_TIER_1_1, D3D12CreateDevice, ID3D12Device,
 };
 
 /// The switches set below tier 1.1, with their values.
@@ -57,7 +57,7 @@ fn default_adapter_tier() -> Option<i32> {
 /// Makes a device on the default adapter at feature level 11.0 and lets it go: `Ok` with the
 /// adapter's ray-tracing tier, or the error D3D12 gave. For `SHIRAZ_PROBE_D3D12=1` (CI checks
 /// that the built program makes a device with no `D3D12\` folder beside it).
-pub fn probe_device() -> Result<i32, String> {
+pub fn probe_device() -> Result<(i32, bool), String> {
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     let mut device: Option<ID3D12Device> = None;
     // SAFETY: plain D3D12 calls; the device is let go of before this returns.
@@ -70,7 +70,13 @@ pub fn probe_device() -> Result<i32, String> {
             (&raw mut options).cast(),
             size_of_val(&options) as u32,
         );
-        Ok(if asked.is_ok() { options.RaytracingTier.0 } else { 0 })
+        let tier = if asked.is_ok() { options.RaytracingTier.0 } else { 0 };
+        let mut twelve = D3D12_FEATURE_DATA_D3D12_OPTIONS12::default();
+        let enhanced = device
+            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, (&raw mut twelve).cast(), size_of_val(&twelve) as u32)
+            .is_ok()
+            && twelve.EnhancedBarriersSupported.as_bool();
+        Ok((tier, enhanced))
     }
 }
 

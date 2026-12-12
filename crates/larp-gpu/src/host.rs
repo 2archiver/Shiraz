@@ -1719,6 +1719,17 @@ fn vkd3d_reports_faults() -> Option<String> {
 
 static HOST: OnceLock<Option<Host>> = OnceLock::new();
 
+/// Shiraz: set by a run (`require_host_device`), where a title with no host device only shows a
+/// white window and later stops at its first read back; the run then ends at once instead.
+static REQUIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Shiraz: makes a missing host device end the run at once, with the reason, instead of running
+/// the title with nothing drawn. `SHIRAZ_ALLOW_NO_HOST=1` keeps the old behaviour.
+pub fn require_host_device() {
+    let allowed = std::env::var("SHIRAZ_ALLOW_NO_HOST").is_ok_and(|v| v.trim() == "1");
+    REQUIRED.store(!allowed, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The host GPU, created on first use; `None` without one (a run then
 /// behaves as before: nothing executes).
 pub(crate) fn host() -> Option<&'static Host> {
@@ -1726,6 +1737,22 @@ pub(crate) fn host() -> Option<&'static Host> {
         Ok(host) => Some(host),
         Err(e) => {
             tracing::error!(error = %e, "host device: no D3D12 device; command lists will not run");
+            if REQUIRED.load(std::sync::atomic::Ordering::Relaxed) {
+                let beside = std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|d| d.join("D3D12").join("D3D12Core.dll")))
+                    .is_some_and(|p| p.is_file());
+                println!(
+                    "Shiraz: stopping, no D3D12 device could be made: {e}\n{}",
+                    if beside {
+                        "The Agility SDK runtime is in D3D12\\ beside the program; update the graphics driver."
+                    } else {
+                        "D3D12\\D3D12Core.dll is not beside the program. Rebuild (the build fetches it), or run \
+                         scripts\\get-runtimes.ps1 -Destination target\\release -Components D3D12,SDL3"
+                    }
+                );
+                std::process::exit(3);
+            }
             None
         }
     })

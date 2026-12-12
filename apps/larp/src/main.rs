@@ -227,8 +227,8 @@ fn main() -> Result<()> {
     if std::env::var_os("SHIRAZ_PROBE_D3D12").is_some_and(|v| v == "1") {
         println!("{runtime}");
         match larp_gpu::nort::probe_device() {
-            Ok(tier) => {
-                println!("D3D12 probe: device made (ray-tracing tier {tier})");
+            Ok((tier, enhanced)) => {
+                println!("D3D12 probe: device made (ray-tracing tier {tier}, enhanced barriers {enhanced})");
                 return Ok(());
             }
             Err(e) => {
