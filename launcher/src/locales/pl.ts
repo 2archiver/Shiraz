@@ -183,6 +183,7 @@ export default {
   "DLSS upscaling for GeForce RTX.": "Skalowanie DLSS dla kart GeForce RTX.",
   "Damage models": "Modele uszkodzeń",
   "Dark screen edges": "Ciemne krawędzie ekranu",
+  "Dark wine charcoal & red": "Ciemny winny grafit i czerwień",
   "Dark volcanic charcoal & orange": "Ciemny wulkaniczny grafit i pomarańcz",
   "Darkens corners when aiming or driving fast.": "Przyciemnia rogi ekranu podczas celowania lub szybkiej jazdy.",
   "Darkens the corners of the screen.": "Przyciemnia rogi ekranu.",

@@ -240,6 +240,7 @@ export default {
   "Damage models": "Modèles de dégâts",
   "Damage models of vehicles and objects.": "Modèles de dégâts des véhicules et des objets.",
   "Dark screen edges": "Assombrissement des bords de l’écran",
+  "Dark wine charcoal & red": "Anthracite lie-de-vin et rouge",
   "Dark volcanic charcoal & orange": "Anthracite volcanique et orange",
   "Darkens corners when aiming or driving fast.": "Assombrit les coins de l’écran quand vous visez ou roulez vite.",
   "Darkens the corners of the screen.": "Assombrit les coins de l’écran.",

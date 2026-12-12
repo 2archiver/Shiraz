@@ -329,6 +329,24 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
     })())
 }
 
+/// Shiraz: opens an existing folder in File Explorer, as it is, with no
+/// folder picker (the runtime folders, the data folder with the saves).
+#[tauri::command]
+fn open_folder(path: PathBuf) -> Reply<()> {
+    reply((|| {
+        anyhow::ensure!(path.is_dir(), "The folder {} does not exist", path.display());
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        process::command(explorer)
+            .arg(&path)
+            .spawn()
+            .context("Opening the folder")?;
+        Ok(())
+    })())
+}
+
 /// The build's identity (`build.rs`), kept in the executable as
 /// `VODKA-BUILD-ID:<id>;` for scripts/build-release.ps1 to check.
 #[used]
@@ -393,6 +411,7 @@ fn main() {
             pc_checks,
             pc_fix,
             find_saves,
+            open_folder,
             import_saves,
         ])
         .run(tauri::generate_context!())

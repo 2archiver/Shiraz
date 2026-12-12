@@ -1546,6 +1546,7 @@ function renderPathSettingRow(key: keyof Paths): string {
         <input class="input" id="path-${field.key}" data-path="${field.key}" spellcheck="false"
           value="${esc(val)}" placeholder="${tx(field.help)}" title="${esc(val)}">
         ${clearBtn}
+        ${!field.ext && val ? `<button type="button" class="btn sm" data-open-path="${field.key}">${icons.folder}<span>${tx('Open Folder')}</span></button>` : ''}
         <button type="button" class="btn sm" data-pick="${field.key}">${icons.folder}<span>${tx('Browse')}</span></button>
       </div>
     </div>`
@@ -2782,7 +2783,7 @@ function drawPaletteDrawer(): void {
 
   if (resetBtn) {
     resetBtn.textContent = custom ? t('Reset Overrides') : t('Reset Default')
-    resetBtn.disabled = !custom && activePreset === 'ember'
+    resetBtn.disabled = !custom && activePreset === 'shiraz'
   }
 }
 
@@ -2826,7 +2827,7 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
   const resetBtn = el<HTMLButtonElement>('palette-reset-btn')
   if (resetBtn) {
     resetBtn.textContent = custom ? t('Reset Overrides') : t('Reset Default')
-    resetBtn.disabled = !custom && activePreset === 'ember'
+    resetBtn.disabled = !custom && activePreset === 'shiraz'
   }
 
   scheduleColorSave()
@@ -3166,20 +3167,23 @@ async function openRuntimeFolderDialog(pkgId: string): Promise<void> {
   if (!root) return
   const pkg = packages.find(p => p.id === pkgId)
   const targetDir = pkg && pkg.status !== 'Missing' && pkg.folder ? `${root}\\${pkg.folder}` : root
+  // Shiraz: opens the folder itself in File Explorer, not a folder picker.
+  await openFolder(targetDir, root)
+}
+
+async function openFolder(path: string, fallback?: string): Promise<void> {
   try {
-    await open({
-      title: pkg ? `${t(pkg.title)} — ${targetDir}` : t('Runtime Directory — {0}', root),
-      directory: true,
-      multiple: false,
-      defaultPath: targetDir,
-    })
-  } catch {
-    await open({
-      title: t('Runtime Directory — {0}', root),
-      directory: true,
-      multiple: false,
-      defaultPath: root,
-    })
+    await invoke('open_folder', { path })
+  } catch (error) {
+    if (fallback && fallback !== path) {
+      try {
+        await invoke('open_folder', { path: fallback })
+        return
+      } catch {
+        // the fallback is missing too: say why the first failed
+      }
+    }
+    setNotice(error, true)
   }
 }
 
@@ -3590,7 +3594,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'palette-reset': {
       const activePreset = detectActivePreset(config.theme)
       const custom = hasCustomTokenOverrides(config.theme)
-      config.theme = custom ? buildThemeForPreset(activePreset) : buildThemeForPreset('ember')
+      config.theme = custom ? buildThemeForPreset(activePreset) : buildThemeForPreset('shiraz')
       applyThemeToDocument(config.theme)
       drawPaletteDrawer()
       updatePaletteTrigger()
@@ -3965,6 +3969,9 @@ function wireEvents(): void {
         await launchProcess(button.dataset.process as ProcessKind)
       } else if (button.dataset.runtime) {
         await runRuntimeAction(button.dataset.runtime, button.dataset.package)
+      } else if (button.dataset.openPath) {
+        const value = config.paths[button.dataset.openPath as keyof Paths]
+        if (value) await openFolder(value)
       } else if (button.dataset.openRuntimeFolder !== undefined) {
         await openRuntimeFolderDialog(button.dataset.openRuntimeFolder)
       } else if (button.dataset.segKind && button.dataset.segKey && button.dataset.segValue !== undefined) {
@@ -4276,9 +4283,10 @@ let appliedZoom = 0
 function readUiScale(): string {
   try {
     const value = localStorage.getItem(UI_SCALE_KEY)
-    return value && UI_SCALE_CHOICES.some(([v]) => v === value) ? value : 'auto'
+    // Shiraz: 100 % by default; Auto made a maximized or full-screen window's UI too big.
+    return value && UI_SCALE_CHOICES.some(([v]) => v === value) ? value : '1'
   } catch {
-    return 'auto'
+    return '1'
   }
 }
 
@@ -4295,7 +4303,7 @@ async function autoUiZoom(): Promise<number> {
     const win = getCurrentWindow()
     const [size, factor] = await Promise.all([win.innerSize(), win.scaleFactor()])
     const fit = Math.min(size.width / factor / 1040, size.height / factor / 700)
-    return Math.min(1.5, Math.max(0.85, Math.round(fit * 20) / 20))
+    return Math.min(1.15, Math.max(0.85, Math.round(fit * 20) / 20))
   } catch {
     return 1
   }

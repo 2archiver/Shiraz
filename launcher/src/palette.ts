@@ -36,6 +36,29 @@ export const CORE_TOKEN_KEYS = ['bg', 'surface', 'fg', 'accent'] as const
 
 export const PALETTE_PRESETS: PalettePreset[] = [
   {
+    id: 'shiraz',
+    backendPreset: 'shiraz',
+    name: 'Shiraz',
+    tagline: 'Dark wine charcoal & red',
+    scheme: 'dark',
+    tokens: {
+      bg: '#0d0a0b',
+      'bg-elevated': '#150f11',
+      surface: '#1e1517',
+      'surface-hover': '#2a1c1f',
+      border: '#302226',
+      'border-strong': '#4d3239',
+      fg: '#f6eff0',
+      'fg-muted': '#ac979c',
+      'fg-subtle': '#76636a',
+      accent: '#e5323e',
+      'accent-fg': '#1a0306',
+      ok: '#4ade80',
+      warn: '#fbbf24',
+      danger: '#ff8a65',
+    },
+  },
+  {
     id: 'ember',
     backendPreset: 'ember',
     name: 'Ember',
@@ -205,7 +228,7 @@ export function detectActivePreset(theme: Theme): PresetId {
   const found = PALETTE_PRESETS.find(
     preset => preset.id !== 'ink' && preset.backendPreset === theme.preset,
   )
-  return found ? found.id : 'ember'
+  return found ? found.id : 'shiraz'
 }
 
 export function hasCustomTokenOverrides(theme: Theme): boolean {
