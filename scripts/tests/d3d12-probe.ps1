@@ -16,10 +16,19 @@ $ErrorActionPreference = 'Stop'
 $repo = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
 Push-Location -LiteralPath $repo
 try {
+    # Take the runtimes away, so the build script has to fetch them again and say so.
+    foreach ($file in 'D3D12', 'SDL3.dll') {
+        $path = Join-Path $repo "target\debug\$file"
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
     $ErrorActionPreference = 'Continue'
-    & cargo build --locked -p larp --bin vodka
-    if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE." }
+    $built = & cargo build --locked -p larp --bin vodka 2>&1 | Out-String
+    $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
+    Write-Host $built
+    if ($code -ne 0) { throw "cargo build failed with exit code $code." }
+    if ($built -notmatch 'runtimes: D3D12 \(Agility SDK 620\) and SDL3 are in') { throw 'The build did not say that it fetched the runtimes.' }
+    Write-Host 'build: fetched the runtimes and said so'
     $exe = Join-Path $repo 'target\debug\vodka.exe'
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -71,6 +80,23 @@ try {
     if ($r.Code -ne 0 -or $r.Out -notmatch 'Agility SDK 620 from D3D12') { throw "As built, vodka.exe did not use the Agility SDK runtime (exit $($r.Code))." }
     if ($r.Out -notmatch 'enhanced barriers true') { throw 'As built, the device has no enhanced barriers, which the layer requires.' }
     Write-Host 'probe 2 passed: as built, Agility SDK 620 from D3D12\, device with enhanced barriers.'
+
+    # 3. A source checkout whose build left no runtimes (Americas Launcher's custom runner did):
+    #    the program fetches them itself with the checkout's script before D3D12 loads.
+    $checkout = Join-Path ([IO.Path]::GetTempPath()) ('shiraz probe ' + [guid]::NewGuid().ToString('N'))
+    $release = Join-Path $checkout 'target\release'
+    New-Item -ItemType Directory -Path $release, (Join-Path $checkout 'scripts') | Out-Null
+    try {
+        Copy-Item -LiteralPath $exe -Destination $release
+        Copy-Item -LiteralPath (Join-Path $repo 'scripts\get-runtimes.ps1') -Destination (Join-Path $checkout 'scripts')
+        $r = Invoke-Probe (Join-Path $release 'vodka.exe')
+        if ($r.Out -notmatch 'D3D12 runtime: fetched D3D12 and SDL3') { throw 'With no runtimes beside it in a checkout, vodka.exe did not fetch them.' }
+        if ($r.Code -ne 0 -or $r.Out -notmatch 'Agility SDK 620 from D3D12') { throw "After fetching, vodka.exe did not use the Agility SDK runtime (exit $($r.Code))." }
+        if ($r.Out -notmatch 'enhanced barriers true') { throw 'After fetching, the device has no enhanced barriers.' }
+    } finally {
+        Remove-Item -LiteralPath $checkout -Recurse -Force
+    }
+    Write-Host 'probe 3 passed: in a checkout with no runtimes, the program fetched them and used Agility SDK 620.'
     Write-Host 'D3D12 probe passed.'
 } finally {
     Pop-Location

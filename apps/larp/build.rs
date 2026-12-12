@@ -52,34 +52,58 @@ fn main() {
 fn runtimes() {
     println!("cargo:rerun-if-env-changed=SHIRAZ_NO_RUNTIME_FETCH");
     println!("cargo:rerun-if-changed=../../scripts/get-runtimes.ps1");
-    if std::env::var("SHIRAZ_NO_RUNTIME_FETCH").is_ok_and(|v| v.trim() == "1")
-        || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
-        || !cfg!(windows)
-    {
+    // Every outcome is a warning, so a build log (Americas Launcher's too) shows what happened.
+    let warn = |text: &str| println!("cargo:warning=runtimes: {text}");
+    if std::env::var("SHIRAZ_NO_RUNTIME_FETCH").is_ok_and(|v| v.trim() == "1") {
+        return warn("not fetched, SHIRAZ_NO_RUNTIME_FETCH=1");
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") || !cfg!(windows) {
         return;
     }
     // OUT_DIR is <target>/<profile>/build/<pkg>-<hash>/out: the program goes in <target>/<profile>.
-    let Some(out) = std::env::var_os("OUT_DIR").map(PathBuf::from) else { return };
-    let Some(dest) = out.ancestors().nth(3).map(Path::to_path_buf) else { return };
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/get-runtimes.ps1");
-    let Ok(script) = script.canonicalize() else { return };
-    // `-Command` (not `-File`), so the list reaches the script as a list.
-    let quote = |p: &Path| {
-        let text = p.display().to_string();
-        format!("'{}'", text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\'', "''"))
+    let Some(out) = std::env::var_os("OUT_DIR").map(PathBuf::from) else {
+        return warn("not fetched, cargo gave no OUT_DIR");
     };
+    let Some(dest) = out.ancestors().nth(3).map(Path::to_path_buf) else {
+        return warn(&format!("not fetched, no program folder above {}", out.display()));
+    };
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/get-runtimes.ps1");
+    let Ok(script) = script.canonicalize() else {
+        return warn(&format!("not fetched, {} is missing", script.display()));
+    };
+    // `-Command` (not `-File`), so the list reaches the script as a list.
+    let plain = |p: &Path| {
+        let text = p.display().to_string();
+        text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+    };
+    let quote = |p: &Path| format!("'{}'", plain(p).replace('\'', "''"));
     let command = format!("& {} -Destination {} -Components D3D12,SDL3", quote(&script), quote(&dest));
-    let ran = Command::new("powershell")
+    // Windows PowerShell by its full path first, in case PATH lacks it in the builder's shell.
+    let system = std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .filter(|p| p.is_file());
+    let shell = system.unwrap_or_else(|| PathBuf::from("powershell"));
+    let ran = Command::new(&shell)
+        // A PowerShell 7 module path breaks Windows PowerShell's own modules (Get-FileHash and the like).
+        .env_remove("PSModulePath")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &command])
         .output();
+    let dest_text = plain(&dest);
+    let core = dest.join("D3D12").join("D3D12Core.dll");
     match ran {
-        Ok(o) if o.status.success() => {}
         Ok(o) => {
             let said = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-            let last = said.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").trim().to_owned();
-            println!("cargo:warning=runtimes not fetched into {} ({}): {last}", dest.display(), o.status);
+            let lines: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            let tail = lines[lines.len().saturating_sub(4)..].join(" | ");
+            if o.status.success() && core.is_file() {
+                warn(&format!("D3D12 (Agility SDK 620) and SDL3 are in {dest_text} ({tail})"));
+            } else if o.status.success() {
+                warn(&format!("get-runtimes.ps1 ran, but {} is not there ({tail})", plain(&core)));
+            } else {
+                warn(&format!("NOT fetched into {dest_text} ({}): {tail}", o.status));
+            }
         }
-        Err(e) => println!("cargo:warning=runtimes not fetched (powershell: {e})"),
+        Err(e) => warn(&format!("NOT fetched, {} did not start: {e}", shell.display())),
     }
     // Run again when one of them is taken away (a missing file counts as changed).
     for file in ["D3D12/D3D12Core.dll", "SDL3.dll"] {

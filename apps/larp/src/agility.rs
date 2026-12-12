@@ -50,13 +50,24 @@ pub static D3D12SDKPath: Path = Path(c".\\D3D12\\".as_ptr().cast());
 /// loader uses the system's runtime. Returns a line to log. Call before
 /// anything loads `d3d12.dll` (the loader reads the export once).
 pub fn choose() -> String {
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("D3D12").join("D3D12Core.dll")));
+    let dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let beside = dir.as_ref().map(|dir| dir.join("D3D12").join("D3D12Core.dll"));
     if beside.as_deref().is_some_and(std::path::Path::is_file) {
         return format!("D3D12 runtime: Agility SDK {SHIPPED} from D3D12\\ beside the program");
     }
-    match system_version() {
+    // Shiraz: a run (or the CI probe) fetches it first, with the repository's own script, where the
+    // build did not put it there (Americas Launcher's custom runners).
+    let mut fetched = String::new();
+    if let Some(dir) = dir.as_deref()
+        && wants_fetch()
+    {
+        fetched = fetch(dir);
+        if beside.as_deref().is_some_and(std::path::Path::is_file) {
+            return format!("{fetched}\nD3D12 runtime: Agility SDK {SHIPPED} from D3D12\\ beside the program");
+        }
+        fetched.push('\n');
+    }
+    fetched + &match system_version() {
         Some(version) => {
             D3D12SDKVersion.store(version, Ordering::Relaxed);
             format!(
@@ -72,6 +83,43 @@ pub fn choose() -> String {
                  asking for {FLOOR} so the system's runtime is used"
             )
         }
+    }
+}
+
+/// A `run` or the CI probe (`SHIRAZ_PROBE_D3D12=1`), unless `SHIRAZ_NO_RUNTIME_FETCH=1`.
+fn wants_fetch() -> bool {
+    let on = |k: &str| std::env::var(k).is_ok_and(|v| v.trim() == "1");
+    !on("SHIRAZ_NO_RUNTIME_FETCH") && (on("SHIRAZ_PROBE_D3D12") || std::env::args().nth(1).as_deref() == Some("run"))
+}
+
+/// Runs `scripts/get-runtimes.ps1` (pinned, SHA-256 and signature checked) for D3D12 and SDL3 into
+/// `dir`, the program's folder, when the script is in a source checkout around it
+/// (`target/release` or `target/debug`). Returns a line to log.
+fn fetch(dir: &std::path::Path) -> String {
+    let Some(script) = [dir.join("scripts"), dir.join("../scripts"), dir.join("../../scripts")]
+        .into_iter()
+        .map(|d| d.join("get-runtimes.ps1"))
+        .find(|s| s.is_file())
+    else {
+        return "D3D12 runtime: not fetched, no scripts\\get-runtimes.ps1 near the program".to_owned();
+    };
+    let quote = |p: &std::path::Path| {
+        let text = p.display().to_string();
+        format!("'{}'", text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\'', "''"))
+    };
+    let command = format!("& {} -Destination {} -Components D3D12,SDL3", quote(&script), quote(dir));
+    // Its own lines go to the program's output (the launcher's log).
+    let system = std::env::var_os("SystemRoot")
+        .map(|root| std::path::PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .filter(|p| p.is_file());
+    let ran = std::process::Command::new(system.as_deref().unwrap_or(std::path::Path::new("powershell")))
+        .env_remove("PSModulePath")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &command])
+        .status();
+    match ran {
+        Ok(status) if status.success() => format!("D3D12 runtime: fetched D3D12 and SDL3 with {}", script.display()),
+        Ok(status) => format!("D3D12 runtime: fetching with {} failed ({status})", script.display()),
+        Err(e) => format!("D3D12 runtime: fetching failed, powershell did not start: {e}"),
     }
 }
 
