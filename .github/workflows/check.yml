@@ -1,6 +1,12 @@
 name: Windows checks
 
 on:
+  # Shiraz: also on every push, since work lands on branches and main directly.
+  push:
+    paths-ignore:
+      - '**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/assets/**'
   pull_request:
     paths-ignore:
       - '**/*.md'
