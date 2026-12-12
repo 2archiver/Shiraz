@@ -3,3 +3,10 @@
 # layer asks for none, and on Windows their set-up loads every module's
 # symbols through DbgHelp and changes `_NT_SYMBOL_PATH`.
 TRACY_CLIENT_SYS_CXXFLAGS = "-DTRACY_NO_CALLSTACK"
+
+# Shiraz: the release zip is built for x86-64-v3 (scripts/build-release.ps1
+# sets RUSTFLAGS). Builds that do not go through that script, such as
+# Americas Launcher's custom runners (`cargo build --release --workspace`),
+# get the same code generation from here. An explicit RUSTFLAGS still wins.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

@@ -114,6 +114,20 @@ Install Rust (rustup; the toolchain is pinned in `rust-toolchain.toml`), Visual 
 
 This writes `dist\shiraz-win64`, `dist\shiraz-win64.zip` and `dist\SHA256SUMS.txt`, with FSR and XeSS fetched and verified into the zip. For the launcher, install Node.js, pnpm and WebView2, then run `pnpm install` and `pnpm tauri build` in `launcher\`. Releases are built by the **Release** workflow on GitHub Actions.
 
+### With Americas Launcher
+
+[Americas Launcher](https://github.com/isaac-btw/AmericasLauncher) (checked against v3.0.6) can build Shiraz from source as a custom runner:
+
+1. In Americas Launcher, open **Settings > Custom Runners** and paste `https://github.com/2archiver/Shiraz`.
+2. Pick that custom runner on **Launch** and press **Install / Update**. It installs Git, the C++ Build Tools and rustup if missing, then runs `cargo build --release --workspace` with the stable toolchain. The program it finds is `target\release\vodka.exe`, and Shiraz reads its replacement shaders from `target\shader-replace` beside it.
+3. Custom runners have no **Runtime** page, so fetch the runtime files once into the program's folder. In the runner's source folder (Americas Launcher's `sources\custom`), run:
+
+```powershell
+.\scripts\get-runtimes.ps1 -Destination target\release -Components D3D12,SDL3,FSR,XeSS
+```
+
+The build needs a DirectX Shader Compiler that accepts `-HV 2021`. If the Windows Kits one is older, install a current dxc and set `DXC` to it before building. Shiraz's own `.cargo/config.toml` builds for `x86-64-v3` (AVX2, which the i7-10750H has), the same as the release zip.
+
 ## Where Shiraz comes from
 
 Shiraz is a fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched at v0.5.5 (`8c65543`) and brought up to v0.6.3 (`b419376`). VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls, launcher and most of the performance work. Shiraz keeps all of that and changes the parts listed above.
