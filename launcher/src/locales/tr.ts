@@ -900,7 +900,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "DLSS, FSR, XeSS, Optik akış veya Nöral seçmek için yukarıdaki Kare oluşturma ayarını açın.",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0}: güncellemeleri denetle (GitHub)",
   "Check for updates (GitHub)": "Güncellemeleri denetle (GitHub)",
-  "DLSS needs an RTX card. FSR, Optical flow and Neural work on most GPUs.": "DLSS için RTX kart gerekir. FSR, Optik akış ve Nöral çoğu ekran kartında çalışır.",
+  "FSR, Optical flow and Neural work on most GPUs.": "FSR, Optik akış ve Nöral çoğu GPU’da çalışır.",
   "Optical flow": "Optik akış",
   "Neural (Open-Frame-Gen)": "Nöral (Open-Frame-Gen)"
 } satisfies Record<string, string>

@@ -492,7 +492,7 @@ export const friendlyDescriptions: Record<string, string> = {
   upscaler_sharpening: 'Adjusts edge sharpness after upscaling.',
   upscaler_sharpener: 'RCAS reduces halos. CAS brings out fine detail.',
   frame_generation: 'Adds extra frames for smoother motion.',
-  frame_generator: 'DLSS needs an RTX card. FSR, Optical flow and Neural work on most GPUs.',
+  frame_generator: 'FSR, Optical flow and Neural work on most GPUs.',
   reflex: 'Reduces the delay between input and what you see.',
   texture_detail: 'Lower this if you run out of video memory.',
   motion_blur: 'Blurs movement to make it look smoother.',
@@ -539,7 +539,6 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
   upscaler: [
     { value: 'default', label: 'Auto' },
     { value: 'off', label: 'Game Default (TAAU)' },
-    { value: 'dlss', label: 'DLSS' },
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
   ],
@@ -559,7 +558,6 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
   ],
   frame_generator: [
     { value: 'default', label: 'Auto' },
-    { value: 'dlss', label: 'DLSS' },
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
     { value: 'flow', label: 'Optical flow' },

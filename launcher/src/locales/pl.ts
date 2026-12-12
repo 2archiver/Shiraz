@@ -900,7 +900,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "Włącz powyżej generowanie klatek, aby wybrać DLSS, FSR, XeSS, Przepływ optyczny lub Neuronowe.",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0}: sprawdź aktualizacje (GitHub)",
   "Check for updates (GitHub)": "Sprawdź aktualizacje (GitHub)",
-  "DLSS needs an RTX card. FSR, Optical flow and Neural work on most GPUs.": "DLSS wymaga karty RTX. FSR, Przepływ optyczny i Neuronowe działają na większości kart graficznych.",
+  "FSR, Optical flow and Neural work on most GPUs.": "FSR, Przepływ optyczny i Neural działają na większości GPU.",
   "Optical flow": "Przepływ optyczny",
   "Neural (Open-Frame-Gen)": "Neuronowe (Open-Frame-Gen)"
 } satisfies Record<string, string>

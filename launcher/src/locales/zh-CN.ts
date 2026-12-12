@@ -1154,7 +1154,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "开启上方的「帧生成」后，即可选择 DLSS、FSR、XeSS、光流或神经网络。",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0} · 检查更新（GitHub）",
   "Check for updates (GitHub)": "检查更新（GitHub）",
-  "DLSS needs an RTX card. FSR, Optical flow and Neural work on most GPUs.": "DLSS 需要 RTX 显卡。大多数显卡都能使用 FSR、光流和神经网络。",
+  "FSR, Optical flow and Neural work on most GPUs.": "FSR、光流和神经网络适用于大多数 GPU。",
   "Optical flow": "光流",
   "Neural (Open-Frame-Gen)": "神经网络（Open-Frame-Gen）"
 } satisfies Record<string, string>
