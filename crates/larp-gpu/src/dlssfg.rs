@@ -194,10 +194,23 @@ const NO_UPSCALER: &str =
 
 const NO_CAMERA_HOOK: &str = "no hook for this build (the title's viewport records): no camera";
 
+/// What [`prepare`] found for `generator`. Shiraz's built-in generators work
+/// from the pictures alone, so they are there without it: [`prepare`] runs
+/// only once the layer answers the title's upscaler, and without an upscaler
+/// runtime beside the program (none fetched) they were never offered, while
+/// the menu said frame generation was on.
+fn answer(generator: Generator) -> Option<&'static Result<u32, String>> {
+    let slot = &OFFERED[generator.index()];
+    if generator.built_in() {
+        return Some(slot.get_or_init(|| Ok(MOST_GENERATED)));
+    }
+    slot.get()
+}
+
 /// `generator` can generate in this run.
 fn can(generator: Generator) -> bool {
     GAVE_UP[generator.index()].get().is_none()
-        && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
+        && matches!(answer(generator), Some(Ok(_)))
         && generator.built_in_given_up().is_none()
 }
 
@@ -210,8 +223,7 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
     if let Some(why) = generator.built_in_given_up() {
         return Err(format!("given up for the rest of the run: {why}"));
     }
-    OFFERED[generator.index()]
-        .get()
+    answer(generator)
         .cloned()
         .unwrap_or_else(|| Err(NO_UPSCALER.to_owned()))
         .map(|most| most_now(generator, most))
@@ -390,7 +402,7 @@ fn asked() -> u32 {
 /// The generator asked for, and the count asked for within what it offers.
 fn wanted() -> (Generator, u32) {
     let generator = chosen();
-    match OFFERED[generator.index()].get() {
+    match answer(generator) {
         Some(Ok(most)) if can(generator) => (generator, asked().min(most_now(generator, *most))),
         _ => (generator, 0),
     }

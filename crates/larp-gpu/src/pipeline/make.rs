@@ -1474,8 +1474,10 @@ fn progress() {
         let mut batch_from = FINISHED.load(Ordering::Relaxed);
         let mut empty_since: Option<Instant> = None;
         let mut shown: Option<(u64, u64)> = None;
+        let mut reported = None;
         loop {
             std::thread::sleep(Duration::from_millis(250));
+            report_workers(&mut reported);
             let waiting = WAITING.load(Ordering::Relaxed);
             let made = FINISHED.load(Ordering::Relaxed).saturating_sub(batch_from);
             let of = made + waiting;
@@ -2063,6 +2065,63 @@ const COMMIT_LOW_BYTES: u64 = 2 << 30;
 /// The workers that keep compiling while memory headroom is low.
 const THROTTLED_WORKERS: usize = 2;
 
+/// Whether bulk compilation is held to [`THROTTLED_WORKERS`] for low memory
+/// headroom right now ([`wait_for_commit_headroom`]).
+static THROTTLED: AtomicBool = AtomicBool::new(false);
+
+/// Shiraz: a line every 30 s while pipelines are queued, so a log shows
+/// what limits the rate on its own: whether the title is held (at its menu
+/// or its render phases) or the workers run at the in-world cap, how many
+/// are making one, the memory throttle, the PC's idle share and the made
+/// rate with the average time per pipeline.
+fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64)>) {
+    const EVERY: Duration = Duration::from_secs(30);
+    let now = Instant::now();
+    let finished = FINISHED.load(Ordering::Relaxed);
+    let making_ns = WORKER_NS[1].load(Ordering::Relaxed);
+    let times = system_times().unwrap_or((0, 0));
+    let Some((at, before_finished, before_ns, before_idle, before_total)) = *last else {
+        *last = Some((now, finished, making_ns, times.0, times.1));
+        return;
+    };
+    if now.duration_since(at) < EVERY {
+        return;
+    }
+    *last = Some((now, finished, making_ns, times.0, times.1));
+    let waiting = WAITING.load(Ordering::Relaxed);
+    let made = finished.saturating_sub(before_finished);
+    if waiting == 0 && made == 0 {
+        return;
+    }
+    let mode = if HOLD.load(Ordering::Relaxed) {
+        "held at the menu"
+    } else if AT_PHASES.load(Ordering::Relaxed) {
+        "held at the render phases (loading screen)"
+    } else {
+        "in world"
+    };
+    let span = times.1.saturating_sub(before_total);
+    let idle_pct = if span == 0 { None } else { Some(times.0.saturating_sub(before_idle).saturating_mul(100) / span) };
+    let (commit_mb, phys_mb) = avail_memory_headroom().map_or((0, 0), |(c, p)| (c >> 20, p >> 20));
+    let secs = now.duration_since(at).as_secs_f64();
+    let ms_each = if made == 0 { 0.0 } else { making_ns.saturating_sub(before_ns) as f64 / 1e6 / made as f64 };
+    tracing::info!(
+        mode,
+        waiting,
+        made,
+        per_s = format_args!("{:.1}", made as f64 / secs),
+        ms_each_worker = format_args!("{ms_each:.0}"),
+        busy = BUSY.load(Ordering::Relaxed),
+        workers = WORKERS.load(Ordering::Relaxed),
+        in_world_cap = in_world_worker_cap(),
+        memory_throttled = THROTTLED.load(Ordering::Relaxed),
+        avail_phys_mb = phys_mb,
+        avail_commit_mb = commit_mb,
+        pc_idle_pct = ?idle_pct,
+        "host pipeline workers: last 30 s"
+    );
+}
+
 /// How many of `max_threads` offline compile threads (`larp` `translate` /
 /// `prepare-shaders --pipelines`) may compile at once with
 /// `commit_headroom` bytes left: all of them when it is not known or at
@@ -2086,7 +2145,6 @@ fn wait_for_commit_headroom(worker: usize) {
     const SAMPLE_STRIDE: u64 = 8;
 
     static CHECKS: AtomicU64 = AtomicU64::new(0);
-    static THROTTLED: AtomicBool = AtomicBool::new(false);
     static WARNED: AtomicBool = AtomicBool::new(false);
 
     if worker < THROTTLED_WORKERS {

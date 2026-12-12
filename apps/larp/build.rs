@@ -80,7 +80,7 @@ fn runtimes() {
         text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
     };
     let quote = |p: &Path| format!("'{}'", plain(p).replace('\'', "''"));
-    let command = format!("& {} -Destination {} -Components D3D12,SDL3", quote(&script), quote(&dest));
+    let command = format!("& {} -Destination {} -Components D3D12,FSR,SDL3", quote(&script), quote(&dest));
     // Windows PowerShell by its full path first, in case PATH lacks it in the builder's shell.
     let system = std::env::var_os("SystemRoot")
         .map(|root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
@@ -93,13 +93,16 @@ fn runtimes() {
         .output();
     let dest_text = plain(&dest);
     let core = dest.join("D3D12").join("D3D12Core.dll");
+    let fsr = dest.join("fsr").join("amd_fidelityfx_loader_dx12.dll");
     match ran {
         Ok(o) => {
             let said = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
             let lines: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
             let tail = lines[lines.len().saturating_sub(4)..].join(" | ");
-            if o.status.success() && core.is_file() {
-                warn(&format!("D3D12 (Agility SDK 620) and SDL3 are in {dest_text} ({tail})"));
+            if o.status.success() && core.is_file() && fsr.is_file() {
+                warn(&format!("D3D12 (Agility SDK 620), FSR and SDL3 are in {dest_text} ({tail})"));
+            } else if o.status.success() && core.is_file() {
+                warn(&format!("D3D12 (Agility SDK 620) is in {dest_text}, but FSR is not: no upscaler or FSR frame generation ({tail})"));
             } else if o.status.success() {
                 warn(&format!("get-runtimes.ps1 ran, but {} is not there ({tail})", plain(&core)));
             } else {
@@ -109,7 +112,7 @@ fn runtimes() {
         Err(e) => warn(&format!("NOT fetched, {} did not start: {e}", shell.display())),
     }
     // Run again when one of them is taken away (a missing file counts as changed).
-    for file in ["D3D12/D3D12Core.dll", "SDL3.dll"] {
+    for file in ["D3D12/D3D12Core.dll", "fsr/amd_fidelityfx_loader_dx12.dll", "SDL3.dll"] {
         println!("cargo:rerun-if-changed={}", dest.join(file).display());
     }
 }

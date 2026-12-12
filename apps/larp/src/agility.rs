@@ -65,7 +65,10 @@ pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 pub fn choose() -> String {
     let dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
     let beside = dir.as_ref().map(|dir| dir.join("D3D12").join("D3D12Core.dll"));
-    if beside.as_deref().is_some_and(std::path::Path::is_file) {
+    // FSR too: without it the layer answers no upscaler, and no frame generation runs off one.
+    let fsr = dir.as_ref().map(|dir| dir.join("fsr").join("amd_fidelityfx_loader_dx12.dll"));
+    let has = |p: &Option<std::path::PathBuf>| p.as_deref().is_some_and(std::path::Path::is_file);
+    if has(&beside) && (has(&fsr) || !wants_fetch()) {
         return format!("D3D12 runtime: Agility SDK {SHIPPED} from D3D12\\ beside the program");
     }
     // Shiraz: a run (or the CI probe) fetches it first, with the repository's own script, where the
@@ -105,7 +108,7 @@ fn wants_fetch() -> bool {
     !on("SHIRAZ_NO_RUNTIME_FETCH") && (on("SHIRAZ_PROBE_D3D12") || std::env::args().nth(1).as_deref() == Some("run"))
 }
 
-/// Runs `scripts/get-runtimes.ps1` (pinned, SHA-256 and signature checked) for D3D12 and SDL3 into
+/// Runs `scripts/get-runtimes.ps1` (pinned, SHA-256 and signature checked) for D3D12, FSR and SDL3 into
 /// `dir`, the program's folder, when the script is in a source checkout around it
 /// (`target/release` or `target/debug`). Returns a line to log.
 fn fetch(dir: &std::path::Path) -> String {
@@ -120,7 +123,7 @@ fn fetch(dir: &std::path::Path) -> String {
         let text = p.display().to_string();
         format!("'{}'", text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\'', "''"))
     };
-    let command = format!("& {} -Destination {} -Components D3D12,SDL3", quote(&script), quote(dir));
+    let command = format!("& {} -Destination {} -Components D3D12,FSR,SDL3", quote(&script), quote(dir));
     // Its own lines go to the program's output (the launcher's log).
     let system = std::env::var_os("SystemRoot")
         .map(|root| std::path::PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
@@ -130,7 +133,7 @@ fn fetch(dir: &std::path::Path) -> String {
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &command])
         .status();
     match ran {
-        Ok(status) if status.success() => format!("D3D12 runtime: fetched D3D12 and SDL3 with {}", script.display()),
+        Ok(status) if status.success() => format!("D3D12 runtime: fetched D3D12, FSR and SDL3 with {}", script.display()),
         Ok(status) => format!("D3D12 runtime: fetching with {} failed ({status})", script.display()),
         Err(e) => format!("D3D12 runtime: fetching failed, powershell did not start: {e}"),
     }

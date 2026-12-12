@@ -17,7 +17,7 @@ $repo = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
 Push-Location -LiteralPath $repo
 try {
     # Take the runtimes away, so the build script has to fetch them again and say so.
-    foreach ($file in 'D3D12', 'SDL3.dll') {
+    foreach ($file in 'D3D12', 'fsr', 'SDL3.dll') {
         $path = Join-Path $repo "target\debug\$file"
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
@@ -27,7 +27,7 @@ try {
     $ErrorActionPreference = 'Stop'
     Write-Host $built
     if ($code -ne 0) { throw "cargo build failed with exit code $code." }
-    if ($built -notmatch 'runtimes: D3D12 \(Agility SDK 620\) and SDL3 are in') { throw 'The build did not say that it fetched the runtimes.' }
+    if ($built -notmatch 'runtimes: D3D12 \(Agility SDK 620\), FSR and SDL3 are in') { throw 'The build did not say that it fetched the runtimes.' }
     Write-Host 'build: fetched the runtimes and said so'
     $exe = Join-Path $repo 'target\debug\vodka.exe'
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -73,8 +73,8 @@ try {
     }
     Write-Host 'probe 1 passed: no D3D12\ beside it, device made on Windows'' own runtime.'
 
-    # 2. As built: build.rs put the Agility SDK runtime in D3D12\ and SDL3.dll beside it.
-    foreach ($file in 'D3D12\D3D12Core.dll', 'SDL3.dll') {
+    # 2. As built: build.rs put the Agility SDK runtime in D3D12\, FSR in fsr\ and SDL3.dll beside it.
+    foreach ($file in 'D3D12\D3D12Core.dll', 'fsr\amd_fidelityfx_loader_dx12.dll', 'SDL3.dll') {
         if (-not (Test-Path -LiteralPath (Join-Path $repo "target\debug\$file"))) { throw "The build did not put $file beside vodka.exe." }
     }
     $r = Invoke-Probe $exe
@@ -92,7 +92,8 @@ try {
         Copy-Item -LiteralPath $exe -Destination $release
         Copy-Item -LiteralPath (Join-Path $repo 'scripts\get-runtimes.ps1') -Destination (Join-Path $checkout 'scripts')
         $r = Invoke-Probe (Join-Path $release 'vodka.exe')
-        if ($r.Out -notmatch 'D3D12 runtime: fetched D3D12 and SDL3') { throw 'With no runtimes beside it in a checkout, vodka.exe did not fetch them.' }
+        if ($r.Out -notmatch 'D3D12 runtime: fetched D3D12, FSR and SDL3') { throw 'With no runtimes beside it in a checkout, vodka.exe did not fetch them.' }
+        if (-not (Test-Path -LiteralPath (Join-Path $release 'fsr\amd_fidelityfx_loader_dx12.dll'))) { throw 'After fetching, there is no FSR loader in fsr\ beside the program.' }
         if ($r.Code -ne 0 -or $r.Out -notmatch 'Agility SDK 620 from D3D12') { throw "After fetching, vodka.exe did not use the Agility SDK runtime (exit $($r.Code))." }
         if ($r.Out -notmatch 'enhanced barriers true') { throw 'After fetching, the device has no enhanced barriers.' }
         if ($r.Out -notmatch '(?i)runtime file .*\\release\\D3D12\\D3D12Core\.dll') { throw 'After fetching, the loaded D3D12Core.dll is not the fetched one.' }
