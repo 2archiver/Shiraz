@@ -315,30 +315,169 @@ pub fn provider(context: &mut Context) -> Option<String> {
     Some(unsafe { std::ffi::CStr::from_ptr(q.name.cast()) }.to_string_lossy().into_owned())
 }
 
-/// Loads the runtime from `LARP_FSR_PATH` once the host device is made.
-/// Ok: the line to print, with the versions offered on this device; Err:
-/// why FSR is not there. Calling again returns the first answer.
+/// Loads the runtime once the host device is made: from the folder
+/// `LARP_FSR_PATH` names, else (Shiraz, as larpcity/larp does) from `fsr\`
+/// beside the program, where the build and a run fetch it. Ok: the line to
+/// print, with the versions offered on this device; Err: why FSR is not
+/// there. Calling again returns the first answer.
 pub fn prepare() -> Result<String, String> {
     static ANSWER: OnceLock<Result<String, String>> = OnceLock::new();
     ANSWER.get_or_init(load).clone()
 }
 
-fn load() -> Result<String, String> {
-    use windows_sys::Win32::System::LibraryLoader::{LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW};
-    crate::host::host().ok_or("no host D3D12 device")?;
-    let folder = std::env::var("LARP_FSR_PATH")
-        .ok()
-        .filter(|p| !p.trim().is_empty())
-        .ok_or("LARP_FSR_PATH unset (the folder of amd_fidelityfx_loader_dx12.dll)")?;
-    let path = format!(r"{}\amd_fidelityfx_loader_dx12.dll", folder.trim_end_matches(['\\', '/']));
-    let w = wide(&path);
-    // SAFETY: a terminated path. The altered search finds the effect
-    // libraries the loader loads from its own folder.
-    let module = unsafe { LoadLibraryExW(w.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
-    if module.is_null() {
-        return Err(format!("no FidelityFX loader at {path}"));
+/// The loader to load: in `LARP_FSR_PATH`, else in `fsr\` beside the program.
+fn loader_path() -> Result<String, String> {
+    let folder = match std::env::var("LARP_FSR_PATH").ok().filter(|p| !p.trim().is_empty()) {
+        Some(folder) => folder.trim().trim_matches('"').to_owned(),
+        None => {
+            let exe = std::env::current_exe().map_err(|e| format!("the program's folder is not known ({e})"))?;
+            let folder = exe.parent().map(|d| d.join("fsr")).ok_or("the program has no folder")?;
+            folder.display().to_string()
+        }
+    };
+    Ok(format!(r"{}\amd_fidelityfx_loader_dx12.dll", folder.trim_end_matches(['\\', '/'])))
+}
+
+/// The effect libraries AMD's loader asks for by name alone.
+const EFFECTS: [&str; 2] = [
+    "amd_fidelityfx_upscaler_dx12.dll",
+    "amd_fidelityfx_framegeneration_dx12.dll",
+];
+
+/// The effect libraries ([`EFFECTS`]) that sit in the folder of the loader at
+/// `loader`.
+fn effects_beside(loader: &str) -> Vec<std::path::PathBuf> {
+    let Some(folder) = std::path::Path::new(loader).parent() else {
+        return Vec::new();
+    };
+    EFFECTS
+        .iter()
+        .map(|name| folder.join(name))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// Loads the effect libraries that sit beside the loader at `loader`, so the
+/// loader finds them already loaded. It asks for them by name alone, and a
+/// bare name is looked for beside `larp.exe`, not beside the loader: from any
+/// other folder the runtime offered no upscaler and no frame generation.
+///
+/// Windows answers a request by name alone with the module of that name that
+/// is already loaded, wherever it came from. So loading these copies first
+/// also fixes their version for the run, even when another folder holds a
+/// newer one. That is intended, because the copies beside the loader are the
+/// ones that go with it. This holds only when the process had no library of
+/// that name before. When it already has one from another folder, the loader
+/// gets that copy, so the preload leaves the name alone and logs where the
+/// loaded copy came from. A second module of the same name would leave it
+/// unclear which one the loader gets.
+///
+/// The preload logs each library it loads with the file of the module that
+/// the system gave back, so a user's log shows that this ran and which copy
+/// the loader gets. It logs a library that does not load with the system's
+/// error code, and it logs a folder that has none of them, so the log
+/// answers for both outcomes.
+fn load_effects_beside(loader: &str) {
+    let found = effects_beside(loader);
+    if found.is_empty() {
+        tracing::info!(
+            "FidelityFX: no effect library beside {loader}, so the loader looks for them by name alone"
+        );
+        return;
     }
-    let module = module as usize;
+    for path in found {
+        if let Some(earlier) = loaded_elsewhere(&path) {
+            tracing::warn!(
+                "FidelityFX: {earlier} was already loaded, so the loader gets that copy and {} is not loaded",
+                path.display()
+            );
+            continue;
+        }
+        match load_library(&path.display().to_string()) {
+            Ok(module) => tracing::info!(
+                "FidelityFX: {} loaded before the loader asks for it",
+                module_path(module).unwrap_or_else(|| path.display().to_string())
+            ),
+            Err(code) => tracing::warn!(
+                "FidelityFX: {} could not be loaded (system error {code})",
+                path.display()
+            ),
+        }
+    }
+}
+
+/// Gives the file of a module that the process already has under the name of
+/// the library at `path`, when that module came from another file. It gives
+/// none when no module of that name is loaded, or when the loaded one is
+/// `path` itself.
+fn loaded_elsewhere(path: &std::path::Path) -> Option<String> {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let name = wide(path.file_name()?.to_str()?);
+    // SAFETY: a terminated name. The handle is only read, and no reference
+    // to the module is taken.
+    let module = unsafe { GetModuleHandleW(name.as_ptr()) };
+    if module.is_null() {
+        return None;
+    }
+    let earlier = module_path(module as usize)?;
+    (!same_file(std::path::Path::new(&earlier), path)).then_some(earlier)
+}
+
+/// The file that the loaded `module` came from.
+fn module_path(module: usize) -> Option<String> {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
+    let mut path = [0u16; 1024];
+    // SAFETY: a loaded module, and a buffer of the length given.
+    let length =
+        unsafe { GetModuleFileNameW(module as _, path.as_mut_ptr(), path.len() as u32) } as usize;
+    (length > 0 && length < path.len()).then(|| String::from_utf16_lossy(&path[..length]))
+}
+
+/// Tells whether `a` and `b` name the same file. When both exist, it resolves
+/// them and compares the results. Otherwise it compares them as text, without
+/// case and with either slash.
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return a == b;
+    }
+    let text = |p: &std::path::Path| p.display().to_string().replace('/', "\\").to_lowercase();
+    text(a) == text(b)
+}
+
+/// Loads the library at `path`, with the altered search that finds the
+/// libraries it links to in its own folder. The module stays loaded for the
+/// run. On failure, the system's error code.
+fn load_library(path: &str) -> Result<usize, u32> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::System::LibraryLoader::{
+        LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
+    };
+    let w = wide(path);
+    // SAFETY: a terminated path.
+    let module = unsafe {
+        LoadLibraryExW(
+            w.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_WITH_ALTERED_SEARCH_PATH,
+        )
+    };
+    if module.is_null() {
+        // SAFETY: read on the thread of the failed call, before any other call.
+        return Err(unsafe { GetLastError() });
+    }
+    Ok(module as usize)
+}
+
+fn load() -> Result<String, String> {
+    crate::host::host().ok_or("no host D3D12 device")?;
+    let path = loader_path()?;
+    if !std::path::Path::new(&path).is_file() {
+        return Err(format!("no FidelityFX loader at {path} (LARP_FSR_PATH unset and no fsr\\ beside the program)"));
+    }
+    // The loader asks for the effect libraries by name alone, which Windows
+    // looks for beside the program, not beside the loader.
+    load_effects_beside(&path);
+    let module = load_library(&path).map_err(|code| format!("{path} could not be loaded (system error {code})"))?;
     let (create, destroy, configure, query, dispatch) = (
         export(module, c"ffxCreateContext")?,
         export(module, c"ffxDestroyContext")?,
