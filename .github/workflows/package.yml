@@ -1,0 +1,71 @@
+name: Shiraz zip
+
+# Shiraz: builds shiraz-win64.zip (vodka.exe, the Shiraz launcher, the
+# built-in frame generation shaders, FSR and XeSS) with
+# scripts/build-release.ps1, and keeps it as this run's artifact to
+# download from the Actions page. It publishes no GitHub release and makes
+# no tag: that is release.yml, by hand.
+
+on:
+  push:
+    branches: [main, shiraz-zip]
+    paths-ignore:
+      - '**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/assets/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shiraz-zip-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zip:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compile the built-in frame generation shaders
+        shell: pwsh
+        run: |
+          cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc flowfg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc neuralfg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build and package
+        shell: pwsh
+        run: .\scripts\build-release.ps1 -SkipInstaller
+
+      - name: Name the zip by its commit
+        shell: pwsh
+        run: |
+          $short = '${{ github.sha }}'.Substring(0, 7)
+          "SHORT=$short" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiraz-win64-${{ env.SHORT }}
+          path: |
+            dist/shiraz-win64.zip
+            dist/SHA256SUMS.txt
+          retention-days: 30
