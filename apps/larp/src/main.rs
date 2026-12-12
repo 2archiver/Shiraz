@@ -219,6 +219,9 @@ fn main() -> Result<()> {
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
     let cli = Cli::parse();
+    // Shiraz: Windows' own D3D12 runtime when the Agility SDK's is not beside
+    // the program, before anything loads D3D12 (`agility`).
+    tracing::info!("{}", agility::choose());
     // Shiraz: below DXR tier 1.1 (the GTX 1650 has no DXR), software ray misses and the
     // ambient stand-in, before anything reads those switches (`larp_gpu::nort`).
     if matches!(cli.command, Command::Run { .. } | Command::PrepareShaders { .. } | Command::Translate { .. }) {

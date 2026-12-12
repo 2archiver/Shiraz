@@ -17,6 +17,8 @@
 //! With the experimental `SHIRAZ_CONSOLE_BVH=1` (`larp_shader::console_bvh`) the forced misses and
 //! the ambient stand-in are left off, since rays then walk the console builder's real structures.
 //!
+//! Where no device can be made to ask, they are set too.
+//!
 //! `SHIRAZ_NO_RT_DEFAULTS=0` leaves all of them as the environment has them. The first three ideas
 //! and their code come from AURA (`nogueiraaaabb/aura`) and Larp-Fall, GPL-3.0.
 
@@ -67,10 +69,13 @@ pub unsafe fn apply_defaults() -> Option<String> {
     if std::env::var_os("SHIRAZ_NO_RT_DEFAULTS").is_some_and(|v| off(&v)) {
         return Some("Shiraz no-RT defaults: off (SHIRAZ_NO_RT_DEFAULTS=0)".into());
     }
-    let Some(tier) = default_adapter_tier() else {
-        return Some("Shiraz no-RT defaults: no D3D12 device to ask its ray-tracing tier; nothing set".into());
+    // No device to ask: take the card as one without ray tracing. On a card
+    // that has it this only costs ray-traced light; guessing the other way
+    // drops every ray-traced program on a card that has none.
+    let (tier, shown) = match default_adapter_tier() {
+        Some(tier) => (tier, format!("{}.{}", tier / 10, tier % 10)),
+        None => (0, "unknown (no D3D12 device to ask)".to_owned()),
     };
-    let shown = format!("{}.{}", tier / 10, tier % 10);
     if tier >= D3D12_RAYTRACING_TIER_1_1.0 {
         return Some(format!("Shiraz no-RT defaults: not needed, the card's ray-tracing tier is {shown}"));
     }
