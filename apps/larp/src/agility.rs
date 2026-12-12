@@ -45,6 +45,19 @@ unsafe impl Sync for Path {}
 #[used]
 pub static D3D12SDKPath: Path = Path(c".\\D3D12\\".as_ptr().cast());
 
+/// Shiraz: on a laptop with NVIDIA Optimus or AMD switchable graphics, these two exports ask the
+/// driver to run the program on the discrete GPU, not the integrated one (whose D3D12 device may
+/// lack the enhanced barriers the layer requires). `build.rs` exports them.
+#[unsafe(no_mangle)]
+#[used]
+#[allow(non_upper_case_globals)]
+pub static NvOptimusEnablement: u32 = 1;
+
+#[unsafe(no_mangle)]
+#[used]
+#[allow(non_upper_case_globals)]
+pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
 /// Keeps [`SHIPPED`] when `D3D12\D3D12Core.dll` is beside the program, and
 /// otherwise asks for the version of Windows' own `D3D12Core.dll`, so the
 /// loader uses the system's runtime. Returns a line to log. Call before

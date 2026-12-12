@@ -31,6 +31,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+        // Shiraz: the discrete GPU on NVIDIA Optimus and AMD switchable graphics laptops.
+        println!("cargo:rustc-link-arg-bins=/EXPORT:NvOptimusEnablement,DATA");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:AmdPowerXpressRequestHighPerformance,DATA");
         // Shiraz: Windows reads `D3D12SDKVersion` when `d3d12.dll` loads. As a
         // plain import it loads before `main`, so `agility::choose` changed it
         // too late (0x887E0003 without `D3D12\`). Loaded on first use instead,

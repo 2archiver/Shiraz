@@ -1742,10 +1742,12 @@ pub(crate) fn host() -> Option<&'static Host> {
                     .ok()
                     .and_then(|p| p.parent().map(|d| d.join("D3D12").join("D3D12Core.dll")))
                     .is_some_and(|p| p.is_file());
+                let adapters = ADAPTERS.lock().map(|a| a.join("\n  ")).unwrap_or_default();
                 println!(
-                    "Shiraz: stopping, no D3D12 device could be made: {e}\n{}",
+                    "Shiraz: stopping, no D3D12 device could be made: {e}\nGraphics adapters tried:\n  {}\n{}",
+                    if adapters.is_empty() { "(none listed)" } else { adapters.as_str() },
                     if beside {
-                        "The Agility SDK runtime is in D3D12\\ beside the program; update the graphics driver."
+                        "The Agility SDK runtime is in D3D12\\ beside the program."
                     } else {
                         "D3D12\\D3D12Core.dll is not beside the program. Rebuild (the build fetches it), or run \
                          scripts\\get-runtimes.ps1 -Destination target\\release -Components D3D12,SDL3"
@@ -1757,6 +1759,108 @@ pub(crate) fn host() -> Option<&'static Host> {
         }
     })
     .as_ref()
+}
+
+/// What each graphics adapter gave when the host device was looked for, for the stop message.
+static ADAPTERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Shiraz: whether a device has D3D12 enhanced barriers, which the layer requires.
+fn has_enhanced_barriers(device: &ID3D12Device) -> bool {
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS12::default();
+    // SAFETY: writes `options` of the given size.
+    unsafe {
+        device
+            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, (&raw mut options).cast(), size_of_val(&options) as u32)
+            .is_ok()
+            && options.EnhancedBarriersSupported.as_bool()
+    }
+}
+
+/// Shiraz: a device on the first hardware adapter, in Windows' high-performance order (a laptop's
+/// NVIDIA or AMD card before its integrated GPU), that has enhanced barriers; `None` when none
+/// has. Each adapter tried is logged and kept for the stop message. `SHIRAZ_DEFAULT_ADAPTER=1`
+/// skips it (Windows' default adapter, as vodka uses).
+pub(crate) fn preferred_device(level: windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL) -> Option<ID3D12Device> {
+    if std::env::var("SHIRAZ_DEFAULT_ADAPTER").is_ok_and(|v| v.trim() == "1") {
+        return None;
+    }
+    // SAFETY: plain DXGI and D3D12 calls on adapters DXGI returned.
+    unsafe {
+        let factory = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        let mut tried = Vec::new();
+        let mut found = None;
+        for i in 0.. {
+            let Ok(adapter) = factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
+            else {
+                break;
+            };
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+            let name = String::from_utf16_lossy(&desc.Description[..end]);
+            let mut device: Option<ID3D12Device> = None;
+            let line = match D3D12CreateDevice(&adapter, level, &mut device) {
+                Ok(()) => match device {
+                    Some(device) if has_enhanced_barriers(&device) => {
+                        found = Some(device);
+                        format!("{name}: device made, enhanced barriers")
+                    }
+                    Some(_) => format!("{name}: device made, but no enhanced barriers"),
+                    None => format!("{name}: no device returned"),
+                },
+                Err(e) => format!("{name}: no device ({:#010X} {})", e.code().0, e.message()),
+            };
+            tracing::info!(adapter = %line, "host device: graphics adapter");
+            tried.push(line);
+            if found.is_some() {
+                break;
+            }
+        }
+        if let Ok(mut adapters) = ADAPTERS.lock()
+            && adapters.is_empty()
+        {
+            *adapters = tried;
+        }
+        found
+    }
+}
+
+/// The host device: [`preferred_device`], else Windows' default adapter (vodka's choice).
+fn make_device() -> windows::core::Result<ID3D12Device> {
+    if let Some(device) = preferred_device(D3D_FEATURE_LEVEL_12_0) {
+        return Ok(device);
+    }
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain D3D12 device creation.
+    unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)? };
+    device.ok_or_else(windows::core::Error::empty)
+}
+
+/// Logs which `D3D12Core.dll` the process loaded: the Agility SDK's beside the program, or
+/// Windows' own in System32.
+fn log_runtime_file() {
+    match runtime_file() {
+        Some(file) => tracing::info!(%file, "host device: D3D12 runtime loaded"),
+        None => tracing::warn!("host device: no D3D12Core.dll loaded"),
+    }
+}
+
+/// The path of the `D3D12Core.dll` this process loaded, if it has.
+pub(crate) fn runtime_file() -> Option<String> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+    let name: Vec<u16> = "D3D12Core.dll\0".encode_utf16().collect();
+    let mut path = [0u16; 1024];
+    // SAFETY: a NUL-terminated name, and a buffer of the given size.
+    let n = unsafe {
+        let module = GetModuleHandleW(name.as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) as usize
+    };
+    Some(String::from_utf16_lossy(&path[..n.min(path.len())]))
 }
 
 fn create() -> windows::core::Result<Host> {
@@ -1810,9 +1914,8 @@ fn create() -> windows::core::Result<Host> {
                 dred.SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
             }
         }
-        let mut device: Option<ID3D12Device> = None;
-        D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?;
-        let device = device.ok_or_else(windows::core::Error::empty)?;
+        let device = make_device()?;
+        log_runtime_file();
         // Before any swap chain is made (skip Streamline if Intel XeSS FG is requested).
         if !crate::xefg::on() {
             crate::streamline::init(&device);

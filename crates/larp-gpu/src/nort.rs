@@ -42,8 +42,14 @@ fn default_adapter_tier() -> Option<i32> {
     let mut device: Option<ID3D12Device> = None;
     // SAFETY: plain D3D12 calls; the device is let go of before this returns.
     unsafe {
-        D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
-        let device = device?;
+        // The adapter the host device is made on (Shiraz: the high-performance one).
+        let device = match crate::host::preferred_device(D3D_FEATURE_LEVEL_12_0) {
+            Some(device) => device,
+            None => {
+                D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
+                device?
+            }
+        };
         let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
         let asked = device.CheckFeatureSupport(
             D3D12_FEATURE_D3D12_OPTIONS5,
@@ -57,13 +63,19 @@ fn default_adapter_tier() -> Option<i32> {
 /// Makes a device on the default adapter at feature level 11.0 and lets it go: `Ok` with the
 /// adapter's ray-tracing tier, or the error D3D12 gave. For `SHIRAZ_PROBE_D3D12=1` (CI checks
 /// that the built program makes a device with no `D3D12\` folder beside it).
-pub fn probe_device() -> Result<(i32, bool), String> {
+pub fn probe_device() -> Result<(i32, bool, String), String> {
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     let mut device: Option<ID3D12Device> = None;
     // SAFETY: plain D3D12 calls; the device is let go of before this returns.
     unsafe {
-        D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device).map_err(|e| format!("{:#010X} {}", e.code().0, e.message()))?;
-        let device = device.ok_or("no device returned")?;
+        let device = match crate::host::preferred_device(D3D_FEATURE_LEVEL_11_0) {
+            Some(device) => device,
+            None => {
+                D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device)
+                    .map_err(|e| format!("{:#010X} {}", e.code().0, e.message()))?;
+                device.ok_or("no device returned")?
+            }
+        };
         let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
         let asked = device.CheckFeatureSupport(
             D3D12_FEATURE_D3D12_OPTIONS5,
@@ -76,7 +88,8 @@ pub fn probe_device() -> Result<(i32, bool), String> {
             .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, (&raw mut twelve).cast(), size_of_val(&twelve) as u32)
             .is_ok()
             && twelve.EnhancedBarriersSupported.as_bool();
-        Ok((tier, enhanced))
+        let file = crate::host::runtime_file().unwrap_or_else(|| "none loaded".to_owned());
+        Ok((tier, enhanced, file))
     }
 }
 

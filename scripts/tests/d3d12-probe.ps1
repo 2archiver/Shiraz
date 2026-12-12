@@ -37,10 +37,10 @@ try {
     if (-not $dumpbin) { throw 'dumpbin.exe not found.' }
 
     $exports = (& $dumpbin.FullName /nologo /exports $exe) -join "`n"
-    foreach ($name in 'D3D12SDKVersion', 'D3D12SDKPath') {
+    foreach ($name in 'D3D12SDKVersion', 'D3D12SDKPath', 'NvOptimusEnablement', 'AmdPowerXpressRequestHighPerformance') {
         if ($exports -notmatch "\b$name\b") { throw "vodka.exe does not export $name." }
     }
-    Write-Host 'exports: D3D12SDKVersion and D3D12SDKPath present'
+    Write-Host 'exports: D3D12SDKVersion, D3D12SDKPath and the discrete-GPU requests present'
 
     $imports = (& $dumpbin.FullName /nologo /imports $exe) -join "`n"
     $parts = $imports -split 'delay load imports', 2
@@ -67,6 +67,7 @@ try {
         $r = Invoke-Probe (Join-Path $alone 'vodka.exe')
         if ($r.Code -ne 0 -or $r.Out -notmatch 'device made') { throw "With no D3D12\ beside it, vodka.exe made no D3D12 device (exit $($r.Code))." }
         if ($r.Out -notmatch "using Windows' own runtime") { throw 'With no D3D12\ beside it, vodka.exe did not pick Windows'' own runtime.' }
+        if ($r.Out -notmatch '(?i)runtime file .*\\System32\\D3D12Core\.dll') { throw 'With no D3D12\ beside it, the loaded D3D12Core.dll is not Windows'' own.' }
     } finally {
         Remove-Item -LiteralPath $alone -Recurse -Force
     }
@@ -79,6 +80,7 @@ try {
     $r = Invoke-Probe $exe
     if ($r.Code -ne 0 -or $r.Out -notmatch 'Agility SDK 620 from D3D12') { throw "As built, vodka.exe did not use the Agility SDK runtime (exit $($r.Code))." }
     if ($r.Out -notmatch 'enhanced barriers true') { throw 'As built, the device has no enhanced barriers, which the layer requires.' }
+    if ($r.Out -notmatch '(?i)runtime file .*\\target\\debug\\D3D12\\D3D12Core\.dll') { throw 'As built, the loaded D3D12Core.dll is not the one in D3D12\ beside the program.' }
     Write-Host 'probe 2 passed: as built, Agility SDK 620 from D3D12\, device with enhanced barriers.'
 
     # 3. A source checkout whose build left no runtimes (Americas Launcher's custom runner did):
@@ -93,6 +95,7 @@ try {
         if ($r.Out -notmatch 'D3D12 runtime: fetched D3D12 and SDL3') { throw 'With no runtimes beside it in a checkout, vodka.exe did not fetch them.' }
         if ($r.Code -ne 0 -or $r.Out -notmatch 'Agility SDK 620 from D3D12') { throw "After fetching, vodka.exe did not use the Agility SDK runtime (exit $($r.Code))." }
         if ($r.Out -notmatch 'enhanced barriers true') { throw 'After fetching, the device has no enhanced barriers.' }
+        if ($r.Out -notmatch '(?i)runtime file .*\\release\\D3D12\\D3D12Core\.dll') { throw 'After fetching, the loaded D3D12Core.dll is not the fetched one.' }
     } finally {
         Remove-Item -LiteralPath $checkout -Recurse -Force
     }
