@@ -124,7 +124,13 @@ function Invoke-Build([string]$Dir, [hashtable]$Env, [scriptblock]$Command) {
     } finally {
         Pop-Location
         foreach ($name in $previous.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            # PowerShell 7 passes $null to a string parameter as '', which .NET keeps as an empty
+            # variable (cargo then fails to parse CARGO_PROFILE_RELEASE_CODEGEN_UNITS=''): remove it.
+            if ($null -eq $previous[$name]) {
+                Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            }
         }
     }
 }
