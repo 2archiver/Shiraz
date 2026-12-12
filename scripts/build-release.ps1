@@ -305,6 +305,8 @@ $subfolders = @{
     # Shiraz: the FSR 3.1 and XeSS runtimes ship in the zip (get-runtimes.ps1, pinned and verified).
     'fsr' = '^(amd_fidelityfx_(loader|upscaler|framegeneration)_dx12\.dll|LICENSE\.md)$'
     'xess' = '^(libxess(_fg)?\.dll|libxell\.dll|LICENSE\.txt)$'
+    # Vancete/DittoSR 0.7.1 (MIT), for its opt-in frame generation.
+    'dittosr' = '^(amd_fidelityfx_dx12\.dll|THIRD-PARTY-NOTICES\.md|LICENSE(-(snapdragon-gsr|ffx_api|cortao|optiscaler))?\.txt)$'
 }
 $copies = [ordered]@{
     'LICENSE' = 'LICENSE'
@@ -356,14 +358,14 @@ try {
     }
     # Shiraz: FSR 3.1 (AMD FidelityFX 2.4.0, MIT) and XeSS 3.0.2 (Intel, redistributable) in the zip,
     # downloaded from their publishers and checked against get-runtimes.ps1's pinned hashes and signers.
-    & (Join-Path $repo 'scripts\get-runtimes.ps1') -Destination $payload -Components FSR, XeSS
-    $runtimeEntries = foreach ($folder in @('fsr', 'xess')) {
+    & (Join-Path $repo 'scripts\get-runtimes.ps1') -Destination $payload -Components FSR, XeSS, DittoSR
+    $runtimeEntries = foreach ($folder in @('fsr', 'xess', 'dittosr')) {
         foreach ($file in Get-ChildItem -LiteralPath (Join-Path $payload $folder) -File) {
             if ($file.Name -notmatch $subfolders[$folder]) { throw "Unexpected runtime file '$($file.FullName)'." }
             "$folder/$($file.Name)"
         }
     }
-    if (@($runtimeEntries).Count -ne 8) { throw "Expected 8 bundled runtime files, found $(@($runtimeEntries).Count)." }
+    if (@($runtimeEntries).Count -ne 15) { throw "Expected 15 bundled runtime files, found $(@($runtimeEntries).Count)." }
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem

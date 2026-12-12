@@ -38,7 +38,7 @@ try {
     # Shiraz bundles FSR and XeSS: stand in for get-runtimes.ps1 without the network.
     Set-FixtureFile 'scripts/get-runtimes.ps1' (@(
         'param([string]$Destination, [string[]]$Components)',
-        '$files = @{ fsr = @(''amd_fidelityfx_loader_dx12.dll'', ''amd_fidelityfx_upscaler_dx12.dll'', ''amd_fidelityfx_framegeneration_dx12.dll'', ''LICENSE.md''); xess = @(''libxess.dll'', ''libxess_fg.dll'', ''libxell.dll'', ''LICENSE.txt'') }',
+        '$files = @{ fsr = @(''amd_fidelityfx_loader_dx12.dll'', ''amd_fidelityfx_upscaler_dx12.dll'', ''amd_fidelityfx_framegeneration_dx12.dll'', ''LICENSE.md''); xess = @(''libxess.dll'', ''libxess_fg.dll'', ''libxell.dll'', ''LICENSE.txt''); dittosr = @(''amd_fidelityfx_dx12.dll'', ''LICENSE.txt'', ''THIRD-PARTY-NOTICES.md'', ''LICENSE-snapdragon-gsr.txt'', ''LICENSE-ffx_api.txt'', ''LICENSE-cortao.txt'', ''LICENSE-optiscaler.txt'') }',
         'foreach ($folder in $files.Keys) { foreach ($name in $files[$folder]) { [IO.File]::WriteAllText((Join-Path (Join-Path $Destination $folder) $name), ''fixture'') } }'
     ) -join "`n")
     $package = 'name = "larp-launcher"' + "`n" + 'version = "1.2.3"'

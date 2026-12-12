@@ -86,11 +86,14 @@ fn runtimes() {
         .map(|root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
         .filter(|p| p.is_file());
     let shell = system.unwrap_or_else(|| PathBuf::from("powershell"));
-    let ran = Command::new(&shell)
-        // A PowerShell 7 module path breaks Windows PowerShell's own modules (Get-FileHash and the like).
-        .env_remove("PSModulePath")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &command])
-        .output();
+    let run = |command: &str| {
+        Command::new(&shell)
+            // A PowerShell 7 module path breaks Windows PowerShell's own modules (Get-FileHash and the like).
+            .env_remove("PSModulePath")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command])
+            .output()
+    };
+    let ran = run(&command);
     let dest_text = plain(&dest);
     let core = dest.join("D3D12").join("D3D12Core.dll");
     let fsr = dest.join("fsr").join("amd_fidelityfx_loader_dx12.dll");
@@ -111,8 +114,21 @@ fn runtimes() {
         }
         Err(e) => warn(&format!("NOT fetched, {} did not start: {e}", shell.display())),
     }
+    // DittoSR (Vancete/DittoSR, MIT) for its opt-in frame generation, on its own: where its
+    // download fails, the runtimes above are untouched.
+    let ditto = dest.join("dittosr").join("amd_fidelityfx_dx12.dll");
+    let command = format!("& {} -Destination {} -Components DittoSR", quote(&script), quote(&dest));
+    match run(&command) {
+        Ok(o) if o.status.success() && ditto.is_file() => warn(&format!("DittoSR 0.7.1 is in {}", plain(&ditto))),
+        Ok(o) => {
+            let said = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            let lines: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            warn(&format!("DittoSR NOT fetched ({}): {}", o.status, lines[lines.len().saturating_sub(3)..].join(" | ")));
+        }
+        Err(e) => warn(&format!("DittoSR NOT fetched, {} did not start: {e}", shell.display())),
+    }
     // Run again when one of them is taken away (a missing file counts as changed).
-    for file in ["D3D12/D3D12Core.dll", "fsr/amd_fidelityfx_loader_dx12.dll", "SDL3.dll"] {
+    for file in ["D3D12/D3D12Core.dll", "fsr/amd_fidelityfx_loader_dx12.dll", "SDL3.dll", "dittosr/amd_fidelityfx_dx12.dll"] {
         println!("cargo:rerun-if-changed={}", dest.join(file).display());
     }
 }

@@ -562,6 +562,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'xess', label: 'XeSS' },
     { value: 'flow', label: 'Optical flow' },
     { value: 'neural', label: 'Neural (Open-Frame-Gen)' },
+    { value: 'ditto', label: 'DittoSR' },
   ],
   reflex: [
     { value: 'default', label: 'Auto' },

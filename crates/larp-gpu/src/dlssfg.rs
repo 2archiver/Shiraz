@@ -134,10 +134,15 @@ pub enum Generator {
     /// ported from Veshiru): a small neural network estimates the motion
     /// and occlusion between the pictures.
     Neural,
+    /// Shiraz: DittoSR's (Vancete/DittoSR, MIT), on FSR's path
+    /// ([`crate::fsrfg`]) with DittoSR's runtime ([`crate::ffx::Library::Ditto`]),
+    /// as larpcity/larp (GPL-3.0) drives it. Experimental and asked for only
+    /// (`frame_generator = ditto`): its runtime is loaded then.
+    Ditto,
 }
 
 impl Generator {
-    const BOTH: [Generator; 4] = [Generator::Dlss, Generator::Fsr, Generator::Flow, Generator::Neural];
+    const BOTH: [Generator; 5] = [Generator::Dlss, Generator::Fsr, Generator::Flow, Generator::Neural, Generator::Ditto];
 
     fn index(self) -> usize {
         self as usize
@@ -149,6 +154,15 @@ impl Generator {
             Generator::Fsr => "FSR",
             Generator::Flow => "Optical flow",
             Generator::Neural => "Neural (Open-Frame-Gen)",
+            Generator::Ditto => "DittoSR",
+        }
+    }
+
+    /// The FidelityFX runtime a generator on FSR's path runs on.
+    fn library(self) -> crate::ffx::Library {
+        match self {
+            Generator::Ditto => crate::ffx::Library::Ditto,
+            _ => crate::ffx::Library::Amd,
         }
     }
 
@@ -172,12 +186,12 @@ impl Generator {
 static ASKED: AtomicU32 = AtomicU32::new(0);
 
 /// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 XeSS,
-/// 4 optical flow, 5 neural (both Shiraz's), 0 the default.
+/// 4 optical flow, 5 neural (both Shiraz's), 6 DittoSR, 0 the default.
 static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
 
 /// [`prepare`]'s findings by generator: the most frames it generates to one
 /// of the title's, or why it is not there.
-static OFFERED: [OnceLock<Result<u32, String>>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+static OFFERED: [OnceLock<Result<u32, String>>; 5] = [const { OnceLock::new() }; 5];
 
 /// The versions of FSR frame generation AMD's runtime offers on the card,
 /// newest first; and the one it runs for the last context made.
@@ -185,7 +199,7 @@ static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
 static FSR_RUNS: Mutex<Option<String>> = Mutex::new(None);
 
 /// Why a generator was given up for the run, once it was.
-static GAVE_UP: [OnceLock<String>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+static GAVE_UP: [OnceLock<String>; 5] = [const { OnceLock::new() }; 5];
 
 /// Frame generation does without [`prepare`] only where the layer does not
 /// answer the title's upscaler.
@@ -206,6 +220,11 @@ fn answer(generator: Generator) -> Option<&'static Result<u32, String>> {
     let slot = &OFFERED[generator.index()];
     if generator.built_in() {
         return Some(slot.get_or_init(|| Ok(MOST_GENERATED)));
+    }
+    // DittoSR's runtime is loaded only once it is asked for, after
+    // [`prepare`] ran (FSR's answer is there then).
+    if generator == Generator::Ditto && OFFERED[Generator::Fsr.index()].get().is_some() {
+        return Some(slot.get_or_init(available_ditto));
     }
     slot.get()
 }
@@ -262,7 +281,7 @@ fn most_now(generator: Generator, offered: u32) -> u32 {
 fn most_for(generator: Generator, offered: u32, said: u32) -> u32 {
     match generator {
         Generator::Dlss => offered.max(said).min(MOST_GENERATED),
-        Generator::Fsr | Generator::Flow | Generator::Neural => offered,
+        Generator::Fsr | Generator::Flow | Generator::Neural | Generator::Ditto => offered,
     }
 }
 
@@ -274,6 +293,7 @@ fn chosen() -> Generator {
         2 => Generator::Fsr,
         4 => Generator::Flow,
         5 => Generator::Neural,
+        6 => Generator::Ditto,
         // Shiraz: no DLSS (Streamline); FSR where its runtime is, else the
         // built-in optical flow.
         _ if can(Generator::Fsr) => Generator::Fsr,
@@ -308,7 +328,7 @@ pub fn ask(count: u32) -> u32 {
     wanted().1
 }
 
-/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS, 4 Shiraz's optical flow, 5 Shiraz's neural;
+/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS, 4 Shiraz's optical flow, 5 Shiraz's neural, 6 DittoSR;
 /// `None`: the default, DLSS where it can generate, else FSR, else optical
 /// flow), from any thread at any time; taken at the title's next present
 /// (XeSS is picked up at startup by [`crate::xefg`]).
@@ -316,7 +336,7 @@ pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
         match which {
             // 1 was DLSS, which Shiraz no longer has: the default.
-            Some(n @ (2..=5)) => n,
+            Some(n @ (2..=6)) => n,
             _ => 0,
         },
         Relaxed,
@@ -376,6 +396,7 @@ pub fn status() -> String {
                 "Neural (Open-Frame-Gen, built in, from Veshiru) generates {count} to each frame ({}x) from the pictures alone.",
                 count + 1
             ),
+            Generator::Ditto => format!("DittoSR (experimental) generates {count} to each frame ({}x).", count + 1),
         }
     };
     if generator != Generator::Dlss && SLOW_NOW.load(Relaxed) {
@@ -472,6 +493,11 @@ pub fn prepare() -> Vec<String> {
             .get_or_init(|| match generator {
                 Generator::Dlss => Err(DLSS_REMOVED.to_owned()),
                 Generator::Fsr => available_fsr(),
+                // Loaded only when asked for ([`answer`]).
+                Generator::Ditto if ASKED_GENERATOR.load(Relaxed) != 6 => {
+                    Err("loaded only when asked for (frame_generator = ditto)".to_owned())
+                }
+                Generator::Ditto => available_ditto(),
                 // Built in: its shaders are made at its first frame, and it
                 // is given up for the run if they cannot be.
                 Generator::Flow | Generator::Neural => Ok(MOST_GENERATED),
@@ -486,6 +512,7 @@ pub fn prepare() -> Vec<String> {
                     Generator::Dlss => String::new(),
                     Generator::Fsr => format!("; versions {}", FSR_VERSIONS.get().map_or(String::new(), |v| v.join(", "))),
                     Generator::Flow | Generator::Neural => "; built in, from the pictures alone".to_owned(),
+                    Generator::Ditto => "; experimental, DittoSR's own context".to_owned(),
                 }
             ),
             Err(why) => format!("frame generation by {name} not there: {why}"),
@@ -521,6 +548,19 @@ fn available_dlss() -> Result<u32, String> {
     }
     // One until Streamline says more ([`DLSS_MOST`]).
     Ok(crate::streamline::dlssg_state().map_or(1, |(_, _, most)| most.clamp(1, MOST_GENERATED)))
+}
+
+/// The most frames DittoSR generates to one of the title's, or why it is
+/// not there: its runtime. It lists no frame generation versions; whether
+/// it makes a context (its ini's `frame_gen=1`) is found when one is made.
+fn available_ditto() -> Result<u32, String> {
+    let line = crate::ffx::prepare_ditto().map_err(|why| format!("DittoSR is not there: {why}"))?;
+    tracing::info!("frame generation: {line}");
+    if CAMERA_SOURCE.get().is_none() {
+        return Err(NO_CAMERA_HOOK.to_owned());
+    }
+    // One generated to each of the title's, as FSR's.
+    Ok(FSR_MOST)
 }
 
 /// The most frames FSR generates to one of the title's, or why it is not
@@ -620,11 +660,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
 
 // Since the last report.
 /// By generator ([`Generator::index`]).
-static GENERATED: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static GENERATED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 static PRESENTED: AtomicU64 = AtomicU64::new(0);
 static TITLE_FRAMES: AtomicU64 = AtomicU64::new(0);
 /// By generator.
-static FAILED: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static FAILED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 static NO_INPUTS: AtomicU64 = AtomicU64::new(0);
 static NO_CAMERA: AtomicU64 = AtomicU64::new(0);
 static STEPPED_ASIDE: AtomicU64 = AtomicU64::new(0);
@@ -1005,6 +1045,8 @@ struct Made {
     render: [u32; 2],
     /// FSR's creation flags ([`crate::fsrfg::flags`]).
     flags: u32,
+    /// The runtime: AMD's, or DittoSR's.
+    library: crate::ffx::Library,
 }
 
 /// FSR's context, AMD's runtime's, and what it was made for.
@@ -1379,7 +1421,7 @@ fn make_feature(made: Made) -> Option<Feature> {
         }
     };
     memory("right before the frame generation feature is made");
-    let context = crate::fsrfg::Context::make([picture.0, picture.1], DXGI_FORMAT(picture.2), render, made.flags);
+    let context = crate::fsrfg::Context::make(made.library, [picture.0, picture.1], DXGI_FORMAT(picture.2), render, made.flags);
     memory("right after the frame generation feature is made");
     let context = match context {
         Ok(context) => context,
@@ -1388,6 +1430,7 @@ fn make_feature(made: Made) -> Option<Feature> {
                 picture = format_args!("{}x{} format {}", picture.0, picture.1, picture.2),
                 render = format_args!("{}x{}", render[0], render[1]),
                 flags = format_args!("{:#x}", made.flags),
+                runtime = ?made.library,
                 "FSR frame generation: {why}; the title's frames are presented as they are"
             );
             return None;
@@ -1400,6 +1443,7 @@ fn make_feature(made: Made) -> Option<Feature> {
         render = format_args!("{}x{}", render[0], render[1]),
         flags = format_args!("{:#x}", made.flags),
         version = %context.provider,
+        runtime = ?made.library,
         card_memory_mb = context.memory / (1 << 20),
         "FSR frame generation: context made"
     );
@@ -1558,7 +1602,7 @@ pub(crate) fn present(
         {
             // The layer's own generation (FSR's) goes off first.
             let mut presenting = held(&PRESENTING);
-            if let Some(ours @ (Generator::Fsr | Generator::Flow | Generator::Neural)) = running() {
+            if let Some(ours @ (Generator::Fsr | Generator::Flow | Generator::Neural | Generator::Ditto)) = running() {
                 switch(&mut presenting, host, swap_chain, (window, format), (ours, 0));
             } else {
                 drop_finished(&mut presenting);
@@ -1746,6 +1790,7 @@ pub(crate) fn present(
         picture,
         render: inputs.render,
         flags: crate::fsrfg::flags(inputs.depth_inverted, inputs.vectors_jittered, inputs.vectors_at_output, format),
+        library: generator.library(),
     };
     if p.refused == Some(wanted) {
         return aside(p, failed);
@@ -1830,8 +1875,7 @@ pub(crate) fn present(
     if feature.is_none() || failure.is_some() {
         failed.fetch_add(1, Relaxed);
         if let Some(why) = failure {
-            static SAID: [AtomicBool; 4] =
-                [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
+            static SAID: [AtomicBool; 5] = [const { AtomicBool::new(false) }; 5];
             if !SAID[generator.index()].swap(true, Relaxed) {
                 tracing::error!(
                     "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
@@ -2343,13 +2387,13 @@ pub(crate) fn report(frames: f64) {
     }
     let take = |v: &AtomicU64| v.swap(0, Relaxed) as f64;
     let per_second = |v: f64| if seconds > 0.0 { v / seconds } else { 0.0 };
-    let [dlss, fsr, flow, neural] = Generator::BOTH.map(|g| g.index());
+    let [dlss, fsr, flow, neural, ditto] = Generator::BOTH.map(|g| g.index());
     let (presented, title) = (take(&PRESENTED), take(&TITLE_FRAMES));
     tracing::debug!(
         "  frame generation {}: per second {:.1} frames generated by DLSS, {:.1} by FSR, {:.1} by optical \
-         flow and {:.1} by neural, {:.1} presented by it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
+         flow and {:.1} by neural or DittoSR, {:.1} presented by it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
          for no submitted dispatch, {:.2} for no camera, {:.2} read back at once, {:.2} failed with DLSS, \
-         {:.2} with FSR, {:.2} with optical flow and {:.2} with neural (generation, feature or list), {:.2} after a hitch or stall, {:.2} under the real-rate \
+         {:.2} with FSR, {:.2} with optical flow and {:.2} with neural or DittoSR (generation, feature or list), {:.2} after a hitch or stall, {:.2} under the real-rate \
          floor, {:.2} resets, {:.2} of its own pictures shown late (the \
          next frame was there), {:.2} generated pictures let go; {} inputs of lists never submitted; since the \
          start {} FSR contexts made, {} input copy pairs",
@@ -2360,7 +2404,7 @@ pub(crate) fn report(frames: f64) {
         per_second(take(&GENERATED[dlss])),
         per_second(take(&GENERATED[fsr])),
         per_second(take(&GENERATED[flow])),
-        per_second(take(&GENERATED[neural])),
+        per_second(take(&GENERATED[neural]) + take(&GENERATED[ditto])),
         per_second(presented),
         per_second(title),
         take(&COPIED) / frames,
@@ -2370,7 +2414,7 @@ pub(crate) fn report(frames: f64) {
         take(&FAILED[dlss]) / frames,
         take(&FAILED[fsr]) / frames,
         take(&FAILED[flow]) / frames,
-        take(&FAILED[neural]) / frames,
+        (take(&FAILED[neural]) + take(&FAILED[ditto])) / frames,
         take(&HITCH_SKIPPED) / frames,
         take(&UNDER_FLOOR) / frames,
         take(&RESETS) / frames,

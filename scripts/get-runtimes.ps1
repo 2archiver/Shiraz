@@ -4,7 +4,7 @@ Downloads and verifies the Windows x64 runtimes from their publishers.
 .PARAMETER Destination
 Directory containing vodka.exe. Defaults to the parent of the scripts directory.
 .PARAMETER Components
-Runtimes to install. Defaults to D3D12, FSR, XeSS, and SDL3. Shiraz no longer uses
+Runtimes to install. Defaults to D3D12, FSR, XeSS, SDL3 and DittoSR. Shiraz no longer uses
 DLSS or Streamline; their components are left here only for older checkouts.
 .EXAMPLE
 .\scripts\get-runtimes.ps1 -Components D3D12,FSR,SDL3
@@ -14,8 +14,8 @@ DLSS or Streamline; their components are left here only for older checkouts.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$Destination = (Join-Path $PSScriptRoot '..'),
-    [ValidateSet('D3D12', 'DLSS', 'DLSSRR', 'DLSSINT8', 'Streamline', 'MFG', 'FSR', 'XeSS', 'SDL3')]
-    [string[]]$Components = @('D3D12', 'FSR', 'XeSS', 'SDL3'),
+    [ValidateSet('D3D12', 'DLSS', 'DLSSRR', 'DLSSINT8', 'Streamline', 'MFG', 'FSR', 'XeSS', 'SDL3', 'DittoSR')]
+    [string[]]$Components = @('D3D12', 'FSR', 'XeSS', 'SDL3', 'DittoSR'),
     [switch]$Help
 )
 
@@ -134,6 +134,23 @@ $runtimes = @{
             (New-RuntimeFile 'libxess_fg.dll' 'EC5E0C65E075570C6EDE72618BB666D0BE0C2E10B2EA9762C0FE8CB8E375AB27' 'bin/libxess_fg.dll')
             (New-RuntimeFile 'libxell.dll' 'D2030DCD694FDA8F2EC7E044B13E6DB8F0B56D4BA9113A5EFAD334E3F3DED8C7' 'bin/libxell.dll')
             (New-RuntimeFile 'LICENSE.txt' '784BE42C39A4A4D03CF85D88E15E59D75828FCA773CE45B8DBFFFBD7EAF208DF' 'LICENSE.txt')
+        )
+    }
+    # Vancete/DittoSR (MIT): an FidelityFX API runtime whose own frame generation Shiraz can pick
+    # (frame_generator = ditto). Not signed: its files are checked by SHA-256 alone.
+    DittoSR = @{
+        Label = 'DittoSR 0.7.1 (Vancete/DittoSR, MIT)'
+        Folder = 'dittosr'
+        Archive = 'https://github.com/Vancete/DittoSR/releases/download/v0.7.1/DittoSR.zip'
+        ArchiveSha256 = 'BCAE6A9DFB095B5C3A081D7EED49C80CC336A80BCAB0CC16AA1FA32F28B3CEE2'
+        Files = @(
+            (New-RuntimeFile 'amd_fidelityfx_dx12.dll' '9D422A80EAC355E638AD35A0D8FD499B590D1BF05D6190ED8FFCFDFE415489A2' 'DittoSR/build/amd_fidelityfx_dx12.dll')
+            (New-RuntimeFile 'LICENSE.txt' 'A6A7168830418FFF507658491B16C1627F716B0FA60C8C49B8F398FA63CA50A6' 'DittoSR/LICENSE')
+            (New-RuntimeFile 'THIRD-PARTY-NOTICES.md' '22E51B35350D64A9A7D759AE68A31DFD9B4B57C299BF14E15B72516B72CFD98E' 'DittoSR/THIRD-PARTY-NOTICES.md')
+            (New-RuntimeFile 'LICENSE-snapdragon-gsr.txt' 'C30F8C19552C7EA885EC7E985A6551380B9B2CE7F5FD27B4E29F6828352B79C9' 'DittoSR/licenses/LICENSE-snapdragon-gsr.txt')
+            (New-RuntimeFile 'LICENSE-ffx_api.txt' 'C93D509CD69D50698796C9C3274247352736EF122A3197ACE2010F0978E21AA6' 'DittoSR/licenses/ffx_api/LICENSE.txt')
+            (New-RuntimeFile 'LICENSE-cortao.txt' '0B8896DC789DD6D0680A079F87530B517DD956C31F6CA213482DB2AEBC952233' 'DittoSR/licenses/LICENSE-cortao.txt')
+            (New-RuntimeFile 'LICENSE-optiscaler.txt' 'BDFB94F7725352EA3F005E86246921F66FEB262EF77AABC3C05AE71DCF5B949A' 'DittoSR/licenses/optiscaler/LICENSE.txt')
         )
     }
     SDL3 = @{

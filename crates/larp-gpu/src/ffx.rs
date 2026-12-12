@@ -11,6 +11,17 @@
 //! headed by its type and the next in the chain. The loader picks, for each
 //! effect, the newest version the device has (FSR 4 on the AMD cards that
 //! have it, else FSR 3.1); [`prepare`] says which versions it offers.
+//!
+//! Shiraz: a second runtime of the same API is DittoSR ([`Library::Ditto`],
+//! Vancete/DittoSR, MIT; as larpcity/larp loads it, GPL-3.0): one DLL,
+//! `amd_fidelityfx_dx12.dll` of its build, from the folder
+//! `LARP_DITTOSR_PATH` names, else `dittosr\` beside the program. With
+//! `frame_gen=1` in the `dittosr.ini` beside it, it makes a frame generation
+//! context of its own, which [`crate::fsrfg`] drives as it drives AMD's.
+//! It is loaded only once DittoSR's generator is asked for
+//! ([`prepare_ditto`]). Where no `dittosr.ini` is there one is written with
+//! its menu and keys off (`menu_key=0`: no hook of the swap chain or the
+//! queues; `reload_key=0`, `toggle_key=0`: F7, F9 and F10 stay Shiraz's).
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -237,11 +248,29 @@ pub struct Api {
     pub dispatch: Dispatch,
 }
 
-static API: OnceLock<Api> = OnceLock::new();
+/// The FidelityFX runtimes the layer can load: AMD's, and DittoSR's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Library {
+    Amd,
+    Ditto,
+}
 
-/// The runtime, once [`prepare`] loaded it.
+impl Library {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+static API: [OnceLock<Api>; 2] = [OnceLock::new(), OnceLock::new()];
+
+/// AMD's runtime, once [`prepare`] loaded it.
 pub fn api() -> Option<&'static Api> {
-    API.get()
+    api_of(Library::Amd)
+}
+
+/// `library`'s runtime, once [`prepare`] or [`prepare_ditto`] loaded it.
+pub fn api_of(library: Library) -> Option<&'static Api> {
+    API[library.index()].get()
 }
 
 /// A [`BackendDx12`] for the host device; `None` before the device is made.
@@ -303,9 +332,14 @@ pub fn versions(create_desc_type: u64) -> Vec<(u64, String)> {
         .collect()
 }
 
-/// The version a made context runs, as the runtime names it.
+/// The version a made context of AMD's runtime runs, as the runtime names it.
 pub fn provider(context: &mut Context) -> Option<String> {
-    let api = api()?;
+    provider_of(Library::Amd, context)
+}
+
+/// The version a made context of `library`'s runtime runs, as it names it.
+pub fn provider_of(library: Library, context: &mut Context) -> Option<String> {
+    let api = api_of(library)?;
     let mut q = ProviderVersion { header: Header::new(QUERY_GET_PROVIDER_VERSION), id: 0, name: std::ptr::null() };
     // SAFETY: a context the runtime made; it writes the name's pointer.
     if unsafe { (api.query)(context, &mut q.header) } != OK || q.name.is_null() {
@@ -478,6 +512,18 @@ fn load() -> Result<String, String> {
     // looks for beside the program, not beside the loader.
     load_effects_beside(&path);
     let module = load_library(&path).map_err(|code| format!("{path} could not be loaded (system error {code})"))?;
+    let _ = API[Library::Amd.index()].set(exports(module)?);
+    let names = |kind| {
+        let v: Vec<String> = versions(kind).into_iter().map(|(_, name)| name).collect();
+        if v.is_empty() { "none".to_owned() } else { v.join(", ") }
+    };
+    let upscaler = names(CREATE_UPSCALE);
+    let framegeneration = names(CREATE_FRAMEGENERATION);
+    Ok(format!("FidelityFX loader {path}; upscaler versions {upscaler}; frame generation versions {framegeneration}"))
+}
+
+/// The five calls a FidelityFX runtime exports.
+fn exports(module: usize) -> Result<Api, String> {
     let (create, destroy, configure, query, dispatch) = (
         export(module, c"ffxCreateContext")?,
         export(module, c"ffxDestroyContext")?,
@@ -495,12 +541,91 @@ fn load() -> Result<String, String> {
             dispatch: std::mem::transmute::<usize, Dispatch>(dispatch),
         }
     };
-    let _ = API.set(api);
-    let names = |kind| {
-        let v: Vec<String> = versions(kind).into_iter().map(|(_, name)| name).collect();
-        if v.is_empty() { "none".to_owned() } else { v.join(", ") }
+    Ok(api)
+}
+
+/// Loads DittoSR's runtime once the host device is made (first call only;
+/// calling again returns the first answer): Ok, the line to print; Err, why
+/// it is not there.
+pub fn prepare_ditto() -> Result<String, String> {
+    static ANSWER: OnceLock<Result<String, String>> = OnceLock::new();
+    ANSWER.get_or_init(load_ditto).clone()
+}
+
+/// DittoSR's DLL: in `LARP_DITTOSR_PATH`, else in `dittosr\` beside the program.
+fn ditto_path() -> Result<std::path::PathBuf, String> {
+    let folder = match std::env::var("LARP_DITTOSR_PATH").ok().filter(|p| !p.trim().is_empty()) {
+        Some(folder) => std::path::PathBuf::from(folder.trim().trim_matches('"')),
+        None => {
+            let exe = std::env::current_exe().map_err(|e| format!("the program's folder is not known ({e})"))?;
+            exe.parent().map(|d| d.join("dittosr")).ok_or("the program has no folder")?
+        }
     };
-    let upscaler = names(CREATE_UPSCALE);
-    let framegeneration = names(CREATE_FRAMEGENERATION);
-    Ok(format!("FidelityFX loader {path}; upscaler versions {upscaler}; frame generation versions {framegeneration}"))
+    Ok(folder.join("amd_fidelityfx_dx12.dll"))
+}
+
+/// The `dittosr.ini` written beside DittoSR's DLL where there is none: its
+/// own frame generation on, its menu and keys off.
+const DITTO_INI: &str = "; Shiraz's settings for DittoSR 0.7.1 (Vancete/DittoSR, MIT), next to its DLL.\r\n\
+[dittosr]\r\n\
+version=0.7.1\r\n\
+enabled=1\r\n\
+sharpness=0.6\r\n\
+frame_weight=2.0\r\n\
+; Shiraz drives DittoSR's own frame generation (frame_generator = ditto).\r\n\
+frame_gen=1\r\n\
+; No menu or keys of DittoSR's own: F7, F9 and F10 stay Shiraz's.\r\n\
+menu_key=0\r\n\
+reload_key=0\r\n\
+toggle_key=0\r\n\
+\r\n\
+[debug]\r\n\
+enabled=0\r\n\
+indicator=0\r\n";
+
+/// Whether `ini` turns DittoSR's frame generation on (`frame_gen=1`).
+fn ditto_frame_gen_on(ini: &str) -> bool {
+    ini.lines().any(|line| {
+        let line = line.trim();
+        line.split_once('=').is_some_and(|(key, value)| key.trim() == "frame_gen" && value.trim().starts_with('1'))
+    })
+}
+
+fn load_ditto() -> Result<String, String> {
+    crate::host::host().ok_or("no host D3D12 device")?;
+    let dll = ditto_path()?;
+    if !dll.is_file() {
+        return Err(format!("no {} (LARP_DITTOSR_PATH unset and no dittosr\\ beside the program)", dll.display()));
+    }
+    let ini = dll.with_file_name("dittosr.ini");
+    let mut said = String::new();
+    if !ini.is_file() {
+        match std::fs::write(&ini, DITTO_INI) {
+            Ok(()) => said.push_str("; wrote its dittosr.ini (frame_gen=1, menu and keys off)"),
+            Err(e) => said.push_str(&format!("; its dittosr.ini could not be written ({e})")),
+        }
+    } else if !std::fs::read_to_string(&ini).is_ok_and(|text| ditto_frame_gen_on(&text)) {
+        said.push_str("; its dittosr.ini has no frame_gen=1, so DittoSR may make no frame generation context");
+    }
+    let path = dll.display().to_string();
+    let module = load_library(&path).map_err(|code| format!("{path} could not be loaded (system error {code})"))?;
+    let _ = API[Library::Ditto.index()].set(exports(module)?);
+    Ok(format!("DittoSR {path}{said}"))
+}
+
+#[cfg(test)]
+mod ditto_tests {
+    use super::{DITTO_INI, ditto_frame_gen_on};
+
+    #[test]
+    fn the_written_ini_turns_frame_generation_on_and_its_keys_off() {
+        assert!(ditto_frame_gen_on(DITTO_INI));
+        for key in ["menu_key=0", "reload_key=0", "toggle_key=0"] {
+            assert!(DITTO_INI.lines().any(|l| l.trim() == key), "{key}");
+        }
+        assert!(!ditto_frame_gen_on("[dittosr]\nenabled=1\n"));
+        assert!(!ditto_frame_gen_on("frame_gen=0"));
+        assert!(ditto_frame_gen_on(" frame_gen = 1 "));
+        assert!(!ditto_frame_gen_on("frame_gen_amd=1"));
+    }
 }

@@ -25,6 +25,10 @@
 //! The context is not thread-safe (`frame-interpolation-api.md`, "Thread
 //! safety"): it is made, used and destroyed under [`crate::dlssfg`]'s lock
 //! of its presenting side.
+//!
+//! Shiraz: DittoSR's frame generation (Vancete/DittoSR, MIT) is the same
+//! three calls on its runtime ([`ffx::Library::Ditto`]), with the first
+//! preparation in place of the second, as larpcity/larp (GPL-3.0) drives it.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -189,6 +193,8 @@ fn transfer_and_luminance(picture: DXGI_FORMAT) -> (u32, [f32; 2]) {
 
 /// A frame generation context of the runtime's.
 pub(crate) struct Context {
+    /// The runtime that made it: AMD's, or DittoSR's (Shiraz).
+    library: ffx::Library,
     handle: ffx::Context,
     /// The number of the next frame given to it.
     next: AtomicU64,
@@ -205,7 +211,7 @@ unsafe impl Sync for Context {}
 
 impl Drop for Context {
     fn drop(&mut self) {
-        let Some(api) = ffx::api() else { return };
+        let Some(api) = ffx::api_of(self.library) else { return };
         // Every list of ours that named the context has run (as for NGX's
         // feature, `crate::dlssfg`). The SDK's shutdown configures the
         // context off first to flush its replacement swap chain's work,
@@ -252,8 +258,14 @@ pub(crate) struct Frame<'a> {
 impl Context {
     /// A context for pictures of `size` and `format`, from inputs of
     /// `render` at most, with creation `flags` ([`flags`]).
-    pub(crate) fn make(size: [u32; 2], format: DXGI_FORMAT, render: [u32; 2], flags: u32) -> Result<Context, String> {
-        let api = ffx::api().ok_or("no FidelityFX runtime")?;
+    pub(crate) fn make(
+        library: ffx::Library,
+        size: [u32; 2],
+        format: DXGI_FORMAT,
+        render: [u32; 2],
+        flags: u32,
+    ) -> Result<Context, String> {
+        let api = ffx::api_of(library).ok_or("no FidelityFX runtime")?;
         let mut backend = ffx::backend().ok_or("no host device")?;
         let mut version =
             CreateVersion { header: Header { kind: ffx::CREATE_FRAMEGENERATION_VERSION, next: &mut backend.header }, version: HEADERS_VERSION };
@@ -271,18 +283,22 @@ impl Context {
         if result != OK || handle.is_null() {
             return Err(format!("the context could not be made (FidelityFX {result})"));
         }
-        let provider = ffx::provider(&mut handle).unwrap_or_else(|| "?".to_owned());
+        // (DittoSR's own context answers no version query.)
+        let provider = ffx::provider_of(library, &mut handle).unwrap_or_else(|| match library {
+            ffx::Library::Amd => "?".to_owned(),
+            ffx::Library::Ditto => "DittoSR 0.7.1".to_owned(),
+        });
         let mut usage = MemoryUsage::default();
         let mut query = MemoryQuery { header: Header::new(ffx::QUERY_FRAMEGENERATION_GPU_MEMORY_USAGE), usage: &mut usage };
         // SAFETY: a context the runtime made; it writes the usage.
         let memory = if unsafe { (api.query)(&mut handle, &mut query.header) } == OK { usage.total } else { 0 };
-        Ok(Context { handle, next: AtomicU64::new(0), provider, memory })
+        Ok(Context { library, handle, next: AtomicU64::new(0), provider, memory })
     }
 
     /// Records the generation of the frame before `f`'s picture on `list`;
     /// Err: the call that failed and its code.
     pub(crate) fn generate(&self, list: &ID3D12GraphicsCommandList, f: &Frame) -> Result<(), String> {
-        let api = ffx::api().ok_or("no FidelityFX runtime")?;
+        let api = ffx::api_of(self.library).ok_or("no FidelityFX runtime")?;
         let frame = self.next.fetch_add(1, Relaxed);
         let rect = [0, 0, f.size[0] as i32, f.size[1] as i32];
         let mut handle = self.handle;
@@ -308,7 +324,12 @@ impl Context {
             return Err(format!("configuring returned FidelityFX {result}"));
         }
         let prepare = Prepare {
-            header: Header::new(ffx::DISPATCH_FRAMEGENERATION_PREPARE_V2),
+            // DittoSR takes the first preparation (as larpcity/larp gives it):
+            // the same fields, read without the camera after them.
+            header: Header::new(match self.library {
+                ffx::Library::Amd => ffx::DISPATCH_FRAMEGENERATION_PREPARE_V2,
+                ffx::Library::Ditto => ffx::DISPATCH_FRAMEGENERATION_PREPARE,
+            }),
             frame,
             flags: NO_SWAP_CHAIN,
             list: list.as_raw(),
