@@ -1784,11 +1784,12 @@ pub(crate) fn preferred_device(level: windows::Win32::Graphics::Direct3D::D3D_FE
     if std::env::var("SHIRAZ_DEFAULT_ADAPTER").is_ok_and(|v| v.trim() == "1") {
         return None;
     }
+    // `LARP_ADAPTER` (part of a card's name) puts that card first, as in null-pointer-it/vodka-gtx10.
+    let named = std::env::var("LARP_ADAPTER").ok().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty());
     // SAFETY: plain DXGI and D3D12 calls on adapters DXGI returned.
     unsafe {
         let factory = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
-        let mut tried = Vec::new();
-        let mut found = None;
+        let mut cards = Vec::new();
         for i in 0.. {
             let Ok(adapter) = factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
             else {
@@ -1799,7 +1800,14 @@ pub(crate) fn preferred_device(level: windows::Win32::Graphics::Direct3D::D3D_FE
                 continue;
             }
             let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
-            let name = String::from_utf16_lossy(&desc.Description[..end]);
+            cards.push((adapter, String::from_utf16_lossy(&desc.Description[..end])));
+        }
+        if let Some(named) = &named {
+            cards.sort_by_key(|(_, name)| !name.to_lowercase().contains(named.as_str()));
+        }
+        let mut tried = Vec::new();
+        let mut found = None;
+        for (adapter, name) in cards {
             let mut device: Option<ID3D12Device> = None;
             let line = match D3D12CreateDevice(&adapter, level, &mut device) {
                 Ok(()) => match device {
