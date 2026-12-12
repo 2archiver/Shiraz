@@ -407,7 +407,6 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
     // Each upscaler readied by itself: one missing leaves the other.
     let mut ready = false;
     for (upscaler, name, prepared) in [
-        (dlss::DLSS, "DLSS", dlss::prepare()),
         (dlss::FSR, "FSR", larp_hle::fsr::prepare()),
         (dlss::XESS, "XeSS", larp_hle::xess::prepare()),
     ] {
@@ -424,7 +423,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
     }
     if !ready {
         crate::hooks::upscaler_fallback(image.base(), &mode);
-        not_used("none of DLSS, FSR and XeSS is there");
+        not_used("neither FSR nor XeSS is there");
         return Ok(false);
     }
     // The imports first: only the FidelityFX path calls them, and it is not

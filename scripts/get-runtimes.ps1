@@ -4,12 +4,10 @@ Downloads and verifies the Windows x64 runtimes from their publishers.
 .PARAMETER Destination
 Directory containing vodka.exe. Defaults to the parent of the scripts directory.
 .PARAMETER Components
-Runtimes to install. Defaults to D3D12, DLSS, Streamline, MFG, FSR, and SDL3.
-Use DLSSRR and DLSSINT8 to install the optional DLSS runtimes.
+Runtimes to install. Defaults to D3D12, FSR, XeSS, and SDL3. Shiraz no longer uses
+DLSS or Streamline; their components are left here only for older checkouts.
 .EXAMPLE
-.\scripts\get-runtimes.ps1 -Components D3D12,DLSS,Streamline,MFG,SDL3
-.EXAMPLE
-.\scripts\get-runtimes.ps1 -Components DLSSRR,DLSSINT8
+.\scripts\get-runtimes.ps1 -Components D3D12,FSR,SDL3
 .EXAMPLE
 .\scripts\get-runtimes.ps1 -Destination F:\Games\larp-60fps -WhatIf
 #>
@@ -17,7 +15,7 @@ Use DLSSRR and DLSSINT8 to install the optional DLSS runtimes.
 param(
     [string]$Destination = (Join-Path $PSScriptRoot '..'),
     [ValidateSet('D3D12', 'DLSS', 'DLSSRR', 'DLSSINT8', 'Streamline', 'MFG', 'FSR', 'XeSS', 'SDL3')]
-    [string[]]$Components = @('D3D12', 'DLSS', 'Streamline', 'MFG', 'FSR', 'XeSS', 'SDL3'),
+    [string[]]$Components = @('D3D12', 'FSR', 'XeSS', 'SDL3'),
     [switch]$Help
 )
 

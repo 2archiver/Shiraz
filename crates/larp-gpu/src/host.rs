@@ -1924,10 +1924,9 @@ fn create() -> windows::core::Result<Host> {
         }
         let device = make_device()?;
         log_runtime_file();
-        // Before any swap chain is made (skip Streamline if Intel XeSS FG is requested).
-        if !crate::xefg::on() {
-            crate::streamline::init(&device);
-        }
+        // Shiraz: no Streamline (NVIDIA DLSS frame generation and its
+        // interposer), which is never loaded: frame generation is FSR's,
+        // XeSS's or Shiraz's built-in.
         #[cfg(feature = "aftermath")]
         crate::aftermath::initialize(&device);
         enhanced_barriers(&device)?;

@@ -184,7 +184,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         // (`larp_gpu::dlss::wanted`).
         Target::Upscaler | Target::FrameGenerator => match text.trim() {
             "0" if s.target == Target::Upscaler => Some(0.0),
-            "1" => Some(1.0),
+            // 1 was DLSS, which Shiraz no longer has: the default.
             "2" => Some(2.0),
             "3" if s.target == Target::Upscaler => Some(3.0),
             "4" if s.target == Target::FrameGenerator => Some(4.0),
@@ -1198,46 +1198,4 @@ mod tests {
         assert_eq!(listed_within(800, 600), (1280, 720));
     }
 
-    #[test]
-    fn ray_reconstruction_changes_live_and_saves_from_picture_menu() {
-        let def = SETTINGS.iter().find(|setting| setting.target == Target::RayReconstruction).unwrap();
-        let path = std::env::temp_dir().join(format!("larp-rr-menu-{}.ini", std::process::id()));
-        let contents = "[picture]\nray_reconstruction = off\n";
-        let off = parse(def, "off").unwrap();
-        let on = parse(def, "on").unwrap();
-        *state() = Some(State {
-            path: path.clone(),
-            file: file::File::parse(contents),
-            opts: vec![Opt { def, wanted: off, running: off, queued: None, title: None, env: None }],
-            menu: menu::Menu::default(),
-            manager: None,
-            live: false,
-            applied: false,
-        });
-        ours(def.target, Some(0.0));
-
-        let press = |action| {
-            assert!(input(action, true));
-            input(0, false);
-        };
-        press(TOGGLE);
-        press(CONFIRM);
-        press(RIGHT);
-        press(CONFIRM);
-        assert!(larp_gpu::rr::asked());
-        assert_eq!(state().as_ref().unwrap().opts[0].running, on);
-        assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
-
-        press(CONFIRM);
-        press(LEFT);
-        press(CONFIRM);
-        assert!(!larp_gpu::rr::asked());
-        assert_eq!(state().as_ref().unwrap().opts[0].running, off);
-        assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
-
-        press(TOGGLE);
-        *state() = None;
-        larp_gpu::rr::ask(None);
-        std::fs::remove_file(path).unwrap();
-    }
 }

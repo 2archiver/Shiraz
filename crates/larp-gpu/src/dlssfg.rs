@@ -192,6 +192,9 @@ static GAVE_UP: [OnceLock<String>; 4] = [OnceLock::new(), OnceLock::new(), OnceL
 const NO_UPSCALER: &str =
     "the layer does not answer the title's upscaler, and the frame's depth and motion vectors come from its dispatch";
 
+/// Shiraz removed NVIDIA DLSS frame generation (Streamline).
+const DLSS_REMOVED: &str = "removed from Shiraz (FSR, XeSS and the built-in generators remain)";
+
 const NO_CAMERA_HOOK: &str = "no hook for this build (the title's viewport records): no camera";
 
 /// What [`prepare`] found for `generator`. Shiraz's built-in generators work
@@ -268,14 +271,13 @@ fn most_for(generator: Generator, offered: u32, said: u32) -> u32 {
 /// can.
 fn chosen() -> Generator {
     match ASKED_GENERATOR.load(Relaxed) {
-        1 => Generator::Dlss,
         2 => Generator::Fsr,
         4 => Generator::Flow,
         5 => Generator::Neural,
-        _ if can(Generator::Dlss) => Generator::Dlss,
+        // Shiraz: no DLSS (Streamline); FSR where its runtime is, else the
+        // built-in optical flow.
         _ if can(Generator::Fsr) => Generator::Fsr,
-        _ if can(Generator::Flow) => Generator::Flow,
-        _ => Generator::Dlss,
+        _ => Generator::Flow,
     }
 }
 
@@ -291,7 +293,7 @@ pub fn offered() -> Result<(Generator, u32), String> {
             let fsr = offered_by(Generator::Fsr).err().unwrap_or_default();
             let flow = offered_by(Generator::Flow).err().unwrap_or_default();
             let neural = offered_by(Generator::Neural).err().unwrap_or_default();
-            format!("DLSS: {why}; FSR: {fsr}; optical flow: {flow}; neural: {neural}")
+            format!("FSR: {fsr}; optical flow: {flow}; neural: {neural}")
         } else {
             format!("{}: {why}", generator.name())
         }
@@ -313,7 +315,8 @@ pub fn ask(count: u32) -> u32 {
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
         match which {
-            Some(n @ (1..=5)) => n,
+            // 1 was DLSS, which Shiraz no longer has: the default.
+            Some(n @ (2..=5)) => n,
             _ => 0,
         },
         Relaxed,
@@ -467,7 +470,7 @@ pub fn prepare() -> Vec<String> {
     for generator in Generator::BOTH {
         let found = OFFERED[generator.index()]
             .get_or_init(|| match generator {
-                Generator::Dlss => available_dlss(),
+                Generator::Dlss => Err(DLSS_REMOVED.to_owned()),
                 Generator::Fsr => available_fsr(),
                 // Built in: its shaders are made at its first frame, and it
                 // is given up for the run if they cannot be.
@@ -504,6 +507,7 @@ pub fn prepare() -> Vec<String> {
 /// The most frames DLSS generates to one of the title's, or why it is not
 /// there: Streamline with its frame generation, which it loads only on a
 /// card and driver that support it.
+#[allow(dead_code)] // Shiraz: DLSS frame generation is no longer offered.
 fn available_dlss() -> Result<u32, String> {
     if !crate::streamline::active() {
         return Err(crate::streamline::status().unwrap_or_else(|| "Streamline is not set up".to_owned()));
