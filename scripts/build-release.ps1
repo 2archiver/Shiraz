@@ -294,7 +294,7 @@ $makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
 $rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CHANGELOG.md')
 $subfolders = @{
     'scripts' = '^get-runtimes\.ps1$'
-    'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS)\.txt$'
+    'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|Open-Frame-gen-LICENSE)\.txt$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface)$'
     # Shiraz: the FSR 3.1 and XeSS runtimes ship in the zip (get-runtimes.ps1, pinned and verified).
     'fsr' = '^(amd_fidelityfx_(loader|upscaler|framegeneration)_dx12\.dll|LICENSE\.md)$'
