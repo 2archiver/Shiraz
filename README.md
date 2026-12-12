@@ -77,7 +77,7 @@ $env:LARP_RESOLUTION = '1600x900'
 .\vodka.exe run 'F:\Games\Xbox Series Title\game_scarlett_master.exe' --execute --console series-s
 ```
 
-`.\vodka.exe config` shows the data and cache folders (by default `%LOCALAPPDATA%\larp\data` and `%LOCALAPPDATA%\larp\cache`; `LARP_DATA_DIR` and `LARP_CACHE_DIR` move them). `.\vodka.exe prepare-shaders 'F:\Games\Xbox Series Title' --pipelines` translates shaders ahead of the first launch.
+`.\vodka.exe config` shows the data and cache folders (by default `%LOCALAPPDATA%\Shiraz\data` and `%LOCALAPPDATA%\Shiraz\cache`, apart from larp's and vodka's `%LOCALAPPDATA%\larp`; `SHIRAZ_DATA_DIR` and `SHIRAZ_CACHE_DIR` move them, as `LARP_DATA_DIR` and `LARP_CACHE_DIR` still do; Shiraz starts with its own saves, and `SHIRAZ_IMPORT_LARP_SAVES=1` copies larp's saves in once, leaving larp's as they are). `.\vodka.exe prepare-shaders 'F:\Games\Xbox Series Title' --pipelines` translates shaders ahead of the first launch.
 
 ## Requirements
 

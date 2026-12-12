@@ -54,6 +54,26 @@ fn default_adapter_tier() -> Option<i32> {
     }
 }
 
+/// Makes a device on the default adapter at feature level 11.0 and lets it go: `Ok` with the
+/// adapter's ray-tracing tier, or the error D3D12 gave. For `SHIRAZ_PROBE_D3D12=1` (CI checks
+/// that the built program makes a device with no `D3D12\` folder beside it).
+pub fn probe_device() -> Result<i32, String> {
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain D3D12 calls; the device is let go of before this returns.
+    unsafe {
+        D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device).map_err(|e| format!("{:#010X} {}", e.code().0, e.message()))?;
+        let device = device.ok_or("no device returned")?;
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+        let asked = device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5,
+            (&raw mut options).cast(),
+            size_of_val(&options) as u32,
+        );
+        Ok(if asked.is_ok() { options.RaytracingTier.0 } else { 0 })
+    }
+}
+
 /// Whether a value turns a switch off.
 fn off(value: &std::ffi::OsStr) -> bool {
     value.to_str().is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))

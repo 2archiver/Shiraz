@@ -31,6 +31,12 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+        // Shiraz: Windows reads `D3D12SDKVersion` when `d3d12.dll` loads. As a
+        // plain import it loads before `main`, so `agility::choose` changed it
+        // too late (0x887E0003 without `D3D12\`). Loaded on first use instead,
+        // as upstream larp does.
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:d3d12.dll");
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     replacements();
     build_id();

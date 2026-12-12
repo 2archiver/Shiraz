@@ -67,6 +67,7 @@ pub fn run(
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
     let title = larp_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
+    import_larp_saves(&cfg, title.id, &storage.with_file_name("saves"));
     println!(
         "title          {:08X}, storage {} ({} MB)",
         title.id,
@@ -607,4 +608,54 @@ impl LoaderLock {
         }
         result
     }
+}
+
+/// Shiraz: its saves start fresh in its own folder. With `SHIRAZ_IMPORT_LARP_SAVES=1`, and only
+/// while Shiraz has no saves for the title, upstream larp's (or vodka's) saves for it are copied in
+/// once; theirs are only read, never moved or changed. Without it, says where theirs are.
+fn import_larp_saves(cfg: &larp_core::Config, title: u32, ours: &Path) {
+    let Some(theirs) = larp_core::config::larp_title_data(title).map(|d| d.join("saves")) else { return };
+    if !theirs.is_dir() || theirs == ours {
+        return;
+    }
+    let ours_empty = std::fs::read_dir(ours).map_or(true, |mut d| d.next().is_none());
+    let asked = std::env::var("SHIRAZ_IMPORT_LARP_SAVES").is_ok_and(|v| v.trim() == "1");
+    if !asked {
+        if ours_empty {
+            println!(
+                "saves          Shiraz starts with its own saves in {}; larp's are in {} (SHIRAZ_IMPORT_LARP_SAVES=1 copies them in once)",
+                cfg.data_dir.display(),
+                theirs.display()
+            );
+        }
+        return;
+    }
+    if !ours_empty {
+        println!("saves          not imported: Shiraz already has saves in {}", ours.display());
+        return;
+    }
+    match copy_tree(&theirs, ours) {
+        Ok(n) => {
+            println!("saves          copied {n} file(s) from {} (left as they were)", theirs.display());
+            tracing::info!(files = n, from = %theirs.display(), to = %ours.display(), "imported larp's saves");
+        }
+        Err(e) => tracing::warn!(from = %theirs.display(), "saves not imported: {e}"),
+    }
+}
+
+/// Copies every file under `from` into `to`, keeping the layout and never overwriting one.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
+    std::fs::create_dir_all(to)?;
+    let mut n = 0;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            n += copy_tree(&entry.path(), &target)?;
+        } else if !target.exists() {
+            std::fs::copy(entry.path(), &target)?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }

@@ -218,10 +218,33 @@ fn main() -> Result<()> {
     tracing::info!(build = std::hint::black_box(BUILD_ID), "vodka build");
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
-    let cli = Cli::parse();
     // Shiraz: Windows' own D3D12 runtime when the Agility SDK's is not beside
     // the program, before anything loads D3D12 (`agility`).
-    tracing::info!("{}", agility::choose());
+    let runtime = agility::choose();
+    tracing::info!("{runtime}");
+    // Shiraz: `SHIRAZ_PROBE_D3D12=1` makes one D3D12 device and exits (0 when it was made), so CI
+    // can check the built program on a machine without `D3D12\` beside it.
+    if std::env::var_os("SHIRAZ_PROBE_D3D12").is_some_and(|v| v == "1") {
+        println!("{runtime}");
+        match larp_gpu::nort::probe_device() {
+            Ok(tier) => {
+                println!("D3D12 probe: device made (ray-tracing tier {tier})");
+                return Ok(());
+            }
+            Err(e) => {
+                println!("D3D12 probe: no device: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let cli = Cli::parse();
+    // Shiraz: its own folder (`%LOCALAPPDATA%\Shiraz`, `larp_core::config`), given to every part
+    // that reads `LARP_DATA_DIR` / `LARP_CACHE_DIR`, before any other thread exists.
+    if let Ok(cfg) = larp_core::Config::load() {
+        // SAFETY: no other thread exists yet (as for `nort` below).
+        unsafe { cfg.publish() };
+        tracing::info!(data = %cfg.data_dir.display(), cache = %cfg.cache_dir.display(), "Shiraz folders");
+    }
     // Shiraz: below DXR tier 1.1 (the GTX 1650 has no DXR), software ray misses and the
     // ambient stand-in, before anything reads those switches (`larp_gpu::nort`).
     if matches!(cli.command, Command::Run { .. } | Command::PrepareShaders { .. } | Command::Translate { .. }) {

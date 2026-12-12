@@ -41,3 +41,5 @@ jobs:
         run: npm install --global pnpm@11.21.0
       - name: Check runtime and launcher
         run: .\scripts\check.ps1
+      - name: Check D3D12 start without the Agility SDK (Shiraz)
+        run: .\scripts\tests\d3d12-probe.ps1
