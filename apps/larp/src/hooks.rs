@@ -1913,7 +1913,7 @@ pub fn upscaler_mode(base: usize, mode: &larp_game::hooks::UpscalerMode) -> bool
             f.rva
         ),
         Err(e) => {
-            println!("dlss           not used: frame_upscaler_fsr_render_size at title+{:#x} not placed: {e}", f.rva);
+            println!("upscaler       not used: frame_upscaler_fsr_render_size at title+{:#x} not placed: {e}", f.rva);
             larp_hle::dlss::not_used("a hook of the title's upscaler was not placed");
             return false;
         }
@@ -1951,7 +1951,7 @@ pub fn upscaler_mode(base: usize, mode: &larp_game::hooks::UpscalerMode) -> bool
             true
         }
         Err(e) => {
-            println!("dlss           not used: frame_upscaler_pick_mode at title+{:#x} not placed: {e}", f.rva);
+            println!("upscaler       not used: frame_upscaler_pick_mode at title+{:#x} not placed: {e}", f.rva);
             larp_hle::dlss::not_used("a hook of the title's upscaler was not placed");
             false
         }

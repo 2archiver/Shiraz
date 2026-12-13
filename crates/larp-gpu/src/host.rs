@@ -16916,6 +16916,22 @@ pub fn window_input(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lp
     WINDOW_INPUT.get().and_then(|f| f(hwnd, message, wparam, lparam))
 }
 
+/// Shiraz: turns off Windows' "Not responding" ghost window for this
+/// process. The title pumps its window's messages once a frame, and while a
+/// draw waits for a pipeline being made (seconds, on a cold cache) Windows
+/// put a "Not responding" window over the game, and closing that ended a run
+/// that would have gone on. The game still pauses during such a wait; only
+/// the ghost is gone. `SHIRAZ_GHOST_WINDOW=1` keeps Windows' default.
+pub fn keep_window_through_waits() {
+    if std::env::var("SHIRAZ_GHOST_WINDOW").is_ok_and(|v| v.trim() == "1") {
+        tracing::info!("window: Windows' \"Not responding\" ghost kept (SHIRAZ_GHOST_WINDOW=1)");
+        return;
+    }
+    // SAFETY: a plain process-wide switch, set before any window is made.
+    unsafe { DisableProcessWindowsGhosting() };
+    tracing::info!("window: no \"Not responding\" ghost while a draw waits for its pipeline (SHIRAZ_GHOST_WINDOW=1 keeps it)");
+}
+
 /// A window of the given client size, owned by its own message thread.
 fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
     let (sender, receiver) = std::sync::mpsc::channel();

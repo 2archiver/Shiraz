@@ -516,6 +516,11 @@ pub fn prepare() -> Vec<String> {
                 Generator::Flow | Generator::Neural => Ok(MOST_GENERATED),
             })
             .clone();
+        // Shiraz: DLSS frame generation is gone, so its "not there" line
+        // is not printed (the answer is still kept for `offered`).
+        if matches!(generator, Generator::Dlss) {
+            continue;
+        }
         let name = generator.name();
         lines.push(match found {
             Ok(most) => format!(

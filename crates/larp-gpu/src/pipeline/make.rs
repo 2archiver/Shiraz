@@ -1672,20 +1672,23 @@ fn system_times() -> Option<(u64, u64)> {
 /// or its render phases) or the workers run at the in-world cap, how many
 /// are making one, the PC's idle share and the made rate with the average
 /// time per pipeline.
-fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64)>) {
+fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64, [u64; 4])>) {
     const EVERY: Duration = Duration::from_secs(30);
     let now = Instant::now();
     let finished = FINISHED.load(Ordering::Relaxed);
     let making_ns = WORKER_NS[1].load(Ordering::Relaxed);
     let times = system_times().unwrap_or((0, 0));
-    let Some((at, before_finished, before_ns, before_idle, before_total)) = *last else {
-        *last = Some((now, finished, making_ns, times.0, times.1));
+    let Some((at, before_finished, before_ns, before_idle, before_total, before_driver)) = *last else {
+        let d = super::blobs::driver_window();
+        *last = Some((now, finished, making_ns, times.0, times.1, [d.fresh.0, d.fresh.1, d.loaded.0, d.loaded.1]));
         return;
     };
     if now.duration_since(at) < EVERY {
         return;
     }
-    *last = Some((now, finished, making_ns, times.0, times.1));
+    let driver = super::blobs::driver_window();
+    let driver_now = [driver.fresh.0, driver.fresh.1, driver.loaded.0, driver.loaded.1];
+    *last = Some((now, finished, making_ns, times.0, times.1, driver_now));
     let waiting = WAITING.load(Ordering::Relaxed);
     let made = finished.saturating_sub(before_finished);
     if waiting == 0 && made == 0 {
@@ -1716,6 +1719,23 @@ fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64)>) {
         avail_commit_mb = commit_mb,
         pc_idle_pct = ?idle_pct,
         "host pipeline workers: last 30 s"
+    );
+    // Shiraz: where that time went. A fresh compile is the driver's own
+    // (ours is translation, root signature, queue and blob work around it),
+    // so a ms_each_worker far above driver_ms_each is time of ours, and one
+    // close to it is the driver's; the most creations in the driver at once
+    // counts the title's and the lists' own makes too, not only workers'.
+    let delta = |i: usize| driver_now[i].saturating_sub(before_driver[i]);
+    let each = |n: u64, us: u64| if n == 0 { 0.0 } else { us as f64 / 1e3 / n as f64 };
+    tracing::info!(
+        fresh = delta(0),
+        driver_ms_each = format_args!("{:.0}", each(delta(0), delta(1))),
+        from_blob = delta(2),
+        blob_ms_each = format_args!("{:.0}", each(delta(2), delta(3))),
+        most_in_driver_at_once = driver.peak_in_driver,
+        slowest_fresh_ms = driver.slowest_ms,
+        slowest_fresh = %driver.slowest,
+        "host pipeline workers: the driver's share of the last 30 s"
     );
 }
 

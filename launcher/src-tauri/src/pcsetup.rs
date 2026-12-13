@@ -384,7 +384,7 @@ fn check_driver(facts: &Facts) -> Option<Check> {
             "driver",
             title,
             Status::Warn,
-            format!("{detail} Older than {}.{:02}: update for DLSS 4 / Frame Generation and fewer driver resets.", MIN_NVIDIA_DRIVER.0, MIN_NVIDIA_DRIVER.1),
+            format!("{detail} Older than {}.{:02}: update for Frame Generation and fewer driver resets.", MIN_NVIDIA_DRIVER.0, MIN_NVIDIA_DRIVER.1),
         )
         .fix("Get the latest driver", false, false)
     })
@@ -572,8 +572,9 @@ fn check_hags(facts: &Facts) -> Option<Check> {
 fn hags_check(mode: Option<u32>) -> Check {
     let title = "Hardware-accelerated GPU scheduling";
     match mode {
-        Some(2) => Check::new("hags", title, Status::Ok, "On (needed for DLSS Frame Generation)."),
-        Some(1) => Check::new("hags", title, Status::Warn, "Off: DLSS Frame Generation cannot run without it.").fix("Turn on", true, true),
+        Some(2) => Check::new("hags", title, Status::Ok, "On."),
+        // Shiraz: only DLSS Frame Generation needed it, and Shiraz has none.
+        Some(1) => Check::new("hags", title, Status::Info, "Off.").fix("Turn on", true, true),
         // A missing override, an unknown mode or a failed read cannot establish Off (#269).
         _ => Check::new("hags", title, Status::Info, "Could not be checked."),
     }
@@ -1109,7 +1110,7 @@ mod tests {
         let on = hags_check(Some(2));
         assert_eq!((on.status, on.fix), (Status::Ok, None));
         let off = hags_check(Some(1));
-        assert_eq!((off.status, off.fix), (Status::Warn, Some("Turn on")));
+        assert_eq!((off.status, off.fix), (Status::Info, Some("Turn on")));
         assert!(off.admin && off.reboot);
         for mode in [None, Some(0), Some(3)] {
             let unknown = hags_check(mode);

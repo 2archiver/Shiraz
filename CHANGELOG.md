@@ -13,6 +13,23 @@
   shows with `LARP_SOFT_RT` on, where nothing is dropped.
 - Old DLSS-only lines in settings.ini (`upscaler_sharpener`,
   `ray_reconstruction`, `frame_warp`) no longer log a warning.
+- **No "Not responding" ghost while a shader builds.** When a draw waits for
+  a shader that is not built yet, the game still pauses, but Windows no longer
+  greys the window out and offers to close it. `SHIRAZ_GHOST_WINDOW=1` brings
+  the old behaviour back.
+- **A log line that shows where shader time goes.** Every 30 s, beside the
+  workers' line: fresh compiles and their average time in the driver, loads
+  from the cache, the most compiles in the driver at once, and the slowest
+  one with its shader. In the last log one compute shader took 45 s inside
+  NVIDIA's compiler, and 2 or 8 workers made shaders at about the same rate,
+  so this is measured before anything else changes. Logging only.
+- **Launcher:** the Fluxer link is gone and the support button goes to
+  ko-fi.com/2archiver. VODKA stays credited as the upstream (GPL-3.0).
+- **No DLSS anywhere in the launcher.** No DLSS, Streamline or MFG runtimes,
+  install offers, presets or settings rows, on any card; the Upscaling tab
+  suggests FSR 2x for everyone; the PC check no longer mentions DLSS and
+  leaves GPU scheduling out of "apply all". The game's log tags those lines
+  `upscaler` instead of `dlss` and drops the "DLSS not there" line.
 
 ## 1.2.0 — Shiraz 1.2: lighting and a cleaner Stop
 

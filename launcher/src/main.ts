@@ -415,11 +415,11 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
 
-  if (!isNvidiaGpu() && ['dlssPreset', 'dlssInt8', 'ray_reconstruction', 'reflex', 'mfgUnlocker', 'useMfgUnlocker'].includes(key)) {
-    return { disabled: true, offHint: t('DLSS needs an RTX card. FSR works on most GPUs.') }
+  if (!isNvidiaGpu() && key === 'reflex') {
+    return { disabled: true, offHint: t('Needs an NVIDIA card.') }
   }
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
-    if (up === 'off') return { disabled: true, offHint: t('Choose DLSS, FSR or XeSS to adjust this.') }
+    if (up === 'off') return { disabled: true, offHint: t('Choose FSR or XeSS to adjust this.') }
   }
   if (key === 'dlssPreset' || key === 'ray_reconstruction' || key === 'dlssInt8') {
     if (up === 'off' || up === 'fsr' || up === 'xess') {
@@ -436,7 +436,7 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     }
   }
   if (key === 'frame_generator') {
-    if (fgOff) return { disabled: true, offHint: t('Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.') }
+    if (fgOff) return { disabled: true, offHint: t('Turn on Frame Generation above to choose a frame generator.') }
   }
   if (key === 'useMfgUnlocker') {
     if (fgOff) return { disabled: true, offHint: t('Turn on Frame Generation above to use MFG-Unlocker.') }
@@ -938,7 +938,7 @@ function renderSegmentedHtml(
   disabled = false,
 ): string {
   const label = kind === 'setting' ? definitions.get(key)?.label : launchFields.find(f => f.key === key)?.label
-  if (!isNvidiaGpu() && (key === 'upscaler' || key === 'frame_generator')) {
+  if (key === 'upscaler' || key === 'frame_generator') {
     options = options.filter(option => option.value !== 'dlss')
     if (current === 'dlss') current = 'default'
   }
@@ -1631,55 +1631,28 @@ function renderFieldByKey(key: string): string {
   return ''
 }
 
+// Shiraz has no DLSS, so every card gets the same FSR suggestion and no
+// DLSS, Streamline or MFG install offer (user's rule: no DLSS pop-ups).
 function renderUpscalingCallout(): string {
-  const nvidia = isNvidiaGpu()
-  const stack = dlssFgStackState()
-
-  if (!nvidia) {
-    return `
-      <div class="callout" role="note">
-        <div class="callout-body">
-          <span class="callout-icon">${icons.info}</span>
-          <p class="callout-text">
-            ${vendor(hardware) === 'amd' ? tx('Use FSR on Radeon. DLSS requires an NVIDIA RTX card.') : tx('Try FSR Quality with 2× frame generation on AMD or Intel.')}
-          </p>
-        </div>
-        <div class="callout-actions">
-          <button type="button" class="btn sm primary" data-action="apply-best-preset">${tx('Apply FSR 2× Setup')}</button>
-        </div>
-      </div>`
-  }
-
-  const needsInstall = stack.checked && (!stack.streamlineReady || !stack.mfgReady)
   return `
     <div class="callout" role="note">
       <div class="callout-body">
-        <span class="callout-icon">${icons.spark}</span>
-        <p class="callout-text">
-          ${t('Use DLSS frame generation for smoother motion on RTX cards.')}
-        </p>
+        <span class="callout-icon">${icons.info}</span>
+        <p class="callout-text">${tx('Try FSR Quality with 2× frame generation.')}</p>
       </div>
       <div class="callout-actions">
-        ${
-          needsInstall
-            ? `<button type="button" class="btn sm primary" data-action="install-dlss-fg">${icons.download}<span>${tx('Install DLSS FG + MFG')}</span></button>`
-            : ''
-        }
-        <button type="button" class="btn sm ${needsInstall ? '' : 'primary'}" data-action="apply-best-preset">${tx('Apply RTX preset')}</button>
+        <button type="button" class="btn sm primary" data-action="apply-best-preset">${tx('Apply FSR 2× Setup')}</button>
       </div>
     </div>`
 }
 
 function renderDlssRuntimeCallouts(): string {
   if (!runtimesChecked) return ''
-  const dlssAvailable = !getFieldDimState('dlssInt8').disabled
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
   const features = [
     { enabled: wantsXess, id: 'xess', label: 'Intel XeSS 3.0.2' },
-    { enabled: dlssAvailable && settingValue('ray_reconstruction') === 'on', id: 'dlss-rr', label: t('DLSS Ray Reconstruction') },
-    { enabled: dlssAvailable && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: t('DLSS INT8 Accelerator') },
   ]
   const unavailable = !config.paths.larpExe
   const disabled = unavailable || runtimeBusy || isBusyProcess() || updateInstalling
@@ -2367,7 +2340,7 @@ function drawSettingsTabContent(): void {
 
   const engineHtml = filterKeys(advancedEngineFields, 'Engine & Performance Tuning', 'engine performance tuning')
   const overridesHtml =
-    filterKeys(advancedOverrideFields, 'Overrides & Entitlements', 'overrides entitlements mfg unlocker') +
+    filterKeys(advancedOverrideFields, 'Overrides & Entitlements', 'overrides entitlements') +
     (matches('shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder')) ? renderPathSettingRow('shaderReplace') : '')
 
   const advancedDefs = [...definitions.values()].filter(def => def.advanced)
@@ -2390,7 +2363,7 @@ function drawSettingsTabContent(): void {
   if (engineHtml) {
     sections += `
       <div class="adv-section">
-        <h3 class="adv-section-title">${tx('DLSS and performance')}</h3>
+        <h3 class="adv-section-title">${tx('Performance')}</h3>
         <div class="flat-rows">${engineHtml}</div>
       </div>`
   }
@@ -3603,7 +3576,8 @@ async function applySetupFix(id: string): Promise<boolean> {
 
 // Opening links and removing files require an explicit click on their own row.
 function isBulkSetupFix(check: SetupCheck): boolean {
-  return Boolean(check.fix) && !['gpu', 'driver', 'shaders'].includes(check.id)
+  // HAGS only mattered for DLSS Frame Generation, so it is offered alone.
+  return Boolean(check.fix) && !['gpu', 'driver', 'shaders', 'hags'].includes(check.id)
 }
 
 async function applyAllSetupFixes(): Promise<void> {
@@ -4733,13 +4707,9 @@ function mountShell(): void {
           </nav>
           <div class="rail-footer">
             <div class="rail-links">
-              <button type="button" class="rail-link fluxer" data-action="open-link" data-link="fluxer" title="${tx('Join the VODKA server on Fluxer')}">
-                <span class="rail-link-icon">${icons.chat}</span>
-                <span class="rail-link-text"><strong>${tx('Join Fluxer')}</strong><small>${tx('VODKA community')}</small></span>
-              </button>
-              <button type="button" class="rail-link kofi" data-action="open-link" data-link="kofi" title="${tx('Support VODKA on Ko-fi')}">
+              <button type="button" class="rail-link kofi" data-action="open-link" data-link="kofi" title="${tx('Support Shiraz on Ko-fi')}">
                 <span class="rail-link-icon">${icons.kofi}</span>
-                <span class="rail-link-text"><strong>${tx('Support VODKA')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>
+                <span class="rail-link-text"><strong>${tx('Support Shiraz')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>
               </button>
             </div>
             <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="${tx('Check for updates (GitHub)')}">

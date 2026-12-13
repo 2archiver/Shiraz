@@ -494,11 +494,9 @@ export const worldFields: string[] = ['draw_scale', 'crowd_density', 'traffic_de
 export const upscalingTabFields: string[] = [
   'upscaler',
   'upscaler_mode',
-  'ray_reconstruction',
   'upscaler_sharpening',
   'frame_generation',
   'frame_generator',
-  'useMfgUnlocker',
   'reflex',
 ]
 
@@ -507,10 +505,8 @@ export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoMinimize', 's
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */
+// Shiraz: no DLSS preset, INT8, sharpener, Ray Reconstruction or MFG rows.
 export const advancedEngineFields: string[] = [
-  'dlssPreset',
-  'dlssInt8',
-  'upscaler_sharpener',
   'asyncCompute',
   'prepareMode',
   'quickStart',
@@ -529,7 +525,7 @@ export const advancedEngineFields: string[] = [
   'sync_interval',
 ]
 
-export const advancedOverrideFields: string[] = ['mfgUnlocker', 'ultimateEdition', 'viceCityPack']
+export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPack']
 
 /** Friendly player-facing description overrides for common settings.ini fields. */
 export const friendlyDescriptions: Record<string, string> = {

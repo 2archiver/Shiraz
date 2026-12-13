@@ -277,6 +277,9 @@ fn main() -> Result<()> {
             tracing::warn!("{line}");
         }
     }
+    if matches!(cli.command, Command::Run { .. }) {
+        larp_gpu::keep_window_through_waits();
+    }
     match cli.command {
         Command::Inspect {
             file,

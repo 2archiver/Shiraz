@@ -632,6 +632,65 @@ static COUNTS: Counts = Counts {
     blob_bytes: [const { AtomicU64::new(0) }; 3],
 };
 
+/// Shiraz: creations inside the driver right now, the most at once since
+/// the last workers' line, and the slowest fresh one since then with what it
+/// was ([`driver_window`]). Only measures: nothing waits on these.
+static IN_DRIVER: AtomicU64 = AtomicU64::new(0);
+static IN_DRIVER_PEAK: AtomicU64 = AtomicU64::new(0);
+static SLOWEST_FRESH: Mutex<(u64, String)> = Mutex::new((0, String::new()));
+
+/// One creation inside the driver, counted while it lasts.
+struct InDriver;
+
+impl InDriver {
+    fn enter() -> InDriver {
+        let now = IN_DRIVER.fetch_add(1, Relaxed) + 1;
+        IN_DRIVER_PEAK.fetch_max(now, Relaxed);
+        InDriver
+    }
+}
+
+impl Drop for InDriver {
+    fn drop(&mut self) {
+        IN_DRIVER.fetch_sub(1, Relaxed);
+    }
+}
+
+fn note_fresh(took: Duration) {
+    let us = took.as_micros() as u64;
+    let mut slowest = SLOWEST_FRESH.lock().unwrap_or_else(|e| e.into_inner());
+    if us > slowest.0 {
+        *slowest = (us, label_now());
+    }
+}
+
+/// What the driver did, for the workers' line every 30 s: fresh compiles
+/// (count, microseconds) and loads from a blob (count, microseconds), all
+/// kinds, as running totals; then, taken and reset, the most creations in
+/// the driver at once and the slowest fresh compile (ms, its shaders).
+pub(crate) struct DriverWindow {
+    pub(crate) fresh: (u64, u64),
+    pub(crate) loaded: (u64, u64),
+    pub(crate) peak_in_driver: u64,
+    pub(crate) slowest_ms: u64,
+    pub(crate) slowest: String,
+}
+
+pub(crate) fn driver_window() -> DriverWindow {
+    let sum = |timed: &[Timed; 3]| {
+        timed.iter().fold((0, 0), |(n, us), t| (n + t.n(), us + t.0[1].load(Relaxed)))
+    };
+    let peak = IN_DRIVER_PEAK.swap(IN_DRIVER.load(Relaxed), Relaxed);
+    let (slowest_us, slowest) = std::mem::take(&mut *SLOWEST_FRESH.lock().unwrap_or_else(|e| e.into_inner()));
+    DriverWindow {
+        fresh: sum(&COUNTS.without),
+        loaded: sum(&COUNTS.with_blob),
+        peak_in_driver: peak,
+        slowest_ms: slowest_us / 1000,
+        slowest,
+    }
+}
+
 /// Blobs the host refused at creation, by result code.
 static REFUSED: Mutex<BTreeMap<i32, u64>> = Mutex::new(BTreeMap::new());
 
@@ -682,6 +741,7 @@ pub(super) fn pipeline(
             let created = Instant::now();
             let made = {
                 let _call = call("load", name);
+                let _in = InDriver::enter();
                 create(Attempt { name, cached: Some(&blob) })
             };
             match made {
@@ -734,9 +794,11 @@ pub(super) fn pipeline(
     let created = Instant::now();
     let pso = {
         let _call = call("make", name);
+        let _in = InDriver::enter();
         create(Attempt { name, cached: None })?
     };
     COUNTS.without[kind].add(created.elapsed());
+    note_fresh(created.elapsed());
     MADE.fetch_add(1, Relaxed);
     crate::host::trail(|| {
         format!(

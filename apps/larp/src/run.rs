@@ -399,7 +399,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
         return Ok(false);
     }
     let not_used = |why: &str| {
-        println!("dlss           not used: {why}");
+        println!("upscaler       not used: {why}");
         dlss::not_used(why);
     };
     const DLL: &str = "amd_fidelityfx_loader_xbox";
@@ -425,11 +425,11 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
     ] {
         match prepared {
             Ok(line) => {
-                println!("dlss           {name}: {line}");
+                println!("upscaler       {name}: {line}");
                 ready = true;
             }
             Err(why) => {
-                println!("dlss           {name} not there: {why}");
+                println!("upscaler       {name} not there: {why}");
                 dlss::missing(upscaler, &why);
             }
         }
@@ -453,7 +453,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
         // Each generator's answer: DLSS's where Streamline is set up,
         // AMD's where its runtime loads (`larp_hle::ffx::prepare`).
         for line in larp_hle::dlssfg::prepare() {
-            println!("dlss           {line}");
+            println!("upscaler       {line}");
         }
     }
     Ok(hooked && dlss::rr_at_start() && larp_hle::rr::asked())
@@ -488,7 +488,7 @@ fn apply_denoiser_patches(hash: &str, base: usize, _rr_active: bool) {
         }
     }
     if patched > 0 {
-        println!("dlss           {why}: patched {patched} title denoiser site(s)");
+        println!("upscaler       {why}: patched {patched} title denoiser site(s)");
     }
 }
 

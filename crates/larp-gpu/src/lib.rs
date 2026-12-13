@@ -150,6 +150,7 @@ pub mod wcdemand;
 mod writers;
 
 pub use host::{
+    keep_window_through_waits,
     alt_enter, ask_display_mode, closes_game_window, display_mode_status, on_background_thread,
     on_every_report, on_failure, on_frame_thread, on_report, on_window_gone, on_window_input,
     require_host_device, set_frame_threads, window_input,
