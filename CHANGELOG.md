@@ -1,8 +1,45 @@
 # Changelog
 
-## 1.1.0 — Shiraz on VODKA 0.7.0 (in progress)
+## 1.1.0 — Shiraz on VODKA 0.7.0, with quick start
 
-Work in progress on main; the full notes come with the release.
+Shiraz 1.1 brings Shiraz up to VODKA 0.7.0 and adds an opt-in quick start. It builds and passes its
+checks on GitHub's Windows runner. It has not been run on a GTX 1650 yet, so every in-game item below
+is marked by what is known.
+
+**Shader cache:** VODKA 0.7.0 changed its shader translator, so the CPU translations are made again
+once on the first start. The driver pipelines you already compiled are kept and reused where the
+pipeline did not change. The cache stays in `%LOCALAPPDATA%\Shiraz`.
+
+- **VODKA 0.7.0** (skuza-oss/vodka `ad61e45`, GPL-3.0): the new pipeline worker scheduler, Full,
+  Balanced or Fast shader preparation, background saves, first-person FOV, the Mods page, rollback to
+  an earlier release, and VODKA's adapter choice. Everything in VODKA's 0.7.0 notes below is in.
+- **Quick start, off by default** (Settings → Advanced → Quick Start, or `SHIRAZ_QUICK_START=30`): the
+  loading screen that waits for the game's render setup lets the world start after 30 seconds and
+  builds the rest of the shaders while you play, at a lower priority than the game's own threads.
+  A draw that needs a shader not made yet gets it ahead of the queue; world objects and shadows show
+  once theirs are made, so expect pop-in and some hitches at first. Written for Shiraz; nothing is
+  taken from Darner. Untested on a GTX 1650.
+- **No DLSS anywhere:** the launcher's best preset is FSR Quality with FSR frame generation on every
+  card, the launcher never fetches DLSS, Streamline or MFG-Unlocker, and the Play page no longer offers
+  to install them.
+- **Kept from Shiraz 0.1.0:** the no-RT path for cards below DXR 1.1, FSR and XeSS beside `vodka.exe`,
+  DittoSR, optical-flow and neural frame generation, the red launcher, folders that open directly,
+  `SHIRAZ_DEFAULT_ADAPTER=1` and `LARP_ADAPTER`, the 30-second pipeline worker line in the log, and
+  updates from 2archiver/Shiraz only (rollback goes back as far as v0.1.0).
+- **Dropped:** Shiraz 0.1.0's spare-CPU worker boost, in favour of VODKA 0.7.0's scheduler.
+
+### Where each goal stands
+- Galaxy eyes: **fixed in VODKA 0.7.0** (you checked it in VODKA); Shiraz carries the same shaders.
+  Check in game.
+- Phone white or black: **better in VODKA 0.7.0 in some lighting, still unstable.** Not fixed yet.
+- Dark interiors (Frankie's Delight and elsewhere): Shiraz's indoor light estimate is on by default on
+  the 1650. **Untested in game.**
+- Long shader loading and startup under 5 minutes: **quick start** is the answer to try. Untested.
+- Map and settings slow to open, L3/R3 static, NPC colours: **not done**, need a report from in game.
+- Frame generation on the 1650: unchanged from 0.1.0 (FSR, optical flow, neural, DittoSR). Untested.
+- Ray tracing: off on the 1650, as the card has none; the experimental software path stays off.
+- Fork imports: CheatoOfficial/pascalvodka's no-DXR lighting fixes are already covered by Shiraz's
+  no-RT path; nothing else imported in this release.
 
 ## 0.1.0 — Shiraz: first release
 

@@ -2,7 +2,7 @@
 
 Shiraz runs the Xbox Series version of GTA VI on a Windows PC, and it is tuned for one kind of machine: a laptop with a **GTX 1650 4 GB** (Turing, no hardware ray tracing, no DLSS), an i7-10750H and 32 GB of RAM. Its defaults, fixes and frame generators are chosen for a card that the usual builds leave behind.
 
-Shiraz started from VODKA v0.5.5 by skuza, now carries everything up to VODKA v0.6.3, and keeps VODKA's engine (see "Where Shiraz comes from" below). What it adds is aimed at three problems on cards without ray tracing: scenes that render wrong when ray tracing is off, frame rates too low to enjoy, and frame generation that needs an RTX card or a separate download.
+Shiraz started from VODKA v0.5.5 by skuza, now carries everything up to VODKA v0.7.0, and keeps VODKA's engine (see "Where Shiraz comes from" below). What it adds is aimed at three problems on cards without ray tracing: scenes that render wrong when ray tracing is off, frame rates too low to enjoy, and frame generation that needs an RTX card or a separate download.
 
 > **Status:** nothing in Shiraz has been tested in game yet. The Rust code type-checks for Windows; the shaders are compiled and checked by the release workflow. Report what you see, good or bad.
 
@@ -119,10 +119,11 @@ $env:LARP_RESOLUTION = '1600x900'
 | `LARP_SOFT_RT`, `LARP_SOFT_RT_MISS` | `1` below DXR 1.1 | Run ray-traced programs with every ray missing. |
 | `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
+| `SHIRAZ_QUICK_START` (launcher: Advanced → Quick Start) | off | Seconds the loading screen waits for shaders before the world starts anyway (`1`/`on` is 30, `5` to `3600`). The rest are built while you play, below the game's own threads; expect pop-in at first. |
 | `SHIRAZ_CONSOLE_BVH` | off | **Experimental, untested.** `1` lets the console's own builder make the ray-tracing structures and walks rays over them in software, instead of every ray missing. Likely slow; see below. |
-| `frame_generator` | auto | Adds `neural` and `flow` to `fsr`, `xess` and `dlss`. |
+| `frame_generator` | auto | `fsr`, `xess`, `flow`, `neural` and `ditto`. Shiraz has no DLSS. |
 
-Everything else (`settings.ini` keys, the `F9` HUD, `F10` menu, keyboard and mouse controls, mods folder, ultrawide and 16:10, screen-effect toggles) works as it does in VODKA 0.6.3. See [CHANGELOG.md](CHANGELOG.md) for the details.
+Everything else (`settings.ini` keys, the `F9` HUD, `F10` menu, keyboard and mouse controls, mods folder, ultrawide and 16:10, screen-effect toggles) works as it does in VODKA 0.7.0. See [CHANGELOG.md](CHANGELOG.md) for the details.
 
 ### Experimental: software ray tracing (`SHIRAZ_CONSOLE_BVH=1`)
 
@@ -313,7 +314,7 @@ The build needs a DirectX Shader Compiler that accepts `-HV 2021`. If the Window
 
 ## Where Shiraz comes from
 
-Shiraz is a fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched at v0.5.5 (`8c65543`) and brought up to v0.6.3 (`b419376`). VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls, launcher and most of the performance work. Shiraz keeps all of that and changes the parts listed above.
+Shiraz is a fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched at v0.5.5 (`8c65543`) and brought up to v0.7.0 (`ad61e45`). VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls, launcher and most of the performance work. Shiraz keeps all of that and changes the parts listed above.
 
 Shiraz also borrows from:
 
