@@ -2,8 +2,13 @@
 
 ## Unreleased (main)
 
-Shiraz 1.4 (on main, not released yet). Builds and checks run on GitHub's Windows runner; none of
-this has been run on a GTX 1650 yet.
+## 1.4.0 — Shiraz 1.4: every switch in the launcher, faster start, spare RAM
+
+Shiraz 1.4 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
+GTX 1650 yet.
+
+**Updating from 1.3:** use Update in the launcher. It installs every file of the release and keeps
+your saves and shader cache folder.
 
 **Shader cache: kept.** Nothing here changes the shader translator, so the cache 1.3 built is used
 as it is. The one switch that would rebuild it is the galaxy-eyes fix, and only when you turn it on
@@ -39,6 +44,10 @@ on, so your cache is kept.
 - activity.wtf and portwatch-vi.xyz list builds and status but publish no code or changelogs to
   port from.
 - Toggling "Wait for world shaders" no longer makes the next start skip the warm shortcut.
+
+**Still open:** the Vice City issues seen in vodka 0.7.0 (slow and incomplete move cutscene, roads,
+cars despawning, street lights turning off up close) need a Vice City drive log from Shiraz. Galaxy
+eyes in vodka 0.7.0 are what the Galaxy eyes fix switch is for; it is untested in game.
 
 ## 1.3.0 — Shiraz 1.3: galaxy-eyes switch, no DLSS, shader timing
 
