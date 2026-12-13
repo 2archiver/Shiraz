@@ -26,11 +26,11 @@ on, so your cache is kept.
   memory (no trimming), keeps translated shaders after warmup instead of reloading them from disk,
   keeps 1 GB of returned streamed memory committed and gives decoded game data 1 GB. None of these
   touch either cache key.
-- **From mothercore** (github.com/motherforge/mothercore, GPL-3.0, commit a59c696): root constants
-  are kept inline up to 16 words, so setting and copying them per draw takes no heap allocation
-  (same values as before, with a unit test); and an opt-in 0.5 ms timer (Fine timer). Not taken:
-  its default flips (Reflex off, MMCSS, submit ahead and high priority on by default), since Shiraz
-  keeps vodka's stability; submit ahead is offered as a switch, off by default.
+- **From mothercore** (github.com/motherforge/mothercore, GPL-3.0, commit a59c696): only an opt-in
+  0.5 ms timer (Fine timer, off by default). Mothercore does not launch on a GTX 1650 laptop, so
+  nothing from it runs unless you turn that switch on. Not taken: its draw and descriptor changes
+  and its default flips (Reflex off, MMCSS, submit ahead and high priority on by default). Submit
+  ahead is Shiraz's own existing switch, offered off by default.
 - activity.wtf and portwatch-vi.xyz list builds and status but publish no code or changelogs to
   port from.
 - Toggling "Wait for world shaders" no longer makes the next start skip the warm shortcut.
