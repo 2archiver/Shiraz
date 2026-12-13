@@ -2093,6 +2093,16 @@ pub(crate) fn take_dropped() -> u64 {
     DROPPED.swap(0, Ordering::Relaxed)
 }
 
+/// Shiraz: draws and mesh dispatches not drawn for want of a host pipeline,
+/// mostly one not made yet (world geometry does not wait for its pipeline),
+/// else one refused: what a scene shows missing while its shaders are built.
+static NOT_MADE_DRAWS: AtomicU64 = AtomicU64::new(0);
+
+/// [`NOT_MADE_DRAWS`] since the last call.
+pub(crate) fn take_not_made_draws() -> u64 {
+    NOT_MADE_DRAWS.swap(0, Ordering::Relaxed)
+}
+
 /// Draws and dispatches dropped since the last [`take_dropped`].
 pub(crate) fn dropped_now() -> u64 {
     DROPPED.load(Ordering::Relaxed)
@@ -3868,6 +3878,7 @@ impl State {
             return false;
         }
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+            NOT_MADE_DRAWS.fetch_add(1, Ordering::Relaxed);
             return false;
         };
         if p.compute || p.mesh != mesh {
