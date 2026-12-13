@@ -26,6 +26,10 @@ pipeline did not change. The cache stays in `%LOCALAPPDATA%\Shiraz`.
   DittoSR, optical-flow and neural frame generation, the red launcher, folders that open directly,
   `SHIRAZ_DEFAULT_ADAPTER=1` and `LARP_ADAPTER`, the 30-second pipeline worker line in the log, and
   updates from 2archiver/Shiraz only (rollback goes back as far as v0.1.0).
+- **Sun shadows on NVIDIA:** ported from LarpCity larp `659cc5b1` (GPL-3.0). NVIDIA cards read the
+  sun shadow's min/max levels one texel off, which shades 16x16 squares of lit ground dark. Shiraz now
+  reads them as the console does. It only changes that one shader, and is part of the same one-time
+  CPU rebuild. Untested on a GTX 1650.
 - **Dropped:** Shiraz 0.1.0's spare-CPU worker boost, in favour of VODKA 0.7.0's scheduler.
 
 ### Where each goal stands
