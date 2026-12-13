@@ -45,6 +45,16 @@ fn main() {
         // as upstream larp does.
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:d3d12.dll");
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+        // Shiraz: the wine and neon icon, so vodka.exe is not blank in
+        // Explorer and the taskbar. A prebuilt resource file (made from
+        // the launcher's `icons/icon.ico` sizes), so no resource compiler
+        // or build dependency is needed.
+        println!("cargo:rerun-if-changed=shiraz-icon.res");
+        let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+        let icon = std::path::Path::new(&manifest).join("shiraz-icon.res");
+        if icon.is_file() {
+            println!("cargo:rustc-link-arg-bins={}", icon.display());
+        }
     }
     replacements();
     build_id();

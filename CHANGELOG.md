@@ -2,6 +2,32 @@
 
 ## Unreleased (main)
 
+Shiraz 1.5 work in progress. It builds and passes its checks on GitHub's Windows runner only; none
+of it has been run on a GTX 1650 yet.
+
+**Shader cache: kept.** Nothing here touches the shader translator.
+
+- **Shaders the game is waiting for skip the queue at the driver.** In the 1.3 log from a GTX 1650
+  the world loaded about 0.9 new shaders a second while some 52,000 background ones were queued,
+  and the loading screen stayed up after Start. Now a shader that a draw is waiting for starts its
+  driver compile at once, past the "Shader compiles at once" cap that background shaders keep.
+  The 30 s log line counts them as `asked_for_past_the_cap`. Untested: it may or may not shorten
+  that loading screen.
+- **Intel wait fix** (on; Settings > Advanced > Shiraz). On Intel CPUs the game's AMD-only wait
+  loops (`monitorx`/`mwaitx`) used to stop at every turn to be emulated, tens of thousands of times
+  a second. Each loop is now rewritten once, where it first stops, into the same wait the emulation
+  did. From LarpCity (larpcity/larp, GPL-3.0, `LARP_PATCH_WAITS`, with its tests). Turning the
+  switch off sets `LARP_PATCH_WAITS=0`. Does nothing on AMD CPUs.
+- **On by default now:** Fine timer, and Use spare RAM on PCs with 24 GB of RAM or more. A config
+  saved by Shiraz 1.4 gets these once; turned off after that, they stay off.
+- **Wine and neon icon** for the launcher and, new, for vodka.exe, which had none (a blank icon in
+  Explorer and the taskbar). Original art.
+- Looked at and left out: the movie skip from LarpCity and other forks (DropItLikeItsHot removed it
+  from player builds after green TV screens, and the launcher's Skip intro already goes straight
+  to the menu), MiniXS's VRAM governor and LarpCity's ownerless views cap (vodka 0.7.0 already has
+  its own of each), LarpCity's record-set guard (unverified even upstream) and DropItLikeItsHot's
+  cutscene pipeline list (needs data that is not in its repository).
+
 ## 1.4.0 — Shiraz 1.4: every switch in the launcher, faster start, spare RAM
 
 Shiraz 1.4 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
