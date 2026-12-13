@@ -266,13 +266,20 @@ impl Config {
                 PathBuf::new()
             }
         });
+        // An installed (not portable) Shiraz uses the game's own folder,
+        // `%LOCALAPPDATA%\Shiraz`, for saves and the shader cache: the same one
+        // vodka.exe uses when Americas Launcher starts it, so both share one
+        // cache. A portable one keeps them beside the launcher.
+        let portable = beside == Some(base);
         let data_dir = from_env("LARP_DATA_DIR")
             .or_else(|| existing_subdir(&game_dir, "data"))
             .or_else(|| beside.and_then(|dir| existing_subdir(dir, "data")))
+            .or_else(|| (!portable).then(|| shiraz_dir("data")).flatten())
             .unwrap_or_else(|| base.join("data"));
         // A portable install keeps its cache beside the launcher (#709).
         let cache_dir = from_env("LARP_CACHE_DIR")
             .or_else(|| beside.and_then(|dir| existing_subdir(dir, "cache")))
+            .or_else(|| (!portable).then(|| shiraz_dir("cache")).flatten())
             .unwrap_or_else(|| base.join("cache"));
         Self {
             paths: Paths {
@@ -455,6 +462,14 @@ pub fn writable_dir(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// `%LOCALAPPDATA%\Shiraz\<name>`, the game's own folder (larp-core's
+/// `ROOT`), if `LOCALAPPDATA` is set.
+fn shiraz_dir(name: &str) -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA")
+        .filter(|value| !value.is_empty())
+        .map(|local| PathBuf::from(local).join("Shiraz").join(name))
+}
+
 /// `<dir>/<name>` when `dir` is absolute and already holds that folder:
 /// the `data` and `cache` folders of a packaged or portable install.
 fn existing_subdir(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -499,7 +514,7 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Select the VODKA executable (vodka.exe)"
+                "Select the Shiraz executable (vodka.exe)"
             );
             ensure!(
                 !is_launcher_exe(path),
@@ -698,6 +713,18 @@ mod tests {
         };
         assert!(migrate_core_exe(&mut paths, None));
         assert_eq!(paths.larp_exe, vodka);
+    }
+
+    #[test]
+    fn an_installed_launcher_shares_the_games_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Config::initial(dir.path()).paths;
+        if std::env::var_os("LARP_CACHE_DIR").is_none() {
+            if let Some(cache) = shiraz_dir("cache") {
+                assert_eq!(paths.cache_dir, cache);
+                assert!(cache.ends_with(Path::new("Shiraz").join("cache")));
+            }
+        }
     }
 
     #[test]

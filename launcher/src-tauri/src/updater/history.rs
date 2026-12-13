@@ -161,7 +161,7 @@ pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
 // The checksum authenticates the ZIP against the release metadata. Check the
 // actual payload as well to catch mislabelled or mixed release artifacts.
 fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
-    ensure!(exe.starts_with(b"MZ"), "Not a VODKA executable");
+    ensure!(exe.starts_with(b"MZ"), "Not a Shiraz executable");
     let mut stamp = None;
     for (offset, _) in exe.iter().enumerate().filter(|(_, b)| **b == b'V') {
         let Some(id) = exe[offset..]
@@ -177,12 +177,12 @@ fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
         {
             ensure!(
                 stamp.is_none_or(|prev| prev == id),
-                "Conflicting VODKA build IDs"
+                "Conflicting Shiraz build IDs"
             );
             stamp = Some(id);
         }
     }
-    stamp.context("Missing VODKA build ID")
+    stamp.context("Missing Shiraz build ID")
 }
 
 // A suffix alone does not prove this is a self-update artifact. The runner

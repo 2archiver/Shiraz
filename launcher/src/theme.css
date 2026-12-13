@@ -25,17 +25,17 @@
 :root,
 :root[data-theme="shiraz"] {
   color-scheme: dark;
-  --bg: #0d0a0b;
-  --bg-elevated: #150f11;
-  --surface: #1e1517;
-  --surface-hover: #2a1c1f;
-  --border: #302226;
-  --border-strong: #4d3239;
-  --fg: #f6eff0;
-  --fg-muted: #ac979c;
-  --fg-subtle: #76636a;
-  --accent: #e5323e;
-  --accent-fg: #1a0306;
+  --bg: #120709;
+  --bg-elevated: #1a0b0f;
+  --surface: #241015;
+  --surface-hover: #321620;
+  --border: #3d1a24;
+  --border-strong: #5e2636;
+  --fg: #f8eef0;
+  --fg-muted: #b8979f;
+  --fg-subtle: #8a6872;
+  --accent: #c43a52;
+  --accent-fg: #fdf2f4;
   --ok: #4ade80;
   --warn: #fbbf24;
   --danger: #ff8a65;

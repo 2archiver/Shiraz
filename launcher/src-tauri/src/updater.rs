@@ -529,19 +529,19 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
+    // Shiraz writes only the folder it runs from, never a vodka.exe
+    // elsewhere (that may be VODKA's own install).
+    let own = install::own_folder(&current_exe, core_exe)?;
     let install_dir = if version.is_some() {
-        install::rollback_root(base, &current_exe, core_exe)?
-    } else if !core_exe.as_os_str().is_empty() {
-        core_exe
-            .parent()
-            .map(Path::to_owned)
-            .or_else(|| current_exe.parent().map(Path::to_owned))
-            .context("Could not determine VODKA install directory")?
+        let root = install::rollback_root(base, &current_exe, core_exe)?;
+        ensure!(
+            root.canonicalize().ok() == own.canonicalize().ok(),
+            "Shiraz rolls back only its own folder ({}).",
+            own.display()
+        );
+        root
     } else {
-        current_exe
-            .parent()
-            .map(Path::to_owned)
-            .context("Could not determine VODKA install directory")?
+        own
     };
 
     let client = http_client(Duration::from_secs(300))?;

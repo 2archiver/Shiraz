@@ -28,8 +28,27 @@ No new CPU rebuild.
 - **Stop game stops everything:** the launcher now runs the game in a Windows job object, so Stop
   game ends every process of the run, including a `vodka.exe` that the title's own restart started,
   and the log stops with the game. A restart no longer ends the run early in the launcher: the log
-  and Stop carry on while the restarted game runs. Closing the launcher still leaves the game
-  running, as before. Untested on your PC.
+  and Stop carry on while the restarted game runs. Closing the launcher stops the game the same way.
+  Untested on your PC.
+- **Shiraz's launcher is fully apart from VODKA's:** up to 1.1, an installed (not portable) Shiraz
+  launcher kept its settings in VODKA's own folder (`%APPDATA%\app.skuza.vodka`), shared with VODKA's
+  launcher, so either one could change the other's settings and paths. 1.2 has its own folder,
+  `%APPDATA%\io.github.2archiver.shiraz`, and never reads VODKA's on its own.
+  On first start it sets up fresh: check your game folder in Settings. An installed launcher now
+  keeps saves and the shader cache in the game's own folder, `%LOCALAPPDATA%\Shiraz`, the same one
+  `vodka.exe` uses when Americas Launcher starts it, so the cache you built there is used from the
+  launcher too. Settings, saves and any cache that the 1.1 launcher kept in VODKA's folder are left
+  where they are; PC Setup → Import saves can copy saves over from `%APPDATA%\app.skuza.vodka\data`
+  if you want them. A portable Shiraz (a `launcher-config.json`, `shiraz-portable.txt` or
+  `vodka-portable.txt` beside the launcher) keeps everything beside the launcher, as before.
+- **The updater only touches Shiraz's own folder:** an update or rollback now writes only the
+  folder the Shiraz launcher is in. If Settings points at a `vodka.exe` anywhere else, such as a
+  VODKA install, it refuses and says so instead of updating that folder.
+- **Named Shiraz everywhere:** the launcher's title, messages and update screens say Shiraz, not
+  VODKA. The links to VODKA's Fluxer and Ko-fi stay, credited to VODKA. The files keep their names
+  (`vodka.exe`, `vodka-launcher.exe`) so Americas Launcher 3.0.6 still finds them.
+- **Deep wine red launcher:** the Shiraz theme is now a darker wine red, with wine-tinted
+  backgrounds.
 
 ### Where each goal stands
 - Dark rooms (Frankie's Delight): **the brightness slider** is the fix to try. Untested in game.

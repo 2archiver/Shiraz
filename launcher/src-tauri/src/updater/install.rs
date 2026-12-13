@@ -90,7 +90,7 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
     if let Some(tag) = rollback {
         ensure!(
             installed_vodka_exe && !paths.contains("larp.exe"),
-            "This release predates paired VODKA builds"
+            "This release predates paired Shiraz builds"
         );
         let launcher = launcher_bytes
             .as_deref()
@@ -297,7 +297,7 @@ impl<'a> Journal<'a> {
             let path = append_suffix(dest, ".old");
             ensure!(
                 metadata(&path)?.is_none(),
-                "A launcher backup already exists at {}. Close all VODKA windows, wait for the old launcher to exit, then reopen VODKA and retry.",
+                "A launcher backup already exists at {}. Close all Shiraz windows, wait for the old launcher to exit, then reopen Shiraz and retry.",
                 path.display()
             );
             path
@@ -409,6 +409,28 @@ impl<'a> Journal<'a> {
 // Older packages always install vodka.exe. With a custom runner name they
 // would leave the configured runtime unchanged and downgrade only the launcher.
 // Read the saved path without Config::load, which may migrate and rewrite it.
+/// The folder an update or rollback may write: the one this Shiraz launcher
+/// runs from, and only where the game's `vodka.exe` is set to the one in
+/// that folder (or not set). A `vodka.exe` elsewhere may be VODKA's own
+/// install (Shiraz 1.1 shared VODKA's launcher settings), which Shiraz's
+/// updater must never replace.
+pub(super) fn own_folder(current: &Path, selected: &Path) -> Result<PathBuf> {
+    let dir = current.parent().context("Could not determine Shiraz's folder")?;
+    if !selected.as_os_str().is_empty() {
+        let same = selected
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|parent| Some(parent) == dir.canonicalize().ok());
+        ensure!(
+            same,
+            "Shiraz updates only its own folder ({}), but the game is set to run {}. Choose the vodka.exe in Shiraz's folder in Settings, then update again.",
+            dir.display(),
+            selected.display()
+        );
+    }
+    Ok(dir.to_owned())
+}
+
 pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Result<PathBuf> {
     let core = if selected.as_os_str().is_empty() {
         current.with_file_name("vodka.exe")
@@ -418,7 +440,7 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
     ensure!(
         core.file_name()
             .is_some_and(|n| n.eq_ignore_ascii_case("vodka.exe")),
-        "Select the VODKA executable (vodka.exe)"
+        "Select the Shiraz executable (vodka.exe)"
     );
     crate::config::validate_path("larpExe", &core)?;
     let file = base.join("launcher-config.json");
@@ -428,7 +450,7 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
         // to first-run paths, potentially selecting the wrong game saves.
         ensure!(
             !bytes.starts_with(b"\xef\xbb\xbf"),
-            "Older launchers cannot read this configuration. Change and save a launcher setting, reopen VODKA, then retry the rollback."
+            "Older launchers cannot read this configuration. Change and save a launcher setting, reopen Shiraz, then retry the rollback."
         );
         let cfg: Config = serde_json::from_slice(&bytes)
             .with_context(|| format!("Reading {}", file.display()))?;
@@ -445,9 +467,9 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
     };
     ensure!(
         expected.is_absolute() && expected.canonicalize().ok() == Some(core.canonicalize()?),
-        "The VODKA path changed. Reopen the launcher before rolling back."
+        "The Shiraz path changed. Reopen the launcher before rolling back."
     );
-    Ok(core.parent().context("Missing VODKA directory")?.to_owned())
+    Ok(core.parent().context("Missing Shiraz directory")?.to_owned())
 }
 
 pub(super) fn apply(
@@ -507,6 +529,22 @@ pub(super) fn apply(
 mod tests {
     use super::*;
 
+    #[test]
+    fn updates_write_only_shirazs_own_folder() {
+        let shiraz = tempfile::tempdir().unwrap();
+        let vodka = tempfile::tempdir().unwrap();
+        let launcher = shiraz.path().join("vodka-launcher.exe");
+        let own_core = shiraz.path().join("vodka.exe");
+        let other_core = vodka.path().join("vodka.exe");
+        fs::write(&own_core, b"core").unwrap();
+        fs::write(&other_core, b"core").unwrap();
+        let own = own_folder(&launcher, Path::new("")).unwrap();
+        assert_eq!(own, shiraz.path());
+        assert_eq!(own_folder(&launcher, &own_core).unwrap(), shiraz.path());
+        let refused = own_folder(&launcher, &other_core).unwrap_err().to_string();
+        assert!(refused.contains("only its own folder"), "{refused}");
+    }
+
     fn package() -> Package {
         Package {
             entries: vec![
@@ -548,7 +586,7 @@ mod tests {
         .unwrap();
         fs::write(&file, &before).unwrap();
         let err = rollback_root(base, &current, &chosen).unwrap_err();
-        assert!(err.to_string().contains("reopen VODKA"));
+        assert!(err.to_string().contains("reopen Shiraz"));
         assert_eq!(fs::read(&file).unwrap(), before);
         let before = &before[3..];
         fs::write(&file, before).unwrap();
@@ -819,7 +857,7 @@ mod tests {
             assert_eq!(old.exists(), blocked);
             if blocked {
                 assert_eq!(fs::read(&old).unwrap(), b"previous");
-                assert!(error.unwrap_err().to_string().contains("reopen VODKA"));
+                assert!(error.unwrap_err().to_string().contains("reopen Shiraz"));
             }
             for name in original {
                 assert_eq!(fs::read(root.join(name)).unwrap(), name.as_bytes());
