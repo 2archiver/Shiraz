@@ -12,9 +12,11 @@ another CPU rebuild on top of 1.1's.
   away and then reads it before drawing into it, the console reads zeros, but the PC read whatever
   another target last left there. Upstream saw this as green and yellow blocks. It is the leading
   suspect for the L3/R3 static and some of the phone screen, but that is a guess until tested.
-  Shiraz now clears such targets to zero, as the console does. Set `SHIRAZ_ZERO_DISCARDED=0` to turn
-  it off. Upstream also zeroes targets that only compute shaders write, by a copy; Shiraz leaves that
-  part out for now.
+  Shiraz now gives such targets zeros, as the console does: a clear for render targets, a copy for
+  textures only compute shaders write (small textures like that are often what a game keeps its
+  auto-exposure in, so this may touch the too bright / too dark flicker too, untested). Set
+  `SHIRAZ_ZERO_DISCARDED=0` to turn it off. The log says once, about half a minute in, how many
+  textures got zeros.
 
 ## 1.1.0 — Shiraz on VODKA 0.7.0, with quick start
 

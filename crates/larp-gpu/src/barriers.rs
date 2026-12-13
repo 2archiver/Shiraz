@@ -700,6 +700,9 @@ pub(crate) struct Read {
     /// RENDER_TARGET, its subresources cleared to zero, then taken on to the
     /// layout the title named ([`title_groups`]).
     zeroed: Vec<usize>,
+    /// As `zeroed`, of those that are [`Taken::Copied`]: recorded as the
+    /// title states them, the zeros copied in behind ([`copied_batch`]).
+    copied: Vec<usize>,
     /// The call is on a direct list, the only kind a target can be cleared
     /// on.
     direct: bool,
@@ -721,6 +724,7 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
     read.twins.clear();
     read.refused = 0;
     read.zeroed.clear();
+    read.copied.clear();
     #[cfg(feature = "diagnostics")]
     {
         read.told.clear();
@@ -1108,10 +1112,13 @@ impl Read {
             let desc = unsafe { self.copies[at].texture.GetDesc() };
             if let Some(taken) = taken(r.layout, r.flags, desc.Flags, desc.Format.0 as u32, desc.SampleDesc.Count) {
                 note_taken(taken);
-                if taken == Taken::Cleared {
-                    zeros = true;
-                    self.zeroed.push(self.textures.len());
-                }
+                let list = match taken {
+                    Taken::Cleared => Some(&mut self.zeroed),
+                    Taken::Copied => Some(&mut self.copied),
+                    _ => None,
+                };
+                zeros = list.is_some();
+                list.into_iter().for_each(|list| list.push(self.textures.len()));
             }
         }
         self.textures.push(Texture {
@@ -1607,7 +1614,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
                 list.note_gpu_barrier_work();
             }
             list.bump_indirect_epoch();
-            if read.zeroed.is_empty() {
+            if read.zeroed.is_empty() && read.copied.is_empty() {
                 record(&list.list7, &read.kept, &read.textures);
             } else {
                 zero_textures(list, read);
@@ -1629,22 +1636,21 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
     })
 }
 
-// Pooled render targets the title discards for its shaders: given zeros
-// as the console's discard leaves them. Ported from LarpCity larp
-// `3f516a15` (#6271, GPL-3.0); Shiraz keeps the render target clears and
-// leaves out the copies of zeros.
+// Pooled textures the title discards for its shaders: given zeros as the
+// console's discard leaves them. Ported from LarpCity larp `3f516a15`
+// (#6271, GPL-3.0).
 
 const ACCESS_RENDER_TARGET: u32 = 0x8;
 const LAYOUT_DIRECT_UNORDERED_ACCESS: u32 = 20;
 
-/// Whether pooled render targets the title discards for its shaders are
-/// given zeros ([`zero_textures`]): on unless SHIRAZ_ZERO_DISCARDED=0.
+/// Whether pooled textures the title discards for its shaders are given
+/// zeros ([`zero_textures`]): on unless SHIRAZ_ZERO_DISCARDED=0.
 fn zero_discarded() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         let on = !std::env::var("SHIRAZ_ZERO_DISCARDED").is_ok_and(|v| v.trim() == "0");
         if !on {
-            tracing::info!("alias pool: discarded render targets are left as they are (SHIRAZ_ZERO_DISCARDED=0)");
+            tracing::info!("alias pool: discarded textures are left as they are (SHIRAZ_ZERO_DISCARDED=0)");
         }
         on
     })
@@ -1658,8 +1664,8 @@ fn zero_discarded() -> bool {
 enum Taken {
     /// Given zeros, by a clear of it as a render target.
     Cleared,
-    /// One that shaders write and that is no render target: upstream gives
-    /// it zeros by a copy; Shiraz leaves it as it is (counted).
+    /// Given zeros, by a copy: one that shaders write and that is no render
+    /// target.
     Copied,
     // Left as it is, holding what shares its memory, and counted
     // ([`note_taken`]).
@@ -1672,7 +1678,7 @@ enum Taken {
     Samples,
     /// A depth texture, a render target of a typeless format (no view of it
     /// clears it, and D3D12 takes only a copy of a whole subresource as a
-    /// target's initialisation, not a copy of a part of one), or one that
+    /// target's initialisation, not [`copy_zeros`]' parts), or one that
     /// neither draws nor shaders write.
     Other,
 }
@@ -1737,7 +1743,7 @@ fn note_taken(taken: Taken) {
         let n = |taken: Taken| SEEN[taken as usize].load(Relaxed);
         tracing::info!(
             "alias pool: of the first {SAID_AT} times the title took a texture that shares memory into use, {} were given \
-             zeros by a clear; left holding what shares their memory: {} written by shaders only, {} discarded to be drawn, cleared or \
+             zeros by a clear and {} by a copy; left holding what shares their memory: {} discarded to be drawn, cleared or \
              copied into, {} with no discard, {} of several samples, {} depth textures, typeless targets and others (said once)",
             n(Taken::Cleared),
             n(Taken::Copied),
@@ -1862,6 +1868,39 @@ fn chain_end(textures: &[Texture], i: usize) -> Option<usize> {
     (textures[last].layout[1] != LAYOUT_UNDEFINED).then_some(last)
 }
 
+/// The barriers around the copies of zeros into the entries `copied`,
+/// recorded behind the title's own batch: out of the layout that batch
+/// leaves each texture in ([`chain_end`]) to where a copy writes it, and
+/// back, one pair per resource and range. The title's entry stands as it
+/// is, so its discard has made the texture's metadata valid before copies
+/// that each write a part of it ([`zero_boxes`]). The first waits for
+/// everything: what used the memory last may be any member of the pool.
+fn copied_batch(textures: &[Texture], copied: &[usize]) -> (Vec<Texture>, Vec<Texture>) {
+    let (mut there, mut back) = (Vec::<Texture>::new(), Vec::new());
+    for &i in copied {
+        let Some(last) = chain_end(textures, i) else { continue };
+        let t = textures[last];
+        if there.iter().any(|e| e.resource == t.resource && e.sub == t.sub) {
+            continue;
+        }
+        there.push(Texture {
+            sync: [SYNC_ALL, SYNC_COPY],
+            access: [t.access[1], ACCESS_COPY_DEST],
+            layout: [t.layout[1], LAYOUT_COPY_DEST],
+            flags: 0,
+            ..t
+        });
+        back.push(Texture {
+            sync: [SYNC_COPY, t.sync[1]],
+            access: [ACCESS_COPY_DEST, t.access[1]],
+            layout: [LAYOUT_COPY_DEST, t.layout[1]],
+            flags: 0,
+            ..t
+        });
+    }
+    (there, back)
+}
+
 /// A picked entry that waits for nothing (the title waits for the memory's
 /// last use elsewhere, or not at all) waits for everything ahead of it:
 /// the zeros are a write the title does not know of, and must not run
@@ -1902,46 +1941,76 @@ fn ranges_overlap(a: [u32; 6], b: [u32; 6]) -> bool {
         && b[2] < a[2].saturating_add(a[3].max(1))
 }
 
-
 /// Records the call's barriers with the entries to clear ([`taken`]) sent to
 /// RENDER_TARGET, clears what those name to zero, and takes them on to the
 /// layout the title named (see [`zeroed_batch`] for a resource the call
-/// names again after a picked entry). The clears' view slots are reserved
+/// names again after a picked entry); and behind them copies zeros into the
+/// textures that cannot be cleared so ([`copied_batch`]). The clears' view slots are reserved
 /// before any barrier is recorded: when they cannot be, the title's own
 /// batch is recorded with nothing cleared and nothing restored, never a
 /// transition through RENDER_TARGET as though the clear had happened
-/// ([`zero_plan`]). Ported from LarpCity larp `3f516a15` (GPL-3.0), without
-/// its copies of zeros into textures that are no render target.
+/// ([`zero_plan`]).
 fn zero_textures(list: &HostList, read: &mut Read) {
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    // One-time notices. Each flag is read before it is taken, so once set the
+    // steady path only reads the flag — no shared cache-line write per call —
+    // and the first event takes it, so each line is said exactly once.
     static SAID: AtomicBool = AtomicBool::new(false);
     static SKIPPED: AtomicBool = AtomicBool::new(false);
-    for &i in &read.zeroed {
+    for &i in read.zeroed.iter().chain(&read.copied) {
         wait_for_the_memory(&mut read.textures[i]);
     }
+    // The most one clear of the picked entries takes, from each one's
+    // texture: one reservation of this thread's view heap covers every
+    // clear of the call ([`reserve_views`], [`clear_range`]).
     let needed = cleared_slots(&read.textures, &read.zeroed);
+    // The batches live in this thread's scratch across calls: no call
+    // allocates for its clears, the largest a call has needed is kept
+    // ([`BatchScratch`]). A call that copies zeros makes those two batches
+    // anew ([`copied_batch`]).
     SCRATCH.with(|scratch| {
         let mut scratch = scratch.borrow_mut();
         let scratch = scratch.get_or_insert_with(BatchScratch::new);
         let planned = zero_plan(&read.textures, &read.zeroed, needed, reserve_views, scratch);
+        // Said once, and the flag is only read on the steady path: once it
+        // is set, no write touches the shared cache line per call.
         if planned.is_none() && !SKIPPED.load(Relaxed) {
             SKIPPED.store(true, Relaxed);
             tracing::warn!("alias pool: render target clears skipped, the view heap could not be grown (said once)");
         }
+        // A failed plan leaves the title's own batch standing (nothing
+        // cleared, nothing restored): `read.textures` is recorded as it is,
+        // no clone. A planned one records the scratch's rewritten entries.
         let first: &[Texture] = if planned.is_some() { &scratch.first } else { &read.textures };
         record(&list.list7, &read.kept, first);
-        if planned.is_none() {
-            return;
-        }
         for &i in &scratch.cleared {
             let t = &read.textures[i];
             // SAFETY: the texture is borrowed from `read.copies`, live for the call.
             let Some(texture) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { continue };
             clear_range(&list.list7, texture, t.sub);
         }
+        // (Behind the title's batch and the clears, whose textures are others.)
+        if !read.copied.is_empty()
+            && let Some(zeros) = zero_texels()
+        {
+            let (there, back) = copied_batch(&read.textures, &read.copied);
+            if !there.is_empty() {
+                record(&list.list7, &[], &there);
+                for t in &there {
+                    // SAFETY: as above.
+                    let Some(texture) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { continue };
+                    copy_zeros(&list.list7, texture, t.sub, zeros);
+                }
+                scratch.then.extend(back);
+            }
+        }
         if !scratch.then.is_empty() {
             record(&list.list7, &[], &scratch.then);
         }
+        // Said once, and only when a clear was really recorded: a plan
+        // with nothing picked (every candidate rejected) clears nothing.
+        // The flag is only read on the steady path: once set, no write
+        // touches the shared cache line per call.
         if !scratch.cleared.is_empty() && !SAID.load(Relaxed) {
             SAID.store(true, Relaxed);
             tracing::info!(
@@ -1959,6 +2028,78 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Option<BatchScratch>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The bytes of [`zero_texels`].
+const ZERO_TEXELS: u64 = 8 << 20;
+
+/// [`ZERO_TEXELS`] bytes of zeros in the card's memory, the source of
+/// [`copy_zeros`]: a committed buffer as the system made it, which nothing
+/// writes. Made at the first call, for the run.
+fn zero_texels() -> Option<&'static ID3D12Resource> {
+    static ZEROS: std::sync::OnceLock<Option<ID3D12Resource>> = std::sync::OnceLock::new();
+    ZEROS
+        .get_or_init(|| {
+            let zeros = crate::host::host()?.uav_buffer(crate::hostmem::Pool::Copies, ZERO_TEXELS)?;
+            crate::host::name(&zeros, || "zeros for the alias pool's textures".to_owned());
+            Some(zeros)
+        })
+        .as_ref()
+}
+
+/// The boxes `[y, z, height, depth]` in which a subresource of `height`
+/// rows of `pitch` bytes and `depth` slices is filled from a buffer of
+/// [`ZERO_TEXELS`] bytes: whole slices, as many as it holds, or rows of one
+/// slice. (A 3840x2160 texture of 8 bytes a texel is 63 MB: a buffer as
+/// large would take memory from the card the pool is shared to save.)
+fn zero_boxes(height: u32, depth: u32, pitch: u32) -> impl Iterator<Item = [u32; 4]> {
+    let slice = u64::from(height) * u64::from(pitch);
+    let (rows, slices) = if slice <= ZERO_TEXELS {
+        (height, ZERO_TEXELS / slice.max(1))
+    } else {
+        ((ZERO_TEXELS / u64::from(pitch)) as u32, 1)
+    };
+    (0..depth)
+        .step_by(slices as usize)
+        .flat_map(move |z| (0..height).step_by(rows as usize).map(move |y| [y, z, rows.min(height - y), depth.min(z + slices as u32) - z]))
+}
+
+/// Copies zeros from `zeros` ([`zero_texels`]) into subresource range `sub`
+/// (a [`Texture::sub`]) of colour texture `texture`, in COPY_DEST.
+fn copy_zeros(list: &ID3D12GraphicsCommandList7, texture: &ID3D12Resource, sub: [u32; 6], zeros: &ID3D12Resource) {
+    use windows::Win32::Graphics::Direct3D12::*;
+    let Some(host) = crate::host::host() else { return };
+    // SAFETY: a plain query on a live resource.
+    let desc = unsafe { texture.GetDesc() };
+    let mips = u32::from(desc.MipLevels).max(1);
+    let slices = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { 1 } else { u32::from(desc.DepthOrArraySize).max(1) };
+    let (mip_range, slice_range) = clear_ranges(mips, slices, sub);
+    for index in slice_range.flat_map(|slice| mip_range.clone().map(move |mip| mip + slice * mips)) {
+        let mut whole = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+        // SAFETY: a plain query of the device for one subresource.
+        unsafe { host.device.GetCopyableFootprints(&desc, index, 1, 0, Some(&mut whole), None, None, None) };
+        let to = D3D12_TEXTURE_COPY_LOCATION {
+            // SAFETY: a borrowed pointer the location never releases.
+            pResource: unsafe { std::mem::transmute_copy(texture) },
+            Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: index },
+        };
+        for [y, z, height, depth] in zero_boxes(whole.Footprint.Height, whole.Footprint.Depth, whole.Footprint.RowPitch) {
+            let from = D3D12_TEXTURE_COPY_LOCATION {
+                // SAFETY: as above.
+                pResource: unsafe { std::mem::transmute_copy(zeros) },
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                        Offset: 0,
+                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Height: height, Depth: depth, ..whole.Footprint },
+                    },
+                },
+            };
+            // SAFETY: an open list, a live texture the list holds
+            // (`HostList::stated`) and a buffer that is never let go.
+            unsafe { list.CopyTextureRegion(&to, 0, y, z, &from, None) };
+        }
+    }
+}
 
 /// The batches [`zero_textures`] records: [`zeroed_batch`] of the call's
 /// entries when the clears' `needed` view slots can be reserved, or `None`
@@ -3067,9 +3208,56 @@ mod copy_source_layout_tests {
 
 #[cfg(test)]
 mod zero_tests {
-    // Ported from LarpCity larp 3f516a15 (GPL-3.0), less the tests of the
-    // copies of zeros Shiraz leaves out.
+    // Ported from LarpCity larp 3f516a15 (GPL-3.0).
     use super::*;
+
+    /// The copies' barriers leave from and return to where the title's
+    /// chain of the texture ends, once for a texture named twice, and wait
+    /// for all work ahead; a range that overlaps another gets none.
+    #[test]
+    fn zeros_are_copied_in_behind_the_titles_batch() {
+        let textures = [
+            tex(0x1000, 0, LAYOUT_UNDEFINED, LAYOUT_UNORDERED_ACCESS, 1),
+            tex(0x1000, 0, LAYOUT_UNORDERED_ACCESS, LAYOUT_GENERIC_READ, 0),
+            tex(0x2000, 0, LAYOUT_UNDEFINED, LAYOUT_UNORDERED_ACCESS, 1),
+            ranged(0x2000, WHOLE, LAYOUT_UNORDERED_ACCESS, LAYOUT_GENERIC_READ, 0),
+            tex(0x1000, 0, LAYOUT_UNDEFINED, LAYOUT_GENERIC_READ, 1),
+        ];
+        let (there, back) = copied_batch(&textures, &[0, 2, 4]);
+        assert_eq!((there.len(), back.len()), (1, 1));
+        let (there, back) = (there[0], back[0]);
+        assert_eq!((there.resource as usize, back.resource as usize), (0x1000, 0x1000));
+        assert_eq!((there.layout, back.layout), ([LAYOUT_GENERIC_READ, LAYOUT_COPY_DEST], [LAYOUT_COPY_DEST, LAYOUT_GENERIC_READ]));
+        assert_eq!((there.sync, back.sync), ([SYNC_ALL, SYNC_COPY], [SYNC_COPY, textures[4].sync[1]]));
+        assert_eq!((there.access[1], back.access), (ACCESS_COPY_DEST, [ACCESS_COPY_DEST, textures[4].access[1]]));
+        assert_eq!((there.flags, back.flags), (0, 0), "the zeros are not discarded");
+    }
+
+    /// Zeros wait for the memory's last use where the title's entry waits
+    /// for nothing; a wait the title states stays as it is.
+
+
+    /// The boxes of a subresource cover each row of each slice once, none
+    /// taking more than the buffer of zeros holds.
+    #[test]
+    fn boxes_of_zeros_cover_a_subresource_once() {
+        // 3840x2160 and 160x90x128 of 8 bytes a texel, one row past a
+        // buffer, slices larger than it, and a single texel.
+        for (height, depth, pitch) in [(2160, 1, 30720), (90, 128, 1280), (1025, 1, 8192), (1100, 3, 8192), (1, 1, 256)] {
+            let mut seen = vec![0u8; (height * depth) as usize];
+            for [y, z, rows, slices] in zero_boxes(height, depth, pitch) {
+                assert!(u64::from(rows) * u64::from(slices) * u64::from(pitch) <= ZERO_TEXELS);
+                for z in z..z + slices {
+                    for y in y..y + rows {
+                        seen[(z * height + y) as usize] += 1;
+                    }
+                }
+            }
+            assert!(seen.iter().all(|&n| n == 1), "{height} rows, {depth} slices of {pitch} bytes a row");
+        }
+        assert_eq!(zero_boxes(2160, 1, 30720).count(), 8);
+        assert_eq!(zero_boxes(90, 128, 1280).count(), 2);
+    }
 
     /// The clears of a barrier's range: each named subresource once (each
     /// takes its own view slot in [`clear_range`], in this order), for all, one
@@ -3466,9 +3654,11 @@ mod zero_tests {
             [LAYOUT_UNDEFINED, LAYOUT_RENDER_TARGET],
         ]);
         assert_eq!(then.iter().map(|t| t.resource as usize).collect::<Vec<_>>(), [0x2000]);
+        let (there, back) = copied_batch(&textures, &[0, 2]);
+        assert_eq!(there.iter().map(|t| t.resource as usize).collect::<Vec<_>>(), [0x2000]);
+        assert_eq!(back.len(), 1);
     }
 
-    /// The copies' barriers leave from and return to where the title's
 
     #[test]
     fn zeros_wait_for_what_used_the_memory_before() {
