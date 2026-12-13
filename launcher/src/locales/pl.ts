@@ -1063,5 +1063,7 @@ export default {
   "Check for updates (GitHub)": "Sprawdź aktualizacje (GitHub)",
   "FSR, Optical flow and Neural work on most GPUs.": "FSR, Przepływ optyczny i Neural działają na większości GPU.",
   "Optical flow": "Przepływ optyczny",
-  "Neural (Open-Frame-Gen)": "Neuronowe (Open-Frame-Gen)"
+  "Neural (Open-Frame-Gen)": "Neuronowe (Open-Frame-Gen)",
+  "Quick Start": "Szybki start",
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "Uruchamia grę po 30 sekundach ładowania i tworzy pozostałe shadery w trakcie gry. Na początku obiekty mogą pojawiać się z opóźnieniem."
 } satisfies Record<string, string>

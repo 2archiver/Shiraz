@@ -540,6 +540,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             if launch.lazy_pipelines { "1" } else { "0" },
         )
         .env(
+            "SHIRAZ_QUICK_START",
+            if launch.quick_start { "30" } else { "0" },
+        )
+        .env(
             "LARP_PERF_OVERLAY",
             if launch.perf_overlay { "1" } else { "0" },
         )

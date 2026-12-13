@@ -237,6 +237,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'quickStart',
+    label: 'Quick Start',
+    description: 'Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.',
+    control: 'toggle',
+  },
+  {
     key: 'lazyPipelines',
     label: 'Lazy Pipeline Compilation',
     description: 'Loads faster but new areas may stutter the first time.',
@@ -506,6 +512,7 @@ export const advancedEngineFields: string[] = [
   'upscaler_sharpener',
   'asyncCompute',
   'prepareMode',
+  'quickStart',
   'lazyPipelines',
   'gpuCrashDiagnostics',
   'subrenderWorkers',

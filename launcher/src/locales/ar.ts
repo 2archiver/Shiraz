@@ -1063,5 +1063,7 @@ export default {
   "Check for updates (GitHub)": "البحث عن تحديثات (GitHub)",
   "FSR, Optical flow and Neural work on most GPUs.": "تعمل FSR والتدفق البصري والعصبي على معظم بطاقات الرسوميات.",
   "Optical flow": "التدفق البصري",
-  "Neural (Open-Frame-Gen)": "عصبي (Open-Frame-Gen)"
+  "Neural (Open-Frame-Gen)": "عصبي (Open-Frame-Gen)",
+  "Quick Start": "البدء السريع",
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "يبدأ اللعبة بعد 30 ثانية من التحميل ويبني بقية التظليلات أثناء اللعب. قد تظهر بعض العناصر متأخرة في البداية."
 } satisfies Record<string, string>

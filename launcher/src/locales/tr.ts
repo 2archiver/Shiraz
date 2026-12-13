@@ -1063,5 +1063,7 @@ export default {
   "Check for updates (GitHub)": "Güncellemeleri denetle (GitHub)",
   "FSR, Optical flow and Neural work on most GPUs.": "FSR, Optik akış ve Nöral çoğu GPU’da çalışır.",
   "Optical flow": "Optik akış",
-  "Neural (Open-Frame-Gen)": "Nöral (Open-Frame-Gen)"
+  "Neural (Open-Frame-Gen)": "Nöral (Open-Frame-Gen)",
+  "Quick Start": "Hızlı başlangıç",
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "Oyunu 30 saniyelik yüklemeden sonra başlatır ve kalan gölgelendiricileri siz oynarken oluşturur. Başta bazı nesneler geç belirebilir."
 } satisfies Record<string, string>

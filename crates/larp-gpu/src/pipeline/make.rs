@@ -1536,17 +1536,92 @@ pub fn wait_until_all_made() {
     feeder();
     set_worker_phase(&AT_PHASES, true);
     sync_driver_compiler_priority(true);
+    let quick = quick_start();
+    let mut released_early = false;
     while WAITING.load(Ordering::Relaxed) > 0 {
+        if quick.is_some_and(|after| began.elapsed() >= after) {
+            released_early = true;
+            break;
+        }
         std::thread::sleep(Duration::from_millis(50));
+    }
+    if released_early {
+        PLAYING_EARLY.store(true, Ordering::Relaxed);
     }
     set_worker_phase(&AT_PHASES, false);
     sync_driver_compiler_priority(false);
     super::shed_dxil();
-    tracing::info!(
-        queued_at_its_start = waiting,
-        ms = began.elapsed().as_millis() as u64,
-        "pipelines: the title's render phases are built, it was held until every queued pipeline was made"
-    );
+    if released_early {
+        tracing::info!(
+            queued_at_its_start = waiting,
+            still_queued = WAITING.load(Ordering::Relaxed),
+            ms = began.elapsed().as_millis() as u64,
+            "pipelines: Shiraz quick start, the title's render phases are built and the world starts while the rest \
+             is made in the background (workers below normal priority; draws ask for theirs first)"
+        );
+    } else {
+        tracing::info!(
+            queued_at_its_start = waiting,
+            ms = began.elapsed().as_millis() as u64,
+            "pipelines: the title's render phases are built, it was held until every queued pipeline was made"
+        );
+    }
+}
+
+/// Set when Shiraz's quick start let the title past its loading screen with
+/// pipelines still queued: the startup workers keep making them, at below
+/// normal priority so the title's own threads come first.
+static PLAYING_EARLY: AtomicBool = AtomicBool::new(false);
+
+/// Whether workers run at the bulk (normal) priority: during startup and
+/// loading builds, but not once the world plays ([`PLAYING_EARLY`]).
+fn bulk_priority() -> bool {
+    bulk_building() && !PLAYING_EARLY.load(Ordering::Relaxed)
+}
+
+/// Shiraz quick start (`SHIRAZ_QUICK_START`): how long the title's loading
+/// screen waits for the pipelines queued when its render phases are built
+/// before the world starts anyway, with the rest made while playing. Draws
+/// whose pipeline is not made yet ask for it ahead of the queue
+/// ([`ready`]); world geometry and shadows are drawn once theirs are made.
+/// Unset or `0`: the loading screen waits for every pipeline, as VODKA does.
+fn quick_start() -> Option<Duration> {
+    static AFTER: OnceLock<Option<Duration>> = OnceLock::new();
+    *AFTER.get_or_init(|| {
+        let asked = std::env::var("SHIRAZ_QUICK_START").ok();
+        let after = quick_start_after(asked.as_deref());
+        tracing::info!(
+            asked = asked.as_deref().unwrap_or(""),
+            seconds = after.map(|d| d.as_secs()),
+            "pipelines: Shiraz quick start (seconds the loading screen waits; none: until every pipeline is made)"
+        );
+        after
+    })
+}
+
+/// `1`/`on` is 30 s; a number from 2 is that many seconds (5 to 3600).
+fn quick_start_after(asked: Option<&str>) -> Option<Duration> {
+    let asked = asked?.trim().to_ascii_lowercase();
+    let seconds = match asked.as_str() {
+        "" | "0" | "off" | "false" | "no" => return None,
+        "1" | "on" | "true" | "yes" => 30,
+        n => n.parse::<u64>().ok()?.clamp(5, 3600),
+    };
+    Some(Duration::from_secs(seconds))
+}
+
+#[test]
+fn quick_start_is_off_unless_asked() {
+    assert_eq!(quick_start_after(None), None);
+    for off in ["", "0", "off", "No", "junk"] {
+        assert_eq!(quick_start_after(Some(off)), None, "{off}");
+    }
+    for on in ["1", "on", " TRUE "] {
+        assert_eq!(quick_start_after(Some(on)), Some(Duration::from_secs(30)), "{on}");
+    }
+    assert_eq!(quick_start_after(Some("2")), Some(Duration::from_secs(5)));
+    assert_eq!(quick_start_after(Some("90")), Some(Duration::from_secs(90)));
+    assert_eq!(quick_start_after(Some("99999")), Some(Duration::from_secs(3600)));
 }
 
 /// Pipelines made of those ever queued (by workers and by title threads).
@@ -2591,14 +2666,14 @@ fn workers() -> bool {
                     // title thread's do not (`super::blobs::queue`).
                     super::blobs::waits_for_room();
                     let mut current_bulk = None;
-                    sync_worker_priority(bulk_building(), &mut current_bulk);
+                    sync_worker_priority(bulk_priority(), &mut current_bulk);
                     loop {
                         if leaves(i, steady, startup_active()) {
                             QUEUE.lock().unwrap_or_else(|e| e.into_inner()).done(i);
                             WORKERS.fetch_sub(1, Ordering::Relaxed);
                             return;
                         }
-                        let bulk = bulk_building();
+                        let bulk = bulk_priority();
                         sync_worker_priority(bulk, &mut current_bulk);
                         if !bulk {
                             sync_driver_compiler_priority(false);

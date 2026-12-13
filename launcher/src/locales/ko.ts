@@ -1279,5 +1279,7 @@ export default {
   "Check for updates (GitHub)": "업데이트 확인 (GitHub)",
   "FSR, Optical flow and Neural work on most GPUs.": "FSR, 광학 흐름, 뉴럴은 대부분의 GPU에서 작동합니다.",
   "Optical flow": "광학 흐름",
-  "Neural (Open-Frame-Gen)": "신경망 (Open-Frame-Gen)"
+  "Neural (Open-Frame-Gen)": "신경망 (Open-Frame-Gen)",
+  "Quick Start": "빠른 시작",
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "30초 로딩 후 게임을 시작하고 남은 셰이더는 플레이하는 동안 만듭니다. 처음에는 일부 오브젝트가 늦게 나타날 수 있습니다."
 } satisfies Record<string, string>

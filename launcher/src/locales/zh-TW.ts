@@ -1308,5 +1308,7 @@ export default {
   "Check for updates (GitHub)": "檢查更新（GitHub）",
   "FSR, Optical flow and Neural work on most GPUs.": "FSR、光流與神經網路適用於大多數 GPU。",
   "Optical flow": "光流",
-  "Neural (Open-Frame-Gen)": "神經網路（Open-Frame-Gen）"
+  "Neural (Open-Frame-Gen)": "神經網路（Open-Frame-Gen）",
+  "Quick Start": "快速啟動",
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "載入 30 秒後即開始遊戲，其餘著色器在遊玩時建置。起初部分物件可能會延遲出現。"
 } satisfies Record<string, string>

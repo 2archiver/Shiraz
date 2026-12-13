@@ -92,6 +92,9 @@ pub struct LaunchOptions {
     pub mip_bias: Option<f32>,
     pub subrender_workers: u8,
     pub lazy_pipelines: bool,
+    /// Shiraz quick start: the loading screen waits 30 s at most, the rest
+    /// of the shaders are made while playing (`SHIRAZ_QUICK_START`).
+    pub quick_start: bool,
     pub prepare_mode: String,
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
@@ -132,6 +135,7 @@ impl Default for LaunchOptions {
             mip_bias: None,
             subrender_workers: 8,
             lazy_pipelines: false,
+            quick_start: false,
             prepare_mode: "full".into(),
             perf_overlay: false,
             hide_pipeline_banner: false,
