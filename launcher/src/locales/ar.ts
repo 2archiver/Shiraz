@@ -1069,5 +1069,7 @@ export default {
   "Shiraz": "Shiraz",
   "Flow": "التدفق البصري",
   "Neural": "عصبي",
-  "Ditto": "Ditto"
+  "Ditto": "Ditto",
+  "Brightness (EV)": "السطوع (EV)",
+  "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "يزيد سطوع الغرف المظلمة أو يخفضه. 0 يعني إيقاف. القوائم والواجهة لا تتغير."
 } satisfies Record<string, string>

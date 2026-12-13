@@ -1314,5 +1314,7 @@ export default {
   "Shiraz": "Shiraz",
   "Flow": "光流",
   "Neural": "神經網路",
-  "Ditto": "Ditto"
+  "Ditto": "Ditto",
+  "Brightness (EV)": "亮度 (EV)",
+  "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "調亮或調暗昏暗的室內。0 為關閉。選單和 HUD 保持不變。"
 } satisfies Record<string, string>

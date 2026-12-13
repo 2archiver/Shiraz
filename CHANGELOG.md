@@ -17,6 +17,13 @@ another CPU rebuild on top of 1.1's.
   auto-exposure in, so this may touch the too bright / too dark flicker too, untested). Set
   `SHIRAZ_ZERO_DISCARDED=0` to turn it off. The log says once, about half a minute in, how many
   textures got zeros.
+- **Brightness slider:** F10 → Picture → Brightness (EV), and the launcher's Graphics tab. Off by
+  default. It brightens or darkens the game's scene from -2 to +2 EV for rooms that are too dark
+  (Frankie's Delight). Menus, the HUD and the F9 panel keep their own brightness. At 0 nothing
+  changes: the picture is copied to the screen exactly as before. Works with frame generation and
+  HDR10. Idea from LarpCity larp's `LARP_EXPOSURE` (GPL-3.0); the wiring is Shiraz's own. It is a
+  small runtime shader, not one of the game's, so the shader cache is untouched. Also set by
+  `LARP_EXPOSURE` (a number from -2 to 2, or `off`).
 
 ## 1.1.0 — Shiraz on VODKA 0.7.0, with quick start
 

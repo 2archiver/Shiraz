@@ -1270,5 +1270,7 @@ export default {
   "Shiraz": "Shiraz",
   "Flow": "光流",
   "Neural": "神经网络",
-  "Ditto": "Ditto"
+  "Ditto": "Ditto",
+  "Brightness (EV)": "亮度 (EV)",
+  "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "调亮或调暗昏暗的室内。0 为关闭。菜单和 HUD 保持不变。"
 } satisfies Record<string, string>

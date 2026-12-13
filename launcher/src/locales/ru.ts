@@ -1329,5 +1329,7 @@ export default {
   "Shiraz": "Shiraz",
   "Flow": "Оптический поток",
   "Neural": "Нейросетевая",
-  "Ditto": "Ditto"
+  "Ditto": "Ditto",
+  "Brightness (EV)": "Яркость (EV)",
+  "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "Осветляет или затемняет тёмные помещения. 0 — выключено. Меню и HUD не меняются."
 } satisfies Record<string, string>

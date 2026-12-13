@@ -1069,5 +1069,7 @@ export default {
   "Shiraz": "Shiraz",
   "Flow": "Optik akış",
   "Neural": "Nöral",
-  "Ditto": "Ditto"
+  "Ditto": "Ditto",
+  "Brightness (EV)": "Parlaklık (EV)",
+  "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "Karanlık odaları aydınlatır veya karartır. 0 kapalıdır. Menüler ve HUD aynı kalır."
 } satisfies Record<string, string>

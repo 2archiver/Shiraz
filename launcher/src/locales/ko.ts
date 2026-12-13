@@ -1285,5 +1285,7 @@ export default {
   "Shiraz": "Shiraz",
   "Flow": "광학 흐름",
   "Neural": "신경망",
-  "Ditto": "Ditto"
+  "Ditto": "Ditto",
+  "Brightness (EV)": "밝기 (EV)",
+  "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "어두운 실내를 밝게 하거나 어둡게 합니다. 0은 끔입니다. 메뉴와 HUD는 그대로입니다."
 } satisfies Record<string, string>
