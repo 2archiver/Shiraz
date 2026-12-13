@@ -32,10 +32,13 @@ pipeline did not change. The cache stays in `%LOCALAPPDATA%\Shiraz`.
 - Galaxy eyes: **fixed in VODKA 0.7.0** (you checked it in VODKA); Shiraz carries the same shaders.
   Check in game.
 - Phone white or black: **better in VODKA 0.7.0 in some lighting, still unstable.** Not fixed yet.
-- Dark interiors (Frankie's Delight and elsewhere): Shiraz's indoor light estimate is on by default on
-  the 1650. **Untested in game.**
+- Dark interiors (Frankie's Delight and elsewhere) and lighting that swings between too bright and too
+  dark (Afternoon Delight): on the 1650 Shiraz runs the ray-traced passes with every ray missing
+  instead of skipping them, and adds an indoor light estimate. **Untested in game.**
 - Long shader loading and startup under 5 minutes: **quick start** is the answer to try. Untested.
 - Map and settings slow to open, L3/R3 static, NPC colours: **not done**, need a report from in game.
+- Frankie's Delight safe keypad (the selected number's outline can't be seen): **not done**, needs a
+  screenshot from Shiraz.
 - Frame generation on the 1650: unchanged from 0.1.0 (FSR, optical flow, neural, DittoSR). Untested.
 - Ray tracing: off on the 1650, as the card has none; the experimental software path stays off.
 - Fork imports: CheatoOfficial/pascalvodka's no-DXR lighting fixes are already covered by Shiraz's
