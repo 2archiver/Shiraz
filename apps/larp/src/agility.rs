@@ -11,7 +11,7 @@
 //! With the exports and no such folder the loader makes no device, so the
 //! two files (the package `Microsoft.Direct3D.D3D12` on nuget.org, its
 //! `build/native/bin/x64`; both redistributable) go into `D3D12\` beside
-//! `larp.exe`. vkd3d-proton reads neither export.
+//! `vodka.exe`. vkd3d-proton reads neither export.
 //!
 //! Shiraz: a build that has not fetched the runtimes (Americas Launcher's
 //! custom runners only run `cargo build`) has no such folder, and asking for

@@ -7,6 +7,7 @@
 //! move them, and `LARP_DATA_DIR` and `LARP_CACHE_DIR` still do where the
 //! Shiraz ones are not set.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -75,17 +76,30 @@ fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
 pub const ROOT: &str = "Shiraz";
 
 /// The user folder Shiraz's own folder goes in: `%LOCALAPPDATA%` (elsewhere
-/// the XDG or home cache).
+/// the XDG or home cache). An empty variable counts as unset, since an empty
+/// base would put user data in the current working directory (VODKA 0.7.0).
 pub fn user_base() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("XDG_CACHE_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+    user_base_from(|key| std::env::var_os(key))
 }
 
-/// `%LOCALAPPDATA%/Shiraz/<name>`.
+fn user_base_from(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let var = |key| var(key).filter(|value: &OsString| !value.is_empty());
+    var("LOCALAPPDATA")
+        .or_else(|| var("XDG_CACHE_HOME"))
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".cache")))
+}
+
+/// `%LOCALAPPDATA%/Shiraz/<name>`. Shiraz leaves out VODKA 0.7.0's portable
+/// folders beside the executable: the shader cache stays in one place, the
+/// one earlier Shiraz builds filled.
 fn default_dir(name: &str) -> Result<PathBuf> {
-    let base = user_base().context("cannot determine a user directory; set SHIRAZ_CACHE_DIR and SHIRAZ_DATA_DIR")?;
+    default_dir_from(name, |key| std::env::var_os(key))
+}
+
+fn default_dir_from(name: &str, var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf> {
+    let base = user_base_from(var)
+        .context("cannot determine a user directory; set SHIRAZ_CACHE_DIR and SHIRAZ_DATA_DIR")?;
     Ok(in_base(&base, name))
 }
 
@@ -101,6 +115,62 @@ pub fn larp_title_data(title: u32) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn dir(vars: &[(&str, &str)]) -> Option<PathBuf> {
+        let var = |k: &str| {
+            vars.iter()
+                .find(|(name, _)| *name == k)
+                .map(|(_, v)| OsString::from(v))
+        };
+        default_dir_from("cache", var).ok()
+    }
+
+    #[test]
+    fn the_default_directory_is_the_first_base_that_is_set() {
+        let all = [
+            ("HOME", "/home/u"),
+            ("XDG_CACHE_HOME", "/xdg"),
+            ("LOCALAPPDATA", "/local"),
+        ];
+        assert_eq!(
+            dir(&all).unwrap(),
+            Path::new("/local").join("Shiraz").join("cache")
+        );
+        assert_eq!(
+            dir(&all[..2]).unwrap(),
+            Path::new("/xdg").join("Shiraz").join("cache")
+        );
+        assert_eq!(
+            dir(&all[..1]).unwrap(),
+            Path::new("/home/u")
+                .join(".cache")
+                .join("Shiraz")
+                .join("cache")
+        );
+        assert_eq!(dir(&[]), None);
+    }
+
+    #[test]
+    fn an_empty_base_is_read_as_unset() {
+        // An empty value would otherwise make the directory relative to
+        // wherever the program was started.
+        assert_eq!(
+            dir(&[
+                ("LOCALAPPDATA", ""),
+                ("XDG_CACHE_HOME", ""),
+                ("HOME", "/home/u")
+            ])
+            .unwrap(),
+            Path::new("/home/u")
+                .join(".cache")
+                .join("Shiraz")
+                .join("cache")
+        );
+        assert_eq!(dir(&[("XDG_CACHE_HOME", "")]), None);
+        assert_eq!(dir(&[("HOME", "")]), None);
+    }
+
     #[test]
     fn shiraz_has_its_own_folder() {
         let base = std::path::Path::new("C:/Users/u/AppData/Local");
