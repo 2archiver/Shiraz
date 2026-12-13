@@ -22,7 +22,7 @@ export default {
   "GPU crash details": "Détails des plantages du GPU",
   "Save extra details in launcher.log after a GPU crash. May reduce performance.": "Enregistre plus de détails dans launcher.log en cas de plantage du GPU. Peut réduire les performances.",
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "Cette version nécessite un processeur x86-64-v3. Fonctions indisponibles : {0}.",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "Le dossier shader-replace est introuvable à côté de vodka.exe. Extrayez toute l’archive vodka-win64.zip, y compris shader-replace, dans un seul dossier.",
+  "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.": "Le dossier shader-replace est introuvable à côté de vodka.exe. Extrayez toute l’archive shiraz-win64.zip, y compris shader-replace, dans un seul dossier.",
   "Another launcher operation is in progress": "Une autre opération est en cours dans le lanceur",
   "Stop the current operation before importing saves.": "Arrêtez l’opération en cours avant d’importer des sauvegardes.",
   "Choose a save folder separate from the current VODKA saves.": "Choisissez un dossier de sauvegardes distinct de celui qu’utilise actuellement VODKA.",
@@ -1108,7 +1108,7 @@ export default {
   "The files the game checks at start are there.": "Les fichiers que le jeu vérifie au démarrage sont présents.",
   "The game could not read packs.rpf. Verify your game files and try again.": "Le jeu n’a pas pu lire packs.rpf. Vérifiez les fichiers du jeu et réessayez.",
   "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).": "Le gamma de l’image, 2,4 au défaut du jeu de 15 (gamma × 0,0533 + 1,6).",
-  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.": "Le dossier shader-replace ne contient aucun shader de VODKA. Extrayez à nouveau ce dossier depuis vodka-win64.zip.",
+  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from shiraz-win64.zip.": "Le dossier shader-replace ne contient aucun shader de VODKA. Extrayez à nouveau ce dossier depuis shiraz-win64.zip.",
   "The title's graphics preset number; no reader of it was found.": "Le numéro de préréglage graphique du jeu ; aucun lecteur n’a été trouvé.",
   "The title's motion blur.": "Le flou de mouvement du jeu.",
   "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.": "La taille de rendu propre au jeu en proportion de la taille de sortie ; quand DLSS ou FSR met à l’échelle, sa taille est utilisée à la place.",
@@ -1313,5 +1313,9 @@ export default {
   "Optical flow": "Flux optique",
   "Neural (Open-Frame-Gen)": "Neuronal (Open-Frame-Gen)",
   "Quick Start": "Démarrage rapide",
-  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "Lance le jeu après 30 secondes de chargement et construit les shaders restants pendant que vous jouez. Des objets peuvent apparaître avec retard au début."
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "Lance le jeu après 30 secondes de chargement et construit les shaders restants pendant que vous jouez. Des objets peuvent apparaître avec retard au début.",
+  "Shiraz": "Shiraz",
+  "Flow": "Flux optique",
+  "Neural": "Neuronal",
+  "Ditto": "Ditto"
 } satisfies Record<string, string>

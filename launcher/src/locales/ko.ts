@@ -22,7 +22,7 @@ export default {
   "GPU crash details": "GPU 오류 세부 정보",
   "Save extra details in launcher.log after a GPU crash. May reduce performance.": "GPU 오류 발생 시 launcher.log에 추가 정보를 기록합니다. 성능이 저하될 수 있습니다.",
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "이 버전에는 x86-64-v3 CPU가 필요합니다. 사용할 수 없는 기능은 {0}입니다.",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "vodka.exe와 같은 위치에 shader-replace 폴더가 없습니다. shader-replace 폴더를 포함한 vodka-win64.zip의 전체 내용을 한 폴더에 압축 해제하세요.",
+  "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.": "vodka.exe와 같은 위치에 shader-replace 폴더가 없습니다. shader-replace 폴더를 포함한 shiraz-win64.zip의 전체 내용을 한 폴더에 압축 해제하세요.",
   "Another launcher operation is in progress": "런처에서 다른 작업이 진행 중입니다",
   "Stop the current operation before importing saves.": "세이브를 가져오기 전에 현재 작업을 중지하세요.",
   "Choose a save folder separate from the current VODKA saves.": "현재 VODKA 세이브 폴더와 분리된 세이브 폴더를 선택하세요.",
@@ -1085,7 +1085,7 @@ export default {
   "The files the game checks at start are there.": "게임 시작 시 확인하는 필수 파일이 모두 존재합니다.",
   "The game could not read packs.rpf. Verify your game files and try again.": "게임에서 packs.rpf 파일을 읽지 못했습니다. 게임 파일의 무결성을 확인한 후 다시 시도하세요.",
   "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).": "화면 감마 밝기입니다 (게임 기본값 15 = 감마 2.4, 공식: 값 × 0.0533 + 1.6).",
-  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.": "shader-replace 폴더에 VODKA 셰이더 파일이 없습니다. vodka-win64.zip에서 shader-replace 폴더의 압축을 다시 푸세요.",
+  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from shiraz-win64.zip.": "shader-replace 폴더에 VODKA 셰이더 파일이 없습니다. shiraz-win64.zip에서 shader-replace 폴더의 압축을 다시 푸세요.",
   "The title's graphics preset number; no reader of it was found.": "게임 내부 그래픽 프리셋 번호입니다 (현재 읽는 코드는 미확인).",
   "The title's motion blur.": "게임의 모션 블러 효과를 켜거나 끕니다.",
   "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.": "게임 자체 업스케일러의 내부 렌더링 비율입니다. DLSS나 FSR이 켜져 있으면 무시됩니다.",
@@ -1281,5 +1281,9 @@ export default {
   "Optical flow": "광학 흐름",
   "Neural (Open-Frame-Gen)": "신경망 (Open-Frame-Gen)",
   "Quick Start": "빠른 시작",
-  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "30초 로딩 후 게임을 시작하고 남은 셰이더는 플레이하는 동안 만듭니다. 처음에는 일부 오브젝트가 늦게 나타날 수 있습니다."
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "30초 로딩 후 게임을 시작하고 남은 셰이더는 플레이하는 동안 만듭니다. 처음에는 일부 오브젝트가 늦게 나타날 수 있습니다.",
+  "Shiraz": "Shiraz",
+  "Flow": "광학 흐름",
+  "Neural": "신경망",
+  "Ditto": "Ditto"
 } satisfies Record<string, string>

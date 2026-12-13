@@ -21,7 +21,7 @@ export default {
   "GPU crash details": "GPU 崩溃详情",
   "Save extra details in launcher.log after a GPU crash. May reduce performance.": "GPU 崩溃时将更多信息保存到 launcher.log。可能会降低性能。",
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "此版本需要支持 x86-64-v3 的处理器。不可用的功能：{0}。",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "vodka.exe 所在目录中缺少 shader-replace 文件夹。请将 vodka-win64.zip 的全部内容（包括 shader-replace）解压到同一个文件夹中。",
+  "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.": "vodka.exe 所在目录中缺少 shader-replace 文件夹。请将 shiraz-win64.zip 的全部内容（包括 shader-replace）解压到同一个文件夹中。",
   "Another launcher operation is in progress": "启动器正在执行其他操作",
   "Stop the current operation before importing saves.": "请先停止当前操作，再导入存档。",
   "Choose a save folder separate from the current VODKA saves.": "请选择与当前 VODKA 存档文件夹相互独立的存档文件夹。",
@@ -1072,7 +1072,7 @@ export default {
   "The files the game checks at start are there.": "游戏启动时所需检查的文件均已找到。",
   "The game could not read packs.rpf. Verify your game files and try again.": "游戏无法读取 packs.rpf。请验证游戏文件的完整性后重试。",
   "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).": "调整画面的伽马。游戏默认设置为 15，对应伽马 2.4（设置值 × 0.0533 + 1.6）。",
-  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.": "shader-replace 中没有 VODKA 着色器文件。请从 vodka-win64.zip 重新解压该文件夹。",
+  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from shiraz-win64.zip.": "shader-replace 中没有 VODKA 着色器文件。请从 shiraz-win64.zip 重新解压该文件夹。",
   "The title's graphics preset number; no reader of it was found.": "游戏的图形预设编号，尚未发现读取此值的代码。",
   "The title's motion blur.": "设置游戏自带的动态模糊。",
   "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.": "游戏自身渲染尺寸与输出尺寸的比例。启用 DLSS 或 FSR 后，改用所选超分辨率模式的渲染比例。",
@@ -1266,5 +1266,9 @@ export default {
   "Optical flow": "光流",
   "Neural (Open-Frame-Gen)": "神经网络（Open-Frame-Gen）",
   "Quick Start": "快速启动",
-  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "加载 30 秒后即开始游戏，其余着色器在游玩时构建。起初部分物体可能会延迟出现。"
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "加载 30 秒后即开始游戏，其余着色器在游玩时构建。起初部分物体可能会延迟出现。",
+  "Shiraz": "Shiraz",
+  "Flow": "光流",
+  "Neural": "神经网络",
+  "Ditto": "Ditto"
 } satisfies Record<string, string>

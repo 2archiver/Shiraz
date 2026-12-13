@@ -22,7 +22,7 @@ export default {
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "يتطلب هذا الإصدار معالجًا يدعم x86-64-v3. الميزات غير المتاحة: {0}.",
   "The cache folder does not exist yet. Prepare shaders first.": "مجلد ذاكرة التخزين المؤقت غير موجود بعد. حضّر المظللات أولًا.",
   "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).": "زاد برنامج التشغيل الذاكرة المخصصة للمظللات في vodka.exe للحد من عمليات إعادة ضبط الجهاز بسبب الخطأ 0x887A0005.",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "مجلد shader-replace غير موجود بجوار vodka.exe. فك ضغط أرشيف vodka-win64.zip بالكامل، بما فيه مجلد shader-replace، في مجلد واحد.",
+  "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.": "مجلد shader-replace غير موجود بجوار vodka.exe. فك ضغط أرشيف shiraz-win64.zip بالكامل، بما فيه مجلد shader-replace، في مجلد واحد.",
   "Downloading official archive": "جارٍ تنزيل الأرشيف الرسمي",
   "Verifying archive files": "جارٍ التحقق من ملفات الأرشيف",
   "Installing verified files": "جارٍ تثبيت الملفات التي تم التحقق منها",
@@ -896,7 +896,7 @@ export default {
   "The driver's shader heap is at its default 512 MB: 8 GB cards can hit 0x887A0005 device resets.": "لا تزال الذاكرة المخصصة للمظللات في برنامج التشغيل بحجمها الافتراضي البالغ 512 ميغابايت. قد يُعاد ضبط بطاقات 8 غيغابايت مع ظهور الخطأ 0x887A0005.",
   "The files the game checks at start are there.": "الملفات التي تفحصها اللعبة عند بدء التشغيل موجودة.",
   "The game could not read packs.rpf. Verify your game files and try again.": "تعذّرت على اللعبة قراءة ‎packs.rpf‎. تحقّق من سلامة ملفات اللعبة ثم حاول مرة أخرى.",
-  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.": "لا يحتوي مجلد shader-replace على ملفات مظللات VODKA. أعد استخراج shader-replace من vodka-win64.zip.",
+  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from shiraz-win64.zip.": "لا يحتوي مجلد shader-replace على ملفات مظللات VODKA. أعد استخراج shader-replace من shiraz-win64.zip.",
   "This PC has more than one GPU. Windows may run the game on the integrated one (very slow, or 0xC0000409 crashes).": "يحتوي هذا الكمبيوتر على أكثر من معالج رسومات. قد يشغّل Windows اللعبة على المعالج المدمج، مما قد يسبب بطئًا شديدًا أو تعطلًا مع ظهور الخطأ 0xC0000409.",
   "Throws equipped throwable while aiming and detonates explosives (G by default).": "يرمي الأداة المجهّزة أثناء التصويب ويفجّر المتفجرات (G افتراضيًا).",
   "Time-of-day quality": "جودة تأثيرات أوقات اليوم",
@@ -1065,5 +1065,9 @@ export default {
   "Optical flow": "التدفق البصري",
   "Neural (Open-Frame-Gen)": "عصبي (Open-Frame-Gen)",
   "Quick Start": "البدء السريع",
-  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "يبدأ اللعبة بعد 30 ثانية من التحميل ويبني بقية التظليلات أثناء اللعب. قد تظهر بعض العناصر متأخرة في البداية."
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "يبدأ اللعبة بعد 30 ثانية من التحميل ويبني بقية التظليلات أثناء اللعب. قد تظهر بعض العناصر متأخرة في البداية.",
+  "Shiraz": "Shiraz",
+  "Flow": "التدفق البصري",
+  "Neural": "عصبي",
+  "Ditto": "Ditto"
 } satisfies Record<string, string>

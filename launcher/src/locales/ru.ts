@@ -626,7 +626,7 @@ export default {
   "Missing": "Отсутствует",
   "Missing file name": "Отсутствует имя файла",
   "Missing runtimes: {0}": "Отсутствуют среды выполнения: {0}",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "Рядом с vodka.exe отсутствует папка shader-replace. Распакуйте весь архив vodka-win64.zip, включая эту папку, в один каталог.",
+  "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.": "Рядом с vodka.exe отсутствует папка shader-replace. Распакуйте весь архив shiraz-win64.zip, включая эту папку, в один каталог.",
   "Missing: {0}": "Отсутствует: {0}",
   "Missing: {0}. Re-copy your game dump.": "Отсутствуют файлы: {0}. Скопируйте файлы игры заново.",
   "Modified from default": "Изменено относительно значения по умолчанию",
@@ -863,7 +863,7 @@ export default {
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 Frame Warp (экспериментально)",
   "Refresh": "Обновить",
   "Release is missing SHA256SUMS.txt — cannot verify update integrity": "В релизе отсутствует SHA256SUMS.txt. Не удалось проверить целостность обновления",
-  "Release is missing vodka-win64.zip": "В релизе отсутствует vodka-win64.zip",
+  "Release is missing shiraz-win64.zip": "В релизе отсутствует shiraz-win64.zip",
   "Reload": "Обновить",
   "Reload / Cancel / Melee": "Перезарядка / отмена / ближний бой",
   "Reload INI": "Загрузить INI заново",
@@ -1122,7 +1122,7 @@ export default {
   "The files the game checks at start are there.": "Файлы, которые игра проверяет при запуске, на месте.",
   "The game could not read packs.rpf. Verify your game files and try again.": "Игра не смогла прочитать файл packs.rpf. Проверьте целостность файлов игры и повторите попытку.",
   "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).": "Гамма изображения. При значении 15 по умолчанию она равна 2,4 (параметр × 0,0533 + 1,6).",
-  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.": "В папке shader-replace нет шейдеров VODKA. Заново извлеките папку из vodka-win64.zip.",
+  "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from shiraz-win64.zip.": "В папке shader-replace нет шейдеров VODKA. Заново извлеките папку из shiraz-win64.zip.",
   "The title's graphics preset number; no reader of it was found.": "Номер графического профиля игры. Использование параметра не обнаружено.",
   "The title's motion blur.": "Размытие в движении, применяемое игрой.",
   "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.": "Внутреннее разрешение игры как доля выходного. При включении DLSS или FSR используется разрешение выбранного режима.",
@@ -1325,5 +1325,9 @@ export default {
   "Optical flow": "Оптический поток",
   "Neural (Open-Frame-Gen)": "Нейросетевая (Open-Frame-Gen)",
   "Quick Start": "Быстрый старт",
-  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "Запускает игру через 30 секунд загрузки и собирает оставшиеся шейдеры во время игры. Поначалу объекты могут появляться с задержкой."
+  "Starts the game after 30 seconds of loading and builds the remaining shaders while you play. Objects can pop in at first.": "Запускает игру через 30 секунд загрузки и собирает оставшиеся шейдеры во время игры. Поначалу объекты могут появляться с задержкой.",
+  "Shiraz": "Shiraz",
+  "Flow": "Оптический поток",
+  "Neural": "Нейросетевая",
+  "Ditto": "Ditto"
 } satisfies Record<string, string>
