@@ -147,6 +147,7 @@ pub fn console_bvh() -> bool {
 
 pub const SWITCHES: &[&str] = &[
     "LARP_BVH_FENCES",
+    "LARP_CLAMP_HDR",
     "LARP_CLASSIFIER_UINT",
     "LARP_COHERENT_VIEWS",
     "LARP_F16_NATIVE",

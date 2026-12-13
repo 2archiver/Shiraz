@@ -2853,6 +2853,17 @@ pub fn plain_ints_enabled() -> bool {
 /// `LARP_COHERENT_VIEWS` (larp #1119): the UAVs of a compute program that hands data between
 /// its threads over group barriers are globally coherent. The console runs a group on one
 /// CU; an AMD host runs it on a WGP, two CUs with separate vector caches.
+/// `LARP_CLAMP_HDR=1` (off by default): replaces arithmetic `NaN` with `0.0`
+/// on float `image_store`s and pixel colour exports, and clamps pixel colour
+/// exports and `d16` float `image_store`s to `[-60000.0, 60000.0]` so they
+/// never overflow `R11G11B10_FLOAT`. Aimed at "galaxy" speckle in eyes and
+/// glass. Ported from clancy-larp (`ka1qux/clancy-larp`, GPL-3.0,
+/// `CLANCY_CLAMP_HDR`). Read once; keyed with [`crate::SWITCHES`].
+pub fn clamp_hdr_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LARP_CLAMP_HDR").is_some_and(|v| v == "1"))
+}
+
 pub fn coherent_views_enabled() -> bool {
     amd_switch("LARP_COHERENT_VIEWS")
 }
@@ -6097,6 +6108,48 @@ impl<'a> Lower<'a> {
         let abs = self.s.m.bin(c, Bin::And, bits, mask);
         let inf = self.s.m.i32(0x7F80_0000);
         self.s.m.cmp(c, pred::IUGT, abs, inf)
+    }
+
+    /// Whether an f32 value is an arithmetic `NaN` rather than an all-ones
+    /// integer sentinel (`0xFFFF_FFFF` `-1` or `0x7FFF_FFFF` `i32::MAX`).
+    fn is_arith_nan_f32(&mut self, f: V) -> V {
+        let c = self.cur;
+        let bits = self.as_int(f);
+        let mask = self.s.m.i32(0x7FFF_FFFF);
+        let abs = self.s.m.bin(c, Bin::And, bits, mask);
+        let inf = self.s.m.i32(0x7F80_0000);
+        let is_nan = self.s.m.cmp(c, pred::IUGT, abs, inf);
+        let not_sentinel = self.s.m.cmp(c, pred::NE, abs, mask);
+        self.s.m.bin(c, Bin::And, is_nan, not_sentinel)
+    }
+
+    /// `LARP_CLAMP_HDR=1` ([`clamp_hdr_enabled`], from clancy-larp): replaces
+    /// arithmetic `NaN` with `0.0` on float `image_store`s and pixel colour
+    /// exports (keeping `0xFFFF_FFFF` / `0x7FFF_FFFF` sentinels intact on
+    /// uncompressed UAV stores), and when `clamp_fp16` is set clamps to
+    /// `[-60000.0, 60000.0]` so `R11G11B10_FLOAT` never overflows. Off, it
+    /// returns `x` untouched and emits nothing.
+    fn sanitize_hdr_f32(&mut self, x: V, clamp_fp16: bool) -> V {
+        if !clamp_hdr_enabled() {
+            return x;
+        }
+        let c = self.cur;
+        let nan = if clamp_fp16 {
+            self.is_nan_f32(x)
+        } else {
+            self.is_arith_nan_f32(x)
+        };
+        let zero = self.s.m.f32(0);
+        let mut x = self.s.m.select(c, nan, zero, x);
+        if clamp_fp16 {
+            let lo = self.s.m.f32((-60000.0f32).to_bits());
+            let hi = self.s.m.f32(60000.0f32.to_bits());
+            let under = self.s.m.cmp(c, pred::OLT, x, lo);
+            x = self.s.m.select(c, under, lo, x);
+            let over = self.s.m.cmp(c, pred::OGT, x, hi);
+            x = self.s.m.select(c, over, hi, x);
+        }
+        x
     }
 
     /// The median of three. With a NaN among them the hardware gives the
@@ -14050,8 +14103,16 @@ impl<'a> Lower<'a> {
                         x = self.s.m.bin(self.cur, Bin::LShr, x, k16);
                     }
                     let f32t = self.s.t.f32;
-                    self.s
-                        .op(self.cur, "legacyF16ToF32", Attr::ReadNone, f32t, 131, &[x])
+                    let f = self
+                        .s
+                        .op(self.cur, "legacyF16ToF32", Attr::ReadNone, f32t, 131, &[x]);
+                    self.sanitize_hdr_f32(f, true)
+                } else if clamp_hdr_enabled() && self.floats.contains_key(&v) {
+                    // `LARP_CLAMP_HDR`: uncompressed float `image_store`s feed
+                    // HDR/post-FX UAVs: scrub arithmetic `NaN`s, keeping the
+                    // all-ones sentinels and `+Inf`. Integer stores stay exact.
+                    let f = self.float_of(v)?;
+                    self.sanitize_hdr_f32(f, false)
                 } else {
                     self.float_of(v)?
                 });
@@ -15613,6 +15674,7 @@ impl<'a> Lower<'a> {
             (true, false) => ("storeVertexOutput", 171),
             (true, true) => ("storePrimitiveOutput", 172),
         };
+        let color_export = self.s.pixel && matches!(e.target, Target::Color(_));
         for (id, col, value, half) in stores {
             let mut x = self.i32_of(value)?;
             if let Some(high) = half {
@@ -15631,12 +15693,18 @@ impl<'a> Lower<'a> {
             let el = &mut elements(self, primitive)[id];
             el.usage |= 1 << col;
             let (suffix, x) = match el.comp {
-                9 if half.is_some() => (".f32", self.as_float(x)),
+                9 if half.is_some() => {
+                    let f = self.as_float(x);
+                    (".f32", if color_export { self.sanitize_hdr_f32(f, true) } else { f })
+                }
                 9 => {
-                    let f = match self.floats.get(&value) {
+                    let mut f = match self.floats.get(&value) {
                         Some(&f) => f,
                         None => self.as_float(x),
                     };
+                    if color_export {
+                        f = self.sanitize_hdr_f32(f, true);
+                    }
                     (".f32", f)
                 }
                 _ => (".i32", x),

@@ -2,6 +2,17 @@
 
 ## Unreleased (main)
 
+- **This build rebuilds every shader once.** The shader translator changed,
+  so the first launch compiles the whole cache again, like a first install.
+  This is a one-time exception to keeping the cache.
+- **Galaxy eyes and glass: new opt-in fix, `LARP_CLAMP_HDR=1`.** Off by
+  default. On, it replaces broken colour values (NaN) with 0 on float image
+  writes and pixel colour outputs, and caps colour outputs at +/-60000 so
+  `R11G11B10_FLOAT` targets never overflow. Ported from clancy-larp
+  (`ka1qux/clancy-larp`, GPL-3.0, `CLANCY_CLAMP_HDR`). Untested on GTX 1650.
+  Turning it on (or off later) is part of the shader cache key, so it means
+  another full rebuild: set it before the first launch of this build to
+  rebuild only once.
 - **Shaders build on spare CPU again.** In menus, the intro and the world,
   only 2 of the 8 shader workers ran on a 6-core PC even with half the PC
   idle: the spare-CPU workers from 0.1.0 were lost in the move to VODKA 0.7.0.
