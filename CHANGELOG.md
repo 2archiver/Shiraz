@@ -19,7 +19,7 @@ included, and keeps your saves and shader cache folder.
   `draws_not_drawn_no_pipeline`: draws left out because their shader
   pipeline wasn't built yet (world geometry doesn't wait for it). A high
   count during a cutscene or a drive means missing objects are shaders
-  still building, not the game. The shader cache is unchanged.
+  still building, not the game. This part does not touch the shader cache.
 - **Galaxy eyes and glass: new opt-in fix, `LARP_CLAMP_HDR=1`.** Off by
   default. On, it replaces broken colour values (NaN) with 0 on float image
   writes and pixel colour outputs, and caps colour outputs at +/-60000 so
@@ -27,14 +27,15 @@ included, and keeps your saves and shader cache folder.
   (`ka1qux/clancy-larp`, GPL-3.0, `CLANCY_CLAMP_HDR`). Untested on GTX 1650.
   Turning it on (or off later) is part of the shader cache key, so it means
   another full rebuild: set it before the first launch of this build to
-  rebuild only once.
+  rebuild only once. To turn it on, run `setx LARP_CLAMP_HDR 1` in a
+  command prompt, then fully close and reopen the launcher.
 - **Shaders build on spare CPU again.** In menus, the intro and the world,
   only 2 of the 8 shader workers ran on a 6-core PC even with half the PC
   idle: the spare-CPU workers from 0.1.0 were lost in the move to VODKA 0.7.0.
   They are back: while a third of the PC idles and 4 GiB of RAM is free, more
   workers join (up to the full count), and they step back as the game needs
   the CPU. Still below normal priority. Off with `SHIRAZ_ADAPTIVE_WORKERS=0`.
-  The shader cache is unchanged.
+  This part does not touch the shader cache.
 - The "host ray tracing: off ... dispatches are dropped" warning no longer
   shows with `LARP_SOFT_RT` on, where nothing is dropped.
 - Old DLSS-only lines in settings.ini (`upscaler_sharpener`,
