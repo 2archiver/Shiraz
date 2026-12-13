@@ -2,6 +2,11 @@
 
 ## Unreleased (main)
 
+- The 30 s "driver's share" log line now also counts
+  `draws_not_drawn_no_pipeline`: draws left out because their shader
+  pipeline wasn't built yet (world geometry doesn't wait for it). A high
+  count during a cutscene or a drive means missing objects are shaders
+  still building, not the game. The shader cache is unchanged.
 - **This build rebuilds every shader once.** The shader translator changed,
   so the first launch compiles the whole cache again, like a first install.
   This is a one-time exception to keeping the cache.

@@ -1735,6 +1735,7 @@ fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64, [u64; 4])>) {
         most_in_driver_at_once = driver.peak_in_driver,
         slowest_fresh_ms = driver.slowest_ms,
         slowest_fresh = %driver.slowest,
+        draws_not_drawn_no_pipeline = crate::draw::take_not_made_draws(),
         "host pipeline workers: the driver's share of the last 30 s"
     );
 }
