@@ -1,29 +1,46 @@
 # Changelog
 
-## Unreleased — 1.2 work (fidelity and lighting)
+## 1.2.0 — Shiraz 1.2: lighting and a cleaner Stop
 
-On main, not released. Nothing here has been run on a GTX 1650 yet.
+Shiraz 1.2 is a smaller round on top of 1.1, aimed at lighting and fidelity. It builds and passes its
+checks on GitHub's Windows runner. It has not been run on a GTX 1650 yet, so every in-game item below
+is marked by what is known.
 
-**Shader cache:** nothing in this section touches the shader translator, so it does not cause
-another CPU rebuild on top of 1.1's.
+**Shader cache:** nothing in 1.2 touches the shader translator, so your 1.1 cache is used as it is.
+No new CPU rebuild.
 
-- **Garbage in discarded render targets:** ported from LarpCity larp `3f516a15` (#6271, GPL-3.0).
-  On cards under 10 GB, render targets share one block of memory. When the game throws a target
-  away and then reads it before drawing into it, the console reads zeros, but the PC read whatever
-  another target last left there. Upstream saw this as green and yellow blocks. It is the leading
-  suspect for the L3/R3 static and some of the phone screen, but that is a guess until tested.
-  Shiraz now gives such targets zeros, as the console does: a clear for render targets, a copy for
-  textures only compute shaders write (small textures like that are often what a game keeps its
-  auto-exposure in, so this may touch the too bright / too dark flicker too, untested). Set
-  `SHIRAZ_ZERO_DISCARDED=0` to turn it off. The log says once, about half a minute in, how many
-  textures got zeros.
-- **Brightness slider:** F10 → Picture → Brightness (EV), and the launcher's Graphics tab. Off by
-  default. It brightens or darkens the game's scene from -2 to +2 EV for rooms that are too dark
-  (Frankie's Delight). Menus, the HUD and the F9 panel keep their own brightness. At 0 nothing
-  changes: the picture is copied to the screen exactly as before. Works with frame generation and
-  HDR10. Idea from LarpCity larp's `LARP_EXPOSURE` (GPL-3.0); the wiring is Shiraz's own. It is a
-  small runtime shader, not one of the game's, so the shader cache is untouched. Also set by
-  `LARP_EXPOSURE` (a number from -2 to 2, or `off`).
+- **Brightness slider, off by default:** F10 → Picture → Brightness (EV), and the launcher's Graphics
+  tab. It brightens or darkens the game's scene from -2 to +2 EV for rooms that are too dark
+  (Frankie's Delight). Menus, the HUD and the F9 panel keep their own brightness. At 0 nothing changes:
+  the picture is copied to the screen exactly as before. Works with frame generation and HDR10. Idea
+  from LarpCity larp's `LARP_EXPOSURE` (GPL-3.0); the wiring is Shiraz's own, a small runtime shader,
+  not one of the game's. Also set by `LARP_EXPOSURE` (a number from -2 to 2, or `off`). Untested in
+  game.
+- **Garbage in discarded render targets:** ported from LarpCity larp `3f516a15` (#6271, GPL-3.0). On
+  cards under 10 GB, render targets share one block of memory. When the game throws a target away and
+  then reads it before drawing into it, the console reads zeros, but the PC read whatever another
+  target last left there. Upstream saw this as green and yellow blocks. It is the leading suspect for
+  the L3/R3 static and some of the phone screen, but that is a guess until tested. Shiraz now gives
+  such targets zeros, as the console does: a clear for render targets, a copy for textures only
+  compute shaders write (small textures like that are often what a game keeps its auto-exposure in,
+  so this may touch the too bright / too dark flicker too, untested). Set `SHIRAZ_ZERO_DISCARDED=0`
+  to turn it off. The log says once, about half a minute in, how many textures got zeros.
+- **Stop game stops everything:** the launcher now runs the game in a Windows job object, so Stop
+  game ends every process of the run, including a `vodka.exe` that the title's own restart started,
+  and the log stops with the game. A restart no longer ends the run early in the launcher: the log
+  and Stop carry on while the restarted game runs. Closing the launcher still leaves the game
+  running, as before. Untested on your PC.
+
+### Where each goal stands
+- Dark rooms (Frankie's Delight): **the brightness slider** is the fix to try. Untested in game.
+- Lighting swinging between too bright and too dark (Afternoon Delight): **may be helped** by the
+  discarded-target fix. Untested.
+- L3/R3 static and the phone white or black: **may be helped** by the discarded-target fix. Untested.
+- Frankie's Delight safe keypad outline: **not done**, needs a screenshot from Shiraz.
+- Map and settings slow to open, NPC colours, dancing animations: **not done**.
+- clancy-larp (ka1qux, GPL-3.0): looked through. It is a larp fork tuned on a 16 GB AMD card. Its
+  NVIDIA shader-heap fix and its memory pool switch are already in Shiraz; nothing else was ported
+  for 1.2.
 
 ## 1.1.0 — Shiraz on VODKA 0.7.0, with quick start
 
