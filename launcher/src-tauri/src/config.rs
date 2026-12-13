@@ -119,6 +119,9 @@ pub struct LaunchOptions {
     pub submit_ahead: bool,
     /// 0.5 ms timer (`SHIRAZ_FINE_TIMER`, from mothercore).
     pub fine_timer: bool,
+    /// Command translation threads (`LARP_THIN_THREADS`); "auto" leaves it
+    /// to the runtime (half the logical CPUs, 2 to 8).
+    pub thin_threads: String,
     pub prepare_mode: String,
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
@@ -172,6 +175,7 @@ impl Default for LaunchOptions {
             use_spare_ram: false,
             submit_ahead: false,
             fine_timer: false,
+            thin_threads: "auto".into(),
             prepare_mode: "full".into(),
             perf_overlay: false,
             hide_pipeline_banner: false,

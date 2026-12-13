@@ -1354,5 +1354,7 @@ export default {
   "Submit ahead (Experimental)": "Отправка заранее (экспериментально)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "Отправляет работу ГП из отдельного потока. Может помочь загруженному ЦП. Выключите, если игра вылетает.",
   "Fine timer (Experimental)": "Точный таймер (экспериментально)",
-  "Asks Windows for a 0.5 ms timer so short waits end on time.": "Запрашивает у Windows таймер 0,5 мс, чтобы короткие ожидания заканчивались вовремя."
+  "Asks Windows for a 0.5 ms timer so short waits end on time.": "Запрашивает у Windows таймер 0,5 мс, чтобы короткие ожидания заканчивались вовремя.",
+  "Command translation threads": "Потоки перевода команд",
+  "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "Потоки, которые переводят команды ГП игры в команды ПК. «Авто» использует половину потоков ЦП, 6 на 6-ядерном ЦП. В DarlingLucia 4 потока оказались быстрее на 6-ядерных ЦП."
 } satisfies Record<string, string>

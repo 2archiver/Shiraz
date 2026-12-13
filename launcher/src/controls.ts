@@ -256,6 +256,13 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'thinThreads',
+    label: 'Command translation threads',
+    description: 'Threads that turn the game\'s GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.',
+    control: 'select',
+    choices: [['auto', 'Auto'], ['4', '4'], ['6', '6'], ['8', '8']],
+  },
+  {
     key: 'useSpareRam',
     label: 'Use spare RAM',
     description: 'For PCs with 24 GB or more. Keeps the driver shader cache, built shaders and loaded data in memory instead of freeing them. Does not rebuild the shaders.',
@@ -584,6 +591,7 @@ export const advancedEngineFields: string[] = [
 export const shirazFields: string[] = [
   'driverCompiles',
   'adaptiveWorkers',
+  'thinThreads',
   'useSpareRam',
   'waitWorldShaders',
   'clampHdr',

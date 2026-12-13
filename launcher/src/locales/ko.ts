@@ -1310,5 +1310,7 @@ export default {
   "Submit ahead (Experimental)": "미리 제출 (실험적)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "GPU 작업을 별도 스레드에서 보냅니다. 바쁜 CPU에 도움이 될 수 있습니다. 게임이 튕기면 끄세요.",
   "Fine timer (Experimental)": "정밀 타이머 (실험적)",
-  "Asks Windows for a 0.5 ms timer so short waits end on time.": "짧은 대기가 제시간에 끝나도록 Windows에 0.5ms 타이머를 요청합니다."
+  "Asks Windows for a 0.5 ms timer so short waits end on time.": "짧은 대기가 제시간에 끝나도록 Windows에 0.5ms 타이머를 요청합니다.",
+  "Command translation threads": "명령 변환 스레드",
+  "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "게임의 GPU 명령을 PC 명령으로 바꾸는 스레드입니다. 자동은 CPU 스레드의 절반을 쓰며 6코어 CPU에서는 6입니다. DarlingLucia에서는 6코어 CPU에서 4가 더 빠르게 측정되었습니다."
 } satisfies Record<string, string>

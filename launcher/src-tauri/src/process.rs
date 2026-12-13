@@ -341,6 +341,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_SHED_DXIL",
     "LARP_ARENA_KEEP",
     "LARP_INFLATE_CACHE_MB",
+    "LARP_THIN_THREADS",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -591,6 +592,12 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if launch.submit_ahead {
         child.env("LARP_SUBMIT_AHEAD", "1");
+    }
+    // Command translation threads: DarlingLucia (Praisser, GPL-3.0, bcbb4b0)
+    // measured 4 as faster than 6 on 6-core / 12-thread CPUs. Auto keeps the
+    // runtime's own count. Runtime only.
+    if let n @ ("2" | "3" | "4" | "5" | "6" | "8") = launch.thin_threads.trim() {
+        child.env("LARP_THIN_THREADS", n);
     }
     // Spare RAM: keep the NVIDIA driver's shader cache resident, keep
     // translated shaders after warmup, keep 1 GB of returned streamed pages
@@ -2375,6 +2382,7 @@ mod tests {
         launch.wait_world_shaders = true;
         launch.submit_ahead = true;
         launch.use_spare_ram = true;
+        launch.thin_threads = "4".into();
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         let set: Vec<String> = child
             .get_envs()
@@ -2398,6 +2406,7 @@ mod tests {
             "LARP_SHED_DXIL",
             "LARP_ARENA_KEEP",
             "LARP_INFLATE_CACHE_MB",
+            "LARP_THIN_THREADS",
         ] {
             assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
         }
@@ -2490,7 +2499,7 @@ mod tests {
             .collect();
         let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
         // Off by default, and then not set at all: "0" would change the key.
-        for key in ["LARP_CLAMP_HDR", "LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL"] {
+        for key in ["LARP_CLAMP_HDR", "LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL", "LARP_THIN_THREADS"] {
             assert_eq!(get(key), None, "{key} set with its switch off");
         }
         assert_eq!(get("SHIRAZ_ADAPTIVE_WORKERS"), Some("1"));

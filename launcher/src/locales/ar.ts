@@ -1094,5 +1094,7 @@ export default {
   "Submit ahead (Experimental)": "الإرسال المسبق (تجريبي)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "يرسل عمل المعالج الرسومي من خيط خاص به. قد يساعد معالجًا مشغولًا. أوقفه إذا تعطلت اللعبة.",
   "Fine timer (Experimental)": "مؤقت دقيق (تجريبي)",
-  "Asks Windows for a 0.5 ms timer so short waits end on time.": "يطلب من Windows مؤقتًا بدقة 0.5 مللي ثانية لتنتهي فترات الانتظار القصيرة في وقتها."
+  "Asks Windows for a 0.5 ms timer so short waits end on time.": "يطلب من Windows مؤقتًا بدقة 0.5 مللي ثانية لتنتهي فترات الانتظار القصيرة في وقتها.",
+  "Command translation threads": "خيوط ترجمة الأوامر",
+  "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "خيوط تحوّل أوامر المعالج الرسومي في اللعبة إلى أوامر للكمبيوتر. الوضع التلقائي يستخدم نصف خيوط المعالج، أي 6 في معالج سداسي النوى. قاس DarlingLucia أن 4 أسرع في المعالجات سداسية النوى."
 } satisfies Record<string, string>

@@ -11,7 +11,7 @@ or off. If you set it with `setx LARP_CLAMP_HDR 1` after 1.3, the launcher start
 on, so your cache is kept.
 
 - **Every Shiraz switch is in the launcher** (Settings > Advanced > Shiraz), with no `setx`
-  commands: shader compiles at once, spare CPU for shaders, spare RAM, wait for world shaders,
+  commands: shader compiles at once, spare CPU for shaders, command translation threads, spare RAM, wait for world shaders,
   galaxy eyes fix, clear discarded textures, hide "Not responding", submit ahead, fine timer. The
   launcher now owns these variables: a value an old `setx` left behind is replaced by the
   launcher's setting.
@@ -31,6 +31,11 @@ on, so your cache is kept.
   nothing from it runs unless you turn that switch on. Not taken: its draw and descriptor changes
   and its default flips (Reflex off, MMCSS, submit ahead and high priority on by default). Submit
   ahead is Shiraz's own existing switch, offered off by default.
+- **From DarlingLucia** (github.com/Praisser/DarlingLucia, GPL-3.0, commit bcbb4b0): a Command
+  translation threads setting (Auto, 4, 6, 8; `LARP_THIN_THREADS`). Auto keeps Shiraz's count (6
+  on a 6-core / 12-thread CPU); DarlingLucia measured 4 as faster on 6-core CPUs. Launcher only,
+  no runtime code changed. Its other speedups sit on fast paths Shiraz's runtime doesn't have, and
+  it targets RTX cards, so nothing else was taken.
 - activity.wtf and portwatch-vi.xyz list builds and status but publish no code or changelogs to
   port from.
 - Toggling "Wait for world shaders" no longer makes the next start skip the warm shortcut.

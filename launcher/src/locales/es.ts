@@ -1094,5 +1094,7 @@ export default {
   "Submit ahead (Experimental)": "Envío anticipado (experimental)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "Envía el trabajo de la GPU desde un hilo propio. Puede ayudar a una CPU ocupada. Desactívalo si el juego se cierra.",
   "Fine timer (Experimental)": "Temporizador fino (experimental)",
-  "Asks Windows for a 0.5 ms timer so short waits end on time.": "Pide a Windows un temporizador de 0,5 ms para que las esperas cortas terminen a tiempo."
+  "Asks Windows for a 0.5 ms timer so short waits end on time.": "Pide a Windows un temporizador de 0,5 ms para que las esperas cortas terminen a tiempo.",
+  "Command translation threads": "Hilos de traducción de comandos",
+  "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "Hilos que convierten los comandos de GPU del juego en comandos de PC. Auto usa la mitad de tus hilos de CPU, 6 en una CPU de 6 núcleos. DarlingLucia midió 4 como más rápido en CPU de 6 núcleos."
 } satisfies Record<string, string>

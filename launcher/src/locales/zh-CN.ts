@@ -1295,5 +1295,7 @@ export default {
   "Submit ahead (Experimental)": "提前提交（实验性）",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "从单独的线程提交 GPU 工作。可能对繁忙的 CPU 有帮助。游戏崩溃时请关闭。",
   "Fine timer (Experimental)": "精细计时器（实验性）",
-  "Asks Windows for a 0.5 ms timer so short waits end on time.": "向 Windows 请求 0.5 毫秒计时器，让短暂等待准时结束。"
+  "Asks Windows for a 0.5 ms timer so short waits end on time.": "向 Windows 请求 0.5 毫秒计时器，让短暂等待准时结束。",
+  "Command translation threads": "命令转换线程",
+  "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "将游戏的 GPU 命令转换为 PC 命令的线程。自动使用一半的 CPU 线程，6 核 CPU 上为 6。DarlingLucia 测得在 6 核 CPU 上 4 更快。"
 } satisfies Record<string, string>
