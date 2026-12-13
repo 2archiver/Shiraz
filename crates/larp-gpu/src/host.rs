@@ -15766,6 +15766,9 @@ impl Host {
                     copy.hold(Box::new(inputs));
                 }
             }
+            // Shiraz's brightness slider: the scene only, under the
+            // interface planes and the panel; nothing at 0.
+            crate::planes::expose(self, list, &back, size, format, &mut state);
             if drawn {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 for plane in &over {

@@ -33,6 +33,7 @@ SamplerState stretch : register(s0);
 cbuffer Params : register(b0) {
     float paper_white_nits;
     uint flags;
+    float exposure_mul;
 };
 struct Corner {
     float4 at : SV_Position;
@@ -43,6 +44,12 @@ Corner corner(uint i : SV_VertexID) {
     c.uv = float2(float(i & 1), float(i >> 1)) * 2.0;
     c.at = float4(c.uv.x * 2.0 - 1.0, 1.0 - c.uv.y * 2.0, 0.0, 1.0);
     return c;
+}
+float3 pq_to_linear(float3 pq) {
+    float3 p = pow(max(pq, 0.0), 1.0 / 78.84375);
+    float3 num = max(p - 0.8359375, 0.0);
+    float3 den = max(18.8515625 - 18.6875 * p, 1e-6);
+    return pow(num / den, 1.0 / 0.1593017578125) * 10000.0;
 }
 float3 linear_to_pq(float3 nits) {
     float3 y = saturate(nits / 10000.0);
@@ -63,6 +70,17 @@ float4 texel(Corner c) : SV_Target {
         );
         col.rgb = linear_to_pq(lin2020 * paper_white_nits) * alpha;
         col.a = alpha;
+        return col;
+    }
+    // Shiraz's brightness slider (`exposure`): 1.0 unless it is set, and
+    // only on the scene, drawn without blending.
+    if (exposure_mul != 1.0) {
+        if ((flags & 1u) != 0u) {
+            col.rgb = linear_to_pq(pq_to_linear(col.rgb) * exposure_mul);
+        } else {
+            float3 lin = pow(max(col.rgb, 0.0), 2.2) * exposure_mul;
+            col.rgb = pow(saturate(lin), 1.0 / 2.2);
+        }
     }
     return col;
 }
@@ -126,7 +144,7 @@ impl Pass {
                     Constants: D3D12_ROOT_CONSTANTS {
                         ShaderRegister: 0,
                         RegisterSpace: 0,
-                        Num32BitValues: 2,
+                        Num32BitValues: 3,
                     },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
@@ -257,6 +275,22 @@ pub(crate) fn record(
     viewed: DXGI_FORMAT,
     blend: bool,
 ) -> bool {
+    draw(host, list, back, size, format, plane, viewed, blend, 1.0)
+}
+
+/// [`record`] with a multiplier on the plane's linear light (1.0: none).
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    host: &crate::host::Host,
+    list: &ID3D12GraphicsCommandList,
+    back: &ID3D12Resource,
+    size: [u32; 2],
+    format: DXGI_FORMAT,
+    plane: &ID3D12Resource,
+    viewed: DXGI_FORMAT,
+    blend: bool,
+    exposure_mul: f32,
+) -> bool {
     let Some(pass) = pass(&host.device) else { return false };
     let Some(pipeline) = pass.pipeline(&host.device, format, blend) else { return false };
     let slot = pass.next.fetch_add(1, Ordering::Relaxed) % VIEWS;
@@ -282,7 +316,7 @@ pub(crate) fn record(
         list.SetGraphicsRootDescriptorTable(0, gpu);
         let hdr = crate::hdr::hdr_active();
         let flags: u32 = if hdr && blend { 2 } else if hdr { 1 } else { 0 };
-        let constants = [crate::hdr::paper_white().to_bits(), flags];
+        let constants = [crate::hdr::paper_white().to_bits(), flags, exposure_mul.to_bits()];
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
         list.OMSetRenderTargets(1, Some(&target), false, None);
         list.RSSetViewports(&[D3D12_VIEWPORT {
@@ -298,4 +332,111 @@ pub(crate) fn record(
         list.DrawInstanced(3, 1, 0, 0);
     }
     true
+}
+
+/// Shiraz's brightness slider at present: where an offset is set
+/// (`crate::exposure`), copies the picture `back` holds into a texture of
+/// ours and draws it back over all of `back` with the offset. `state` is
+/// `back`'s state on the list; `back` is left a render target, the state
+/// the interface planes are drawn in, and `state` says so. Nothing is
+/// recorded with the slider at 0. False if nothing was drawn (the picture
+/// stays as it was).
+pub(crate) fn expose(
+    host: &crate::host::Host,
+    list: &ID3D12GraphicsCommandList,
+    back: &ID3D12Resource,
+    size: [u32; 2],
+    format: DXGI_FORMAT,
+    state: &mut D3D12_RESOURCE_STATES,
+) -> bool {
+    if !crate::exposure::active() {
+        return false;
+    }
+    let Some(scratch) = scratch(&host.device, back) else { return false };
+    let to = |state: &mut D3D12_RESOURCE_STATES, next: D3D12_RESOURCE_STATES| {
+        if *state != next {
+            // SAFETY: an open list and `back` in the state the caller gave.
+            unsafe { list.ResourceBarrier(&[crate::host::transition(back, *state, next)]) };
+            *state = next;
+        }
+    };
+    to(&mut *state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    // SAFETY: an open list; `scratch` ours, at rest in COPY_DEST, made from
+    // `back`'s own description so the copy's formats and sizes match.
+    unsafe {
+        list.CopyResource(&scratch, back);
+        list.ResourceBarrier(&[crate::host::transition(
+            &scratch,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        )]);
+    }
+    to(&mut *state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    let drawn = draw(host, list, back, size, format, &scratch, format, false, crate::exposure::multiplier());
+    // SAFETY: as above; back to its rest.
+    unsafe {
+        list.ResourceBarrier(&[crate::host::transition(
+            &scratch,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        )]);
+    }
+    if !drawn {
+        // The draw failed before touching `back`: it still holds the picture.
+        static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !ONCE.swap(true, Ordering::Relaxed) {
+            tracing::warn!("brightness: no pipeline to draw the offset, the picture is shown unchanged (said once)");
+        }
+    }
+    drawn
+}
+
+/// The texture the picture is copied to for the brightness slider: one of
+/// `back`'s size and format, made again when those change. The ones it
+/// replaces are kept a while, as a list still in flight may read them.
+fn scratch(device: &ID3D12Device, back: &ID3D12Resource) -> Option<ID3D12Resource> {
+    struct Kept {
+        now: Option<(ID3D12Resource, u64, u32, i32)>,
+        old: Vec<ID3D12Resource>,
+    }
+    // SAFETY: D3D12 objects are free-threaded.
+    unsafe impl Send for Kept {}
+    static KEPT: Mutex<Kept> = Mutex::new(Kept { now: None, old: Vec::new() });
+    // SAFETY: a live resource.
+    let mut desc = unsafe { back.GetDesc() };
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((texture, width, height, format)) = &kept.now {
+        if (*width, *height, *format) == (desc.Width, desc.Height, desc.Format.0) {
+            return Some(texture.clone());
+        }
+    }
+    desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+    desc.MipLevels = 1;
+    desc.DepthOrArraySize = 1;
+    desc.SampleDesc = DXGI_SAMPLE_DESC { Count: 1, Quality: 0 };
+    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+    let mut made: Option<ID3D12Resource> = None;
+    // SAFETY: plain creation from live descriptions.
+    let result = unsafe {
+        device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut made)
+    };
+    let made = match result.ok().and(made) {
+        Some(made) => made,
+        None => {
+            static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !ONCE.swap(true, Ordering::Relaxed) {
+                tracing::warn!(width = desc.Width, height = desc.Height, format = desc.Format.0, "brightness: no texture for the offset, the picture is shown unchanged (said once)");
+            }
+            return None;
+        }
+    };
+    tracing::info!(width = desc.Width, height = desc.Height, format = desc.Format.0, "brightness: texture made for the offset");
+    if let Some((texture, ..)) = kept.now.take() {
+        kept.old.push(texture);
+        if kept.old.len() > 2 {
+            kept.old.remove(0);
+        }
+    }
+    kept.now = Some((made.clone(), desc.Width, desc.Height, desc.Format.0));
+    Some(made)
 }

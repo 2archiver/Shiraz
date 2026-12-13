@@ -1094,6 +1094,21 @@ mod tests {
         std::fs::remove_dir(root).unwrap();
     }
 
+    /// Shiraz's brightness slider: a live picture option, off by default,
+    /// whose help fits the panel.
+    #[test]
+    fn the_brightness_slider_is_live_off_by_default_and_fits() {
+        let def = larp_game::settings::SETTINGS.iter().find(|s| s.key == "exposure").expect("exposure");
+        assert_eq!(def.target, Target::Exposure);
+        assert_eq!(def.when, When::Now);
+        assert_eq!(def.env, Some("LARP_EXPOSURE"));
+        assert!(!def.target.in_block());
+        assert!(def.choices.iter().any(|c| c.value == 0.0));
+        assert!(def.choices.iter().all(|c| (-2.0..=2.0).contains(&c.value)));
+        assert!(wrap(def.about, (COLUMNS - 2) as usize).len() <= ABOUT_ROWS);
+        assert!(def.label.chars().count() < usize::from(VALUE_AT - LABEL_AT));
+    }
+
     /// The screen effects' help texts carry their warnings: each is shown whole in the
     /// panel's rows for it, and each label fits before the value's column.
     #[test]
