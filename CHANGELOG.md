@@ -1,40 +1,39 @@
 # Changelog
 
-## Unreleased (Shiraz)
+## 0.1.0 — Shiraz: first release
 
-- **Brought up to VODKA 0.6.3** (from 0.5.5): everything in VODKA's 0.6.0, 0.6.1, 0.6.2 and 0.6.3 below,
-  including the first-menu input fix during startup compilation, pipeline and shadow-caster loading ahead
-  of gameplay, GPU texture detiling, the aiming-zoom hitch fix and the 13-language launcher. Shiraz's own
-  changes (no-RT path, frame generators, bundled FSR and XeSS, its own updates) are kept. The launcher
-  strings Shiraz adds are translated into the 12 other launcher languages.
-- Releases ship the zip only (`-SkipInstaller`): VODKA's NSIS installer would install as VODKA.
+Shiraz is a fork of VODKA 0.6.3 by skuza (GPL-3.0-or-later) for GTX 1650-class cards. It builds and
+passes its checks on GitHub's Windows runner; most of what is below is untested in game. Report what
+you see.
 
-## 0.1.0 — Shiraz: first release (fork of VODKA 0.5.5 for GTX 1650-class cards)
-
-Shiraz is a fork of VODKA 0.5.5 by skuza (GPL-3.0-or-later). Untested in game at the time of this
-release: report what you see.
-
+- **Brought up to VODKA 0.6.3** (from 0.5.5): everything in VODKA's 0.6.0 to 0.6.3 below, including
+  the first-menu input fix during startup compilation, pipeline and shadow-caster loading ahead of
+  gameplay, GPU texture detiling, the aiming-zoom hitch fix and the 13-language launcher.
 - **No-RT path for cards below DXR tier 1.1** (GTX 1650 has no DXR): ray-tracing programs run with
   every ray missing instead of being dropped, plus an estimated indoor light and a cap on missed
   reflections (from AURA and Larp-Fall). On by default on such cards; `SHIRAZ_NO_RT_DEFAULTS=0` off.
+- **DLSS and Streamline removed.** Upscalers: FSR 3.1, XeSS or the title's own.
+- **Frame generation:** FSR 3.1 (2x), Intel XeSS, and two built in from Veshiru that need no upscaler
+  or runtime: optical flow (`frame_generator = flow`) and neural (Open-Frame-Gen NanoModel, MIT,
+  `frame_generator = neural`). The built-in ones now start without the layer's upscaler.
+- **DittoSR frame generation, experimental** (DittoSR 0.7.1 by Vancete, MIT; driven as larpcity/larp
+  does): `frame_generator = ditto`, 2x, needs FSR or XeSS upscaling on. Its runtime is loaded only when
+  picked; a `dittosr.ini` with its frame generation on and its own keys off is written beside it.
+- **FSR loads from `fsr\` beside `vodka.exe`** when `LARP_FSR_PATH` is unset (as larpcity/larp does), so
+  FSR upscaling and frame generation work when the game is started outside the launcher (Americas
+  Launcher).
 - **Frame generation guard** (from Veshiru's pacer): no frame generated across a hitch or a loading
   stall; `LARP_FG_MIN_FPS` floor (default 25 on cards below DXR 1.1).
-- **Optical flow frame generation built in** (from Veshiru's "FSR3" generator): `frame_generator = flow`
-  (launcher: Optical flow). Estimates motion from the pictures alone at up to 640x360, so it needs no
-  runtime, no upscaler, no motion vectors and no camera, and runs on any D3D12 card. Rougher than FSR
-  on fast motion and thin moving things. Chosen by default only where DLSS and FSR cannot run.
-- **Neural frame generation built in** (Open-Frame-Gen NanoModel v17, about 88,000 FP16 weights, MIT,
-  as Veshiru runs it): `frame_generator = neural` (launcher: Neural (Open-Frame-Gen)). A small network
-  estimates motion and an occlusion mask from the two latest pictures at up to 640x360, then warps them
-  into the in-between frame. The weights are inside `vodka.exe`, so there is nothing to download. Same
-  needs as optical flow (no runtime, no upscaler, no motion vectors); only used when you pick it.
-  Its licence ships as `licenses/Open-Frame-gen-LICENSE.txt`.
-- **Experimental software ray tracing, off by default** (`SHIRAZ_CONSOLE_BVH=1`, untested): on cards below
-  DXR 1.1, leaves the console's own structure builder unhooked so it builds the title's structures in
-  title memory, and the software walks trace against them instead of every ray missing. The forced
-  misses and the ambient stand-in are not set in this mode. Expect it to be slow or to fail.
-- **AMD FidelityFX 2.4.0 (FSR 3.1 upscaling and frame generation) and Intel XeSS 3.0.2 come in the
-  zip**: no separate runtime download for them.
+- **Shader loading:** idle CPU goes to pipeline compiles; the log has a line every 30 seconds with the
+  pipeline workers' rate, memory and idle CPU. The shader cache is kept in `%LOCALAPPDATA%\Shiraz`.
+- **Laptops with two GPUs:** the card with D3D12 enhanced barriers is picked first; `LARP_ADAPTER`
+  names one. A source build fetches the D3D12 Agility SDK, FSR, SDL3 and DittoSR (pinned, SHA-256
+  checked) on its first run.
+- **Experimental software ray tracing, off by default** (`SHIRAZ_CONSOLE_BVH=1`, untested).
+- **Launcher:** Shiraz's dark wine and red look, also on the in-game F9 and F10 menus; the saves and
+  other folder buttons open the folder itself; the window no longer zooms the UI past 115 %.
+- **In the zip:** AMD FidelityFX 2.4.0 (FSR 3.1), Intel XeSS 3.0.2 and DittoSR 0.7.1, each with its
+  licences. Zip only, no installer.
 - **Own updates:** the launcher checks `2archiver/Shiraz` releases for `shiraz-win64.zip`, never
   VODKA's, and has no mirror.
 
