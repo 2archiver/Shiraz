@@ -1736,6 +1736,7 @@ fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64, [u64; 4])>) {
         slowest_fresh_ms = driver.slowest_ms,
         slowest_fresh = %driver.slowest,
         workers_waited_for_driver_slot_ms = driver.slot_wait_ms,
+        asked_for_past_the_cap = driver.asked_past_cap,
         draws_not_drawn_no_pipeline = crate::draw::take_not_made_draws(),
         "host pipeline workers: the driver's share of the last 30 s"
     );
@@ -2838,7 +2839,11 @@ fn workers() -> bool {
 fn worker_makes(p: &Pending, asked: Instant, make: impl FnOnce(&Pending)) {
     let began = Instant::now();
     BUSY.fetch_add(1, Ordering::Relaxed);
+    // A draw or dispatch asked for it ([`ready`]): its compile goes past the
+    // cap on fresh driver compiles.
+    super::blobs::asked_for(p.asked.load(Ordering::Relaxed) != u64::MAX);
     p.make_with(make);
+    super::blobs::asked_for(false);
     BUSY.fetch_sub(1, Ordering::Relaxed);
     let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
     WORKER_NS[0].fetch_add(ns(began - asked), Ordering::Relaxed);

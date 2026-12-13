@@ -1093,8 +1093,10 @@ export default {
   "Stops Windows covering the game with a \"Not responding\" window while a shader is built. The game can still pause.": "Bir gölgelendirici derlenirken Windows'un oyunu \"Yanıt vermiyor\" penceresiyle kapatmasını önler. Oyun yine de duraklayabilir.",
   "Submit ahead (Experimental)": "Önden gönderim (Deneysel)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "GPU işini kendi iş parçacığından gönderir. Yoğun bir CPU'ya yardımcı olabilir. Oyun çökerse kapatın.",
-  "Fine timer (Experimental)": "İnce zamanlayıcı (Deneysel)",
+  "Fine timer": "İnce zamanlayıcı",
   "Asks Windows for a 0.5 ms timer so short waits end on time.": "Kısa beklemeler zamanında bitsin diye Windows'tan 0,5 ms zamanlayıcı ister.",
+  "Intel wait fix": "Intel bekleme düzeltmesi",
+  "On Intel CPUs, rewrites the game's AMD-only wait loops once instead of catching every pass. Less CPU time. From LarpCity. Does not rebuild the shaders.": "Intel işlemcilerde, oyunun yalnızca AMD için olan bekleme döngülerini her geçişi yakalamak yerine bir kez yeniden yazar. Daha az CPU süresi. LarpCity'den. Gölgelendiricileri yeniden derlemez.",
   "Command translation threads": "Komut çeviri iş parçacıkları",
   "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "Oyunun GPU komutlarını PC komutlarına çeviren iş parçacıkları. Otomatik, CPU iş parçacıklarınızın yarısını kullanır; 6 çekirdekli CPU'da 6. DarlingLucia 6 çekirdekli CPU'larda 4'ü daha hızlı ölçtü."
 } satisfies Record<string, string>

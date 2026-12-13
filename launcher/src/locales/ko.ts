@@ -1309,8 +1309,10 @@ export default {
   "Stops Windows covering the game with a \"Not responding\" window while a shader is built. The game can still pause.": "셰이더를 만드는 동안 Windows가 \"응답 없음\" 창으로 게임을 가리지 않게 합니다. 게임은 여전히 잠시 멈출 수 있습니다.",
   "Submit ahead (Experimental)": "미리 제출 (실험적)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "GPU 작업을 별도 스레드에서 보냅니다. 바쁜 CPU에 도움이 될 수 있습니다. 게임이 튕기면 끄세요.",
-  "Fine timer (Experimental)": "정밀 타이머 (실험적)",
+  "Fine timer": "정밀 타이머",
   "Asks Windows for a 0.5 ms timer so short waits end on time.": "짧은 대기가 제시간에 끝나도록 Windows에 0.5ms 타이머를 요청합니다.",
+  "Intel wait fix": "Intel 대기 수정",
+  "On Intel CPUs, rewrites the game's AMD-only wait loops once instead of catching every pass. Less CPU time. From LarpCity. Does not rebuild the shaders.": "Intel CPU에서 게임의 AMD 전용 대기 루프를 매번 가로채는 대신 한 번 다시 씁니다. CPU 시간이 줄어듭니다. LarpCity에서 가져옴. 셰이더를 다시 빌드하지 않습니다.",
   "Command translation threads": "명령 변환 스레드",
   "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "게임의 GPU 명령을 PC 명령으로 바꾸는 스레드입니다. 자동은 CPU 스레드의 절반을 쓰며 6코어 CPU에서는 6입니다. DarlingLucia에서는 6코어 CPU에서 4가 더 빠르게 측정되었습니다."
 } satisfies Record<string, string>

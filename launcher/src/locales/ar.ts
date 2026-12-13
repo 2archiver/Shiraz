@@ -1093,8 +1093,10 @@ export default {
   "Stops Windows covering the game with a \"Not responding\" window while a shader is built. The game can still pause.": "يمنع Windows من تغطية اللعبة بنافذة \"لا يستجيب\" أثناء بناء مظلل. قد تتوقف اللعبة لحظات مع ذلك.",
   "Submit ahead (Experimental)": "الإرسال المسبق (تجريبي)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "يرسل عمل المعالج الرسومي من خيط خاص به. قد يساعد معالجًا مشغولًا. أوقفه إذا تعطلت اللعبة.",
-  "Fine timer (Experimental)": "مؤقت دقيق (تجريبي)",
+  "Fine timer": "مؤقت دقيق",
   "Asks Windows for a 0.5 ms timer so short waits end on time.": "يطلب من Windows مؤقتًا بدقة 0.5 مللي ثانية لتنتهي فترات الانتظار القصيرة في وقتها.",
+  "Intel wait fix": "إصلاح الانتظار على Intel",
+  "On Intel CPUs, rewrites the game's AMD-only wait loops once instead of catching every pass. Less CPU time. From LarpCity. Does not rebuild the shaders.": "على معالجات Intel، يعيد كتابة حلقات الانتظار الخاصة بـ AMD في اللعبة مرة واحدة بدلًا من اعتراض كل دورة. وقت معالج أقل. من LarpCity. لا يعيد بناء المظللات.",
   "Command translation threads": "خيوط ترجمة الأوامر",
   "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "خيوط تحوّل أوامر المعالج الرسومي في اللعبة إلى أوامر للكمبيوتر. الوضع التلقائي يستخدم نصف خيوط المعالج، أي 6 في معالج سداسي النوى. قاس DarlingLucia أن 4 أسرع في المعالجات سداسية النوى."
 } satisfies Record<string, string>

@@ -1093,8 +1093,10 @@ export default {
   "Stops Windows covering the game with a \"Not responding\" window while a shader is built. The game can still pause.": "Evita que Windows cubra el juego con una ventana de «No responde» mientras se crea un shader. El juego aún puede pausarse.",
   "Submit ahead (Experimental)": "Envío anticipado (experimental)",
   "Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.": "Envía el trabajo de la GPU desde un hilo propio. Puede ayudar a una CPU ocupada. Desactívalo si el juego se cierra.",
-  "Fine timer (Experimental)": "Temporizador fino (experimental)",
+  "Fine timer": "Temporizador fino",
   "Asks Windows for a 0.5 ms timer so short waits end on time.": "Pide a Windows un temporizador de 0,5 ms para que las esperas cortas terminen a tiempo.",
+  "Intel wait fix": "Arreglo de esperas Intel",
+  "On Intel CPUs, rewrites the game's AMD-only wait loops once instead of catching every pass. Less CPU time. From LarpCity. Does not rebuild the shaders.": "En CPU Intel, reescribe una vez los bucles de espera solo para AMD del juego en lugar de interceptar cada pasada. Menos tiempo de CPU. De LarpCity. No vuelve a compilar los shaders.",
   "Command translation threads": "Hilos de traducción de comandos",
   "Threads that turn the game's GPU commands into PC ones. Auto uses half your CPU threads, 6 on a 6-core CPU. 4 measured faster on 6-core CPUs in DarlingLucia.": "Hilos que convierten los comandos de GPU del juego en comandos de PC. Auto usa la mitad de tus hilos de CPU, 6 en una CPU de 6 núcleos. DarlingLucia midió 4 como más rápido en CPU de 6 núcleos."
 } satisfies Record<string, string>

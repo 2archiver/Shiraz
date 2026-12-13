@@ -119,6 +119,10 @@ pub struct LaunchOptions {
     pub submit_ahead: bool,
     /// 0.5 ms timer (`SHIRAZ_FINE_TIMER`, from mothercore).
     pub fine_timer: bool,
+    /// On a CPU without `monitorx`/`mwaitx` (Intel), the title's wait loops
+    /// are patched where they fault instead of caught at every turn
+    /// (LarpCity's `LARP_PATCH_WAITS`; off sets it to 0). Runtime only.
+    pub patch_waits: bool,
     /// Command translation threads (`LARP_THIN_THREADS`); "auto" leaves it
     /// to the runtime (half the logical CPUs, 2 to 8).
     pub thin_threads: String,
@@ -172,9 +176,11 @@ impl Default for LaunchOptions {
             zero_discarded: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),
-            use_spare_ram: false,
+            // Shiraz 1.5: on by default where the PC has the room for it.
+            use_spare_ram: spare_ram_default(),
             submit_ahead: false,
-            fine_timer: false,
+            fine_timer: true,
+            patch_waits: true,
             thin_threads: "auto".into(),
             prepare_mode: "full".into(),
             perf_overlay: false,
@@ -252,6 +258,27 @@ pub struct Config {
     pub theme: Theme,
     #[serde(default = "default_language")]
     pub language: String,
+    /// Shiraz: the last set of default changes this config has had
+    /// ([`SHIRAZ_DEFAULTS`]); 0 in a config saved before 1.5.
+    #[serde(default, rename = "shirazDefaults")]
+    pub shiraz_defaults: u32,
+}
+
+/// Shiraz: bumped when an improvement is turned on by default, so a config
+/// saved by an older Shiraz gets it once ([`Config::load`]); turned off
+/// after that, it stays off.
+/// 1 (1.5): 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
+pub const SHIRAZ_DEFAULTS: u32 = 1;
+
+/// Spare RAM is on by default with 24 GB or more: it keeps about 2 GB more
+/// in memory, which a 16 GB PC running the game cannot spare.
+pub fn spare_ram_default() -> bool {
+    spare_ram_fits(crate::pcsetup::total_ram_gb())
+}
+
+/// `ram_gb` 0 is unknown: no.
+pub fn spare_ram_fits(ram_gb: f64) -> bool {
+    ram_gb >= 23.5
 }
 
 impl Default for Config {
@@ -261,6 +288,7 @@ impl Default for Config {
             launch: LaunchOptions::default(),
             theme: Theme::default(),
             language: default_language(),
+            shiraz_defaults: SHIRAZ_DEFAULTS,
         }
     }
 }
@@ -364,6 +392,14 @@ impl Config {
                     config.launch.game_language = "auto".into();
                     dirty = true;
                 }
+                if config.shiraz_defaults < 1 {
+                    config.launch.fine_timer = true;
+                    config.launch.use_spare_ram |= spare_ram_default();
+                }
+                if config.shiraz_defaults < SHIRAZ_DEFAULTS {
+                    config.shiraz_defaults = SHIRAZ_DEFAULTS;
+                    dirty = true;
+                }
                 if dirty {
                     let _ = config.save(base);
                 }
@@ -376,7 +412,11 @@ impl Config {
 
     pub fn save(&self, base: &Path) -> Result<()> {
         self.validate()?;
-        let mut bytes = serde_json::to_vec_pretty(self)?;
+        // The launcher's page sends back what it was given; a config it
+        // saves has had this launcher's defaults ([`Config::load`]).
+        let mut config = self.clone();
+        config.shiraz_defaults = SHIRAZ_DEFAULTS;
+        let mut bytes = serde_json::to_vec_pretty(&config)?;
         bytes.push(b'\n');
         settings::atomic_write(&base.join("launcher-config.json"), &bytes)
     }

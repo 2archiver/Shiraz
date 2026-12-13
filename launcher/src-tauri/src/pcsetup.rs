@@ -202,6 +202,24 @@ fn facts() -> Facts {
     Facts::default()
 }
 
+/// Shiraz: the PC's RAM in GB, 0 when unknown.
+#[cfg(windows)]
+pub fn total_ram_gb() -> f64 {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut memory = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: `memory` is a MEMORYSTATUSEX with its length set.
+    if unsafe { GlobalMemoryStatusEx(&mut memory) }.is_ok() {
+        memory.ullTotalPhys as f64 / (1u64 << 30) as f64
+    } else {
+        0.0
+    }
+}
+
+#[cfg(not(windows))]
+pub fn total_ram_gb() -> f64 {
+    0.0
+}
+
 /// NVIDIA's version from the user-mode driver version `a.b.c.d` (e.g.
 /// 32.0.15.7216 → 572.16): the last digit of `c` and the four of `d`.
 fn nvidia_version(umd: u64) -> (u32, u32) {

@@ -59,6 +59,7 @@ export interface LaunchOptions {
   useSpareRam: boolean
   submitAhead: boolean
   fineTimer: boolean
+  patchWaits: boolean
   thinThreads: string
   prepareMode: 'full' | 'balanced' | 'fast'
   perfOverlay: boolean

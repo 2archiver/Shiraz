@@ -676,6 +676,7 @@ pub(crate) struct DriverWindow {
     pub(crate) slowest: String,
     /// Shiraz: ms pipeline workers waited for a driver slot, taken and reset.
     pub(crate) slot_wait_ms: u64,
+    pub(crate) asked_past_cap: u64,
 }
 
 pub(crate) fn driver_window() -> DriverWindow {
@@ -691,6 +692,7 @@ pub(crate) fn driver_window() -> DriverWindow {
         slowest_ms: slowest_us / 1000,
         slowest,
         slot_wait_ms: DRIVER_SLOT_WAIT_US.swap(0, Relaxed) / 1000,
+        asked_past_cap: ASKED_PAST_CAP.swap(0, Relaxed),
     }
 }
 
@@ -915,6 +917,9 @@ const ROOM_PATIENCE: Duration = Duration::from_secs(5);
 thread_local! {
     /// This thread is a pipeline worker, which waits for room ([`waits_for_room`]).
     static WAITS_FOR_ROOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This worker is making a pipeline a draw or dispatch asked for
+    /// ([`asked_for`]): it takes no driver slot ([`DriverSlot`]).
+    static ASKED_FOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Called by each pipeline worker as it starts: its blobs wait up to
@@ -923,6 +928,16 @@ thread_local! {
 /// the queue full, its blob is not kept.
 pub(crate) fn waits_for_room() {
     WAITS_FOR_ROOM.set(true);
+}
+
+/// Shiraz: the pipeline this worker makes now was asked for by a draw or
+/// dispatch that waits for it, so its driver compile starts at once, past
+/// the cap on fresh compiles ([`driver_compile_cap`]). In a 1.3 log on a
+/// GTX 1650 each fresh compile took the driver about 9 s with 8 at once,
+/// and the world's loading screen stood while the pipelines it asked for
+/// waited for a place among the background ones.
+pub(crate) fn asked_for(on: bool) {
+    ASKED_FOR.set(on);
 }
 
 /// How long this thread's blobs wait for room ([`waits_for_room`]).
@@ -955,6 +970,9 @@ fn driver_compile_cap() -> usize {
 static DRIVER_SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 /// Microseconds pipeline workers waited for a driver slot, taken by [`driver_window`].
 static DRIVER_SLOT_WAIT_US: AtomicU64 = AtomicU64::new(0);
+/// Fresh compiles of asked-for pipelines that went past the cap ([`asked_for`]),
+/// taken by [`driver_window`].
+static ASKED_PAST_CAP: AtomicU64 = AtomicU64::new(0);
 
 /// A pipeline worker's place among [`driver_compile_cap`] fresh compiles;
 /// `None` (nothing held) for a title thread or with no cap.
@@ -964,6 +982,10 @@ impl DriverSlot {
     fn take() -> DriverSlot {
         let cap = driver_compile_cap();
         if cap == 0 || !WAITS_FOR_ROOM.get() {
+            return DriverSlot(false);
+        }
+        if ASKED_FOR.get() {
+            ASKED_PAST_CAP.fetch_add(1, Relaxed);
             return DriverSlot(false);
         }
         let began = Instant::now();

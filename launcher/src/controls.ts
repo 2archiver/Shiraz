@@ -300,8 +300,14 @@ export const launchFields: LaunchFieldMeta[] = [
   },
   {
     key: 'fineTimer',
-    label: 'Fine timer (Experimental)',
+    label: 'Fine timer',
     description: 'Asks Windows for a 0.5 ms timer so short waits end on time.',
+    control: 'toggle',
+  },
+  {
+    key: 'patchWaits',
+    label: 'Intel wait fix',
+    description: 'On Intel CPUs, rewrites the game\'s AMD-only wait loops once instead of catching every pass. Less CPU time. From LarpCity. Does not rebuild the shaders.',
     control: 'toggle',
   },
   {
@@ -599,6 +605,7 @@ export const shirazFields: string[] = [
   'hideNotResponding',
   'submitAhead',
   'fineTimer',
+  'patchWaits',
 ]
 
 export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPack']

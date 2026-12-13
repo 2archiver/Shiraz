@@ -342,6 +342,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_ARENA_KEEP",
     "LARP_INFLATE_CACHE_MB",
     "LARP_THIN_THREADS",
+    "LARP_PATCH_WAITS",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -592,6 +593,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if launch.submit_ahead {
         child.env("LARP_SUBMIT_AHEAD", "1");
+    }
+    // On by default in the runtime (Intel CPUs only); runtime only.
+    if !launch.patch_waits {
+        child.env("LARP_PATCH_WAITS", "0");
     }
     // Command translation threads: DarlingLucia (Praisser, GPL-3.0, bcbb4b0)
     // measured 4 as faster than 6 on 6-core / 12-thread CPUs. Auto keeps the
@@ -2383,6 +2388,7 @@ mod tests {
         launch.submit_ahead = true;
         launch.use_spare_ram = true;
         launch.thin_threads = "4".into();
+        launch.patch_waits = false;
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         let set: Vec<String> = child
             .get_envs()
@@ -2407,6 +2413,7 @@ mod tests {
             "LARP_ARENA_KEEP",
             "LARP_INFLATE_CACHE_MB",
             "LARP_THIN_THREADS",
+            "LARP_PATCH_WAITS",
         ] {
             assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
         }
@@ -2480,7 +2487,7 @@ mod tests {
         let game = temp.path().join("game");
         fs::create_dir_all(&game).unwrap();
         fs::write(game.join(GAME_EXE), b"exe").unwrap();
-        let config = Config {
+        let mut config = Config {
             paths: config::Paths {
                 game_dir: game,
                 larp_exe: root.join("vodka.exe"),
@@ -2490,6 +2497,9 @@ mod tests {
             },
             ..Default::default()
         };
+        // Spare RAM's default follows the PC's RAM; its variables are
+        // runtime only either way.
+        config.launch.use_spare_ram = false;
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         let env: Vec<(String, String)> = child
             .get_envs()
@@ -2499,14 +2509,14 @@ mod tests {
             .collect();
         let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
         // Off by default, and then not set at all: "0" would change the key.
-        for key in ["LARP_CLAMP_HDR", "LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL", "LARP_THIN_THREADS"] {
+        for key in ["LARP_CLAMP_HDR", "LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL", "LARP_THIN_THREADS", "LARP_PATCH_WAITS"] {
             assert_eq!(get(key), None, "{key} set with its switch off");
         }
         assert_eq!(get("SHIRAZ_ADAPTIVE_WORKERS"), Some("1"));
         assert_eq!(get("SHIRAZ_ZERO_DISCARDED"), Some("1"));
         assert_eq!(get("SHIRAZ_GHOST_WINDOW"), Some("0"));
         assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
-        assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("0"));
+        assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("1"));
     }
 
     #[test]
