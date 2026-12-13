@@ -2105,6 +2105,7 @@ fn start(p: &Arc<Pending>, priority: u8) {
         }
         return;
     }
+    sample_cpu_headroom();
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(new) = queue.push(p, priority) {
         if new {
@@ -2117,9 +2118,15 @@ fn start(p: &Arc<Pending>, priority: u8) {
 }
 
 /// How many pipeline workers may run concurrently during active gameplay
-/// (`!bulk_building()`): `(logical / 6).clamp(1, 3)` (MiniXS #501 — 2 on 6C/12T),
-/// overrideable via `LARP_IN_WORLD_PIPELINE_WORKERS`.
+/// (`!bulk_building()`): [`in_world_base_cap`], raised by
+/// [`sample_cpu_headroom`] while the PC has processors to spare.
 fn in_world_worker_cap() -> usize {
+    in_world_base_cap() + CPU_BOOST.load(Ordering::Relaxed)
+}
+
+/// The in-world cap with no spare CPU: `(logical / 6).clamp(1, 3)` (MiniXS
+/// #501 — 2 on 6C/12T), overrideable via `LARP_IN_WORLD_PIPELINE_WORKERS`.
+fn in_world_base_cap() -> usize {
     static CAP: OnceLock<usize> = OnceLock::new();
     *CAP.get_or_init(|| {
         let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -2136,10 +2143,113 @@ fn in_world_worker_cap() -> usize {
 
 fn in_world_requested_cap() -> usize {
     static CAP: OnceLock<usize> = OnceLock::new();
-    *CAP.get_or_init(|| {
+    let base = *CAP.get_or_init(|| {
         let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
-        (logical / 3).clamp(2, 3).max(in_world_worker_cap())
+        (logical / 3).clamp(2, 3).max(in_world_base_cap())
+    });
+    base.max(in_world_worker_cap())
+}
+
+/// Shiraz: in-world workers added to [`in_world_base_cap`] while the PC has
+/// idle processors and free memory ([`sample_cpu_headroom`]).
+static CPU_BOOST: AtomicUsize = AtomicUsize::new(0);
+/// The steady worker count, the most [`CPU_BOOST`] may raise the cap to.
+static STEADY_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The physical memory left free before spare-CPU workers are added.
+const SPARE_RAM_BYTES: u64 = 4 << 30;
+
+/// Whether spare CPU raises the in-world cap: on unless
+/// `SHIRAZ_ADAPTIVE_WORKERS=0` or a fixed `LARP_IN_WORLD_PIPELINE_WORKERS`.
+fn adaptive_workers() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let off = std::env::var("SHIRAZ_ADAPTIVE_WORKERS").is_ok_and(|v| {
+            let v = v.trim();
+            v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false")
+        });
+        let fixed = std::env::var("LARP_IN_WORLD_PIPELINE_WORKERS").is_ok_and(|v| !v.trim().is_empty());
+        let on = !off && !fixed;
+        tracing::info!(on, "host pipeline workers: spare-CPU in-world workers");
+        on
     })
+}
+
+/// The next spare-CPU boost from the PC's idle share over the last sample
+/// (`idle_pct`), its free physical memory and the current boost: one more
+/// worker while a third of the PC idles (two while half does), one fewer
+/// under a fifth, none when it is nearly busy or memory is short. Each worker
+/// is about one logical processor, so the boost settles where a fifth to a
+/// third of the PC stays free for the game.
+fn next_cpu_boost(boost: usize, room: usize, idle_pct: u64, free_phys: u64) -> usize {
+    if free_phys < SPARE_RAM_BYTES || idle_pct < 10 {
+        0
+    } else if idle_pct < 20 {
+        boost.saturating_sub(1)
+    } else if idle_pct >= 50 {
+        (boost + 2).min(room)
+    } else if idle_pct >= 35 {
+        (boost + 1).min(room)
+    } else {
+        boost.min(room)
+    }
+}
+
+/// Shiraz: at most every half second during gameplay, raises or lowers
+/// [`CPU_BOOST`] by how much of the PC sat idle ([`next_cpu_boost`]), so
+/// background pipelines (an interior's, or the menus' and intro's) build
+/// faster while the CPU has room, and fall back to MiniXS #501's cap when the
+/// game needs it. The workers stay below normal priority either way. Lost
+/// in the 0.7.0 rebase and restored for 1.2.
+fn sample_cpu_headroom() {
+    struct Sample {
+        at: Option<Instant>,
+        idle: u64,
+        total: u64,
+    }
+    static LAST: Mutex<Sample> = Mutex::new(Sample { at: None, idle: 0, total: 0 });
+    if bulk_building() || !adaptive_workers() {
+        return;
+    }
+    let Ok(mut last) = LAST.try_lock() else {
+        return;
+    };
+    let now = Instant::now();
+    let since = last.at.map(|at| now.duration_since(at));
+    if since.is_some_and(|d| d < Duration::from_millis(500)) {
+        return;
+    }
+    let Some((idle, total)) = system_times() else {
+        return;
+    };
+    let (before_idle, before_total) = (last.idle, last.total);
+    *last = Sample { at: Some(now), idle, total };
+    drop(last);
+    // A sample older than 5 s says little about now: start again from here.
+    if !since.is_some_and(|d| d <= Duration::from_secs(5)) {
+        return;
+    }
+    let span = total.saturating_sub(before_total);
+    if span == 0 {
+        return;
+    }
+    let idle_pct = idle.saturating_sub(before_idle).saturating_mul(100) / span;
+    let free_phys = memory_status().map_or(0, |m| m.ull_avail_phys);
+    let room = STEADY_WORKERS.load(Ordering::Relaxed).saturating_sub(in_world_base_cap());
+    let boost = CPU_BOOST.load(Ordering::Relaxed);
+    let next = next_cpu_boost(boost, room, idle_pct, free_phys);
+    if next != boost {
+        // Under the queue's lock, as [`set_worker_phase`] does, so a worker
+        // between its eligibility check and its wait still hears the change.
+        let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        CPU_BOOST.store(next, Ordering::Relaxed);
+        tracing::debug!(idle_pct, cap = in_world_base_cap() + next, "host pipeline workers: in-world cap follows spare CPU");
+        if next > boost {
+            for work in [Work::Any, Work::Requested, Work::Parked] {
+                work.signal().notify_all();
+            }
+        }
+    }
 }
 
 /// Whether burst worker `index` leaves once startup compilation ends
@@ -2149,10 +2259,11 @@ fn leaves(index: usize, steady: usize, holding: bool) -> bool {
 }
 
 fn next(worker: usize, steady: usize) -> Option<Arc<Pending>> {
+    sample_cpu_headroom();
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-    let cap = in_world_worker_cap();
-    let req_cap = in_world_requested_cap();
     loop {
+        let cap = in_world_worker_cap();
+        let req_cap = in_world_requested_cap();
         if leaves(worker, steady, startup_active()) {
             queue.done(worker);
             return None;
@@ -2652,6 +2763,7 @@ fn workers() -> bool {
         // or manifest loading has probed the adapter.
         let _ = crate::host::host();
         let (steady, while_held) = worker_count();
+        STEADY_WORKERS.store(steady, Ordering::Relaxed);
         let prebind_on_worker = prebind::enabled();
         for _ in 0..while_held {
             // Failed spawns must not leave a hole at worker zero, the only
@@ -3070,6 +3182,24 @@ mod tests {
             assert!(!queue.pause_for_memory(0, || panic!("last worker cannot pause")));
             assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &p));
         }
+    }
+
+    #[test]
+    fn spare_cpu_boost_steps_with_idle_share_and_memory() {
+        let free = 8 * GIB;
+        // Room for 6 more on a 6C/12T PC with 32 GiB (8 steady, base 2).
+        assert_eq!(next_cpu_boost(0, 6, 60, free), 2);
+        assert_eq!(next_cpu_boost(5, 6, 60, free), 6);
+        assert_eq!(next_cpu_boost(2, 6, 40, free), 3);
+        assert_eq!(next_cpu_boost(3, 6, 25, free), 3);
+        assert_eq!(next_cpu_boost(3, 6, 15, free), 2);
+        assert_eq!(next_cpu_boost(0, 6, 15, free), 0);
+        // A nearly busy PC, or one short of memory, drops straight back.
+        assert_eq!(next_cpu_boost(6, 6, 5, free), 0);
+        assert_eq!(next_cpu_boost(6, 6, 90, 3 * GIB), 0);
+        // Never past the steady workers.
+        assert_eq!(next_cpu_boost(0, 0, 90, free), 0);
+        assert_eq!(next_cpu_boost(4, 2, 25, free), 2);
     }
 
     #[test]

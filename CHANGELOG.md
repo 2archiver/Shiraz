@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (main)
+
+- **Shaders build on spare CPU again.** In menus, the intro and the world,
+  only 2 of the 8 shader workers ran on a 6-core PC even with half the PC
+  idle: the spare-CPU workers from 0.1.0 were lost in the move to VODKA 0.7.0.
+  They are back: while a third of the PC idles and 4 GiB of RAM is free, more
+  workers join (up to the full count), and they step back as the game needs
+  the CPU. Still below normal priority. Off with `SHIRAZ_ADAPTIVE_WORKERS=0`.
+  The shader cache is unchanged.
+- The "host ray tracing: off ... dispatches are dropped" warning no longer
+  shows with `LARP_SOFT_RT` on, where nothing is dropped.
+- Old DLSS-only lines in settings.ini (`upscaler_sharpener`,
+  `ray_reconstruction`, `frame_warp`) no longer log a warning.
+
 ## 1.2.0 — Shiraz 1.2: lighting and a cleaner Stop
 
 Shiraz 1.2 is a smaller round on top of 1.1, aimed at lighting and fidelity. It builds and passes its

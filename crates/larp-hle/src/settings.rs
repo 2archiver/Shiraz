@@ -126,6 +126,11 @@ struct State {
     applied: bool,
 }
 
+/// Shiraz: keys of the DLSS-only rows that `f70f4af` took out (the DLSS
+/// sharpener, Ray Reconstruction, Reflex 2 Frame Warp); files written by
+/// older builds still carry them.
+const RETIRED: &[&str] = &["upscaler_sharpener", "ray_reconstruction", "frame_warp"];
+
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// A change waits for the manager's update: the one thing the update's
 /// hook reads while none does.
@@ -458,6 +463,17 @@ pub fn load(path: PathBuf) {
     }
     for e in file.entries() {
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
+            // Shiraz: rows that went with DLSS, written by older builds;
+            // nothing reads them, so they are no reason for a warning.
+            if RETIRED.contains(&e.key) {
+                tracing::debug!(
+                    "settings: {} line {}: `{}` went with DLSS, ignored",
+                    path.display(),
+                    e.line,
+                    e.key
+                );
+                continue;
+            }
             tracing::warn!(
                 "settings: {} line {}: unknown key `{}`, ignored",
                 path.display(),

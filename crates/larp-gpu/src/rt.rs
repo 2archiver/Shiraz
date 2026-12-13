@@ -230,7 +230,14 @@ fn ready() -> Option<&'static Ready> {
     READY
         .get_or_init(|| {
             let r = make_ready();
-            if r.is_none() {
+            if r.is_none() && larp_shader::soft_rt() {
+                // Shiraz: with `LARP_SOFT_RT` no program is translated with host
+                // queries (the walks stay as translated), so nothing is dropped.
+                tracing::info!(
+                    "host ray tracing: off, the title's build, rehydrate and copy calls make no structures; \
+                     LARP_SOFT_RT keeps the translated walks, so no dispatch is dropped"
+                );
+            } else if r.is_none() {
                 tracing::warn!(
                     "host ray tracing: off, the title's build, rehydrate and copy calls make no structures, and the \
                      dispatches of the programs translated with host queries are dropped"
