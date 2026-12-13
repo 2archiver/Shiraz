@@ -166,7 +166,7 @@ impl Default for LaunchOptions {
             mip_bias: None,
             subrender_workers: 8,
             lazy_pipelines: false,
-            quick_start: false,
+            quick_start: true,
             // Shiraz: on if a `setx LARP_CLAMP_HDR 1` from 1.3 is still set, so
             // the first launch with the launcher's switch keeps the shader
             // cache that was built with it (the launcher now owns the variable).
@@ -267,7 +267,7 @@ pub struct Config {
 /// Shiraz: bumped when an improvement is turned on by default, so a config
 /// saved by an older Shiraz gets it once ([`Config::load`]); turned off
 /// after that, it stays off.
-/// 1 (1.5): 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
+/// 1 (1.5): quick start, 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
 pub const SHIRAZ_DEFAULTS: u32 = 1;
 
 /// Spare RAM is on by default with 24 GB or more: it keeps about 2 GB more
@@ -393,6 +393,7 @@ impl Config {
                     dirty = true;
                 }
                 if config.shiraz_defaults < 1 {
+                    config.launch.quick_start = true;
                     config.launch.fine_timer = true;
                     config.launch.use_spare_ram |= spare_ram_default();
                 }

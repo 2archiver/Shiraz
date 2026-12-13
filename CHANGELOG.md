@@ -1,12 +1,22 @@
 # Changelog
 
-## Unreleased (main)
+## 1.5.0 — Shiraz 1.5: quick start on, asked-for shaders first, Intel wait fix, new icon
 
-Shiraz 1.5 work in progress. It builds and passes its checks on GitHub's Windows runner only; none
-of it has been run on a GTX 1650 yet.
+Shiraz 1.5 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
+GTX 1650 yet.
 
-**Shader cache: kept.** Nothing here touches the shader translator.
+**Updating from 1.4:** use Update in the launcher. It installs every file of the release and keeps
+your saves and shader cache folder.
 
+**Shader cache: kept.** Nothing here touches the shader translator, so the cache 1.4 built is used
+as it is.
+
+- **Quick start is on by default, and starts sooner.** In the 1.4 log from a GTX 1650 the
+  30 second quick start timer only began when Start was pressed, so the loading screen sat for
+  30 s while about 2,200 shaders were still queued. The timer now counts from when shader building
+  began, so by the time you press Start it has usually run out and the world loads after about
+  5 s, with the rest of the shaders built while you play (objects can pop in at first). A config
+  saved by 1.4 gets quick start turned on once; turned off after that, it stays off.
 - **Shaders the game is waiting for skip the queue at the driver.** In the 1.3 log from a GTX 1650
   the world loaded about 0.9 new shaders a second while some 52,000 background ones were queued,
   and the loading screen stayed up after Start. Now a shader that a draw is waiting for starts its
@@ -18,7 +28,7 @@ of it has been run on a GTX 1650 yet.
   a second. Each loop is now rewritten once, where it first stops, into the same wait the emulation
   did. From LarpCity (larpcity/larp, GPL-3.0, `LARP_PATCH_WAITS`, with its tests). Turning the
   switch off sets `LARP_PATCH_WAITS=0`. Does nothing on AMD CPUs.
-- **On by default now:** Fine timer, and Use spare RAM on PCs with 24 GB of RAM or more. A config
+- **Also on by default now:** Fine timer, and Use spare RAM on PCs with 24 GB of RAM or more. A config
   saved by Shiraz 1.4 gets these once; turned off after that, they stay off.
 - **Wine and neon icon** for the launcher and, new, for vodka.exe, which had none (a blank icon in
   Explorer and the taskbar). Original art.
@@ -27,6 +37,15 @@ of it has been run on a GTX 1650 yet.
   to the menu), MiniXS's VRAM governor and LarpCity's ownerless views cap (vodka 0.7.0 already has
   its own of each), LarpCity's record-set guard (unverified even upstream) and DropItLikeItsHot's
   cutscene pipeline list (needs data that is not in its repository).
+
+**Moved to 1.6:**
+
+- Background shaders that wait for a driver compile slot may hold up fast loads from the cache
+  (seen as `workers_waited_for_driver_slot_ms` up to 117 s per 30 s in the 1.4 log). Not changed yet.
+- DropItLikeItsHot's "hold the largest first" memory order.
+- Vice City: the move cutscene, roads, cars that disappear while driving, street lights up close,
+  performance and lighting.
+- A fresh look at galaxy eyes and galaxy glasses.
 
 ## 1.4.0 — Shiraz 1.4: every switch in the launcher, faster start, spare RAM
 

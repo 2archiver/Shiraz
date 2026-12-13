@@ -1537,9 +1537,10 @@ pub fn wait_until_all_made() {
     set_worker_phase(&AT_PHASES, true);
     sync_driver_compiler_priority(true);
     let quick = quick_start();
+    let since = BUILDING_SINCE.get().copied().unwrap_or(began);
     let mut released_early = false;
     while WAITING.load(Ordering::Relaxed) > 0 {
-        if quick.is_some_and(|after| began.elapsed() >= after) {
+        if quick.is_some_and(|after| quick_start_due(since.elapsed(), began.elapsed(), after)) {
             released_early = true;
             break;
         }
@@ -1597,6 +1598,34 @@ fn quick_start() -> Option<Duration> {
         );
         after
     })
+}
+
+/// Shiraz 1.5: when the workers started, the first shaders queued at the
+/// loading screen. Quick start counts from here, not from the press of
+/// Start: in a 1.4 log the title sat held at its menu for three minutes,
+/// then waited 30 s more after Start while 30 pipelines were made.
+static BUILDING_SINCE: OnceLock<Instant> = OnceLock::new();
+
+/// Shortest wait after Start: lets the pipelines of the world's first
+/// frames that are on disk load.
+const QUICK_START_GRACE: Duration = Duration::from_secs(5);
+
+/// Whether quick start lets the title go: `after` since the first shaders
+/// were queued (`since`), and at least [`QUICK_START_GRACE`] (or `after`,
+/// if shorter) since the title began to wait for its render phases (`waited`).
+fn quick_start_due(since: Duration, waited: Duration, after: Duration) -> bool {
+    since >= after && waited >= QUICK_START_GRACE.min(after)
+}
+
+#[test]
+fn quick_start_counts_from_the_first_shaders() {
+    let s = Duration::from_secs;
+    // Three minutes at the menu: the world starts 5 s after Start.
+    assert!(!quick_start_due(s(180), s(4), s(30)));
+    assert!(quick_start_due(s(185), s(5), s(30)));
+    // Start pressed early: the 30 s still runs from the first shaders.
+    assert!(!quick_start_due(s(20), s(10), s(30)));
+    assert!(quick_start_due(s(30), s(20), s(30)));
 }
 
 /// `1`/`on` is 30 s; a number from 2 is that many seconds (5 to 3600).
@@ -2787,6 +2816,7 @@ fn workers() -> bool {
         let _ = crate::host::host();
         let (steady, while_held) = worker_count();
         STEADY_WORKERS.store(steady, Ordering::Relaxed);
+        let _ = BUILDING_SINCE.set(Instant::now());
         let prebind_on_worker = prebind::enabled();
         for _ in 0..while_held {
             // Failed spawns must not leave a hole at worker zero, the only
