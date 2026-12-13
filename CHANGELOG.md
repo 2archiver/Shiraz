@@ -2,14 +2,24 @@
 
 ## Unreleased (main)
 
+## 1.3.0 — Shiraz 1.3: galaxy-eyes switch, no DLSS, shader timing
+
+Shiraz 1.3 builds and passes its checks on GitHub's Windows runner. It has not been run on a GTX 1650
+yet, so every in-game item below says what is known.
+
+**Shader cache: the first launch of 1.3 rebuilds every shader once.** The galaxy-eyes fix changes
+the shader translator, so the cache built by 1.2 is not used. Expect a loading screen as long as a
+first install. This is a one-time exception to keeping the cache. If you want to try the galaxy-eyes
+switch, set it before that first launch (see below) so you only rebuild once.
+
+**Updating from 1.2:** use Update in the launcher. It installs every file of the release, launcher
+included, and keeps your saves and shader cache folder.
+
 - The 30 s "driver's share" log line now also counts
   `draws_not_drawn_no_pipeline`: draws left out because their shader
   pipeline wasn't built yet (world geometry doesn't wait for it). A high
   count during a cutscene or a drive means missing objects are shaders
   still building, not the game. The shader cache is unchanged.
-- **This build rebuilds every shader once.** The shader translator changed,
-  so the first launch compiles the whole cache again, like a first install.
-  This is a one-time exception to keeping the cache.
 - **Galaxy eyes and glass: new opt-in fix, `LARP_CLAMP_HDR=1`.** Off by
   default. On, it replaces broken colour values (NaN) with 0 on float image
   writes and pixel colour outputs, and caps colour outputs at +/-60000 so
@@ -46,6 +56,15 @@
   suggests FSR 2x for everyone; the PC check no longer mentions DLSS and
   leaves GPU scheduling out of "apply all". The game's log tags those lines
   `upscaler` instead of `dlss` and drops the "DLSS not there" line.
+
+**Not tested on a GTX 1650 yet:** everything above, in particular whether `LARP_CLAMP_HDR` fixes the
+galaxy eyes and glasses, and what it costs in performance.
+
+**Still open (seen in VODKA 0.7.0, not fixed in 1.3):** the Vice City move cutscene loads slowly and
+shows up incomplete; roads; cars vanishing while you drive; street lights that show from far away
+but switch off up close; Vice City performance and lighting. The new `draws_not_drawn_no_pipeline`
+count in the log is there to show whether those gaps are shaders still being built. A log from a
+Vice City drive is the next step.
 
 ## 1.2.0 — Shiraz 1.2: lighting and a cleaner Stop
 
