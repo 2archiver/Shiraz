@@ -332,6 +332,15 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
     "LARP_DSTORAGE_CACHE_GB",
+    // Shiraz switches the launcher now owns (Advanced > Shiraz); a value
+    // left by an old `setx` is cleared, the launcher's setting wins.
+    "LARP_CLAMP_HDR",
+    "LARP_WAIT_PIPELINES",
+    "LARP_SUBMIT_AHEAD",
+    "LARP_DRIVER_CACHE_TRIM",
+    "LARP_SHED_DXIL",
+    "LARP_ARENA_KEEP",
+    "LARP_INFLATE_CACHE_MB",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -551,6 +560,48 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             if launch.perf_overlay { "1" } else { "0" },
         )
         .env("LARP_ULTRAWIDE", if launch.ultrawide { "1" } else { "0" });
+    // Shiraz switches. The SHIRAZ_ ones are always set, so an old `setx`
+    // cannot override the launcher; the LARP_ ones are managed (cleared
+    // above) and set only when on, because "0" and unset differ in a cache
+    // key (`LARP_CLAMP_HDR` is in the shader cache key).
+    let driver_compiles = match launch.driver_compiles.trim() {
+        n @ ("0" | "1" | "2" | "3" | "4" | "6" | "8") => n,
+        _ => "4",
+    };
+    child
+        .env(
+            "SHIRAZ_ADAPTIVE_WORKERS",
+            if launch.adaptive_workers { "1" } else { "0" },
+        )
+        .env(
+            "SHIRAZ_ZERO_DISCARDED",
+            if launch.zero_discarded { "1" } else { "0" },
+        )
+        .env(
+            "SHIRAZ_GHOST_WINDOW",
+            if launch.hide_not_responding { "0" } else { "1" },
+        )
+        .env("SHIRAZ_DRIVER_COMPILES", driver_compiles)
+        .env("SHIRAZ_FINE_TIMER", if launch.fine_timer { "1" } else { "0" });
+    if launch.clamp_hdr {
+        child.env("LARP_CLAMP_HDR", "1");
+    }
+    if launch.wait_world_shaders {
+        child.env("LARP_WAIT_PIPELINES", "1");
+    }
+    if launch.submit_ahead {
+        child.env("LARP_SUBMIT_AHEAD", "1");
+    }
+    // Spare RAM: keep the NVIDIA driver's shader cache resident, keep
+    // translated shaders after warmup, keep 1 GB of returned streamed pages
+    // committed and give decoded data 1 GB. All runtime only: no cache key.
+    if launch.use_spare_ram {
+        child
+            .env("LARP_DRIVER_CACHE_TRIM", "0")
+            .env("LARP_SHED_DXIL", "0")
+            .env("LARP_ARENA_KEEP", "1024")
+            .env("LARP_INFLATE_CACHE_MB", "1024");
+    }
     // Optional mods never block shader preparation or Play. A missing
     // custom folder is reported in Mods and can be cleared there.
     if launch.disable_native_mods {
@@ -2320,6 +2371,10 @@ mod tests {
         launch.kept_mips_mb = Some(1024);
         launch.dstorage_cache_gb = Some(4);
         launch.gpu_crash_diagnostics = true;
+        launch.clamp_hdr = true;
+        launch.wait_world_shaders = true;
+        launch.submit_ahead = true;
+        launch.use_spare_ram = true;
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         let set: Vec<String> = child
             .get_envs()
@@ -2336,6 +2391,13 @@ mod tests {
             "LARP_D3D12_DRED",
             "LARP_DUALSENSE",
             "LARP_DS_SDL",
+            "LARP_CLAMP_HDR",
+            "LARP_WAIT_PIPELINES",
+            "LARP_SUBMIT_AHEAD",
+            "LARP_DRIVER_CACHE_TRIM",
+            "LARP_SHED_DXIL",
+            "LARP_ARENA_KEEP",
+            "LARP_INFLATE_CACHE_MB",
         ] {
             assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
         }
@@ -2400,6 +2462,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn shiraz_switches_by_default_leave_the_cache_keys_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        let env: Vec<(String, String)> = child
+            .get_envs()
+            .filter_map(|(key, value)| {
+                Some((key.to_string_lossy().to_ascii_uppercase(), value?.to_string_lossy().into_owned()))
+            })
+            .collect();
+        let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        // Off by default, and then not set at all: "0" would change the key.
+        for key in ["LARP_CLAMP_HDR", "LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL"] {
+            assert_eq!(get(key), None, "{key} set with its switch off");
+        }
+        assert_eq!(get("SHIRAZ_ADAPTIVE_WORKERS"), Some("1"));
+        assert_eq!(get("SHIRAZ_ZERO_DISCARDED"), Some("1"));
+        assert_eq!(get("SHIRAZ_GHOST_WINDOW"), Some("0"));
+        assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
+        assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("0"));
     }
 
     #[test]

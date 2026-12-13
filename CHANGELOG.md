@@ -2,6 +2,39 @@
 
 ## Unreleased (main)
 
+Shiraz 1.4 (on main, not released yet). Builds and checks run on GitHub's Windows runner; none of
+this has been run on a GTX 1650 yet.
+
+**Shader cache: kept.** Nothing here changes the shader translator, so the cache 1.3 built is used
+as it is. The one switch that would rebuild it is the galaxy-eyes fix, and only when you turn it on
+or off. If you set it with `setx LARP_CLAMP_HDR 1` after 1.3, the launcher starts with the switch
+on, so your cache is kept.
+
+- **Every Shiraz switch is in the launcher** (Settings > Advanced > Shiraz), with no `setx`
+  commands: shader compiles at once, spare CPU for shaders, spare RAM, wait for world shaders,
+  galaxy eyes fix, clear discarded textures, hide "Not responding", submit ahead, fine timer. The
+  launcher now owns these variables: a value an old `setx` left behind is replaced by the
+  launcher's setting.
+- **Faster start into testing: at most 4 new driver shader compiles at once** (Shader compiles at
+  once: 2, 4, 8 or No limit; `SHIRAZ_DRIVER_COMPILES`). In the 1.2 and 1.3 logs from a GTX 1650 the
+  driver finished pipelines at the same rate with 2 or 8 compiling, each one only taking longer
+  (3 to 15 s each, 39 s at worst, with 8 at once). With a cap, each finishes sooner, so the shaders
+  the scene is waiting for arrive sooner. Loads from the cache and the game's own urgent compiles
+  never wait for the cap. Untested on the 1650: the 30 s log line now shows
+  `workers_waited_for_driver_slot_ms`, and "No limit" puts back 1.3's behaviour.
+- **Use spare RAM** (off by default, for 24 GB or more): keeps the NVIDIA driver's shader cache in
+  memory (no trimming), keeps translated shaders after warmup instead of reloading them from disk,
+  keeps 1 GB of returned streamed memory committed and gives decoded game data 1 GB. None of these
+  touch either cache key.
+- **From mothercore** (github.com/motherforge/mothercore, GPL-3.0, commit a59c696): root constants
+  are kept inline up to 16 words, so setting and copying them per draw takes no heap allocation
+  (same values as before, with a unit test); and an opt-in 0.5 ms timer (Fine timer). Not taken:
+  its default flips (Reflex off, MMCSS, submit ahead and high priority on by default), since Shiraz
+  keeps vodka's stability; submit ahead is offered as a switch, off by default.
+- activity.wtf and portwatch-vi.xyz list builds and status but publish no code or changelogs to
+  port from.
+- Toggling "Wait for world shaders" no longer makes the next start skip the warm shortcut.
+
 ## 1.3.0 — Shiraz 1.3: galaxy-eyes switch, no DLSS, shader timing
 
 Shiraz 1.3 builds and passes its checks on GitHub's Windows runner. It has not been run on a GTX 1650

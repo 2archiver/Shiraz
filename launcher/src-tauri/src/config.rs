@@ -95,6 +95,30 @@ pub struct LaunchOptions {
     /// Shiraz quick start: the loading screen waits 30 s at most, the rest
     /// of the shaders are made while playing (`SHIRAZ_QUICK_START`).
     pub quick_start: bool,
+    /// Shiraz switches shown in Advanced (no `setx` needed). Galaxy-eyes
+    /// clamp (`LARP_CLAMP_HDR`, set only when on: it is part of the shader
+    /// cache key, so turning it on or off rebuilds the shaders once).
+    pub clamp_hdr: bool,
+    /// More pipeline workers while the CPU has room (`SHIRAZ_ADAPTIVE_WORKERS`).
+    pub adaptive_workers: bool,
+    /// World draws wait for their shaders instead of being left out
+    /// (`LARP_WAIT_PIPELINES`): no missing objects, more hitches.
+    pub wait_world_shaders: bool,
+    /// Discarded render targets are zeroed (`SHIRAZ_ZERO_DISCARDED`).
+    pub zero_discarded: bool,
+    /// No Windows "Not responding" window over the game while a draw waits
+    /// for a shader (`SHIRAZ_GHOST_WINDOW=0`; off keeps Windows' default).
+    pub hide_not_responding: bool,
+    /// Fresh driver compiles at once by pipeline workers
+    /// (`SHIRAZ_DRIVER_COMPILES`, "0" for no cap).
+    pub driver_compiles: String,
+    /// Keep more in RAM on a PC with plenty (driver cache, translated
+    /// shaders, streamed memory, decoded data).
+    pub use_spare_ram: bool,
+    /// Title queue calls on their own thread (`LARP_SUBMIT_AHEAD`).
+    pub submit_ahead: bool,
+    /// 0.5 ms timer (`SHIRAZ_FINE_TIMER`, from mothercore).
+    pub fine_timer: bool,
     pub prepare_mode: String,
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
@@ -136,6 +160,18 @@ impl Default for LaunchOptions {
             subrender_workers: 8,
             lazy_pipelines: false,
             quick_start: false,
+            // Shiraz: on if a `setx LARP_CLAMP_HDR 1` from 1.3 is still set, so
+            // the first launch with the launcher's switch keeps the shader
+            // cache that was built with it (the launcher now owns the variable).
+            clamp_hdr: std::env::var("LARP_CLAMP_HDR").is_ok_and(|v| v.trim() == "1"),
+            adaptive_workers: true,
+            wait_world_shaders: false,
+            zero_discarded: true,
+            hide_not_responding: true,
+            driver_compiles: "4".into(),
+            use_spare_ram: false,
+            submit_ahead: false,
+            fine_timer: false,
             prepare_mode: "full".into(),
             perf_overlay: false,
             hide_pipeline_banner: false,

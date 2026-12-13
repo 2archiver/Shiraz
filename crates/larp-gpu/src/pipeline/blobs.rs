@@ -674,6 +674,8 @@ pub(crate) struct DriverWindow {
     pub(crate) peak_in_driver: u64,
     pub(crate) slowest_ms: u64,
     pub(crate) slowest: String,
+    /// Shiraz: ms pipeline workers waited for a driver slot, taken and reset.
+    pub(crate) slot_wait_ms: u64,
 }
 
 pub(crate) fn driver_window() -> DriverWindow {
@@ -688,6 +690,7 @@ pub(crate) fn driver_window() -> DriverWindow {
         peak_in_driver: peak,
         slowest_ms: slowest_us / 1000,
         slowest,
+        slot_wait_ms: DRIVER_SLOT_WAIT_US.swap(0, Relaxed) / 1000,
     }
 }
 
@@ -791,8 +794,10 @@ pub(super) fn pipeline(
             ("its blob damaged".to_owned(), true)
         }
     };
+    let slot = DriverSlot::take();
     let created = Instant::now();
     let pso = {
+        let _slot = slot;
         let _call = call("make", name);
         let _in = InDriver::enter();
         create(Attempt { name, cached: None })?
@@ -923,6 +928,66 @@ pub(crate) fn waits_for_room() {
 /// How long this thread's blobs wait for room ([`waits_for_room`]).
 fn room_patience() -> Duration {
     if WAITS_FOR_ROOM.get() { ROOM_PATIENCE } else { Duration::ZERO }
+}
+
+/// Shiraz: how many fresh driver compiles pipeline workers may run at once,
+/// from `SHIRAZ_DRIVER_COMPILES` (default 4, `0` for no cap). Logs from a
+/// GTX 1650 showed the driver finishing pipelines at the same rate with 2
+/// or 8 workers compiling, each one only taking longer, so a cap gives the
+/// pipelines a draw needs a shorter wait without slowing the rest. Loads
+/// from a blob and a title thread's own compiles never wait here. Runtime
+/// only: neither cache depends on it.
+fn driver_compile_cap() -> usize {
+    static CAP: OnceLock<usize> = OnceLock::new();
+    *CAP.get_or_init(|| {
+        let cap = std::env::var("SHIRAZ_DRIVER_COMPILES")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .unwrap_or(4);
+        tracing::info!(
+            cap,
+            "pipeline blobs: fresh driver compiles by pipeline workers at once (SHIRAZ_DRIVER_COMPILES, 0 = no cap)"
+        );
+        cap
+    })
+}
+
+static DRIVER_SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+/// Microseconds pipeline workers waited for a driver slot, taken by [`driver_window`].
+static DRIVER_SLOT_WAIT_US: AtomicU64 = AtomicU64::new(0);
+
+/// A pipeline worker's place among [`driver_compile_cap`] fresh compiles;
+/// `None` (nothing held) for a title thread or with no cap.
+struct DriverSlot(bool);
+
+impl DriverSlot {
+    fn take() -> DriverSlot {
+        let cap = driver_compile_cap();
+        if cap == 0 || !WAITS_FOR_ROOM.get() {
+            return DriverSlot(false);
+        }
+        let began = Instant::now();
+        let (lock, freed) = &DRIVER_SLOTS;
+        let mut busy = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while *busy >= cap {
+            busy = freed.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        *busy += 1;
+        drop(busy);
+        DRIVER_SLOT_WAIT_US.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+        DriverSlot(true)
+    }
+}
+
+impl Drop for DriverSlot {
+    fn drop(&mut self) {
+        if self.0 {
+            let (lock, freed) = &DRIVER_SLOTS;
+            let mut busy = lock.lock().unwrap_or_else(|e| e.into_inner());
+            *busy = busy.saturating_sub(1);
+            freed.notify_one();
+        }
+    }
 }
 
 /// What the writers' queue may hold: an eighth of the commit headroom

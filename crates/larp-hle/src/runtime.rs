@@ -233,4 +233,24 @@ pub fn use_console_timers() {
     unsafe {
         timeBeginPeriod(1);
     }
+    // Shiraz (from motherforge/mothercore a59c696, GPL-3.0, opt-in here):
+    // `SHIRAZ_FINE_TIMER=1` asks ntdll for 0.5 ms so the title's short sleeps
+    // wake closer to on time. Off by default; a failed call changes nothing.
+    if std::env::var("SHIRAZ_FINE_TIMER").is_ok_and(|v| v.trim() == "1") {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        let name: Vec<u16> = "ntdll.dll".encode_utf16().chain(Some(0)).collect();
+        // SAFETY: a terminated name; ntdll is loaded in every process. The
+        // export has the documented signature (ULONG, BOOLEAN, PULONG).
+        unsafe {
+            let ntdll = GetModuleHandleW(name.as_ptr());
+            if !ntdll.is_null()
+                && let Some(raw) = GetProcAddress(ntdll, c"NtSetTimerResolution".as_ptr().cast())
+            {
+                let set: unsafe extern "system" fn(u32, u8, *mut u32) -> i32 = std::mem::transmute(raw);
+                let mut now = 0u32;
+                let status = set(5000, 1, &mut now);
+                tracing::info!(status, now_100ns = now, "timer: asked for 0.5 ms (SHIRAZ_FINE_TIMER=1)");
+            }
+        }
+    }
 }

@@ -15,6 +15,7 @@ import {
   advancedGroup,
   advancedGroups,
   advancedOverrideFields,
+  shirazFields,
   autoCenterOptions,
   automaticSwitchOptions,
   titleSwitchOff,
@@ -2339,6 +2340,7 @@ function drawSettingsTabContent(): void {
       .join('')
 
   const engineHtml = filterKeys(advancedEngineFields, 'Engine & Performance Tuning', 'engine performance tuning')
+  const shirazHtml = filterKeys(shirazFields, 'Shiraz', 'shiraz shaders ram startup')
   const overridesHtml =
     filterKeys(advancedOverrideFields, 'Overrides & Entitlements', 'overrides entitlements') +
     (matches('shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder')) ? renderPathSettingRow('shaderReplace') : '')
@@ -2365,6 +2367,13 @@ function drawSettingsTabContent(): void {
       <div class="adv-section">
         <h3 class="adv-section-title">${tx('Performance')}</h3>
         <div class="flat-rows">${engineHtml}</div>
+      </div>`
+  }
+  if (shirazHtml) {
+    sections += `
+      <div class="adv-section">
+        <h3 class="adv-section-title">${tx('Shiraz')}</h3>
+        <div class="flat-rows">${shirazHtml}</div>
       </div>`
   }
   if (overridesHtml) {
@@ -3452,6 +3461,7 @@ async function resetActiveSettingsTab(): Promise<void> {
     tabLabel = 'Advanced'
     const allAdv = [
       ...advancedEngineFields,
+      ...shirazFields,
       ...advancedOverrideFields,
       ...[...definitions.values()].filter(d => d.advanced).map(d => d.key),
     ]

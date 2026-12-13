@@ -26,6 +26,70 @@ use crate::object::This;
 use crate::pipeline::host::HostPipeline;
 use crate::tablefill::Described;
 
+/// Shiraz (from motherforge/mothercore a59c696, GPL-3.0): root constants
+/// kept inline up to 16 words, so setting and copying them takes no heap
+/// allocation; a longer block moves to a `Vec`. Reads as a slice, with the
+/// same words and zero fill as the `Vec<u32>` it replaces.
+#[derive(Debug, Clone)]
+enum SmallConstants {
+    Inline { len: u8, data: [u32; 16] },
+    Heap(Vec<u32>),
+}
+
+impl Default for SmallConstants {
+    #[inline]
+    fn default() -> Self {
+        Self::Inline { len: 0, data: [0; 16] }
+    }
+}
+
+impl SmallConstants {
+    /// Writes `values` at `offset`, zero filling any gap after the words set so far.
+    #[inline]
+    fn write_at(&mut self, offset: usize, values: &[u32]) {
+        let end = offset + values.len();
+        match self {
+            Self::Inline { len, data } if end <= data.len() => {
+                let cur = usize::from(*len);
+                if cur < offset {
+                    data[cur..offset].fill(0);
+                }
+                data[offset..end].copy_from_slice(values);
+                if end > cur {
+                    *len = end as u8;
+                }
+            }
+            Self::Inline { len, data } => {
+                let cur = usize::from(*len);
+                let mut v = Vec::with_capacity(end);
+                v.extend_from_slice(&data[..cur]);
+                if v.len() < end {
+                    v.resize(end, 0);
+                }
+                v[offset..end].copy_from_slice(values);
+                *self = Self::Heap(v);
+            }
+            Self::Heap(v) => {
+                if v.len() < end {
+                    v.resize(end, 0);
+                }
+                v[offset..end].copy_from_slice(values);
+            }
+        }
+    }
+}
+
+impl std::ops::Deref for SmallConstants {
+    type Target = [u32];
+    #[inline]
+    fn deref(&self) -> &[u32] {
+        match self {
+            Self::Inline { len, data } => &data[..usize::from(*len)],
+            Self::Heap(v) => v.as_slice(),
+        }
+    }
+}
+
 /// A root argument as the title set it.
 #[derive(Debug, Clone, Default)]
 enum Root {
@@ -33,7 +97,7 @@ enum Root {
     None,
     /// A descriptor table's first descriptor (an address in a heap).
     Table(u64),
-    Constants(Vec<u32>),
+    Constants(SmallConstants),
     /// A root view's GPU address, and the size the engine's setter stored
     /// for it right before the bind (`crate::rootsize`; 0: none).
     View(u64, u64),
@@ -3401,14 +3465,10 @@ impl State {
         let roots = self.roots(compute);
         let s = slot as usize;
         if !matches!(roots.get(s), Some(Root::Constants(_))) {
-            set(roots, slot, Root::Constants(Vec::new()));
+            set(roots, slot, Root::Constants(SmallConstants::default()));
         }
         if let Root::Constants(c) = &mut roots[s] {
-            let end = offset as usize + values.len();
-            if c.len() < end {
-                c.resize(end, 0);
-            }
-            c[offset as usize..end].copy_from_slice(values);
+            c.write_at(offset as usize, values);
         }
     }
 
@@ -9085,6 +9145,30 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_constants_read_as_the_vec_they_replace() {
+        // The same writes into a Vec (the old way) and SmallConstants,
+        // through the 16-word spill.
+        let writes: &[(usize, &[u32])] =
+            &[(2, &[7, 8]), (0, &[1]), (5, &[9]), (3, &[4, 4]), (14, &[5, 6, 7]), (1, &[2]), (20, &[3])];
+        let mut old: Vec<u32> = Vec::new();
+        let mut new = SmallConstants::default();
+        for &(offset, values) in writes {
+            let end = offset + values.len();
+            if old.len() < end {
+                old.resize(end, 0);
+            }
+            old[offset..end].copy_from_slice(values);
+            new.write_at(offset, values);
+            assert_eq!(&*new, old.as_slice());
+        }
+        assert!(matches!(new, SmallConstants::Heap(_)));
+        let mut short = SmallConstants::default();
+        short.write_at(3, &[1, 2]);
+        assert_eq!(&*short, &[0, 0, 0, 1, 2]);
+        assert!(matches!(short, SmallConstants::Inline { .. }));
+    }
 
     #[test]
     fn complete_binding_after_a_missing_target_must_refresh_the_gbuffer() {

@@ -243,6 +243,61 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'driverCompiles',
+    label: 'Shader compiles at once',
+    description: 'How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.',
+    control: 'select',
+    choices: [['2', '2'], ['4', '4'], ['8', '8'], ['0', 'No limit']],
+  },
+  {
+    key: 'adaptiveWorkers',
+    label: 'Use spare CPU for shaders',
+    description: 'Adds shader threads while the CPU has room, during play too.',
+    control: 'toggle',
+  },
+  {
+    key: 'useSpareRam',
+    label: 'Use spare RAM',
+    description: 'For PCs with 24 GB or more. Keeps the driver shader cache, built shaders and loaded data in memory instead of freeing them. Does not rebuild the shaders.',
+    control: 'toggle',
+  },
+  {
+    key: 'waitWorldShaders',
+    label: 'Wait for world shaders',
+    description: 'Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.',
+    control: 'toggle',
+  },
+  {
+    key: 'clampHdr',
+    label: 'Galaxy eyes fix',
+    description: 'Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.',
+    control: 'toggle',
+  },
+  {
+    key: 'zeroDiscarded',
+    label: 'Clear discarded textures',
+    description: 'Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.',
+    control: 'toggle',
+  },
+  {
+    key: 'hideNotResponding',
+    label: 'Hide "Not responding"',
+    description: 'Stops Windows covering the game with a "Not responding" window while a shader is built. The game can still pause.',
+    control: 'toggle',
+  },
+  {
+    key: 'submitAhead',
+    label: 'Submit ahead (Experimental)',
+    description: 'Sends GPU work from a thread of its own. Can help a busy CPU. Turn off if the game crashes.',
+    control: 'toggle',
+  },
+  {
+    key: 'fineTimer',
+    label: 'Fine timer (Experimental)',
+    description: 'Asks Windows for a 0.5 ms timer so short waits end on time.',
+    control: 'toggle',
+  },
+  {
     key: 'lazyPipelines',
     label: 'Lazy Pipeline Compilation',
     description: 'Loads faster but new areas may stutter the first time.',
@@ -523,6 +578,19 @@ export const advancedEngineFields: string[] = [
   'motion_blur_limit',
   'motion_blur_scale',
   'sync_interval',
+]
+
+/** Shiraz switches, in the launcher instead of `setx` commands. */
+export const shirazFields: string[] = [
+  'driverCompiles',
+  'adaptiveWorkers',
+  'useSpareRam',
+  'waitWorldShaders',
+  'clampHdr',
+  'zeroDiscarded',
+  'hideNotResponding',
+  'submitAhead',
+  'fineTimer',
 ]
 
 export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPack']

@@ -50,6 +50,15 @@ export interface LaunchOptions {
   subrenderWorkers: number
   lazyPipelines: boolean
   quickStart: boolean
+  clampHdr: boolean
+  adaptiveWorkers: boolean
+  waitWorldShaders: boolean
+  zeroDiscarded: boolean
+  hideNotResponding: boolean
+  driverCompiles: string
+  useSpareRam: boolean
+  submitAhead: boolean
+  fineTimer: boolean
   prepareMode: 'full' | 'balanced' | 'fast'
   perfOverlay: boolean
   hidePipelineBanner: boolean
