@@ -66,6 +66,31 @@ jobs:
         shell: pwsh
         run: .\scripts\build-release.ps1 -SkipInstaller
 
+      - name: Check an update from the last release lands every file
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Install the last published release, then update it with the new zip
+          # through the launcher's own updater code (an ignored test in
+          # launcher/src-tauri/src/updater/install.rs). A miss stops the release.
+          $previous = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName' |
+            Where-Object { $_ -ne $env:TAG } | Select-Object -First 1
+          if (-not $previous) { Write-Host 'No earlier release to update from.'; exit 0 }
+          $zips = Join-Path $env:RUNNER_TEMP 'previous-zip'
+          $from = Join-Path $env:RUNNER_TEMP 'previous-install'
+          gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern shiraz-win64.zip --dir $zips --clobber
+          if ($LASTEXITCODE) { throw "Downloading $previous failed." }
+          Expand-Archive -LiteralPath (Join-Path $zips 'shiraz-win64.zip') -DestinationPath $from -Force
+          $env:SHIRAZ_UPDATE_FROM = $from
+          $env:SHIRAZ_UPDATE_ZIP = (Resolve-Path dist/shiraz-win64.zip).Path
+          Write-Host "Updating $previous to $env:TAG"
+          Push-Location launcher/src-tauri
+          cargo test --locked update_from_the_last_release -- --ignored --nocapture
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code) { exit $code }
+
       - uses: actions/upload-artifact@v4
         with:
           name: shiraz-win64-${{ env.TAG }}

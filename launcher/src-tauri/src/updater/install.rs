@@ -363,7 +363,9 @@ impl<'a> Journal<'a> {
             let _ = fs::remove_dir(dir); // never remove user content
         }
         if failures.is_empty() {
-            return cause;
+            return anyhow!(
+                "{cause:#}. The update was not installed: every file was put back as it was, so the current Shiraz still works"
+            );
         }
         anyhow!(
             "{cause:#}. Could not restore all files: {}. Backups retained in {}",
@@ -472,6 +474,19 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
     Ok(core.parent().context("Missing Shiraz directory")?.to_owned())
 }
 
+/// `path` holds exactly `bytes`.
+fn installed_matches(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = File::open(path).with_context(|| format!("Checking {}", path.display()))?;
+    let mut buf = [0; 65536];
+    for part in bytes.chunks(buf.len()) {
+        file.read_exact(&mut buf[..part.len()])
+            .with_context(|| format!("Checking {}", path.display()))?;
+        ensure!(&buf[..part.len()] == part, "{} did not install correctly", path.display());
+    }
+    ensure!(file.read(&mut buf)? == 0, "{} did not install correctly", path.display());
+    Ok(())
+}
+
 pub(super) fn apply(
     package: Package,
     root: &Path,
@@ -507,12 +522,20 @@ pub(super) fn apply(
             target = Some(&canonical);
         }
 
+        let mut written: Vec<(PathBuf, &[u8])> = Vec::new();
         for (file, dest, bytes) in staged {
             journal.replace(&dest, file, bytes, false)?;
+            written.push((dest, &bytes[..]));
         }
         journal.retire_shaders(root, &package)?;
         for (file, dest, bytes, running) in launchers {
             journal.replace(dest, file, bytes, running)?;
+            written.push((dest.to_owned(), &bytes[..]));
+        }
+        // Read every installed file back before the new launcher starts, so
+        // an update that did not land whole is put back, never left half done.
+        for (dest, bytes) in &written {
+            installed_matches(dest, bytes)?;
         }
         if let Some(target) = target {
             launch(target)?;
@@ -528,6 +551,72 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The release check: install the last published release (unzipped into
+    /// `SHIRAZ_UPDATE_FROM`), add a player's files, update it with the new
+    /// `SHIRAZ_UPDATE_ZIP` through the updater's own code, and check that
+    /// every file of the new release landed and nothing of the player's moved.
+    /// Run by the Release workflow before it publishes.
+    #[test]
+    #[ignore = "needs a previous release and the new zip (Release workflow)"]
+    fn update_from_the_last_release_lands_every_file() {
+        let from = PathBuf::from(std::env::var_os("SHIRAZ_UPDATE_FROM").expect("SHIRAZ_UPDATE_FROM"));
+        let zip_path = PathBuf::from(std::env::var_os("SHIRAZ_UPDATE_ZIP").expect("SHIRAZ_UPDATE_ZIP"));
+        let root = from.as_path();
+        assert!(root.join("vodka.exe").is_file() && root.join("vodka-launcher.exe").is_file());
+        let player = [
+            ("data/7952987A/saves/SARC0000", b"a save".as_slice()),
+            ("cache/shader-cache.bin", b"an hour of shaders".as_slice()),
+            ("launcher-config.json", br#"{"paths":{}}"#.as_slice()),
+            ("shiraz-portable.txt", b"".as_slice()),
+        ];
+        for (rel, bytes) in player {
+            let path = root.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, bytes).unwrap();
+        }
+
+        let package = unpack(File::open(&zip_path).unwrap(), None).unwrap();
+        let running = root.join("vodka-launcher.exe");
+        let mut started = None;
+        apply(package, root, Some(&running), |target| {
+            started = Some(target.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(started.as_deref(), Some(running.as_path()));
+
+        let mut archive = ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+        let mut checked = 0;
+        for i in 0..archive.len() {
+            let mut member = archive.by_index(i).unwrap();
+            if member.is_dir() {
+                continue;
+            }
+            let rel = allowed_release_entry(member.name())
+                .unwrap_or_else(|| panic!("the release ships a file the updater skips: {}", member.name()));
+            let mut bytes = Vec::new();
+            member.read_to_end(&mut bytes).unwrap();
+            assert!(
+                fs::read(root.join(&rel)).unwrap() == bytes,
+                "{} was not updated",
+                rel.display()
+            );
+            checked += 1;
+        }
+        assert!(checked > 10, "only {checked} files");
+        for (rel, bytes) in player {
+            assert_eq!(fs::read(root.join(rel)).unwrap(), bytes, "{rel} changed");
+        }
+        // Only the running launcher's backup is left, for the new launcher to
+        // remove once it starts; no half-done staging files.
+        assert!(root.join("vodka-launcher.exe.old").is_file());
+        for entry in fs::read_dir(root).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            assert!(!name.starts_with(".vodka-") && !name.starts_with(".tmp"), "left behind: {name}");
+        }
+        println!("Updated {checked} files from the last release; the player's files are untouched.");
+    }
 
     #[test]
     fn updates_write_only_shirazs_own_folder() {
@@ -762,7 +851,8 @@ mod tests {
             bail!("launch failed")
         })
         .unwrap_err();
-        assert_eq!(err.to_string(), "launch failed");
+        let err = err.to_string();
+        assert!(err.starts_with("launch failed") && err.contains("every file was put back"), "{err}");
         assert_eq!(fs::read(current).unwrap(), b"old");
         assert_eq!(fs::read_dir(root).unwrap().count(), 1);
     }

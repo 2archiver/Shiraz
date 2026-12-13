@@ -428,57 +428,58 @@ fn download_verified_zip(
     Ok(temp)
 }
 
-/// Relative path allowed to be extracted from a VODKA release archive.
-/// Never touches `data/`, `cache/`, runtime DLL folders, `launcher-config.json`, or game files.
+/// Where a file of a Shiraz release archive goes, relative to Shiraz's folder.
+///
+/// Every file in the release is installed, so a new runtime, licence or
+/// shader in a later release always arrives with the update (an allowlist
+/// here silently left new files behind). The archive itself is checked
+/// against the release's SHA-256 before this runs. Skipped: unsafe paths
+/// (absolute, `..`, Windows device names and aliases such as a trailing dot,
+/// a trailing space or `:stream`), and the folders and files that belong to
+/// the player: `data` (saves), `cache` (shaders), the launcher's settings,
+/// the portable markers, logs, mods and the browser data.
 fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let normalized = raw.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
-    if trimmed.is_empty() || trimmed.ends_with('/') {
+    if trimmed.is_empty() || trimmed.ends_with('/') || trimmed.starts_with('/') {
         return None;
     }
-    let path = Path::new(trimmed);
     let mut clean = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Normal(part) => clean.push(part),
-            _ => return None,
+    for part in trimmed.split('/') {
+        if !safe_component(part) {
+            return None;
         }
+        clean.push(part);
     }
-    let mut iter = clean.components();
-    let first = iter.next()?.as_os_str().to_str()?;
-    let second = iter.next();
-    match (first, second) {
-        (
-            "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "LICENSE" | "README.md"
-            | "CHANGELOG.md",
-            None,
-        ) => Some(clean),
-        ("linux", Some(file))
-            if iter.next().is_none()
-                && matches!(file.as_os_str().to_str()?, "setup.sh" | "run.sh" | "common.sh" | "README.md") =>
-        {
-            Some(clean)
-        }
-        // Shiraz ships the FSR, XeSS and DittoSR runtimes in the zip.
-        ("fsr" | "xess" | "dittosr", Some(_)) if iter.next().is_none() => Some(clean),
-        ("scripts", Some(file)) if file.as_os_str() == "get-runtimes.ps1" && iter.next().is_none() => Some(clean),
-        ("licenses", Some(file)) if iter.next().is_none() && matches!(
-            file.as_os_str().to_str()?, "D3D12MA-LICENSE.txt" | "D3D12MA-NOTICES.txt" | "VI-Ultrawide-CREDITS.txt"
-        ) => Some(clean),
-        ("shader-replace", Some(file)) => {
-            let name = file.as_os_str().to_str()?;
-            if name == "nvidia-od" {
-                let nested = iter.next()?.as_os_str().to_str()?;
-                if nested != "191ecaed66eea3b1.compute.dxil" {
-                    return None;
-                }
-            } else if !crate::pcsetup::release_shader_name(name) {
-                return None;
-            }
-            iter.next().is_none().then_some(clean)
-        }
-        _ => None,
+    let first = clean.components().next()?.as_os_str().to_str()?.to_ascii_lowercase();
+    let protected = matches!(
+        first.as_str(),
+        "data" | "cache" | "webview" | "logs" | "mods" | "saves" | "backups"
+            | "launcher-config.json" | "shiraz-portable.txt" | "vodka-portable.txt"
+            | "bindings.ini" | "launcher.log"
+    ) || first.starts_with(".vodka-")
+        || first.ends_with(".old");
+    (!protected).then_some(clean)
+}
+
+/// One plain file or folder name that Windows reads as itself.
+fn safe_component(part: &str) -> bool {
+    if part.is_empty() || part == "." || part == ".." || part.ends_with('.') || part.ends_with(' ') {
+        return false;
     }
+    if part
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return false;
+    }
+    let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let chars: Vec<char> = stem.chars().collect();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && chars.len() == 4
+            && (chars[3].is_ascii_digit() || matches!(chars[3], '¹' | '²' | '³')));
+    !device
 }
 
 #[cfg(test)]
@@ -630,12 +631,40 @@ mod tests {
     }
 
     #[test]
-    fn portable_zip_only_updates_known_linux_helpers() {
-        for name in ["setup.sh", "run.sh", "common.sh", "README.md"] {
-            assert!(super::allowed_release_entry(&format!("linux/{name}")).is_some());
+    fn every_release_file_is_installed_but_the_players_files_never_are() {
+        for path in [
+            "vodka.exe",
+            "vodka-launcher.exe",
+            "linux/run.sh",
+            "linux/build.sh",
+            "licenses/Open-Frame-gen-LICENSE.txt",
+            "fsr/amd_fidelityfx_loader_dx12.dll",
+            "d3d12/D3D12Core.dll",
+            "shader-replace/nvidia-od/191ecaed66eea3b1.compute.dxil",
+            "shader-replace/0123456789abcdef.pixel.views",
+            "SDL3.dll",
+        ] {
+            assert!(super::allowed_release_entry(path).is_some(), "{path:?}");
         }
-        for path in ["linux/build.sh", "linux/local.env", "linux/run.sh/extra", "linux/../run.sh"] {
-            assert!(super::allowed_release_entry(path).is_none());
+        for path in [
+            "data/7952987A/saves/SARC0000",
+            "Data/settings.ini",
+            "cache/shaders.bin",
+            "launcher-config.json",
+            "LAUNCHER-CONFIG.JSON",
+            "shiraz-portable.txt",
+            "vodka-portable.txt",
+            "webview/Local State",
+            "logs/launcher.log",
+            "mods/a.txt",
+            "vodka-launcher.exe.old",
+            ".vodka-restore-1/0",
+            "linux/../run.sh",
+            "../escape.txt",
+            "/etc/passwd",
+            "C:/Windows/x.dll",
+        ] {
+            assert!(super::allowed_release_entry(path).is_none(), "{path:?}");
         }
     }
 

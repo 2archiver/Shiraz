@@ -44,6 +44,20 @@ No new CPU rebuild.
 - **The updater only touches Shiraz's own folder:** an update or rollback now writes only the
   folder the Shiraz launcher is in. If Settings points at a `vodka.exe` anywhere else, such as a
   VODKA install, it refuses and says so instead of updating that folder.
+- **Updates install the whole release, launcher included:** the updater used to install only the
+  files on a fixed list, so a new file in a later release (a runtime, a licence, a shader) could be
+  left behind. It now installs every file in the release except your own: saves (`data`), the
+  shader cache (`cache`), the launcher's settings, the portable markers, logs and mods. It still
+  checks the download's SHA-256, writes every new file beside the old one first, swaps them in,
+  then reads every installed file back before the new launcher starts. If any step fails, every
+  file is put back and the message says the current Shiraz still works. Each release is now
+  checked on GitHub before it is published: the last release is installed, updated with the new
+  zip by the updater's own code, and every file is compared.
+- **Updating from 1.1:** the 1.1 launcher runs its own (older) updater, which writes to the folder
+  of the `vodka.exe` set in its Settings, and 1.1 shared those settings with VODKA's launcher. So
+  for this one hop, install 1.2 by hand: extract `shiraz-win64.zip` over your Shiraz folder (your
+  saves and shader cache are not in the zip, so they stay). From 1.2 on, updates in the launcher
+  are meant to be all you need.
 - **Named Shiraz everywhere:** the launcher's title, messages and update screens say Shiraz, not
   VODKA. The links to VODKA's Fluxer and Ko-fi stay, credited to VODKA. The files keep their names
   (`vodka.exe`, `vodka-launcher.exe`) so Americas Launcher 3.0.6 still finds them.
