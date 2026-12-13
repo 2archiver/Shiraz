@@ -283,12 +283,31 @@ pub(crate) fn refused() {
     COUNT[REFUSED].fetch_add(1, Relaxed);
 }
 
+/// The private data a resource placed in the pool's heap holds it by
+/// ([`hold`]). {8E0B2F64-6C1D-4E57-9A33-51D0C7A4E2B9}
+const KEY: windows::core::GUID = windows::core::GUID::from_u128(0x8e0b2f64_6c1d_4e57_9a33_51d0c7a4e2b9);
+
+/// Whether `resource` was placed in the alias pool's heap ([`hold`]), so
+/// shares its memory with other members. Ported from LarpCity larp
+/// `3f516a15` (GPL-3.0).
+pub(crate) fn pooled(resource: &ID3D12Resource) -> bool {
+    let mut size = 0u32;
+    // SAFETY: a plain query on a live object; no data is asked for, only its size.
+    let asked = unsafe { resource.GetPrivateData(&KEY, &mut size, None) };
+    held(&asked, size)
+}
+
+/// Whether a size query of [`KEY`] that answered `asked` with `size` found
+/// the data: with no buffer the runtime may answer S_OK or
+/// DXGI_ERROR_MORE_DATA, each with the size.
+fn held(asked: &windows::core::Result<()>, size: u32) -> bool {
+    size != 0 && asked.as_ref().map_or_else(|e| e.code() == windows::Win32::Graphics::Dxgi::DXGI_ERROR_MORE_DATA, |()| true)
+}
+
 /// `resource`, placed in `heap`, holds it until the host destroys it.
 /// `false` where it cannot be made to (said once): the caller lets the
 /// resource go and makes the copy on its own.
 pub(crate) fn hold(resource: &ID3D12Resource, heap: &ID3D12Heap) -> bool {
-    // {8E0B2F64-6C1D-4E57-9A33-51D0C7A4E2B9}
-    const KEY: windows::core::GUID = windows::core::GUID::from_u128(0x8e0b2f64_6c1d_4e57_9a33_51d0c7a4e2b9);
     // SAFETY: a plain call on a live object; the host takes a reference of
     // its own to the heap and releases it when it destroys the resource.
     match unsafe { resource.SetPrivateDataInterface(&KEY, heap) } {
@@ -1428,5 +1447,22 @@ mod tiled_layout_tests {
         assert_eq!(reserved_desc(&texture).Alignment, 0);
         let buffer = buffer_desc(1 << 16);
         assert_eq!(reserved_desc(&buffer).Layout, buffer.Layout);
+    }
+}
+
+#[cfg(test)]
+mod pooled_tests {
+    // Ported from LarpCity larp 3f516a15 (GPL-3.0).
+    use super::held;
+    use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_MORE_DATA, DXGI_ERROR_NOT_FOUND};
+
+    #[test]
+    fn a_size_query_finds_the_pool_with_either_answer() {
+        assert!(held(&Ok(()), 8));
+        assert!(held(&Err(DXGI_ERROR_MORE_DATA.into()), 8));
+        assert!(!held(&Ok(()), 0));
+        assert!(!held(&Err(DXGI_ERROR_MORE_DATA.into()), 0));
+        assert!(!held(&Err(DXGI_ERROR_NOT_FOUND.into()), 0));
+        assert!(!held(&Err(DXGI_ERROR_NOT_FOUND.into()), 8));
     }
 }

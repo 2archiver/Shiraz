@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — 1.2 work (fidelity and lighting)
+
+On main, not released. Nothing here has been run on a GTX 1650 yet.
+
+**Shader cache:** nothing in this section touches the shader translator, so it does not cause
+another CPU rebuild on top of 1.1's.
+
+- **Garbage in discarded render targets:** ported from LarpCity larp `3f516a15` (#6271, GPL-3.0).
+  On cards under 10 GB, render targets share one block of memory. When the game throws a target
+  away and then reads it before drawing into it, the console reads zeros, but the PC read whatever
+  another target last left there. Upstream saw this as green and yellow blocks. It is the leading
+  suspect for the L3/R3 static and some of the phone screen, but that is a guess until tested.
+  Shiraz now clears such targets to zero, as the console does. Set `SHIRAZ_ZERO_DISCARDED=0` to turn
+  it off. Upstream also zeroes targets that only compute shaders write, by a copy; Shiraz leaves that
+  part out for now.
+
 ## 1.1.0 — Shiraz on VODKA 0.7.0, with quick start
 
 Shiraz 1.1 brings Shiraz up to VODKA 0.7.0 and adds an opt-in quick start. It builds and passes its
