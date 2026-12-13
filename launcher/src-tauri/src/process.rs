@@ -58,6 +58,9 @@ pub struct Line {
 struct Active {
     kind: Option<Kind>,
     child: Option<Child>,
+    /// Every process of the run: vodka.exe and what it starts (a restart
+    /// of the title starts vodka.exe again, which outlives the first).
+    job: Option<tree::Job>,
     cancelled: bool,
 }
 
@@ -927,6 +930,11 @@ impl Runner {
         let mut active = self.active.lock().unwrap();
         if active.kind.is_some() {
             active.cancelled = true;
+            // The whole tree first, so a restarted vodka.exe that the
+            // first one started goes too; then the first, as before.
+            if let Some(job) = active.job.as_ref() {
+                job.end();
+            }
             if let Some(child) = active.child.as_mut()
                 && child.try_wait()?.is_none()
             {
@@ -985,6 +993,7 @@ impl Runner {
         *active = Active {
             kind: Some(kind),
             child: None,
+            job: None,
             cancelled: false,
         };
         drop(active);
@@ -1143,6 +1152,11 @@ impl Runner {
         let pid = child.id();
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
+        let job = tree::Job::of(&child);
+        if job.is_none() {
+            output.note("Stop game ends vodka.exe only: Windows did not give the launcher a job object for the game's processes.");
+        }
+        active.job = job;
         active.child = Some(child);
         drop(active);
 
@@ -1218,14 +1232,29 @@ impl Runner {
                     exited_at = Some(Instant::now());
                 }
             }
-            if exited_at.is_some_and(|time| time.elapsed() > Duration::from_secs(1)) {
+            let (cancelled, others) = {
+                let active = self.active.lock().unwrap();
+                (active.cancelled, active.job.as_ref().is_some_and(tree::Job::running))
+            };
+            // Stopped: the log ends with the game, not when the last
+            // process holding its output lets go of it.
+            if cancelled && exit.is_some() && !others {
+                break;
+            }
+            // A restart of the title: vodka.exe started again and the first
+            // ended; the run (its log, Stop) goes on while the new one runs.
+            if exited_at.is_some_and(|time| time.elapsed() > Duration::from_secs(1)) && !others {
                 break;
             }
             if disconnected && exit.is_none() {
                 thread::sleep(Duration::from_millis(60));
             }
         }
-        self.active.lock().unwrap().child = None;
+        {
+            let mut active = self.active.lock().unwrap();
+            active.child = None;
+            active.job = None;
+        }
         Ok(RunReport {
             exit: exit.unwrap(),
             pid,
@@ -1234,6 +1263,88 @@ impl Runner {
             compatibility_mode: false,
             diagnostics,
         })
+    }
+}
+
+/// The game's process tree, as a Windows job object: what vodka.exe starts
+/// is in the job too, so Stop game can end all of it.
+mod tree {
+    use std::process::Child;
+
+    #[cfg(windows)]
+    pub struct Job(windows::Win32::Foundation::HANDLE);
+
+    // SAFETY: a job object's handle may be used from any thread.
+    #[cfg(windows)]
+    unsafe impl Send for Job {}
+    // SAFETY: as above.
+    #[cfg(windows)]
+    unsafe impl Sync for Job {}
+
+    #[cfg(windows)]
+    impl Job {
+        /// A new job holding `child` (`None` if Windows refuses, as it can
+        /// for a process already in a job that allows no nesting).
+        pub fn of(child: &Child) -> Option<Job> {
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::Foundation::HANDLE;
+            use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+            // SAFETY: plain creation; the child's handle is live while it is borrowed.
+            unsafe {
+                let job = Job(CreateJobObjectW(None, windows::core::PCWSTR::null()).ok()?);
+                AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle())).ok()?;
+                Some(job)
+            }
+        }
+
+        /// Ends every process in the job.
+        pub fn end(&self) {
+            // SAFETY: our live job handle.
+            let _ = unsafe { windows::Win32::System::JobObjects::TerminateJobObject(self.0, 1) };
+        }
+
+        /// Whether a process of the job still runs.
+        pub fn running(&self) -> bool {
+            use windows::Win32::System::JobObjects::{
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+                QueryInformationJobObject,
+            };
+            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            // SAFETY: our live job handle and a buffer of the class's size.
+            let asked = unsafe {
+                QueryInformationJobObject(
+                    Some(self.0),
+                    JobObjectBasicAccountingInformation,
+                    (&raw mut info).cast(),
+                    std::mem::size_of_val(&info) as u32,
+                    None,
+                )
+            };
+            asked.is_ok() && info.ActiveProcesses > 0
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: our handle, closed once. Closing it leaves the
+            // processes running (no kill-on-close): only Stop ends them.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub struct Job;
+
+    #[cfg(not(windows))]
+    impl Job {
+        pub fn of(_: &Child) -> Option<Job> {
+            None
+        }
+        pub fn end(&self) {}
+        pub fn running(&self) -> bool {
+            false
+        }
     }
 }
 
