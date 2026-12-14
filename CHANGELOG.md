@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.0 — Shiraz 1.6: vodka 0.7.1, quicker menu, steadier memory on 4 GB cards
+
+Shiraz 1.6 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
+GTX 1650 yet.
+
+**Updating from 1.5:** use Update in the launcher. It installs every file of the release and keeps
+your saves and shader cache folder.
+
+**Shader cache: rebuilds once.** vodka 0.7.1 changed the shader translator, so the first launch
+translates shaders again. Quick start stays on, so you get into the world while it runs.
+
+- **vodka 0.7.1 merged** (skuza-oss/vodka, GPL-3.0). Shiraz 1.5's lighting, exposure and HDR code
+  is kept as it was; 0.7.1's lighting changes are not used.
+- **Quick start at the menu:** with quick start on, shader workers run below normal priority while
+  the game holds at the menu, so the title screen, intro video and audio get the CPU first.
+- **4 GB cards:** on cards with under 4.5 GB, Shiraz now places at most 60% of the card memory
+  budget as copies (was 80%), leaving more room for textures and fewer long loading stalls.
+- **Hitch log:** frame hitch warnings are logged only for real spikes (twice the usual frame time)
+  and not during startup, so the log stays readable.
+- **Stop game:** the launcher logs Stop, and if the game is still running 4 seconds later it ends
+  it again.
+- **Not in 1.6:** Darner's offline store is not ported (Darner has no licence). The intro's green
+  squares have no cause in the log yet.
+
 ## 1.5.0 — Shiraz 1.5: quick start on, asked-for shaders first, Intel wait fix, new icon
 
 Shiraz 1.5 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
