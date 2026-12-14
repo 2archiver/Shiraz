@@ -167,10 +167,10 @@ impl Default for LaunchOptions {
             subrender_workers: 8,
             lazy_pipelines: false,
             quick_start: true,
-            // Shiraz: on if a `setx LARP_CLAMP_HDR 1` from 1.3 is still set, so
-            // the first launch with the launcher's switch keeps the shader
-            // cache that was built with it (the launcher now owns the variable).
-            clamp_hdr: std::env::var("LARP_CLAMP_HDR").is_ok_and(|v| v.trim() == "1"),
+            // Shiraz 1.6: the galaxy eyes fix is on by default (the user's
+            // choice). 1.6's translator changed, so its first launch rebuilds
+            // the shaders anyway and the fix adds no second rebuild.
+            clamp_hdr: true,
             adaptive_workers: true,
             wait_world_shaders: false,
             zero_discarded: true,
@@ -268,7 +268,8 @@ pub struct Config {
 /// saved by an older Shiraz gets it once ([`Config::load`]); turned off
 /// after that, it stays off.
 /// 1 (1.5): quick start, 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
-pub const SHIRAZ_DEFAULTS: u32 = 1;
+/// 2 (1.6): the galaxy eyes fix (`clamp_hdr`).
+pub const SHIRAZ_DEFAULTS: u32 = 2;
 
 /// Spare RAM is on by default with 24 GB or more: it keeps about 2 GB more
 /// in memory, which a 16 GB PC running the game cannot spare.
@@ -396,6 +397,9 @@ impl Config {
                     config.launch.quick_start = true;
                     config.launch.fine_timer = true;
                     config.launch.use_spare_ram |= spare_ram_default();
+                }
+                if config.shiraz_defaults < 2 {
+                    config.launch.clamp_hdr = true;
                 }
                 if config.shiraz_defaults < SHIRAZ_DEFAULTS {
                     config.shiraz_defaults = SHIRAZ_DEFAULTS;
