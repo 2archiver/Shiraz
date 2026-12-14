@@ -41,7 +41,7 @@
 //!   the pipeline's SPIR-V, while vkd3d-proton keeps no cache of its own
 //!   ([`prepare_host`]); with its own cache a blob holds no driver data.
 //! - The list of the title's creations (`created`) is appended to by the
-//!   writer (at most every 20 s, from the sweep), and at the end.
+//!   writer (at most every 5 s, from the sweep), and at the end.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1366,13 +1366,19 @@ fn write(dir: &Path, index: &DiskIndex, name: &str, blob: &[u8], replace: bool) 
     }
 }
 
+/// Shiraz: 5 s, was 20 s. The list only has what is new appended, and a run
+/// that is killed (a crash, Task Manager) loses what was listed since the
+/// last save: the next start then compiles those pipelines again.
+const SAVE_EVERY_MS: u64 = 5_000;
+
 /// The host's sweep checks once per second. Start a save at most every
-/// 20 s here, including a rebuilt manifest that only reused existing blobs.
+/// [`SAVE_EVERY_MS`] here, including a rebuilt manifest that only reused
+/// existing blobs.
 pub(crate) fn save_soon() {
     static LAST: AtomicU64 = AtomicU64::new(0);
     static WRITTEN: AtomicU64 = AtomicU64::new(0);
     let now = crate::host::now_ms();
-    if now < LAST.load(Relaxed) + 20_000 {
+    if now < LAST.load(Relaxed) + SAVE_EVERY_MS {
         return;
     }
     let written = COUNTS.written.load(Relaxed);
@@ -1466,6 +1472,19 @@ pub(crate) fn end() {
         .unwrap_or_else(|e| e.into_inner()),
     );
     say("the end");
+}
+
+/// Shiraz: for Prepare Shaders, which ends once its blobs are on disk:
+/// waits up to `limit` for the writers' queue to be written (not the 2 s
+/// of a run's [`end`]), then says the counts.
+pub(crate) fn drain(limit: Duration) {
+    let (lock, done) = &FLUSH;
+    let held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    drop(
+        done.wait_timeout_while(held, limit, |_| COUNTS.queue.load(Acquire) > 0)
+            .unwrap_or_else(|e| e.into_inner()),
+    );
+    say("prepare shaders");
 }
 
 /// The counts' line, said `at` a save of the list, the end, or the

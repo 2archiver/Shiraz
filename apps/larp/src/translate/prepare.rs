@@ -769,10 +769,46 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
         s.pipelines,
         s.skipped,
     );
+    // Shiraz: then the game's own pipelines, those it created in earlier
+    // runs, each made once for its blob; built ones are passed over, so a
+    // second run (or one stopped and started again) redoes nothing.
+    if device.is_some() {
+        prepare_game_pipelines(mode, slots().0.max(1));
+    }
     // A usable shader in this process is not a warm entry for the next
     // launch. Finish all work and preserve the summary before failing.
     let failures = larp_gpu::shader_cache::store_failures().saturating_sub(failures_before);
     check_cache_writes(failures)
+}
+
+/// Shiraz: makes the pipelines the game listed in earlier runs (Full: all;
+/// Balanced: those it drew) whose blob is not on disk yet, and says so.
+fn prepare_game_pipelines(mode: PrepareMode, threads: usize) {
+    let only_drawn = match mode {
+        PrepareMode::Fast => return,
+        PrepareMode::Balanced => true,
+        PrepareMode::Full => false,
+    };
+    println!("pipelines    building the game's own pipelines from earlier runs (built ones are kept and skipped)");
+    let _ = std::io::stdout().flush();
+    let started = Instant::now();
+    let done = larp_gpu::pipeline::prepare_game_pipelines(threads, only_drawn, &|done, total| {
+        println!("PROGRESS {done}/{total} game pipelines");
+        let _ = std::io::stdout().flush();
+    });
+    if done.listed == 0 && done.without_shader == 0 {
+        println!("pipelines    none listed yet: the game lists its pipelines as it plays, run Prepare again after playing");
+        return;
+    }
+    println!(
+        "pipelines    {} of the game's pipelines: {} built now, {} already built, {} left to the game; {} records without stored shaders; {} s",
+        done.listed,
+        done.made,
+        done.on_disk,
+        done.not_made,
+        done.without_shader,
+        started.elapsed().as_secs()
+    );
 }
 
 fn check_cache_writes(failures: u64) -> Result<()> {

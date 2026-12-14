@@ -685,7 +685,7 @@ fn main() {
                     api.prevent_close();
                     return;
                 }
-                let _ = window.state::<Launcher>().runner.stop();
+                let _ = window.state::<Launcher>().runner.end_now();
             }
         })
         .invoke_handler(tauri::generate_handler![

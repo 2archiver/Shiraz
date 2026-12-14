@@ -1452,6 +1452,26 @@ fn offline_limit_only_reports_reduced_parallelism() {
     assert_eq!(budget_for(8, None), (8, None));
 }
 
+/// Shiraz: what [`prepare_game_pipelines`] did.
+pub use make::Prepared as PreparedPipelines;
+
+/// Shiraz: after Prepare Shaders has translated the shaders, makes for its
+/// blob every pipeline the title created in earlier runs (with
+/// `only_drawn`, only those it drew) that has no blob on disk yet, with
+/// `threads` at once, and waits for the blobs to be written. Built ones are
+/// passed over and nothing is removed (`make::offline`). Nothing with a
+/// software (WARP) host, whose blobs no hardware run can take.
+pub fn prepare_game_pipelines(
+    threads: usize,
+    only_drawn: bool,
+    progress: &(dyn Fn(u64, u64) + Sync),
+) -> PreparedPipelines {
+    if crate::shader_cache::offline_warp() || blobs::dir().is_none() {
+        return PreparedPipelines::default();
+    }
+    make::prepare_listed(threads, only_drawn, progress)
+}
+
 /// Graphics shader hashes worth a host pipeline check in balanced offline
 /// preparation. No history is normal on the first run. Shader translation
 /// and the actual in-game pipeline cache are independent of this hint.

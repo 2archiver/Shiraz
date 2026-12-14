@@ -423,8 +423,18 @@ impl Memory {
         if !pages.is_empty() {
             // Each is an access that read 0 or was dropped.
             static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 50 {
+            // Shiraz: the first at warn, the rest at debug: in a 1.6.1 log
+            // 50 of these in a row filled the console with WARN lines, and
+            // each is put right the frame it is said.
+            let said = SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if said == 0 {
                 tracing::warn!(
+                    pages = pages.len(),
+                    first = format_args!("{:#x}", u64::from(pages[0]) * PAGE),
+                    "title memory by address: shaders touched pages that had no copy (those accesses read 0 or were dropped); the copies are made now"
+                );
+            } else if said < 50 {
+                tracing::debug!(
                     pages = pages.len(),
                     first = format_args!("{:#x}", u64::from(pages[0]) * PAGE),
                     "title memory by address: shaders touched pages that had no copy (those accesses read 0 or were dropped); the copies are made now"

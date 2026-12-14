@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.6.3 — Shiraz 1.6.3 (in progress on main, not released)
+
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+
+- **Prepare Shaders builds the game's own pipelines:** Full checked one test pipeline per shader
+  (26,184 in a 1.6.1 log), never the pipelines the game itself makes (about 97,000 in the same
+  log), so the game still compiled almost all of them while you played. After translating, Prepare
+  now builds every pipeline the game listed in earlier runs (Balanced: those it drew), one blob
+  each. One already on disk is skipped before the driver sees it, and nothing is removed, so a
+  second Prepare, or one stopped and started again, carries on where it was. On a first install
+  the list is empty: play once, then Prepare again. The launcher shows its own count
+  ("game pipelines").
+- **Stop keeps what the game compiled:** Stop used to end the game at once, losing the pipelines
+  compiled since the last save of the list and the blobs still waiting to be written. Stop now
+  asks the game to save them (and lets game saves in progress finish), waits up to 10 s for it to
+  say it is done, then ends it as before. A second Stop, or closing the launcher, still ends it at
+  once. The list of the game's pipelines is also saved every 5 s instead of every 20 s, so a crash
+  loses less.
+- **Console levels:** each line in the launcher's console is labelled and coloured by its own
+  level (INFO, WARN, ERR, DBG), not by the stream it came on; INFO lines no longer show as ERR.
+  Copy log uses the same labels.
+- **Quieter logs:** the "no hardware ray tracing" notes on cards without it (GTX 1650) are INFO
+  instead of WARN; a draw waiting on a pipeline is said once per pipeline and frame; no thread
+  stack dump while the game is only waiting for shaders to compile; the "shaders touched pages
+  that had no copy" warning is said once at WARN and then at DEBUG (each is put right the frame it
+  is said).
+
 ## 1.6.2 — Shiraz 1.6.2: vodka 0.7.2, on-screen shaders first, F3 hides the compiling panel
 
 It builds and passes its checks on GitHub's Windows runner; none of it has been run on a GTX 1650

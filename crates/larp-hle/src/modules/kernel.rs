@@ -271,6 +271,67 @@ pub fn save_pipelines_on_console_close() {
     unsafe { SetConsoleCtrlHandler(Some(on_console_event), 1) };
 }
 
+/// Shiraz: Stop in the launcher kills the run, which lost the pipelines
+/// compiled since the last save of the list (at most every few seconds) and
+/// the blobs still queued for the writers. The launcher names an event in
+/// `SHIRAZ_STOP_EVENT`; when it sets it, this saves them (and lets pending
+/// game saves finish, as a console close does), then sets `<name>-saved`,
+/// and the launcher ends the run once that is set or after a few seconds.
+pub fn save_pipelines_on_launcher_stop() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateEventW(attributes: *const std::ffi::c_void, manual: i32, initial: i32, name: *const u16) -> isize;
+        fn SetEvent(event: isize) -> i32;
+        fn WaitForSingleObject(handle: isize, ms: u32) -> u32;
+    }
+    let Ok(name) = std::env::var("SHIRAZ_STOP_EVENT") else { return };
+    if !stop_event_name_ok(&name) {
+        tracing::info!("Stop from the launcher: the event name it gave is not one of its own, pipelines are saved at the end only");
+        return;
+    }
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // SAFETY: null attributes and NUL-terminated names that live for the call.
+    let (asked, saved) = unsafe {
+        (
+            CreateEventW(std::ptr::null(), 1, 0, wide(&name).as_ptr()),
+            CreateEventW(std::ptr::null(), 1, 0, wide(&format!("{name}-saved")).as_ptr()),
+        )
+    };
+    if asked == 0 || saved == 0 {
+        tracing::info!("Stop from the launcher: no event to wait on, pipelines are saved at the end only");
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("shiraz-stop-save".into()).spawn(move || {
+        // SAFETY: event handles of this process's, never closed.
+        if unsafe { WaitForSingleObject(asked, u32::MAX) } != 0 {
+            return;
+        }
+        tracing::info!("Stop pressed in the launcher: saving compiled pipelines before the game is closed");
+        super::xgamesave::flush_on_console_event();
+        larp_gpu::pipeline::save_pipeline_cache();
+        // SAFETY: as above.
+        unsafe { SetEvent(saved) };
+    });
+    if let Err(e) = spawned {
+        tracing::info!(error = %e, "Stop from the launcher: no thread to wait on it, pipelines are saved at the end only");
+    }
+}
+
+/// The names the launcher gives: `Local\ShirazStop-` and hex digits.
+fn stop_event_name_ok(name: &str) -> bool {
+    name.strip_prefix("Local\\ShirazStop-")
+        .is_some_and(|id| (8..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+#[test]
+fn only_the_launcher_s_stop_event_names_are_used() {
+    assert!(stop_event_name_ok("Local\\ShirazStop-0123abcd"));
+    assert!(stop_event_name_ok("Local\\ShirazStop-0123456789abcdef0123456789abcdef"));
+    for bad in ["", "Local\\ShirazStop-", "Global\\ShirazStop-0123abcd", "Local\\ShirazStop-0123abcz", "Local\\Other-0123abcd"] {
+        assert!(!stop_event_name_ok(bad), "{bad}");
+    }
+}
+
 /// The CRT's `abort` (also reached from `terminate`): logged like [`exit`].
 pub extern "C" fn abort() -> ! {
     tracing::error!(from = %host::callers(), "title: aborts");

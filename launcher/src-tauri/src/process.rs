@@ -62,6 +62,9 @@ struct Active {
     /// of the title starts vodka.exe again, which outlives the first).
     job: Option<tree::Job>,
     cancelled: bool,
+    /// Shiraz: the event a Play run saves its pipelines on before Stop ends
+    /// it (`SHIRAZ_STOP_EVENT`); taken by the first Stop.
+    stop_event: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -794,6 +797,52 @@ fn prepare_args(mode: &str) -> &'static [&'static str] {
     }
 }
 
+/// Shiraz: the variable naming the event a Play run saves its pipelines on
+/// before Stop ends it (`larp_hle::modules::kernel::save_pipelines_on_launcher_stop`).
+const STOP_EVENT: &str = "SHIRAZ_STOP_EVENT";
+
+/// `Local\ShirazStop-` and 16 hex digits, new for each run.
+fn new_stop_event_name() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos() ^ (d.as_secs() as u32));
+    format!("Local\\ShirazStop-{:08x}{nanos:08x}", std::process::id())
+}
+
+/// Sets the run's stop event and waits up to `limit` for it to say its
+/// pipelines are saved (`<name>-saved`). An older vodka.exe has no such
+/// event: then this returns at once.
+#[cfg(windows)]
+fn ask_to_save_before_stop(name: &str, limit: Duration) {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenEventW(access: u32, inherit: i32, name: *const u16) -> isize;
+        fn SetEvent(event: isize) -> i32;
+        fn WaitForSingleObject(handle: isize, ms: u32) -> u32;
+        fn CloseHandle(handle: isize) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const EVENT_MODIFY_STATE: u32 = 0x0002;
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // SAFETY: NUL-terminated names that live for each call; handles closed once.
+    unsafe {
+        let asked = OpenEventW(EVENT_MODIFY_STATE, 0, wide(name).as_ptr());
+        if asked == 0 {
+            return;
+        }
+        let saved = OpenEventW(SYNCHRONIZE, 0, wide(&format!("{name}-saved")).as_ptr());
+        SetEvent(asked);
+        if saved != 0 {
+            WaitForSingleObject(saved, limit.as_millis().min(u128::from(u32::MAX - 1)) as u32);
+            CloseHandle(saved);
+        }
+        CloseHandle(asked);
+    }
+}
+
+#[cfg(not(windows))]
+fn ask_to_save_before_stop(_name: &str, _limit: Duration) {}
+
 fn unsupported_preparation(lower: &str) -> bool {
     (lower.contains("--prepare-mode") && lower.contains("unexpected argument"))
         || (lower.contains("prepare-shaders")
@@ -1273,6 +1322,35 @@ impl Runner {
     }
 
     pub fn stop(&self) -> Result<()> {
+        // Shiraz: a Play run first saves the pipelines it compiled (and lets
+        // pending game saves finish), then is ended as before. The wait is on
+        // a thread of its own, so the window does not hang meanwhile; a
+        // second Stop ends the run at once.
+        let event = {
+            let mut active = self.active.lock().unwrap();
+            let running = active
+                .child
+                .as_mut()
+                .is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+            if active.kind == Some(Kind::Play) && running && !active.cancelled {
+                active.stop_event.take()
+            } else {
+                None
+            }
+        };
+        if let Some(name) = event {
+            let runner = self.clone();
+            thread::spawn(move || {
+                ask_to_save_before_stop(&name, Duration::from_secs(10));
+                let _ = runner.end_now();
+            });
+            return Ok(());
+        }
+        self.end_now()
+    }
+
+    /// Ends the run at once (also when the launcher's window closes).
+    pub fn end_now(&self) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         if active.kind.is_some() {
             active.cancelled = true;
@@ -1315,7 +1393,7 @@ impl Runner {
             config.launch.dlss_int8 = "off".into();
             config.launch.dlss_preset = DEFAULT.into();
         }
-        let first = prepare_command(&config, &root, kind)?;
+        let mut first = prepare_command(&config, &root, kind)?;
         if kind == Kind::Play {
             settings::save(&config.paths.data_dir, &changes)?;
         }
@@ -1339,11 +1417,16 @@ impl Runner {
                 startup_error: None,
             },
         };
+        let stop_event = (kind == Kind::Play).then(new_stop_event_name);
+        if let Some(name) = &stop_event {
+            first.env(STOP_EVENT, name);
+        }
         *active = Active {
             kind: Some(kind),
             child: None,
             job: None,
             cancelled: false,
+            stop_event,
         };
         drop(active);
         let runner = self.clone();

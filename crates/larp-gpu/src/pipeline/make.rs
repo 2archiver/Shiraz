@@ -39,6 +39,10 @@ use super::Shader;
 use super::host::{GraphicsState, HostPipeline};
 
 mod prebind;
+/// Shiraz: Prepare Shaders makes the title's listed pipelines for their blobs.
+mod offline;
+pub use offline::Prepared;
+pub(crate) use offline::prepare_listed;
 
 /// Startup preload priority tiers for graphics pipelines kept resident in RAM.
 const TIER_NONE: u8 = 0;
