@@ -1952,7 +1952,6 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
 // console's discard leaves them. Ported from LarpCity larp `3f516a15`
 // (#6271, GPL-3.0).
 
-const ACCESS_RENDER_TARGET: u32 = 0x8;
 const LAYOUT_DIRECT_UNORDERED_ACCESS: u32 = 20;
 
 /// Whether pooled textures the title discards for its shaders are given
