@@ -603,7 +603,11 @@ const UPSCALER_ROOM: u64 = 512 << 20;
 /// past it is placed in the PC's memory, which costs reads over the bus;
 /// past the budget the system pages and the device is removed.
 fn placement_cap(budget: u64, upscaler: bool) -> u64 {
-    let cap = budget / 10 * 8;
+    // Shiraz: on a 4 GB card (a GTX 1650's budget is about 3.3 GB) copies
+    // placed while the world loads left too little for its textures: the
+    // card ran past its budget and the game froze while Windows paged its
+    // memory. Copies keep to three fifths of the budget there.
+    let cap = if budget < SMALL_CARD { budget / 10 * 6 } else { budget / 10 * 8 };
     if upscaler && budget < SHARE_UNDER { cap.saturating_sub(UPSCALER_ROOM) } else { cap }
 }
 
@@ -668,6 +672,9 @@ pub(crate) fn tight_budget() -> bool {
 /// 9.4 to 9.7 GB on the card. (The system's budget is under the card's
 /// size: a card of 10 GB has about 9.)
 const SHARE_UNDER: u64 = 10 << 30;
+
+/// Budgets under this (4 GB cards) place fewer copies ([`placement_cap`]).
+const SMALL_CARD: u64 = 9 << 29;
 
 // What was given up and what went past the target, since the last line.
 const LOOKS: usize = 0;
@@ -814,6 +821,13 @@ mod tests {
     }
 
     #[test]
+    fn a_four_gb_card_keeps_more_room_for_textures() {
+        let gtx_1650 = 3344 << 20;
+        assert_eq!(placement_cap(gtx_1650, false), gtx_1650 / 10 * 6);
+        assert_eq!(placement_cap(EIGHT_GB_BUDGET, false), EIGHT_GB_BUDGET / 10 * 8);
+    }
+
+    #[test]
     fn the_target_is_unchanged_by_the_upscaler_room() {
         // (LarpCity PR #5691: the margin is a thirty-second now.)
         let f = Figures { budget: EIGHT_GB_BUDGET, system: EIGHT_GB_BUDGET, used: 0 };
@@ -833,7 +847,10 @@ mod tests {
         }
         // On a small budget the existing target margin can be tighter.
         let tiny = card(2 * GIB);
-        assert_eq!(compaction_threshold_for(tiny, false), tiny.target() - (256 << 20));
+        assert_eq!(
+            compaction_threshold_for(tiny, false),
+            (tiny.target() - (256 << 20)).min(placement_cap(tiny.budget, false))
+        );
         assert_eq!(compaction_threshold_for(card(256 << 20), false), 0);
     }
 
