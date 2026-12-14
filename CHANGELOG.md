@@ -15,6 +15,10 @@ has been run on a GTX 1650 yet. Nothing here changes the shader cache.
   are in; it builds first what the frame being drawn uses. Like the shaders a draw already waits
   for, these skip the "Shader compiles at once" limit. Launcher: **Build on-screen shaders first**
   (Shiraz settings, on by default; `SHIRAZ_ASK_EARLY`).
+- **"Settings for your VRAM" stays OK once applied:** at every launch PC Setup checked your
+  settings before settings.ini was read, so it saw Texture Detail as Full and asked again for
+  Series S and Texture Detail −2 levels, even when they were already set. It now waits for
+  settings.ini, and checks again if Texture Detail changes.
 
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 
