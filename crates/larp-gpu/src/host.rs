@@ -11293,6 +11293,7 @@ impl Host {
     /// every compute queue submission from here on goes behind it
     /// ([`Host::graphics_send`], [`Host::sends_signal`]). Under the
     /// submission lock, as the layer's other sends are.
+    #[allow(dead_code)] // Shiraz: its only user was DLSS 5 (`dlss::nr`), left out.
     pub(crate) fn run_own_over_picture(
         &self,
         list: &ID3D12GraphicsCommandList,
@@ -16377,10 +16378,6 @@ impl Host {
                 }
             }
         }
-        // Select one scene for generation, both warp paths, readbacks and direct
-        // presentation. The title keeps its unmodified image and temporal history.
-        let enhanced = crate::dlss::nr::present(self, shown, size, format);
-        let shown = enhanced.as_deref().unwrap_or(shown);
         let texture = &shown.texture;
         // Frame generation shows the frame itself, behind the frames it
         // generates before it, unless the frame is read back at once.

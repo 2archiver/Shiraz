@@ -29,8 +29,9 @@ has been run on a GTX 1650 yet. The VODKA 0.7.2 part rebuilds the shader cache o
 - **VODKA 0.7.2's game-side changes** (skuza-oss/vodka, GPL-3.0): direct shader bindings with
   pooled buffers (less video memory for bindings), barrier and shader speedups, ray-tracing and
   memory fixes, and faster clean-up when video memory runs over. Shiraz keeps its galaxy fix,
-  quick start, its own launcher and folders, and leaves out DLSS 5. VODKA's redesigned launcher is
-  not brought in. Shaders rebuild once.
+  quick start, its 1.5 lighting, its own launcher and folders. DLSS 5 neural rendering is left out
+  entirely, code and settings (RTX only). VODKA's redesigned launcher is not brought in. Shaders
+  rebuild once.
 
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 

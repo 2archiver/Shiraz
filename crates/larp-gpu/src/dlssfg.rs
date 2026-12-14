@@ -805,7 +805,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 }
 
 fn wants_inputs() -> bool {
-    generated_each() != 0 || crate::xefg::presents() || crate::framewarp::wants_inputs() || crate::dlss::nr::epoch() != 0
+    generated_each() != 0 || crate::xefg::presents() || crate::framewarp::wants_inputs()
 }
 
 // CopyResource reads every mip, slice and plane. The submitted layout alone
@@ -885,7 +885,8 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     COPIED.fetch_add(1, Relaxed);
     // COPIED resets at each diagnostics report and cannot identify a frame.
     static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let nr_epoch = crate::dlss::nr::epoch();
+    // Shiraz: no DLSS 5 neural rendering, so no epoch.
+    let nr_epoch = 0_u64;
     let serial = if nr_epoch == 0 { 0 } else { SERIAL.fetch_add(1, Relaxed) + 1 };
     let inputs = Inputs {
         copies,
@@ -1697,10 +1698,6 @@ fn give_up(generator: Generator, why: std::fmt::Arguments) {
 
 /// Inputs gathered so far are let go: no present takes them.
 fn forget_inputs() {
-    // Changing generators must not discard queued NR or shared warp guides.
-    if crate::dlss::nr::epoch() != 0 {
-        return;
-    }
     {
         let mut pending = held(&PENDING);
         pending.clear();

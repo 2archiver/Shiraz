@@ -53,7 +53,7 @@ use crate::console::Console;
 use crate::object::This;
 
 mod bias_mask;
-pub mod nr;
+// Shiraz: no DLSS 5 neural rendering (vodka 0.7.2's `nr`); not for GTX cards.
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
@@ -589,11 +589,12 @@ impl Map {
 /// The core's functions and what init gave.
 pub(crate) struct Ngx {
     pub(crate) allocate: GetParams,
-    /// `NVSDK_NGX_D3D12_GetCapabilityParameters`: a map of the caller's own
-    /// with the core's capabilities in it ([`crate::dlss::nr`] makes its
-    /// feature with one).
+    /// `NVSDK_NGX_D3D12_GetCapabilityParameters` (vodka 0.7.2 kept it for
+    /// DLSS 5, which Shiraz leaves out).
+    #[allow(dead_code)]
     pub(crate) capability: GetParams,
     /// Exact search order supplied to NGX, including any latewarp directories.
+    #[allow(dead_code)]
     search_dirs: Vec<String>,
     pub(crate) destroy: DestroyParams,
     pub(crate) create: CreateFeature,
