@@ -2308,7 +2308,7 @@ fn progress() {
                 shown = Some((made, of, pressure, hint));
                 let mut panel = progress_panel(made, of, pressure);
                 if hint {
-                    panel.rows.push(quick_start_row());
+                    panel.rows.extend(quick_start_rows());
                 }
                 crate::overlay::show_at_top(panel);
             } else if !visible && shown.take().is_some() {
@@ -2322,14 +2322,31 @@ fn progress() {
     }
 }
 
-/// Shiraz 1.6: the line under the count at the menu with quick start on.
-fn quick_start_row() -> crate::overlay::Row {
+/// Shiraz 1.6: the lines under the count at the menu with quick start on.
+/// 1.6.1: one line ("Quick start: press Start to play") read as vague, so
+/// they say that the count need not be waited for, and what to do instead.
+fn quick_start_rows() -> Vec<crate::overlay::Row> {
     use crate::overlay::{Band, Row, Span, Tone};
-    Row {
-        band: Band::Plain,
-        spans: vec![Span { column: 0, text: "Quick start: press Start to play".into(), tone: Tone::Value }],
-    }
+    QUICK_START_LINES
+        .iter()
+        .enumerate()
+        .map(|(i, text)| Row {
+            band: Band::Plain,
+            spans: vec![Span {
+                column: 0,
+                text: (*text).into(),
+                tone: if i == 0 { Tone::Value } else { Tone::Text },
+            }],
+        })
+        .collect()
 }
+
+/// At most 40 characters each, the panel's width.
+const QUICK_START_LINES: [&str; 3] = [
+    "YOU CAN PLAY NOW, NO NEED TO WAIT",
+    "Start the game from its menu now.",
+    "Shaders finish in the background.",
+];
 
 /// The progress panel: the count, and a bar under it.
 fn progress_panel(made: u64, of: u64, pressure: Option<Pressure>) -> crate::overlay::Panel {
@@ -3718,6 +3735,14 @@ fn say_drained() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_start_lines_fit_the_panel() {
+        for line in QUICK_START_LINES {
+            assert!(line.len() <= 40, "{line}");
+        }
+        assert_eq!(quick_start_rows().len(), QUICK_START_LINES.len());
+    }
 
     #[test]
     fn quick_start_drops_the_menu_hold_to_the_in_world_cap() {
