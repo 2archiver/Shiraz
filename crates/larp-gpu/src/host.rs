@@ -16418,9 +16418,6 @@ impl Host {
                 None => &p.copy,
             };
             copy.reset();
-            if let Some(scene) = enhanced.as_ref() {
-                copy.hold(Box::new(scene.clone()));
-            }
             copy.note_gpu_work();
             let list = &copy.list;
             // Its card time under its own name; it goes with the
