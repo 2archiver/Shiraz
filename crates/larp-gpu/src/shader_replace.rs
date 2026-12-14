@@ -580,16 +580,6 @@ fn read(dir: &Path) -> Result<Replacements, String> {
                     return Err(format!("a .cbvs declaration with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
                 match read_cbvs(&path) {
-    // `LARP_SOFT_RT`: replacements that trace host structures would be dropped (no host
-    // structures); the translation's walks run in their place (from AURA).
-    if larp_shader::soft_rt() {
-        let before = files.len();
-        files.retain(|_, f| f.views.is_empty() && !f.heap);
-        tracing::info!(
-            skipped = before - files.len(),
-            "LARP_SOFT_RT: replacements that trace host structures are not used (the translation's walks run)"
-        );
-    }
                     Ok(cbvs) => {
                         files.get_mut(&key).expect("checked above").cbvs = cbvs;
                         Ok(())
@@ -713,10 +703,20 @@ fn read(dir: &Path) -> Result<Replacements, String> {
         tracing::warn!(
             file = %file.path.display(),
             "shader replacement refused: missing or incompatible binding sidecar for {binding}. \
-             Using the translation. Reinstall with VODKA-Setup.exe or extract the full vodka-win64.zip."
+             Using the translation. Reinstall Shiraz: extract the full shiraz-win64.zip."
         );
         false
     });
+    // `LARP_SOFT_RT`: replacements that trace host structures would be dropped (no host
+    // structures); the translation's walks run in their place (from AURA).
+    if larp_shader::soft_rt() {
+        let before = files.len();
+        files.retain(|_, f| f.views.is_empty() && !f.heap);
+        tracing::info!(
+            skipped = before - files.len(),
+            "LARP_SOFT_RT: replacements that trace host structures are not used (the translation's walks run)"
+        );
+    }
     REFUSED.fetch_add(refused, Relaxed);
     tracing::info!(
         folder = %dir.display(),
