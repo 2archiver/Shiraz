@@ -1097,6 +1097,8 @@ export default {
   "Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.": "Gli oggetti i cui shader non sono ancora pronti li attendono invece di essere saltati. Non manca nulla, ma con la cache vuota ci saranno più pause.",
   "Galaxy eyes fix": "Correzione occhi galassia",
   "Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.": "Blocca i valori di colore errati che appaiono come occhi e occhiali galassia. Attivarla o disattivarla ricompila tutti gli shader una volta.",
+  "Build on-screen shaders first": "Compila prima gli shader a schermo",
+  "When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.": "Quando il gioco si ferma ad aspettare uno shader, compila contemporaneamente gli altri shader necessari a quel fotogramma, prima di quelli in background. Questi non rientrano nel limite sopra.",
   "Clear discarded textures": "Pulisci texture scartate",
   "Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.": "Dà alle texture riutilizzate un avvio pulito, come su console. Disattiva solo per provare lo sfarfallio dell’illuminazione.",
   "Hide \"Not responding\"": "Nascondi «Non risponde»",

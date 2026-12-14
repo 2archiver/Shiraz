@@ -1097,6 +1097,8 @@ export default {
   "Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.": "Gölgelendiricisi henüz hazır olmayan nesneler atlanmak yerine onu bekler. Eksik bir şey olmaz ama boş önbellekte daha çok duraklama olur.",
   "Galaxy eyes fix": "Galaksi göz düzeltmesi",
   "Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.": "Galaksi gibi görünen göz ve gözlüklere yol açan hatalı renk değerlerini engeller. Açmak ya da kapatmak tüm gölgelendiricileri bir kez yeniden derler.",
+  "Build on-screen shaders first": "Önce ekrandaki gölgelendiricileri derle",
+  "When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.": "Oyun bir gölgelendiriciyi beklerken, o karenin ihtiyaç duyduğu diğer gölgelendiricileri arka plandakilerden önce aynı anda derler. Bunlar yukarıdaki sınıra tabi değildir.",
   "Clear discarded textures": "Atılan dokuları temizle",
   "Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.": "Yeniden kullanılan dokulara konsoldaki gibi temiz bir başlangıç verir. Yalnızca ışık titremesini denemek için kapatın.",
   "Hide \"Not responding\"": "\"Yanıt vermiyor\" penceresini gizle",

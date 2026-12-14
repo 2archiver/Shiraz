@@ -1297,6 +1297,8 @@ export default {
   "Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.": "着色器尚未就绪的物体会等待，而不是被跳过。不会缺少物体，但缓存为空时停顿更多。",
   "Galaxy eyes fix": "银河眼睛修复",
   "Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.": "阻止显示为银河色眼睛和眼镜的错误颜色值。开启或关闭会将所有着色器重新编译一次。",
+  "Build on-screen shaders first": "优先构建屏幕上的着色器",
+  "When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.": "游戏停下等待某个着色器时，同时构建该帧所需的其他着色器，先于后台着色器。这些不受上方限制。",
   "Clear discarded textures": "清空丢弃的纹理",
   "Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.": "像主机一样让重复使用的纹理从干净状态开始。仅在测试光照闪烁时关闭。",
   "Hide \"Not responding\"": "隐藏“未响应”",

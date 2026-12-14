@@ -888,6 +888,16 @@ pub(crate) fn bound(this: This) {
     }
 }
 
+/// Shiraz 1.6.2: a title list being recorded binds `this`
+/// (`list::thin`): its host pipeline is asked for now, ahead of the draws
+/// and dispatches that use it ([`make::ask_early`]). Never waits.
+pub(crate) fn ask_early(this: This) {
+    if this.is_null() {
+        return;
+    }
+    make::ask_early(&pipeline(this).host);
+}
+
 /// The host pipeline of a title pipeline; `None` if one of its shaders does
 /// not translate, the host refuses it, or it is still being made (its first
 /// use starts that, see [`make`]).

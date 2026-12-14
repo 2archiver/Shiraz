@@ -687,6 +687,7 @@ fn prepare_command_for_adapter(
             "SHIRAZ_ZERO_DISCARDED",
             if launch.zero_discarded { "1" } else { "0" },
         )
+        .env("SHIRAZ_ASK_EARLY", if launch.ask_early { "1" } else { "0" })
         .env(
             "SHIRAZ_GHOST_WINDOW",
             if launch.hide_not_responding { "0" } else { "1" },
@@ -3809,6 +3810,7 @@ mod tests {
         }
         assert_eq!(get("SHIRAZ_ADAPTIVE_WORKERS"), Some("1"));
         assert_eq!(get("SHIRAZ_ZERO_DISCARDED"), Some("1"));
+        assert_eq!(get("SHIRAZ_ASK_EARLY"), Some("1"));
         assert_eq!(get("SHIRAZ_GHOST_WINDOW"), Some("0"));
         assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
         assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("1"));

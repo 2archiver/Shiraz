@@ -1097,6 +1097,8 @@ export default {
   "Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.": "تنتظر الأجسام التي لم تُبنَ مظللاتها بعد بدل تخطيها. لا ينقص شيء، لكن توقع توقفات أكثر مع ذاكرة مؤقتة فارغة.",
   "Galaxy eyes fix": "إصلاح عيون المجرة",
   "Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.": "يمنع قيم الألوان الخاطئة التي تظهر كعيون ونظارات بألوان المجرة. تشغيله أو إيقافه يعيد بناء كل المظللات مرة واحدة.",
+  "Build on-screen shaders first": "ابنِ مظللات ما على الشاشة أولًا",
+  "When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.": "عندما تتوقف اللعبة بانتظار مظلل، تُبنى المظللات الأخرى التي يحتاجها ذلك الإطار في الوقت نفسه، قبل مظللات الخلفية. هذه لا تخضع للحد أعلاه.",
   "Clear discarded textures": "مسح الخامات المهملة",
   "Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.": "يمنح الخامات المعاد استخدامها بداية نظيفة كما في الجهاز المنزلي. أوقفه فقط لاختبار وميض الإضاءة.",
   "Hide \"Not responding\"": "إخفاء \"لا يستجيب\"",

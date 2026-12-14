@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (planned 1.6.2)
+
+On main only, not published. It builds and passes its checks on GitHub's Windows runner; none of it
+has been run on a GTX 1650 yet. Nothing here changes the shader cache.
+
+- **On-screen shaders first, side by side:** 1.6.1's logs showed the world's first frame stuck for
+  about 5 minutes on shaders built one after another: the game waited for one, and only asked for
+  the next once that one was done, while most workers sat idle. Now, when the game binds a shader
+  while it sets up a frame, Shiraz queues it straight away among the shaders the game is waiting
+  for, in the order the frame uses them, so the rest of that frame's shaders build while the game
+  waits for the first. While the game waits, every steady worker (not only 2 or 3) takes those
+  shaders, if at least 4 GB of RAM is free. Shiraz cannot tell which shaders belong to the room you
+  are in; it builds first what the frame being drawn uses. Like the shaders a draw already waits
+  for, these skip the "Shader compiles at once" limit. Launcher: **Build on-screen shaders first**
+  (Shiraz settings, on by default; `SHIRAZ_ASK_EARLY`).
+
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 
 Shiraz 1.6.1 builds and passes its checks on GitHub's Windows runner. None of it has been run on a

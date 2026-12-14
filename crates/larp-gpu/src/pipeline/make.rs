@@ -380,6 +380,10 @@ pub(crate) struct Pending {
     /// Shiraz 1.6: [`NOT_DEFERRED`], [`TO_REQUEUE`] or [`DEFERRED_ONCE`]
     /// ([`Pending::deferrable`]).
     deferral: AtomicU8,
+    /// Shiraz 1.6.2: a title list bound it while recording ([`ask_early`]),
+    /// before any draw or dispatch with it asked ([`Pending::asked`]): it is
+    /// kept and made among those asked for, as if a draw had asked.
+    early: AtomicBool,
 }
 
 /// Never put back by a worker ([`Pending::deferral`]).
@@ -434,6 +438,7 @@ impl Pending {
             evidence: DropEvidence::default(),
             base: None,
             deferral: AtomicU8::new(NOT_DEFERRED),
+            early: AtomicBool::new(false),
         }
     }
 
@@ -456,6 +461,7 @@ impl Pending {
             evidence: DropEvidence::default(),
             base: Some(base.clone()),
             deferral: AtomicU8::new(NOT_DEFERRED),
+            early: AtomicBool::new(false),
         }
     }
 
@@ -473,8 +479,14 @@ impl Pending {
         !self.computes()
             && self.base.is_none()
             && self.preload_tier() != TIER_DRAWN
-            && self.asked.load(Ordering::Relaxed) == u64::MAX
+            && !self.wanted()
             && self.deferral.load(Ordering::Relaxed) == NOT_DEFERRED
+    }
+
+    /// Whether a draw or dispatch asked for it ([`ready`]), or a title list
+    /// bound it while recording ([`ask_early`]): it is then kept once made.
+    fn wanted(&self) -> bool {
+        self.asked.load(Ordering::Relaxed) != u64::MAX || self.early.load(Ordering::Relaxed)
     }
 
     /// Whether the last make put it back ([`TO_REQUEUE`]); it is then
@@ -554,7 +566,7 @@ impl Pending {
         // mid-gameplay draw-thread stalls.
         let keep_preload = self.should_preload_keep();
         let is_compute = self.computes();
-        let warming = !is_compute && !keep_preload && self.asked.load(Ordering::Relaxed) == u64::MAX;
+        let warming = !is_compute && !keep_preload && !self.wanted();
         #[cfg(feature = "diagnostics")]
         self.evidence.record_make(is_compute, keep_preload, warming, self.first_request_frame().is_some());
         let expected = if warming { super::manifest::expected(&self.key) } else { None };
@@ -620,7 +632,7 @@ impl Pending {
         let compute = made.is_some() && is_compute;
         let keep = made.is_none() || compute || keep_preload || {
             let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-            let asked = self.asked.load(Ordering::Relaxed) != u64::MAX;
+            let asked = self.wanted();
             if !asked {
                 #[cfg(feature = "diagnostics")]
                 self.evidence.make_kind.store(DropEvidence::UNDECIDED, Ordering::Relaxed);
@@ -726,7 +738,7 @@ impl Pending {
     /// meanwhile; returns `true` when released.
     fn release_if_unasked(&self) -> bool {
         let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-        let asked = self.asked.load(Ordering::Relaxed) != u64::MAX;
+        let asked = self.wanted();
         if !asked {
             #[cfg(feature = "diagnostics")]
             self.evidence.make_kind.store(DropEvidence::UNDECIDED, Ordering::Relaxed);
@@ -963,6 +975,43 @@ pub(crate) fn peek(p: &Arc<Pending>) -> Option<&HostPipeline> {
     p.made.get().and_then(Option::as_ref)
 }
 
+/// Shiraz 1.6.2: a title list binds `p` while it records a frame, before
+/// the draws and dispatches with it are replayed ([`ready`]): it is put
+/// among those asked for now, so the workers make the frame's next
+/// pipelines side by side while a title thread waits for the first one,
+/// in the order the frame binds them. Never makes it on this thread.
+/// Off with `SHIRAZ_ASK_EARLY=0`.
+pub(crate) fn ask_early(p: &Arc<Pending>) {
+    if p.made.get().is_some()
+        || p.queue_state.load(Ordering::Relaxed) >= REQUESTED
+        || !asks_early()
+    {
+        return;
+    }
+    // With no workers [`start`] would make it here, on the recording thread.
+    if !workers() {
+        return;
+    }
+    if !p.early.swap(true, Ordering::Relaxed) {
+        EARLY_ASKS.fetch_add(1, Ordering::Relaxed);
+    }
+    start(p, REQUESTED);
+}
+
+/// Pipelines put among those asked for by [`ask_early`].
+static EARLY_ASKS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether [`ask_early`] is on: unless `SHIRAZ_ASK_EARLY=0` (the
+/// launcher's "Build on-screen shaders first").
+fn asks_early() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("SHIRAZ_ASK_EARLY").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "pipelines: the frame being recorded asks for its pipelines first (SHIRAZ_ASK_EARLY)");
+        on
+    })
+}
+
 /// The host pipeline if it is made (or is made within the frame's budget);
 /// queues it on first use.
 pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
@@ -1108,6 +1157,27 @@ fn feeds_always() -> bool {
 /// Title threads waiting in [`wait_for`] now.
 static IN_WAIT: AtomicU64 = AtomicU64::new(0);
 
+/// Shiraz 1.6.2: whether every steady worker makes the pipelines asked for
+/// while a title thread waits ([`in_world_requested_cap`]): decided at the
+/// start of each wait, on when [`ask_early`] is and the PC has
+/// [`SPARE_RAM_BYTES`] free.
+static WAIT_BOOST: AtomicBool = AtomicBool::new(false);
+
+/// At the first of a run of waits: lets every steady worker take the
+/// pipelines asked for, if there is the memory, and wakes those asleep
+/// so they hear it (under the queue's lock, as [`set_worker_phase`] does).
+fn boost_for_wait() {
+    let on = asks_early()
+        && memory_status().is_some_and(|m| m.ull_avail_phys >= SPARE_RAM_BYTES);
+    WAIT_BOOST.store(on, Ordering::Relaxed);
+    if on {
+        let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        for work in [Work::Requested, Work::Parked] {
+            work.signal().notify_all();
+        }
+    }
+}
+
 /// A stretch of time in which title threads waited for pipelines
 /// ([`wait_for`]), from the first wait to the last one's end with less
 /// than a second between waits.
@@ -1153,7 +1223,8 @@ static SHORT: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 fn wait_for(p: &Arc<Pending>, frame: u64) {
     let _zone = larp_tracy::zone!("pipeline: wait until made");
     feeder();
-    if IN_WAIT.fetch_add(1, Ordering::Relaxed) == 0 {
+    let first_wait = IN_WAIT.fetch_add(1, Ordering::Relaxed) == 0;
+    if first_wait {
         let mut episode = EPISODE.lock().unwrap_or_else(|e| e.into_inner());
         match episode.as_mut() {
             Some(e) => e.ended = None,
@@ -1170,6 +1241,9 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
                 })
             }
         }
+    }
+    if first_wait {
+        boost_for_wait();
     }
     let started = Instant::now();
     let made_here_flag = claim(p);
@@ -2211,6 +2285,7 @@ fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64, [u64; 4])>) {
         busy = BUSY.load(Ordering::Relaxed),
         workers = WORKERS.load(Ordering::Relaxed),
         in_world_cap = in_world_worker_cap(),
+        asked_early = EARLY_ASKS.load(Ordering::Relaxed),
         avail_phys_mb = phys_mb,
         avail_commit_mb = commit_mb,
         pc_idle_pct = ?idle_pct,
@@ -2839,7 +2914,19 @@ fn in_world_requested_cap() -> usize {
         let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
         (logical / 3).clamp(2, 3).max(in_world_base_cap())
     });
-    base.max(in_world_worker_cap())
+    requested_cap(
+        base.max(in_world_worker_cap()),
+        IN_WAIT.load(Ordering::Relaxed) != 0 && WAIT_BOOST.load(Ordering::Relaxed),
+        STEADY_WORKERS.load(Ordering::Relaxed),
+    )
+}
+
+/// Shiraz 1.6.2: while a title thread waits for a pipeline ([`WAIT_BOOST`]),
+/// every steady worker takes those asked for: the frame cannot go on, so
+/// its next pipelines are made side by side instead of two or three at a
+/// time. Background work keeps its own cap.
+fn requested_cap(cap: usize, waiting: bool, steady: usize) -> usize {
+    if waiting { cap.max(steady) } else { cap }
 }
 
 /// Shiraz: in-world workers added to [`in_world_base_cap`] while the PC has
@@ -3653,9 +3740,10 @@ fn workers() -> bool {
 fn worker_makes(p: &Pending, asked: Instant, make: impl FnOnce(&Pending)) {
     let began = Instant::now();
     BUSY.fetch_add(1, Ordering::Relaxed);
-    // A draw or dispatch asked for it ([`ready`]): its compile goes past the
-    // cap on fresh driver compiles.
-    super::blobs::asked_for(p.asked.load(Ordering::Relaxed) != u64::MAX);
+    // A draw or dispatch asked for it ([`ready`]), or the frame being
+    // recorded binds it ([`ask_early`]): its compile goes past the cap on
+    // fresh driver compiles.
+    super::blobs::asked_for(p.wanted());
     p.make_with(make);
     super::blobs::asked_for(false);
     BUSY.fetch_sub(1, Ordering::Relaxed);
@@ -3678,7 +3766,7 @@ fn requeue_deferred(p: &Arc<Pending>) {
     if p.made.get().is_some() {
         return;
     }
-    let priority = if p.asked.load(Ordering::Relaxed) != u64::MAX { REQUESTED } else { QUEUED };
+    let priority = if p.wanted() { REQUESTED } else { QUEUED };
     p.queue_state.store(NOT_QUEUED, Ordering::Relaxed);
     let _ = queue.push(p, priority);
     drop(queue);
@@ -4057,6 +4145,24 @@ mod tests {
         assert_eq!(queue.push(&p, REQUESTED), Some(true));
         assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &p));
         assert!(queue.pop(0).is_none());
+    }
+
+    #[test]
+    fn a_pipeline_the_frame_binds_is_wanted_like_one_a_draw_asked_for() {
+        let p = Pending::new(Vec::new(), None);
+        assert!(!p.wanted());
+        assert!(p.deferrable());
+        p.early.store(true, Ordering::Relaxed);
+        assert!(p.wanted(), "kept once made, not warmed and released");
+        assert!(!p.deferrable(), "the frame being recorded binds it");
+        assert_eq!(p.asked.load(Ordering::Relaxed), u64::MAX, "its first draw still notes it as drawn");
+    }
+
+    #[test]
+    fn every_steady_worker_takes_asked_pipelines_only_while_a_title_thread_waits() {
+        assert_eq!(requested_cap(3, false, 8), 3);
+        assert_eq!(requested_cap(3, true, 8), 8);
+        assert_eq!(requested_cap(3, true, 2), 3);
     }
 
     #[test]

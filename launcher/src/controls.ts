@@ -250,6 +250,12 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['2', '2'], ['4', '4'], ['8', '8'], ['0', 'No limit']],
   },
   {
+    key: 'askEarly',
+    label: 'Build on-screen shaders first',
+    description: 'When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.',
+    control: 'toggle',
+  },
+  {
     key: 'adaptiveWorkers',
     label: 'Use spare CPU for shaders',
     description: 'Adds shader threads while the CPU has room, during play too.',
@@ -603,6 +609,7 @@ export const advancedEngineFields: string[] = [
 /** Shiraz switches, in the launcher instead of `setx` commands. */
 export const shirazFields: string[] = [
   'driverCompiles',
+  'askEarly',
   'adaptiveWorkers',
   'thinThreads',
   'useSpareRam',

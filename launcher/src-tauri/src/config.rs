@@ -106,6 +106,9 @@ pub struct LaunchOptions {
     pub wait_world_shaders: bool,
     /// Discarded render targets are zeroed (`SHIRAZ_ZERO_DISCARDED`).
     pub zero_discarded: bool,
+    /// The shaders the frame being drawn binds are built first, side by
+    /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
+    pub ask_early: bool,
     /// No Windows "Not responding" window over the game while a draw waits
     /// for a shader (`SHIRAZ_GHOST_WINDOW=0`; off keeps Windows' default).
     pub hide_not_responding: bool,
@@ -174,6 +177,7 @@ impl Default for LaunchOptions {
             adaptive_workers: true,
             wait_world_shaders: false,
             zero_discarded: true,
+            ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),
             // Shiraz 1.5: on by default where the PC has the room for it.

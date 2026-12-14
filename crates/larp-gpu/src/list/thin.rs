@@ -1368,7 +1368,7 @@ plain! {
     GRAPHICS_CONSTANT graphics_constant = state::graphics_constant, (slot: u32, value: u32, offset: u32);
     COMPUTE_VIEW compute_view = state::compute_view, (slot: u32, address: u64);
     GRAPHICS_VIEW graphics_view = state::graphics_view, (slot: u32, address: u64);
-    SET_PIPELINE set_pipeline = super::set_pipeline, (pipeline: This);
+    SET_PIPELINE set_pipeline_written = super::set_pipeline, (pipeline: This);
     DRAW draw = state::draw, (vertices: u32, instances: u32, first: u32, first_instance: u32);
     DRAW_INDEXED draw_indexed = state::draw_indexed, (indices: u32, instances: u32, first: u32, base: i32, first_instance: u32);
     DISPATCH dispatch = state::dispatch, (x: u32, y: u32, z: u32);
@@ -1390,6 +1390,15 @@ plain! {
     WAIT_VALUE64 wait_value64 = super::wait_value64, (address: u64, comparison: u32, reference: u64, flags: u32);
     SYNC_CACHE sync_cache = super::sync_cache, (flags: u32, control: u32, address: u64, size: u64);
     SYNC_WAIT sync_wait = super::sync_wait, (flags: u32, control: u32, address: u64, size: u64);
+}
+
+/// List method: writes the bind down ([`set_pipeline_written`]), and asks
+/// for its host pipeline now, before the list is replayed
+/// (`crate::pipeline::ask_early`), so the frame's pipelines are made side
+/// by side ahead of the draws that wait for them.
+extern "system" fn set_pipeline(this: This, pipeline: This) {
+    set_pipeline_written(this, pipeline);
+    crate::pipeline::ask_early(pipeline);
 }
 
 const fn after(n: u64) -> u64 {
@@ -2589,7 +2598,7 @@ mod upload_tests {
         // Begin a recording and bind `dummy` as pipeline.
         list.thin.begin(0, dummy);
         // Repeated consecutive bind is deduplicated (still 1 retained ref).
-        super::set_pipeline(this, dummy);
+        super::set_pipeline_written(this, dummy);
         assert_eq!(list.thin.refs.len(), 1);
 
         // Simulate title releasing its own reference while the deferred recording is still live!

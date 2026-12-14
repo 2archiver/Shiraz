@@ -54,6 +54,7 @@ export interface LaunchOptions {
   adaptiveWorkers: boolean
   waitWorldShaders: boolean
   zeroDiscarded: boolean
+  askEarly: boolean
   hideNotResponding: boolean
   driverCompiles: string
   useSpareRam: boolean

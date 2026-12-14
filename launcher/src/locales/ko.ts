@@ -1312,6 +1312,8 @@ export default {
   "Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.": "셰이더가 아직 준비되지 않은 물체가 건너뛰지 않고 기다립니다. 빠지는 것은 없지만 캐시가 비어 있으면 멈춤이 더 많습니다.",
   "Galaxy eyes fix": "은하 눈 수정",
   "Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.": "은하처럼 보이는 눈과 안경을 만드는 잘못된 색 값을 막습니다. 켜거나 끄면 모든 셰이더를 한 번 다시 만듭니다.",
+  "Build on-screen shaders first": "화면에 보이는 셰이더 먼저 빌드",
+  "When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.": "게임이 셰이더를 기다리며 멈추면, 그 프레임에 필요한 다른 셰이더를 백그라운드 셰이더보다 먼저 동시에 빌드합니다. 이들은 위의 제한을 받지 않습니다.",
   "Clear discarded textures": "버린 텍스처 비우기",
   "Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.": "다시 쓰는 텍스처를 콘솔처럼 깨끗하게 시작합니다. 조명 깜빡임을 시험할 때만 끄세요.",
   "Hide \"Not responding\"": "\"응답 없음\" 숨기기",

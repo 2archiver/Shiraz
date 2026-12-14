@@ -1356,6 +1356,8 @@ export default {
   "Objects whose shaders are not built yet wait for them instead of being skipped. Nothing is missing, but expect more pauses on a cold cache.": "Объекты, чьи шейдеры ещё не готовы, ждут их, а не пропускаются. Ничего не пропадает, но при пустом кэше пауз будет больше.",
   "Galaxy eyes fix": "Исправление «галактических» глаз",
   "Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.": "Убирает ошибочные значения цвета, из-за которых глаза и очки выглядят как галактика. Включение или выключение один раз пересобирает все шейдеры.",
+  "Build on-screen shaders first": "Сначала собирать шейдеры на экране",
+  "When the game stops to wait for a shader, builds the other shaders that frame needs at the same time, ahead of the background ones. These skip the limit above.": "Когда игра ждёт шейдер, одновременно собираются остальные шейдеры, нужные этому кадру, раньше фоновых. На них не действует ограничение выше.",
   "Clear discarded textures": "Очищать отброшенные текстуры",
   "Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.": "Даёт повторно используемым текстурам чистый старт, как на консоли. Выключайте только для проверки мерцания освещения.",
   "Hide \"Not responding\"": "Скрывать «Не отвечает»",
