@@ -2365,7 +2365,9 @@ fn progress() {
                 empty_since = None;
             }
             let at_phases = AT_PHASES.load(Ordering::Relaxed);
-            let visible = pipeline_banner_visible(&banner, hide_banner, hold, at_phases, waiting, of);
+            let hidden = hide_banner || BANNER_OFF.load(Ordering::Relaxed);
+            let visible = pipeline_banner_visible(&banner, hidden, hold, at_phases, waiting, of);
+            BANNER_ON_SCREEN.store(visible, Ordering::Relaxed);
             // Read the actual admission decision, including its recovery
             // thresholds. Never poll Windows or hold QUEUE during rendering.
             let pressure = if visible && waiting != 0 && bulk_building() {
@@ -2378,7 +2380,10 @@ fn progress() {
             // need not wait. In a 1.5 log the title stood at its menu for
             // 31 minutes with the count running, though the world would
             // have started 5 s after Start.
-            let hint = hold && !at_phases && quick_start().is_some();
+            // 1.6.2: not once the world plays; in a 1.6.1 run the hint
+            // stayed on in the world with 71,188 of 100,307 made.
+            let playing = PLAYING_EARLY.load(Ordering::Relaxed);
+            let hint = hold && !at_phases && !playing && quick_start().is_some();
             if visible && shown != Some((made, of, pressure, hint)) {
                 shown = Some((made, of, pressure, hint));
                 let mut panel = progress_panel(made, of, pressure);
@@ -2395,6 +2400,27 @@ fn progress() {
         tracing::warn!(error = %e, "pipelines: no thread for their progress, the title is not held at its menu");
         end_startup();
     }
+}
+
+/// Shiraz 1.6.2: the "Compiling pipelines" panel hidden by its key (F3,
+/// `larp_hle`'s gameinput), until the next press. Building goes on.
+static BANNER_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Whether the panel was on screen at the progress thread's last look.
+static BANNER_ON_SCREEN: AtomicBool = AtomicBool::new(false);
+
+/// Whether the panel's key is taken from the title now: while the panel
+/// is on screen, or hidden by the key with pipelines still queued.
+/// Otherwise F3 reaches the title as before.
+pub(crate) fn banner_key_taken() -> bool {
+    BANNER_ON_SCREEN.load(Ordering::Relaxed)
+        || (BANNER_OFF.load(Ordering::Relaxed) && WAITING.load(Ordering::Relaxed) != 0)
+}
+
+/// A press of the panel's key: hides it, or shows it again.
+pub(crate) fn toggle_banner() {
+    let off = !BANNER_OFF.fetch_xor(true, Ordering::Relaxed);
+    tracing::info!(hidden = off, "pipelines: progress panel toggled by its key (F3)");
 }
 
 /// Shiraz 1.6: the lines under the count at the menu with quick start on.

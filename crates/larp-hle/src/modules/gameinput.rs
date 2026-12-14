@@ -392,6 +392,25 @@ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     keys
 }
 
+/// Shiraz 1.6.2: F3 hides or shows the "Compiling pipelines" panel
+/// (`larp_gpu::pipeline::toggle_banner`). Taken from the title only while
+/// the panel is up or hidden by F3 with pipelines queued, so an F3 bound
+/// to a game action works again once building is done.
+fn banner_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+    const F3: u8 = 0x72;
+    static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !larp_gpu::pipeline::banner_key_taken() {
+        HELD.store(false, Ordering::Relaxed);
+        return keys;
+    }
+    let held = keys.iter().any(|k| k.virtual_key == F3);
+    if HELD.swap(held, Ordering::Relaxed) != held && held {
+        larp_gpu::pipeline::toggle_banner();
+    }
+    keys.retain(|k| k.virtual_key != F3);
+    keys
+}
+
 /// Diagnostics: F6 captures the next frame with its targets
 /// (`larp_gpu::capture::key`); F8, while the pass recorder is on
 /// (`larp_gpu::passrec`), starts or stops its continuous recording. The
@@ -1712,7 +1731,7 @@ impl Hub {
         } else {
             Default::default()
         };
-        let (pad, keys) = menu_input(host_pad, perf_key(keys), back);
+        let (pad, keys) = menu_input(host_pad, banner_key(perf_key(keys)), back);
         let events = self.state().poll(&self.devices, pad, keys);
         stats::polled();
         self.deliver(events);

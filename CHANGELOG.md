@@ -19,6 +19,13 @@ has been run on a GTX 1650 yet. Nothing here changes the shader cache.
   settings before settings.ini was read, so it saw Texture Detail as Full and asked again for
   Series S and Texture Detail −2 levels, even when they were already set. It now waits for
   settings.ini, and checks again if Texture Detail changes.
+- **Compiling pipelines panel:** the "YOU CAN PLAY NOW" lines no longer stay on screen once you
+  are in the world (in 1.6.1 they stayed with quick start, as the count ran). **F3** now hides or
+  shows the panel; shaders keep building either way. F3 is only taken while the panel is up (or
+  hidden by F3 with shaders still queued), so an F3 you bound to a game action works again once
+  building is done. The launcher's **Hide compilation progress** still hides it from the start.
+- **UPSTREAMS.md:** the projects Shiraz checks before each release (VODKA, Darner, MiniXS,
+  LarpCity, LarpCity Neo, clancy-larp), with their licences and what was last looked at.
 
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 

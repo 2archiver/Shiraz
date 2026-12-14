@@ -1306,6 +1306,19 @@ pub(crate) fn startup_active() -> bool {
     make::startup_active()
 }
 
+/// Shiraz 1.6.2: whether F3 hides or shows the "Compiling pipelines"
+/// panel now (it is on screen, or hidden by F3 with pipelines queued);
+/// otherwise the title gets the key.
+pub fn banner_key_taken() -> bool {
+    make::banner_key_taken()
+}
+
+/// Shiraz 1.6.2: a press of F3 hides or shows the "Compiling pipelines"
+/// panel; building goes on either way.
+pub fn toggle_banner() {
+    make::toggle_banner();
+}
+
 pub(crate) use make::{
     avail_memory_headroom, drawn_preload_floor, recovering_preloads, resample_drawn_preloads,
 };
