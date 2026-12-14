@@ -26,6 +26,16 @@ Builds and checks run on GitHub's Windows runner; none of it has been run on a G
   stack dump while the game is only waiting for shaders to compile; the "shaders touched pages
   that had no copy" warning is said once at WARN and then at DEBUG (each is put right the frame it
   is said).
+- **VODKA 0.7.3's game-side changes** (skuza-oss/vodka v0.7.3, GPL-3.0): the NVIDIA sun-tile
+  guard (the two sun-tile compute shaders run without promoted bindings on NVIDIA cards, VODKA's fix
+  for 0.7.2's dark 16x16 shadow tiles; those two compile once), 2x faster BCPack texture
+  decompression (fast-bcpack 0.2.0, MIT OR Apache-2.0, same cache keys), the GPU detile scratch
+  pool with VRAM-aware caps, extra DirectStorage overflow workers on 12-thread CPUs, background
+  mip compaction, demand-driven list translator priority, 6 recording threads on 6-core/12-thread
+  CPUs, XMA audio buffer and mixer fixes, descriptor and barrier fixes, and stricter checks on
+  `shader-replace/` files. VODKA says the shader cache from 0.7.2 is kept. Left out: DLSS 5 Neural
+  Rendering (no DLSS in Shiraz), VODKA's launcher, updater and Linux changes. Shiraz 1.6.2 keeps
+  0.7.2's paired-lane shadow routes off by default; that stays as it is.
 
 ## 1.6.2 — Shiraz 1.6.2: vodka 0.7.2, on-screen shaders first, F3 hides the compiling panel
 
