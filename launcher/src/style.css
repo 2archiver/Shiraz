@@ -2130,9 +2130,19 @@ html[dir="rtl"] .link-btn[data-jump-settings="graphics"] > svg {
   user-select: none;
 }
 
-.log-row[data-source="stderr"] .log-src,
-.log-row[data-source="stderr"] .log-msg {
+/* Shiraz 1.6.3: coloured by the line's own level, not by the stream it came on. */
+.log-row[data-level="warn"] .log-src,
+.log-row[data-level="warn"] .log-msg {
   color: var(--warn);
+}
+
+.log-row[data-level="error"] .log-src,
+.log-row[data-level="error"] .log-msg {
+  color: var(--danger, var(--warn));
+}
+
+.log-row[data-level="debug"] .log-msg {
+  color: var(--fg-muted);
 }
 
 .log-row[data-source="launcher"] .log-msg {

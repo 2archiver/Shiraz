@@ -164,9 +164,13 @@ export interface LogLine {
   text: string
 }
 
+export type LogLevel = 'out' | 'sys' | 'debug' | 'info' | 'warn' | 'error' | 'log'
+
 export interface StoredLogLine extends LogLine {
   category: 'game' | 'shaders'
   timestamp: string
+  /** Shiraz 1.6.3: what the line is, from its own level, not from the stream it came on. */
+  level: LogLevel
 }
 
 export interface Package {

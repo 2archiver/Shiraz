@@ -84,6 +84,7 @@ import type {
   SettingsTab,
   SprintMode,
   StoredLogLine,
+  LogLevel,
   Tab,
   UpdateInfo,
   UpdateProgress,
@@ -2727,14 +2728,45 @@ function logFilterCounts(): { all: number; game: number; shaders: number } {
   return { all: logLines.length, game, shaders }
 }
 
+// Shiraz 1.6.3: the game writes every log line (INFO and WARN included) to
+// stderr, so the stream says nothing about whether a line is an error. A line
+// is labelled by its own level; a line without one (a stall report's stack,
+// say) takes the level of the line it follows, and a panic is an error.
+const LOG_LEVEL_LABEL: Record<LogLevel, string> = {
+  out: 'OUT',
+  sys: 'SYS',
+  debug: 'DBG',
+  info: 'INFO',
+  warn: 'WARN',
+  error: 'ERR',
+  log: 'LOG',
+}
+
+let lastStderrLevel: LogLevel = 'log'
+
+function logLevelOf(source: string, text: string, previous: LogLevel): LogLevel {
+  if (source === 'stdout') return 'out'
+  if (source !== 'stderr') return 'sys'
+  const tagged = /^\s*(?:\d{4}-\d\d-\d\dT[\d:.]+Z\s+)?(TRACE|DEBUG|INFO|WARN|ERROR)\b/.exec(text)
+  if (tagged) {
+    const word = tagged[1]
+    return word === 'ERROR' ? 'error' : word === 'WARN' ? 'warn' : word === 'INFO' ? 'info' : 'debug'
+  }
+  if (/panicked at|^\s*error(?:\[|:)/i.test(text)) return 'error'
+  // An indented line goes on with the line before it.
+  if (/^\s/.test(text) && text.trim() !== '') return previous
+  return 'log'
+}
+
 function formatPlainLog(line: StoredLogLine): string {
-  return `[${line.timestamp}] [${line.source}] ${line.text}\n`
+  return `[${line.timestamp}] [${LOG_LEVEL_LABEL[line.level] ?? line.source}] ${line.text}\n`
 }
 
 function createLogRowElement(line: StoredLogLine): HTMLDivElement {
   const row = document.createElement('div')
   row.className = 'log-row'
   row.dataset.source = line.source
+  row.dataset.level = line.level
 
   const time = document.createElement('span')
   time.className = 'log-time'
@@ -2742,7 +2774,7 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
 
   const src = document.createElement('span')
   src.className = 'log-src'
-  src.textContent = line.source === 'stdout' ? 'OUT' : line.source === 'stderr' ? 'ERR' : 'SYS'
+  src.textContent = LOG_LEVEL_LABEL[line.level] ?? 'LOG'
 
   const msg = document.createElement('span')
   msg.className = 'log-msg'
@@ -3992,6 +4024,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     }
     case 'clear-logs':
       logLines = []
+      lastStderrLevel = 'log'
       updateConsoleFilterCounts()
       appendConsoleLines([], true)
       setNotice()
@@ -4940,10 +4973,13 @@ async function main(): Promise<void> {
         const looksShader =
           currentKind === 'shaders' ||
           /^(?:PROGRESS |programs\s+\d+|containers\s+\d+|DXIL\s+|replaced\s+\d+)/i.test(line.text.trim())
+        const level = logLevelOf(line.source, line.text, lastStderrLevel)
+        if (line.source === 'stderr') lastStderrLevel = level
         return {
           ...line,
           category: looksShader ? 'shaders' : 'game',
           timestamp: ts,
+          level,
         }
       })
       logLines.push(...stamped)
