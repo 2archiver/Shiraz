@@ -24,7 +24,7 @@ function fixture() {
     setupLoading: false, setupBusy: null, setupResults: {}, saveSources: [automatic],
     savesExtra: null, saveSourcesRequest: 0, saveSourcesNotice: undefined, notice: undefined,
     updateInstalling: false, updateRevision: 0, cacheEdit: undefined, pathStates: { cacheDir: { state: 'ok' } },
-    settingsRequest: 0, pathFields: [], icons: {},
+    settingsRequest: 0, pathFields: [], icons: {}, checkedTexture: null, pcRecheck: false,
     bindingsRevision: 0, bindingsState: { keys: {} }, bindingsSource: { path: 'A/bindings.ini' },
     bindingsLoading: false, capturingBind: null, bindingsReloads: 0,
     settingValue: () => '', t: key => 'translated ' + key, tx: key => key, esc: String, backendText: String,

@@ -3563,10 +3563,10 @@ async function resetActiveSettingsTab(): Promise<void> {
 
 let setupChecks: SetupCheck[] = []
 let setupLoading = false
-/** The first read of settings.ini: the VRAM check compares its Texture Detail. */
-let settingsReady: Promise<void> = Promise.resolve()
 /** The Texture Detail the PC checks last compared. */
 let checkedTexture: string | null = null
+/** Asked again while a check ran (settings.ini read meanwhile). */
+let pcRecheck = false
 let setupBusy: string | null = null
 let setupResults: Record<string, string> = {}
 let saveSources: SaveSource[] | null = null
@@ -3613,13 +3613,16 @@ async function refreshSaveSources(): Promise<void> {
 }
 
 async function refreshPcChecks(): Promise<void> {
-  if (setupLoading) return
+  if (setupLoading) {
+    pcRecheck = true
+    return
+  }
   setupLoading = true
   if (tab === 'Setup') renderPane()
   try {
     // Shiraz 1.6.2: at start the checks ran before settings.ini was read, so
     // "Settings for your VRAM" saw Texture Detail as Full on every launch.
-    await settingsReady.catch(() => undefined)
+    // Reading it checks again (refreshSettings), even mid-check (pcRecheck).
     checkedTexture = settingValue('texture_detail')
     setupChecks = await invoke<SetupCheck[]>('pc_checks', {
       config,
@@ -3632,6 +3635,10 @@ async function refreshPcChecks(): Promise<void> {
     setupLoading = false
     if (tab === 'Setup') renderPane()
     updateSetupBadge()
+    if (pcRecheck) {
+      pcRecheck = false
+      void refreshPcChecks()
+    }
   }
 }
 
@@ -4972,7 +4979,7 @@ async function main(): Promise<void> {
   }
 
   void refreshReady()
-  settingsReady = refreshSettings()
+  void refreshSettings()
   void refreshBindings()
   if (config.paths.larpExe) {
     void refreshRuntimes(false)
