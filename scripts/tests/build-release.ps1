@@ -127,7 +127,27 @@ try {
     }
     if (Test-Path -LiteralPath $setup) { throw 'Stale installer survived.' }
     $sums = [IO.File]::ReadAllText((Join-Path $fixture 'dist\SHA256SUMS.txt')).Trim()
-    if ($sums -ne "$((Get-FileHash -LiteralPath $zip).Hash)  shiraz-win64.zip") { throw 'Incorrect sums.' }
+    $sumLines = @($sums -split "`r?`n")
+    if ($sumLines[0] -ne "$((Get-FileHash -LiteralPath $zip).Hash)  shiraz-win64.zip") { throw 'Incorrect sums.' }
+    # The small update zip: every file of the full zip but the 15 runtime files,
+    # which SHA256SUMS.txt lists for the updater to check in place.
+    $updateZip = Join-Path $fixture 'dist\shiraz-update-win64.zip'
+    if ($sumLines[1] -ne "$((Get-FileHash -LiteralPath $updateZip).Hash)  shiraz-update-win64.zip") { throw 'Incorrect update zip sum.' }
+    $runtimeLines = @($sumLines | Select-Object -Skip 2)
+    if ($runtimeLines.Count -ne 15 -or @($runtimeLines | Where-Object { $_ -cnotmatch '^[0-9a-f]{64}  runtime/(fsr|xess|dittosr)/[^/]+$' }).Count) {
+        throw "Incorrect runtime sums: $runtimeLines"
+    }
+    $full = [IO.Compression.ZipFile]::OpenRead($zip)
+    $small = [IO.Compression.ZipFile]::OpenRead($updateZip)
+    try {
+        $runtimeNames = @($runtimeLines | ForEach-Object { $_.Substring(66 + 'runtime/'.Length) })
+        $expectedSmall = @($full.Entries.FullName | Where-Object { $runtimeNames -notcontains $_ })
+        if ($expectedSmall.Count -ne $full.Entries.Count - 15) { throw 'The runtime sums do not name the full zip''s runtime files.' }
+        if (Compare-Object $expectedSmall @($small.Entries.FullName)) { throw "Unexpected update zip files: $($small.Entries.FullName)" }
+    } finally {
+        $full.Dispose()
+        $small.Dispose()
+    }
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $scripts = @($archive.Entries.FullName -like 'linux/*')

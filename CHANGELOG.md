@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.1 — Shiraz 1.6.1: small updates
+
+Not released yet.
+
+- **Small updates (about 19 MB):** each release now also has `shiraz-update-win64.zip`, the
+  release without the FSR, XeSS and DittoSR files (about 130 MB of the full zip). The launcher's
+  updater takes it when the FSR, XeSS and DittoSR files in your Shiraz folder already match the
+  release's, byte for byte, and leaves them in place; otherwise it downloads the full zip as
+  before. The same idea as vodka's releases (skuza-oss/vodka, GPL-3.0), whose zip leaves these
+  files out. The updater that knows the small zip ships in this release, so updating to 1.6.1 is
+  still the full download; updates after it are the small ones.
+
 ## 1.6.0 — Shiraz 1.6: vodka 0.7.1, quicker menu, steadier memory on 4 GB cards
 
 Shiraz 1.6 builds and passes its checks on GitHub's Windows runner. None of it has been run on a

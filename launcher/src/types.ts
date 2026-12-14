@@ -125,6 +125,9 @@ export interface UpdateInfo {
   notes: string
   assetUrl: string | null
   assetSize: number | null
+  /** The small update zip (without the FSR, XeSS and DittoSR files), when the release has one. */
+  updateUrl?: string | null
+  updateSize?: number | null
   checksumsUrl: string | null
   source?: string
 }

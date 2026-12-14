@@ -1,7 +1,8 @@
 name: Shiraz zip
 
 # Shiraz: builds shiraz-win64.zip (vodka.exe, the Shiraz launcher, the
-# built-in frame generation shaders, FSR and XeSS) with
+# built-in frame generation shaders, FSR and XeSS) and the small
+# shiraz-update-win64.zip (the same without FSR, XeSS and DittoSR) with
 # scripts/build-release.ps1, and keeps it as this run's artifact to
 # download from the Actions page. It publishes no GitHub release and makes
 # no tag: that is release.yml, by hand.
@@ -67,5 +68,6 @@ jobs:
           name: shiraz-win64-${{ env.SHORT }}
           path: |
             dist/shiraz-win64.zip
+            dist/shiraz-update-win64.zip
             dist/SHA256SUMS.txt
           retention-days: 30

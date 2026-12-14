@@ -327,6 +327,9 @@ foreach ($source in $sources) {
 
 $package = 'shiraz-win64'
 $zipName = "$package.zip"
+# Shiraz 1.6.1: the same files without the FSR, XeSS and DittoSR runtimes. The
+# launcher's updater takes it when the installed runtimes match SHA256SUMS.txt.
+$updateZipName = 'shiraz-update-win64.zip'
 $setupName = 'VODKA-Setup.exe'
 $linuxName = 'vodka-linux-x86_64.tar.gz'
 $dist = Join-Path $repo 'dist'
@@ -455,9 +458,37 @@ try {
         $archive.Dispose()
     }
 
+    $updateZip = Join-Path $stage $updateZipName
+    $updateEntries = @($entryNames | Where-Object { $runtimeEntries -notcontains $_ })
+    if ($updateEntries.Count -ne $entryNames.Count - @($runtimeEntries).Count) { throw 'The update zip lost more than the runtimes.' }
+    $archive = [IO.Compression.ZipFile]::Open($updateZip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($entryName in $updateEntries) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, (Join-Path $payload $entryName), $entryName, [IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally {
+        $archive.Dispose()
+    }
+    $archive = [IO.Compression.ZipFile]::OpenRead($updateZip)
+    try {
+        $names = @($archive.Entries | ForEach-Object { $_.FullName })
+        $missing = @($updateEntries | Where-Object { $names -notcontains $_ })
+        if ($missing -or $names.Count -ne $updateEntries.Count) { throw "The update zip does not match: missing $($missing -join ', ')." }
+    } finally {
+        $archive.Dispose()
+    }
+
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
     $sumLines = New-Object System.Collections.Generic.List[string]
     $sumLines.Add("$hash  $zipName")
+    $updateHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $updateZip).Hash.ToLowerInvariant()
+    $sumLines.Add("$updateHash  $updateZipName")
+    # The runtime files the update zip leaves out, for the updater to check in place.
+    foreach ($entryName in $runtimeEntries) {
+        $runtimeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $payload $entryName)).Hash.ToLowerInvariant()
+        $sumLines.Add("$runtimeHash  runtime/$entryName")
+    }
 
     $setup = $null
     if ($makensis) {
@@ -513,6 +544,7 @@ try {
         throw
     }
     Move-Item -LiteralPath $zip -Destination (Join-Path $dist $zipName) -Force
+    Move-Item -LiteralPath $updateZip -Destination (Join-Path $dist $updateZipName) -Force
     if ($setup) {
         Move-Item -LiteralPath $setup -Destination (Join-Path $dist $setupName) -Force
     }
@@ -534,4 +566,4 @@ try {
 
 $installerNote = if ($makensis) { ", $(Join-Path $dist $setupName)" } else { '' }
 $linuxNote = if ($WithLinux) { ", $(Join-Path $dist $linuxName)" } else { '' }
-Write-Host "Wrote $(Join-Path $dist $zipName)$installerNote$linuxNote and SHA256SUMS.txt: v$version, build $buildId ($($shaderFiles.Count) shader files)."
+Write-Host "Wrote $(Join-Path $dist $zipName), $updateZipName$installerNote$linuxNote and SHA256SUMS.txt: v$version, build $buildId ($($shaderFiles.Count) shader files)."

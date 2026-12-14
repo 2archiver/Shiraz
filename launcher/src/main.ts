@@ -4156,7 +4156,10 @@ function drawUpdateUi(): void {
   }
 
   if (updateInfo?.updateAvailable) {
-    const sizeText = updateInfo.assetSize ? ` · ${formatBytes(updateInfo.assetSize)}` : ''
+    // The small update zip when the release has one; the updater falls back to
+    // the full zip if the installed FSR or XeSS files differ from the release's.
+    const downloadSize = updateInfo.updateSize || updateInfo.assetSize
+    const sizeText = downloadSize ? ` · ${formatBytes(downloadSize)}` : ''
     const busy = isBusyProcess() || runtimeBusy || modsBusy || !!setupBusy
     banner.innerHTML = `
       <div class="update-banner-head">

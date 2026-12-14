@@ -56,6 +56,12 @@ impl Source {
 }
 pub const ASSET_NAME: &str = "shiraz-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
+/// The small update zip: the full zip without the FSR, XeSS and DittoSR
+/// runtimes (about 130 MB of it), which an update leaves in place.
+pub const UPDATE_ASSET_NAME: &str = "shiraz-update-win64.zip";
+/// SHA256SUMS.txt lists each runtime file of the full zip as
+/// `<sha256>  runtime/<folder>/<file>`; older updaters look only for their zip.
+const RUNTIME_PREFIX: &str = "runtime/";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
@@ -72,6 +78,9 @@ pub struct UpdateInfo {
     pub notes: String,
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
+    /// The small update zip, when the release has one.
+    pub update_url: Option<String>,
+    pub update_size: Option<u64>,
     pub checksums_url: Option<String>,
     /// Which release host this came from ("GitHub" or "git.gtahub.st").
     pub source: String,
@@ -236,6 +245,64 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
     None
 }
 
+/// The runtime files a release's full zip carries, from its SHA256SUMS.txt.
+fn runtime_checksums(contents: &str) -> Vec<(PathBuf, String)> {
+    contents
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let hash = parts.next()?;
+            let rel = parts.next()?.trim_start_matches('*').strip_prefix(RUNTIME_PREFIX)?;
+            if parts.next().is_some() || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            Some((allowed_release_entry(rel)?, hash.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+fn file_sha256(path: &Path) -> Option<String> {
+    if !fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut file = File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buffer).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Some(format!("{:x}", hasher.finalize()))
+}
+
+/// Whether Shiraz's folder already holds every runtime file the release
+/// lists, byte for byte: then the small zip leaves the folder exactly as the
+/// full zip would. A missing, changed or replaced file means the full zip.
+fn runtimes_match(dir: &Path, runtimes: &[(PathBuf, String)]) -> bool {
+    !runtimes.is_empty()
+        && runtimes
+            .iter()
+            .all(|(rel, expected)| file_sha256(&dir.join(rel)).is_some_and(|actual| actual == *expected))
+}
+
+/// Which archive to download: the small one when the release has it and the
+/// installed runtimes already match, else the full zip.
+fn choose_archive<'a>(info: &'a UpdateInfo, sums_text: &str, dir: &Path) -> Result<(&'static str, &'a str, String, Option<u64>)> {
+    if let (Some(url), Some(hash)) = (info.update_url.as_deref(), parse_checksum(sums_text, UPDATE_ASSET_NAME))
+        && allowed_update_url(url)
+        && runtimes_match(dir, &runtime_checksums(sums_text))
+    {
+        return Ok((UPDATE_ASSET_NAME, url, hash, info.update_size));
+    }
+    let url = info.asset_url.as_deref().context("Release is missing shiraz-win64.zip")?;
+    let hash = parse_checksum(sums_text, ASSET_NAME)
+        .with_context(|| format!("SHA256SUMS.txt did not contain a SHA-256 entry for {ASSET_NAME}"))?;
+    Ok((ASSET_NAME, url, hash, info.asset_size))
+}
+
 fn allowed_update_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
@@ -348,27 +415,30 @@ fn download_verified_zip(
         sums_resp.status()
     );
     let sums_text = history::response_text(sums_resp, 64 * 1024).context("Reading SHA256SUMS.txt")?;
-    let expected_hash = parse_checksum(&sums_text, ASSET_NAME)
-        .with_context(|| format!("SHA256SUMS.txt did not contain a SHA-256 entry for {ASSET_NAME}"))?;
+    let (asset_name, asset_url, expected_hash, asset_size) = choose_archive(info, &sums_text, dir)?;
+    ensure!(
+        allowed_update_url(asset_url),
+        "Refusing download from an unknown host"
+    );
 
     emit_progress(
         app,
         "downloading",
         format!("Downloading Shiraz v{}…", info.latest_version),
         0,
-        info.asset_size,
+        asset_size,
     );
     let mut response = client
         .get(asset_url)
         .send()
-        .context("Downloading shiraz-win64.zip")?;
+        .with_context(|| format!("Downloading {asset_name}"))?;
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
         response.status()
     );
     ensure!(allowed_update_url(response.url().as_str()), "Unexpected download host");
-    let total = response.content_length().or(info.asset_size);
+    let total = response.content_length().or(asset_size);
     if let Some(len) = total {
         ensure!(len <= MAX_RELEASE_ZIP, "Update archive exceeds size limit");
     }
@@ -406,7 +476,7 @@ fn download_verified_zip(
             last_emit = Instant::now();
         }
     }
-    if let Some(expected) = info.asset_size {
+    if let Some(expected) = asset_size {
         ensure!(downloaded == expected, "Release size differs from the published metadata");
     }
     temp.flush().context("Flushing update archive")?;
@@ -422,7 +492,7 @@ fn download_verified_zip(
     let actual_hash = format!("{:x}", hasher.finalize());
     ensure!(
         actual_hash.eq_ignore_ascii_case(&expected_hash),
-        "SHA-256 mismatch for {ASSET_NAME}: expected {expected_hash}, got {actual_hash}"
+        "SHA-256 mismatch for {asset_name}: expected {expected_hash}, got {actual_hash}"
     );
 
     Ok(temp)
@@ -901,6 +971,53 @@ mod tests {
         let star = format!("{} *dist/shiraz-win64.zip\n", hash.to_uppercase());
         assert_eq!(parse_checksum(&star, ASSET_NAME).as_deref(), Some(hash));
         assert_eq!(parse_checksum("badhash  shiraz-win64.zip", ASSET_NAME), None);
+    }
+
+    #[test]
+    fn the_small_zip_is_chosen_only_when_every_runtime_file_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let sha = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+        fs::create_dir_all(dir.path().join("fsr")).unwrap();
+        fs::write(dir.path().join("fsr/a.dll"), b"fsr").unwrap();
+        let (full, small) = (sha(b"full"), sha(b"small"));
+        let sums = format!("{full}  shiraz-win64.zip\n{small}  shiraz-update-win64.zip\n{}  runtime/fsr/a.dll\n", sha(b"fsr"));
+        // Older updaters still find the full zip in the same file.
+        assert_eq!(parse_checksum(&sums, ASSET_NAME).as_deref(), Some(full.as_str()));
+        let info = UpdateInfo {
+            current_version: "1.6.1".into(),
+            latest_version: "1.6.2".into(),
+            update_available: true,
+            release_name: String::new(),
+            release_url: String::new(),
+            notes: String::new(),
+            asset_url: Some("https://github.com/2archiver/Shiraz/releases/download/v1.6.2/shiraz-win64.zip".into()),
+            asset_size: Some(150),
+            update_url: Some("https://github.com/2archiver/Shiraz/releases/download/v1.6.2/shiraz-update-win64.zip".into()),
+            update_size: Some(19),
+            checksums_url: None,
+            source: "GitHub".into(),
+        };
+        let pick = |sums: &str| choose_archive(&info, sums, dir.path()).unwrap();
+        let (name, url, hash, size) = pick(&sums);
+        assert_eq!((name, hash, size), (UPDATE_ASSET_NAME, small.clone(), Some(19)));
+        assert!(url.ends_with(UPDATE_ASSET_NAME));
+        // A replaced runtime file (the player's own, or an older version) means the full zip.
+        fs::write(dir.path().join("fsr/a.dll"), b"the player's own").unwrap();
+        assert_eq!(pick(&sums).0, ASSET_NAME);
+        fs::write(dir.path().join("fsr/a.dll"), b"fsr").unwrap();
+        // So does a runtime file the folder lacks.
+        let more = format!("{sums}{}  runtime/xess/libxess.dll\n", sha(b"xess"));
+        assert_eq!(pick(&more).0, ASSET_NAME);
+        // And sums that list no runtime files at all.
+        let bare = format!("{full}  shiraz-win64.zip\n{small}  shiraz-update-win64.zip\n");
+        assert_eq!(pick(&bare), (ASSET_NAME, info.asset_url.as_deref().unwrap(), full.clone(), Some(150)));
+        // A release without the small zip.
+        let old = UpdateInfo { update_url: None, update_size: None, ..info.clone() };
+        assert_eq!(choose_archive(&old, &sums, dir.path()).unwrap().0, ASSET_NAME);
+        // Runtime lines never point outside Shiraz's folder or at the player's files.
+        for bad in ["runtime/../a.dll", "runtime/data/a.dll", "runtime//a.dll"] {
+            assert!(runtime_checksums(&format!("{}  {bad}\n", sha(b"x"))).is_empty(), "{bad}");
+        }
     }
 
     #[test]

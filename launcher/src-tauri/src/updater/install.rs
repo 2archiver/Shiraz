@@ -562,7 +562,41 @@ mod tests {
     fn update_from_the_last_release_lands_every_file() {
         let from = PathBuf::from(std::env::var_os("SHIRAZ_UPDATE_FROM").expect("SHIRAZ_UPDATE_FROM"));
         let zip_path = PathBuf::from(std::env::var_os("SHIRAZ_UPDATE_ZIP").expect("SHIRAZ_UPDATE_ZIP"));
-        let root = from.as_path();
+        update_and_check(&from, &zip_path, &zip_path);
+    }
+
+    /// The same with the small update zip (`SHIRAZ_UPDATE_SMALL`), in a second
+    /// copy of the last release (`SHIRAZ_UPDATE_FROM_SMALL`): where the updater
+    /// would pick it (the runtime files listed in `SHIRAZ_UPDATE_SUMS` already
+    /// match), the folder must end up with every file of the full zip.
+    #[test]
+    #[ignore = "needs a previous release and the new zips (Release workflow)"]
+    fn small_update_from_the_last_release_lands_every_file() {
+        let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name}")));
+        let from = var("SHIRAZ_UPDATE_FROM_SMALL");
+        let full = var("SHIRAZ_UPDATE_ZIP");
+        let small = var("SHIRAZ_UPDATE_SMALL");
+        let sums = fs::read_to_string(var("SHIRAZ_UPDATE_SUMS")).unwrap();
+        let runtimes = runtime_checksums(&sums);
+        assert!(runtimes.len() >= 10, "SHA256SUMS.txt lists only {} runtime files", runtimes.len());
+        let mut archive = ZipArchive::new(File::open(&small).unwrap()).unwrap();
+        for i in 0..archive.len() {
+            let name = archive.by_index(i).unwrap().name().to_owned();
+            assert!(
+                !runtimes.iter().any(|(rel, _)| allowed_release_entry(&name).as_deref() == Some(rel.as_path())),
+                "the small zip carries the runtime file {name}"
+            );
+        }
+        if !runtimes_match(&from, &runtimes) {
+            println!("The last release's runtime files differ from this one's, so its updater takes the full zip.");
+            return;
+        }
+        update_and_check(&from, &small, &full);
+    }
+
+    /// Update `root` with `zip_path`, then check that it holds every file of
+    /// `expected` (the full zip) and that the player's files did not move.
+    fn update_and_check(root: &Path, zip_path: &Path, expected: &Path) {
         assert!(root.join("vodka.exe").is_file() && root.join("vodka-launcher.exe").is_file());
         let player = [
             ("data/7952987A/saves/SARC0000", b"a save".as_slice()),
@@ -576,7 +610,7 @@ mod tests {
             fs::write(&path, bytes).unwrap();
         }
 
-        let package = unpack(File::open(&zip_path).unwrap(), None).unwrap();
+        let package = unpack(File::open(zip_path).unwrap(), None).unwrap();
         let running = root.join("vodka-launcher.exe");
         let mut started = None;
         apply(package, root, Some(&running), |target| {
@@ -586,7 +620,7 @@ mod tests {
         .unwrap();
         assert_eq!(started.as_deref(), Some(running.as_path()));
 
-        let mut archive = ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+        let mut archive = ZipArchive::new(File::open(expected).unwrap()).unwrap();
         let mut checked = 0;
         for i in 0..archive.len() {
             let mut member = archive.by_index(i).unwrap();
@@ -615,7 +649,11 @@ mod tests {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
             assert!(!name.starts_with(".vodka-") && !name.starts_with(".tmp"), "left behind: {name}");
         }
-        println!("Updated {checked} files from the last release; the player's files are untouched.");
+        println!(
+            "Updated {} with {}: all {checked} files of the release, the player's files untouched.",
+            root.display(),
+            zip_path.file_name().unwrap().to_string_lossy()
+        );
     }
 
     #[test]

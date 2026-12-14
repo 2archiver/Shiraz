@@ -2,7 +2,8 @@ name: Release
 
 # Shiraz: builds the portable Windows x64 release on GitHub's Windows runner
 # and publishes it as a GitHub release, which the launcher's updater reads
-# (launcher/src-tauri/src/updater.rs: releases/latest, shiraz-win64.zip and
+# (launcher/src-tauri/src/updater.rs: releases/latest, shiraz-win64.zip, the
+# small shiraz-update-win64.zip and
 # SHA256SUMS.txt). Runs when a v* tag is pushed, or by hand (Actions > Release >
 # Run workflow) on a branch with a tag name such as v0.1.0: the release and its
 # tag are then made at that branch's commit.
@@ -82,20 +83,29 @@ jobs:
           gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern shiraz-win64.zip --dir $zips --clobber
           if ($LASTEXITCODE) { throw "Downloading $previous failed." }
           Expand-Archive -LiteralPath (Join-Path $zips 'shiraz-win64.zip') -DestinationPath $from -Force
+          # A second copy for the small update zip (no FSR, XeSS or DittoSR files).
+          $fromSmall = Join-Path $env:RUNNER_TEMP 'previous-install-small'
+          Expand-Archive -LiteralPath (Join-Path $zips 'shiraz-win64.zip') -DestinationPath $fromSmall -Force
           $env:SHIRAZ_UPDATE_FROM = $from
+          $env:SHIRAZ_UPDATE_FROM_SMALL = $fromSmall
           $env:SHIRAZ_UPDATE_ZIP = (Resolve-Path dist/shiraz-win64.zip).Path
+          $env:SHIRAZ_UPDATE_SMALL = (Resolve-Path dist/shiraz-update-win64.zip).Path
+          $env:SHIRAZ_UPDATE_SUMS = (Resolve-Path dist/SHA256SUMS.txt).Path
           Write-Host "Updating $previous to $env:TAG"
           Push-Location launcher/src-tauri
           cargo test --locked update_from_the_last_release -- --ignored --nocapture
           $code = $LASTEXITCODE
           Pop-Location
           if ($code) { exit $code }
+          $sizes = Get-Item dist/shiraz-win64.zip, dist/shiraz-update-win64.zip | ForEach-Object { '{0} {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }
+          Write-Host ($sizes -join ', ')
 
       - uses: actions/upload-artifact@v4
         with:
           name: shiraz-win64-${{ env.TAG }}
           path: |
             dist/shiraz-win64.zip
+            dist/shiraz-update-win64.zip
             dist/SHA256SUMS.txt
 
       - name: Publish the GitHub release
@@ -113,8 +123,8 @@ jobs:
           $body | Out-File -FilePath notes.md -Encoding utf8
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
+            gh release upload $env:TAG dist/shiraz-win64.zip dist/shiraz-update-win64.zip dist/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
           } else {
-            gh release create $env:TAG dist/shiraz-win64.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Shiraz $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
+            gh release create $env:TAG dist/shiraz-win64.zip dist/shiraz-update-win64.zip dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Shiraz $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
           }
           if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }

@@ -98,6 +98,17 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
         (1..=MAX_RELEASE_ZIP).contains(&zip.size) && (1..=65536).contains(&sums.size),
         "Invalid release asset size"
     );
+    // Shiraz 1.6.1: the small zip without the FSR, XeSS and DittoSR runtimes.
+    // Older releases have none; the updater then takes the full zip.
+    let update = release
+        .assets
+        .iter()
+        .any(|a| a.name.eq_ignore_ascii_case(UPDATE_ASSET_NAME))
+        .then(|| asset(UPDATE_ASSET_NAME))
+        .transpose()?;
+    if let Some(update) = update {
+        ensure!((1..=MAX_RELEASE_ZIP).contains(&update.size), "Invalid release asset size");
+    }
     let latest_version = tag[1..].to_owned();
     Ok(UpdateInfo {
         current_version: CURRENT_VERSION.to_owned(),
@@ -111,6 +122,8 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
         notes: release.body.unwrap_or_default(),
         asset_url: Some(zip.browser_download_url.clone()),
         asset_size: Some(zip.size),
+        update_url: update.map(|u| u.browser_download_url.clone()),
+        update_size: update.map(|u| u.size),
         checksums_url: Some(sums.browser_download_url.clone()),
         source: source.name().to_owned(),
     })
