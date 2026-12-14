@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased (planned 1.6.2)
+## 1.6.2 — Shiraz 1.6.2: vodka 0.7.2, on-screen shaders first, F3 hides the compiling panel
 
-On main only, not published. It builds and passes its checks on GitHub's Windows runner; none of it
-has been run on a GTX 1650 yet. The VODKA 0.7.2 part rebuilds the shader cache once.
+It builds and passes its checks on GitHub's Windows runner; none of it has been run on a GTX 1650
+yet. The VODKA 0.7.2 part rebuilds the shader cache once; Prepare Shaders can rebuild it before you play.
 
 - **On-screen shaders first, side by side:** 1.6.1's logs showed the world's first frame stuck for
   about 5 minutes on shaders built one after another: the game waited for one, and only asked for
