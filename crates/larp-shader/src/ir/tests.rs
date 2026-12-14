@@ -357,12 +357,19 @@ fn a_pair_too_many_for_the_codes_left_leaves_the_others_moved_one_by_one() {
     // one more: the pair and every lane no longer fit together, every lane alone does
     let tight = a_pair_among_fillers(237);
     assert!(instructions(&tight, "s_mov_b64").is_empty());
-    // (the pair's four sites, s30's two and two per filler)
-    assert_eq!(
-        instructions(&tight, "s_mov_b32").len(),
-        6 + 2 * 237,
-        "every parked scalar moves alone"
-    );
+    if crate::paired_shadows() {
+        // (the pair's four sites, s30's two and two per filler)
+        assert_eq!(
+            instructions(&tight, "s_mov_b32").len(),
+            6 + 2 * 237,
+            "every parked scalar moves alone"
+        );
+    } else {
+        // Shiraz: the one-by-one fallback comes with LARP_PAIRED_SHADOWS=1 only; without it
+        // the program stays as it is, as in Shiraz 1.6.1.
+        assert!(instructions(&tight, "s_mov_b32").is_empty());
+        assert_eq!(instructions(&tight, "v_writelane_b32").len(), 3 + 237);
+    }
     // two more: not every lane alone either, so the program stays as it is
     let full = a_pair_among_fillers(239);
     assert!(instructions(&full, "s_mov_b64").is_empty());
@@ -426,11 +433,18 @@ fn webs_that_do_not_all_get_a_pair_keep_none() {
     assert_eq!(places.len(), n, "each save has a register pair of its own");
     // one more pair: the first web would still get one, the second not
     let short = pairs_and_two_webs(70);
-    assert_eq!(
-        instructions(&short, "s_mov_b64").len(),
-        2 * 70,
-        "only the pairs"
-    );
-    // (53 even codes named, and each web's six sites alone)
-    assert_eq!(instructions(&short, "s_mov_b32").len(), 53 + 2 * 6);
+    if crate::paired_shadows() {
+        assert_eq!(
+            instructions(&short, "s_mov_b64").len(),
+            2 * 70,
+            "only the pairs"
+        );
+        // (53 even codes named, and each web's six sites alone)
+        assert_eq!(instructions(&short, "s_mov_b32").len(), 53 + 2 * 6);
+    } else {
+        // Shiraz: without LARP_PAIRED_SHADOWS=1 the program stays as it is, as in 1.6.1
+        // (only its own 53 moves of the even codes).
+        assert!(instructions(&short, "s_mov_b64").is_empty());
+        assert_eq!(instructions(&short, "s_mov_b32").len(), 53);
+    }
 }

@@ -8887,7 +8887,9 @@ impl Module {
 
     fn shadow_cs_relief() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        // Shiraz: part of the 0.7.2 shadow change, so it follows the paired shadow switch.
         crate::emit::by_hash::current_hash() == 0x922e1d0ee1e19a85
+            && crate::paired_shadows()
             && *ON.get_or_init(|| crate::emit::lower::env_switch_on("LARP_SHADOW_CS_RELIEF"))
     }
 

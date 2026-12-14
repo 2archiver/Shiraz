@@ -32,6 +32,14 @@ yet. The VODKA 0.7.2 part rebuilds the shader cache once; Prepare Shaders can re
   quick start, its 1.5 lighting, its own launcher and folders. DLSS 5 neural rendering is left out
   entirely, code and settings (RTX only). VODKA's redesigned launcher is not brought in. Shaders
   rebuild once.
+- **0.7.2's paired-lane shadow routes are off:** VODKA's maintainer reported dark rectangular
+  blocks in shadows on 0.7.2, with "RT Local Shadows Low" as a workaround and a fix due in 0.7.3.
+  The 0.7.2 change to shadows is a set of new paired-lane routes (adapted from
+  nerofrizzy/Whiskey v0.1.1) for the sun's tiled cascade shadows and the RT local shadow tile
+  classifier, which runs at RT Local Shadows Medium and up. Shiraz leaves them off, so those
+  shadow programs are built the way 1.6.1 built them, along with the register fallback and the
+  cascade shadow tweak that came with them. Not yet confirmed as the cause on a real game;
+  `LARP_PAIRED_SHADOWS=1` turns them back on for testing.
 
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 

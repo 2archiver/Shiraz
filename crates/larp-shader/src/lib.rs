@@ -237,14 +237,18 @@ pub const SWITCHES: &[&str] = &[
     "LARP_WAVE_UNIFORM_OPT",
 ];
 
-/// Keep the paired-code allocator fallback and the three paired shadow routes
-/// independently reversible via `LARP_PAIRED_SHADOWS=0` (adapted from
-/// @frizzynero / nerofrizzy/Whiskey v0.1.1).
+/// The paired-code allocator fallback and the three paired shadow routes from VODKA 0.7.2
+/// (adapted from @frizzynero / nerofrizzy/Whiskey v0.1.1).
+///
+/// Shiraz: off unless `LARP_PAIRED_SHADOWS` is 1, true or on. VODKA's maintainer reported
+/// dark rectangular blocks in shadows on 0.7.2, with "RT Local Shadows Low" as a workaround;
+/// these routes are the 0.7.2 change to the sun's tiled cascade shadows and to the RT local
+/// shadow tile classifier. Off, those programs get exactly the rules Shiraz 1.6.1 gave them.
 pub(crate) fn paired_shadows() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        !std::env::var("LARP_PAIRED_SHADOWS")
-            .is_ok_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off"))
+        std::env::var("LARP_PAIRED_SHADOWS")
+            .is_ok_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on"))
     })
 }
 
