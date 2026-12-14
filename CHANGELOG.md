@@ -17,6 +17,12 @@ translates shaders again. Quick start stays on, so you get into the world while 
   the game holds at the menu, so the title screen, intro video and audio get the CPU first.
 - **4 GB cards:** on cards with under 4.5 GB, Shiraz now places at most 60% of the card memory
   budget as copies (was 80%), leaving more room for textures and fewer long loading stalls.
+- **Cached shaders first:** when every driver compile slot is busy, a pipeline worker puts a
+  fresh compile back once and goes on to pipelines already on disk (a few ms each), instead of
+  sitting idle. In the 1.5 log workers waited 6,100 s in all for a slot while cached pipelines
+  queued behind them.
+- **Menu hint:** with quick start on, the shader banner at the menu says you can press Start;
+  the rest builds while you play.
 - **Hitch log:** frame hitch warnings are logged only for real spikes (twice the usual frame time)
   and not during startup, so the log stays readable.
 - **Stop game:** the launcher logs Stop, and if the game is still running 4 seconds later it ends
