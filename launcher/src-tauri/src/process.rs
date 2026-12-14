@@ -1537,6 +1537,8 @@ impl Runner {
         let mut exit = None;
         let mut disconnected = false;
         let mut exited_at = None;
+        let mut stop_seen: Option<Instant> = None;
+        let mut stop_retried = false;
         while exit.is_none() || !disconnected {
             let mut lines = Vec::new();
             match receive.recv_timeout(Duration::from_millis(60)) {
@@ -1592,6 +1594,31 @@ impl Runner {
                 let active = self.active.lock().unwrap();
                 (active.cancelled, active.job.as_ref().is_some_and(tree::Job::running))
             };
+            // Shiraz: Stop must end the game. Note when Stop came, and if a
+            // process of the game still runs a few seconds later, end the
+            // whole tree again and say so in the log.
+            if cancelled {
+                let since = *stop_seen.get_or_insert_with(|| {
+                    output.note("Stop game: ending the game's processes");
+                    Instant::now()
+                });
+                if (exit.is_none() || others)
+                    && !stop_retried
+                    && since.elapsed() > Duration::from_secs(4)
+                {
+                    stop_retried = true;
+                    output.note(
+                        "Stop game: the game was still running 4 seconds after Stop; ending it again",
+                    );
+                    let mut active = self.active.lock().unwrap();
+                    if let Some(job) = active.job.as_ref() {
+                        job.end();
+                    }
+                    if let Some(child) = active.child.as_mut() {
+                        let _ = child.kill();
+                    }
+                }
+            }
             // Stopped: the log ends with the game, not when the last
             // process holding its output lets go of it.
             if cancelled && exit.is_some() && !others {

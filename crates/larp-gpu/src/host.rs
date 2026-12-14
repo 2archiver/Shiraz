@@ -1750,6 +1750,10 @@ pub(crate) fn note_hitch_us(slot: usize, us: u64) {
     }
 }
 
+/// A running average of the time between presents, for telling a hitch
+/// from a steady low frame rate.
+static TYPICAL_FRAME_US: AtomicU32 = AtomicU32::new(0);
+
 fn hitch_threshold_us() -> u64 {
     static THRESH: OnceLock<u64> = OnceLock::new();
     *THRESH.get_or_init(|| {
@@ -15443,7 +15447,21 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
-            if thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active() {
+            // Shiraz: at a steady low frame rate every frame passes the
+            // threshold, and a warning per frame floods the log (13,000 in
+            // an hour at 10 fps on a GTX 1650). Warn only for a frame that
+            // also takes twice the recent average: a real hitch.
+            let typical = TYPICAL_FRAME_US.load(Ordering::Relaxed);
+            TYPICAL_FRAME_US.store(
+                if typical == 0 { dt_us } else { typical - typical / 8 + dt_us / 8 },
+                Ordering::Relaxed,
+            );
+            let spike = typical == 0 || dt_us >= typical.saturating_mul(2);
+            if thresh > 0
+                && u64::from(dt_us) >= thresh
+                && spike
+                && !crate::pipeline::startup_active()
+            {
                 // Samples overlap across workers and nested waits. They
                 // cannot be summed or subtracted from wall-clock time.
                 tracing::warn!(

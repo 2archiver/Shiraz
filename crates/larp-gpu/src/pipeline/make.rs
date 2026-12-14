@@ -1902,7 +1902,17 @@ static PLAYING_EARLY: AtomicBool = AtomicBool::new(false);
 /// Whether workers run at the bulk (normal) priority: during startup and
 /// loading builds, but not once the world plays ([`PLAYING_EARLY`]).
 fn bulk_priority() -> bool {
-    bulk_building() && !PLAYING_EARLY.load(Ordering::Relaxed)
+    if PLAYING_EARLY.load(Ordering::Relaxed) {
+        return false;
+    }
+    // Shiraz quick start: at the menu (the startup hold) the title's own
+    // threads come first, so its intro video, audio and menu keep pace on
+    // a 6-core laptop while the queue is made below them. Only the loading
+    // screen's wait (the render phases) builds at normal priority.
+    if quick_start().is_some() {
+        return AT_PHASES.load(Ordering::Relaxed);
+    }
+    bulk_building()
 }
 
 /// Shiraz quick start (`SHIRAZ_QUICK_START`): how long the title's loading
