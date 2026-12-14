@@ -3785,8 +3785,11 @@ mod tests {
             })
             .collect();
         let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        // The galaxy eyes fix is on by default since 1.6 (one shader
+        // rebuild, chosen by the user), so it is set.
+        assert_eq!(get("LARP_CLAMP_HDR"), Some("1"));
         // Off by default, and then not set at all: "0" would change the key.
-        for key in ["LARP_CLAMP_HDR", "LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL", "LARP_THIN_THREADS", "LARP_PATCH_WAITS"] {
+        for key in ["LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL", "LARP_THIN_THREADS", "LARP_PATCH_WAITS"] {
             assert_eq!(get(key), None, "{key} set with its switch off");
         }
         assert_eq!(get("SHIRAZ_ADAPTIVE_WORKERS"), Some("1"));

@@ -1,5 +1,6 @@
 //! Offline shader preparation. Scan large files in windows and send distinct
-//! containers to workers as they are decoded. Only the scanner owns the hash set.
+//! containers to workers as they are decoded. A few readers share the hash
+//! set; only the scan's own thread submits.
 use std::collections::{HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -351,50 +352,238 @@ fn scan(
     submit: impl FnMut(Vec<u8>, blake3::Hash, &mut dyn FnMut()) -> Result<()>,
     report: impl FnMut(usize, usize),
 ) -> Result<(usize, Duration)> {
-    scan_with_interval(paths, SCAN_REPORT_INTERVAL, submit, report)
+    scan_with_interval(paths, None, SCAN_REPORT_INTERVAL, submit, report)
+}
+
+/// Shiraz 1.6.1: at most this many game files are read at once. A 1.6.0
+/// Prepare Shaders run on a 6-core laptop read one file at a time, 10 to 20 s
+/// each, with its shader workers idle; the reading is mostly decoding.
+fn scan_readers(files: usize) -> usize {
+    let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
+    files.min((logical / 4).clamp(1, 3)).max(1)
+}
+
+/// What a reader found, sent to the scan's own thread, which alone submits.
+enum Found {
+    Shader(Vec<u8>, blake3::Hash),
+    File,
+    Failed(anyhow::Error),
+}
+
+/// Shiraz 1.6.1: the scan index (`prepare-scan.txt` in the shader cache).
+/// Per game file: its size, its modified time and the shaders it held when
+/// last read. A file that has not changed and whose shaders this run has
+/// already found (or that held none) is not read again: the 1.6.0 log spent
+/// most of its Prepare minutes reading files that added no new shader.
+#[derive(Default)]
+struct ScanIndex {
+    files: std::collections::HashMap<PathBuf, IndexEntry>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+struct IndexEntry {
+    len: u64,
+    modified: u128,
+    hashes: Vec<blake3::Hash>,
+}
+
+impl ScanIndex {
+    /// Raise the number when discovery learns to find shaders it did not
+    /// before, so every file is read once again.
+    const VERSION: &'static str = "shiraz-prepare-scan 1";
+
+    fn load(path: &std::path::Path) -> Self {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        let mut lines = text.lines();
+        if lines.next() != Some(Self::VERSION) {
+            return Self::default();
+        }
+        let mut files = std::collections::HashMap::new();
+        for line in lines {
+            let mut parts = line.splitn(4, '\t');
+            let (Some(len), Some(modified), Some(hashes), Some(file)) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let (Ok(len), Ok(modified)) = (len.parse(), modified.parse()) else {
+                continue;
+            };
+            let hashes: Option<Vec<_>> = hashes
+                .split(',')
+                .filter(|h| !h.is_empty())
+                .map(|h| blake3::Hash::from_hex(h).ok())
+                .collect();
+            let Some(hashes) = hashes else {
+                continue;
+            };
+            files.insert(PathBuf::from(file), IndexEntry { len, modified, hashes });
+        }
+        Self { files }
+    }
+
+    fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let mut text = String::from(Self::VERSION);
+        text.push('\n');
+        let mut files: Vec<_> = self.files.iter().collect();
+        files.sort_by(|a, b| a.0.cmp(b.0));
+        for (file, entry) in files {
+            let Some(name) = file.to_str().filter(|n| !n.contains(['\t', '\n', '\r'])) else {
+                continue;
+            };
+            let hashes: Vec<String> = entry.hashes.iter().map(|h| h.to_hex().to_string()).collect();
+            text.push_str(&format!("{}\t{}\t{}\t{name}\n", entry.len, entry.modified, hashes.join(",")));
+        }
+        let partial = path.with_extension("txt.partial");
+        std::fs::write(&partial, text)?;
+        std::fs::rename(&partial, path)
+    }
+}
+
+/// The size and modified time a file is known by in the index.
+fn file_stamp(path: &std::path::Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some((meta.len(), modified))
+}
+
+/// Whether a file can be passed over: unchanged since the index read it,
+/// and every shader it held already found in this run.
+fn skips(known: Option<&IndexEntry>, stamp: Option<(u64, u128)>, seen: &HashSet<blake3::Hash>) -> bool {
+    match (known, stamp) {
+        (Some(entry), Some((len, modified))) => {
+            entry.len == len && entry.modified == modified && entry.hashes.iter().all(|h| seen.contains(h))
+        }
+        _ => false,
+    }
 }
 
 fn scan_with_interval(
     paths: &[PathBuf],
+    index_path: Option<&std::path::Path>,
     report_interval: Duration,
     mut submit: impl FnMut(Vec<u8>, blake3::Hash, &mut dyn FnMut()) -> Result<()>,
     mut report: impl FnMut(usize, usize),
 ) -> Result<(usize, Duration)> {
-    let mut hashing = Duration::ZERO;
-    let mut seen = HashSet::new();
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
+    let files: Vec<PathBuf> = super::input_files(paths).map(walkdir::DirEntry::into_path).collect();
+    let known = index_path.map(ScanIndex::load).unwrap_or_default();
+    let found_now = Mutex::new(ScanIndex::default());
+    let seen = Mutex::new(HashSet::new());
+    let next = AtomicUsize::new(0);
+    let scanned = AtomicUsize::new(0);
+    let passed_over = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let hashing_ns = AtomicU64::new(0);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Found>(64);
     let mut last = Instant::now();
-    for (i, entry) in super::input_files(paths).enumerate() {
-        let files = i + 1;
-        let mut tick = |unique| {
-            if last.elapsed() >= report_interval {
-                report(files, unique);
-                last = Instant::now();
-            }
-        };
-        // Keep skipping unreadable files. A stopped worker queue, however,
-        // must interrupt this file and propagate its original error.
-        let mut submitted = Ok(());
-        let read = super::discovery::visit(entry.path(), |bytes| {
-            let before = Instant::now();
-            let hash = blake3::hash(&bytes);
-            let fresh = seen.insert(hash);
-            hashing += before.elapsed();
-            let unique = seen.len();
-            if fresh {
-                let mut on_wait = || tick(unique);
-                submitted = submit(bytes.into_owned(), hash, &mut on_wait);
-                if submitted.is_err() {
-                    return false;
+    let outcome = std::thread::scope(|scope| {
+        for _ in 0..scan_readers(files.len()) {
+            let tx = tx.clone();
+            let (files, known, found_now, seen) = (&files, &known, &found_now, &seen);
+            let (next, scanned, passed_over, stop, hashing_ns) = (&next, &scanned, &passed_over, &stop, &hashing_ns);
+            scope.spawn(move || {
+                while !stop.load(Relaxed) {
+                    let Some(path) = files.get(next.fetch_add(1, Relaxed)) else {
+                        return;
+                    };
+                    let stamp = file_stamp(path);
+                    if skips(known.files.get(path), stamp, &lock(seen)) {
+                        lock(found_now).files.insert(path.clone(), known.files[path].clone());
+                        passed_over.fetch_add(1, Relaxed);
+                        scanned.fetch_add(1, Relaxed);
+                        let _ = tx.send(Found::File);
+                        continue;
+                    }
+                    let mut hashes = Vec::new();
+                    let mut whole = true;
+                    // Keep skipping unreadable files. A stopped worker queue,
+                    // however, must interrupt this file and propagate its
+                    // original error.
+                    let read = super::discovery::visit(path, |bytes| {
+                        if stop.load(Relaxed) {
+                            whole = false;
+                            return false;
+                        }
+                        let before = Instant::now();
+                        let hash = blake3::hash(&bytes);
+                        let fresh = lock(seen).insert(hash);
+                        hashing_ns.fetch_add(before.elapsed().as_nanos() as u64, Relaxed);
+                        hashes.push(hash);
+                        if fresh && tx.send(Found::Shader(bytes.into_owned(), hash)).is_err() {
+                            whole = false;
+                            return false;
+                        }
+                        true
+                    });
+                    scanned.fetch_add(1, Relaxed);
+                    if read.is_ok()
+                        && whole
+                        && let Some((len, modified)) = stamp
+                        && file_stamp(path) == stamp
+                    {
+                        hashes.sort_unstable_by_key(|h| *h.as_bytes());
+                        hashes.dedup();
+                        lock(found_now).files.insert(path.clone(), IndexEntry { len, modified, hashes });
+                    }
+                    if let Err(error) = check_read(path, read) {
+                        let _ = tx.send(Found::Failed(error));
+                        return;
+                    }
+                    let _ = tx.send(Found::File);
+                }
+            });
+        }
+        drop(tx);
+        let rx = rx;
+        let mut run = || -> Result<()> {
+            for found in rx.iter() {
+                let mut tick = |unique: usize| {
+                    if last.elapsed() >= report_interval {
+                        report(scanned.load(Relaxed), unique);
+                        last = Instant::now();
+                    }
+                };
+                match found {
+                    Found::Shader(bytes, hash) => {
+                        let unique = lock(&seen).len();
+                        let mut on_wait = || tick(unique);
+                        submit(bytes, hash, &mut on_wait)?;
+                        tick(unique);
+                    }
+                    Found::File => tick(lock(&seen).len()),
+                    Found::Failed(error) => return Err(error),
                 }
             }
-            tick(unique);
-            true
-        });
-        submitted?;
-        check_read(entry.path(), read)?;
-        tick(seen.len());
+            Ok(())
+        };
+        let outcome = run();
+        // Readers stop at their next shader (or file) and a full channel
+        // no longer holds them: the receiver is gone.
+        stop.store(outcome.is_err(), Relaxed);
+        drop(rx);
+        outcome
+    });
+    outcome?;
+    let passed_over = passed_over.into_inner();
+    if passed_over != 0 {
+        println!("containers   {passed_over} unchanged files passed over (their shaders were already found)");
     }
-    Ok((seen.len(), hashing))
+    if let Some(index_path) = index_path {
+        let mut index = found_now.into_inner().unwrap_or_else(|e| e.into_inner());
+        // Keep what the index knew of files not in this scan's paths.
+        for (file, entry) in known.files {
+            index.files.entry(file).or_insert(entry);
+        }
+        index.files.retain(|file, _| file.exists());
+        if let Err(error) = index.save(index_path) {
+            eprintln!("Shader preparation: could not save the scan index: {error}");
+        }
+    }
+    let unique = seen.into_inner().unwrap_or_else(|e| e.into_inner()).len();
+    Ok((unique, Duration::from_nanos(hashing_ns.into_inner())))
 }
 
 /// Resolve the same profile as run.rs without mounting the title, creating
@@ -527,8 +716,10 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
             }
         })?;
         let mut reporter = ScanReporter::new(print_status);
-        let counts = scan(
+        let counts = scan_with_interval(
             &paths,
+            Some(&cache_dir.join("prepare-scan.txt")),
+            SCAN_REPORT_INTERVAL,
             |bytes, hash, on_wait| {
                 let before = Instant::now();
                 queue.push(bytes, hash, || byte_budget(slots().0), on_wait)?;
@@ -1043,6 +1234,61 @@ mod tests {
     }
 
     #[test]
+    fn scan_index_passes_over_unchanged_files_with_nothing_new() -> std::io::Result<()> {
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("shiraz-index-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&root)?;
+        let shader = dxbc_fixture(1);
+        let first = root.join("first");
+        let empty = root.join("empty");
+        std::fs::write(&first, shader)?;
+        std::fs::write(&empty, b"no shaders here")?;
+        let index = root.join("prepare-scan.txt");
+        let run = || {
+            let mut prepared = Vec::new();
+            let (n, _) = scan_with_interval(
+                &[first.clone(), empty.clone()],
+                Some(&index),
+                SCAN_REPORT_INTERVAL,
+                |bytes, _, _| {
+                    prepared.push(bytes);
+                    Ok(())
+                },
+                |_, _| {},
+            )
+            .unwrap();
+            (n, prepared)
+        };
+        // The first run reads both and writes the index; the second still
+        // finds the shader, from the file that holds it.
+        assert_eq!(run(), (1, vec![shader.to_vec()]));
+        let known = ScanIndex::load(&index);
+        assert_eq!(known.files[&empty].hashes, []);
+        assert_eq!(known.files[&first].hashes, [blake3::hash(&shader)]);
+        assert_eq!(run(), (1, vec![shader.to_vec()]));
+
+        let seen: HashSet<_> = [blake3::hash(&shader)].into();
+        let stamp = file_stamp(&first);
+        // Unchanged, and its shader already found: passed over.
+        assert!(skips(known.files.get(&first), stamp, &seen));
+        // Not yet found in this run: read.
+        assert!(!skips(known.files.get(&first), stamp, &HashSet::new()));
+        // No shaders when last read, and unchanged: passed over.
+        assert!(skips(known.files.get(&empty), file_stamp(&empty), &HashSet::new()));
+        // Changed size or time, or not in the index: read.
+        let (len, modified) = stamp.unwrap();
+        assert!(!skips(known.files.get(&first), Some((len + 1, modified)), &seen));
+        assert!(!skips(known.files.get(&first), Some((len, modified + 1)), &seen));
+        assert!(!skips(None, stamp, &seen));
+        assert!(!skips(known.files.get(&first), None, &seen));
+
+        // An index from another format is ignored.
+        std::fs::write(&index, "something else\n1\t2\t\tx\n")?;
+        assert!(ScanIndex::load(&index).files.is_empty());
+        std::fs::remove_dir_all(root)
+    }
+
+    #[test]
     fn empty_scan_ends_immediately() {
         let (count, _) = scan(&[], |_, _, _| unreachable!(), |_, _| unreachable!()).unwrap();
         assert_eq!(count, 0);
@@ -1284,6 +1530,7 @@ mod tests {
                     });
                     let result = scan_with_interval(
                         std::slice::from_ref(path),
+                        None,
                         Duration::from_millis(10),
                         |bytes, hash, on_wait| {
                             submitted += 1;
@@ -1422,6 +1669,7 @@ mod tests {
                 let mut reporter = ScanReporter::new(|line| lock(reports).push(line));
                 scan_with_interval(
                     std::slice::from_ref(path),
+                    None,
                     Duration::ZERO,
                     |bytes, hash, on_wait| {
                         let n = submitted.fetch_add(1, Ordering::AcqRel) + 1;

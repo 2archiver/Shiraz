@@ -1,9 +1,22 @@
 # Changelog
 
-## 1.6.1 — Shiraz 1.6.1: small updates
+## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 
-Shiraz 1.6.1 builds and passes its checks on GitHub's Windows runner. Nothing in it changes the
-game or the shader cache.
+Shiraz 1.6.1 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
+GTX 1650 yet. Nothing in it changes the shader cache, so 1.6's shaders are kept, and the lighting
+is 1.6's.
+
+- **Quicker world load after quick start:** in 1.6.0 every shader worker (8 on a 6-core laptop)
+  kept compiling at full speed until the whole startup queue was made, even after quick start had
+  let the world load, so the loading screen fought them for the CPU. Now, once quick start lets
+  the world load, background workers drop to the in-world limit (2 on a 6-core CPU, more while the
+  CPU has room), and shaders the world draws still go first. A loading screen's own wait still
+  uses every worker.
+- **Faster Prepare Shaders:** game files are read up to three at a time instead of one (1.6.0's
+  log showed 10 to 20 s per file with the shader workers idle). Prepare Shaders also keeps a list
+  of what each game file held (`prepare-scan.txt` in the shader cache folder), and on later runs
+  passes over files that have not changed and hold no shader it has not already found in that run.
+  The first run after updating still reads every file.
 
 - **Small updates (about 19 MB):** each release now also has `shiraz-update-win64.zip`, the
   release without the FSR, XeSS and DittoSR files (about 130 MB of the full zip). The launcher's

@@ -2883,7 +2883,7 @@ fn sample_cpu_headroom() {
         total: u64,
     }
     static LAST: Mutex<Sample> = Mutex::new(Sample { at: None, idle: 0, total: 0 });
-    if bulk_building() || !adaptive_workers() {
+    if every_worker_builds() || !adaptive_workers() {
         return;
     }
     let Ok(mut last) = LAST.try_lock() else {
@@ -2943,7 +2943,7 @@ fn next(worker: usize, plan: &WorkerPlan) -> Option<Arc<Pending>> {
         if queue.retire_worker(worker, plan, startup_active()) {
             return None;
         }
-        let bulk = bulk_building();
+        let bulk = every_worker_builds();
         let mut headroom = None;
         let mut sample = || *headroom.get_or_insert_with(avail_memory_headroom);
         if bulk && queue.pause_for_memory(worker, &mut sample) {
@@ -3313,6 +3313,22 @@ pub(crate) fn effective_compile_slots(max_threads: usize, headroom: Option<u64>)
 /// The blob writers follow it too (`super::blobs`).
 pub(super) fn bulk_building() -> bool {
     HOLD.load(Ordering::Relaxed) || AT_PHASES.load(Ordering::Relaxed)
+}
+
+/// Shiraz 1.6.1: whether every worker builds the queue, past the in-world
+/// cap. The menu hold lasts until the whole startup queue is made, so once
+/// quick start lets the world load ([`PLAYING_EARLY`]) the hold alone no
+/// longer counts: the background workers drop to the in-world cap (plus
+/// spare CPU) and the world's loading gets the CPU. A 1.6.0 log on a 6-core
+/// laptop had all 8 workers and the driver busy for minutes after quick
+/// start, with the loading screen still up. A loading screen's own wait
+/// (the render phases) still uses every worker.
+fn every_worker_builds() -> bool {
+    every_worker(HOLD.load(Ordering::Relaxed), AT_PHASES.load(Ordering::Relaxed), PLAYING_EARLY.load(Ordering::Relaxed))
+}
+
+fn every_worker(hold: bool, at_phases: bool, playing_early: bool) -> bool {
+    at_phases || (hold && !playing_early)
 }
 
 /// Keeps a pipeline worker (or a blob writer, `super::blobs`) at
@@ -3702,6 +3718,18 @@ fn say_drained() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_start_drops_the_menu_hold_to_the_in_world_cap() {
+        // The menu hold builds with every worker until quick start lets the
+        // world load; then only a loading screen's own wait does.
+        assert!(every_worker(true, false, false));
+        assert!(!every_worker(true, false, true));
+        assert!(every_worker(true, true, true));
+        assert!(every_worker(false, true, true));
+        assert!(!every_worker(false, false, false));
+        assert!(!every_worker(false, false, true));
+    }
 
     #[cfg(feature = "diagnostics")]
     #[test]
