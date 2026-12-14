@@ -347,6 +347,7 @@ fn check_read(path: &std::path::Path, result: std::io::Result<()>) -> Result<()>
     Ok(())
 }
 
+#[cfg(test)]
 fn scan(
     paths: &[PathBuf],
     submit: impl FnMut(Vec<u8>, blake3::Hash, &mut dyn FnMut()) -> Result<()>,
@@ -1263,7 +1264,7 @@ mod tests {
         // finds the shader, from the file that holds it.
         assert_eq!(run(), (1, vec![shader.to_vec()]));
         let known = ScanIndex::load(&index);
-        assert_eq!(known.files[&empty].hashes, []);
+        assert!(known.files[&empty].hashes.is_empty());
         assert_eq!(known.files[&first].hashes, [blake3::hash(&shader)]);
         assert_eq!(run(), (1, vec![shader.to_vec()]));
 
