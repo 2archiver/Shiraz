@@ -2,7 +2,8 @@
 
 ## 1.6.1 — Shiraz 1.6.1: small updates
 
-Not released yet.
+Shiraz 1.6.1 builds and passes its checks on GitHub's Windows runner. Nothing in it changes the
+game or the shader cache.
 
 - **Small updates (about 19 MB):** each release now also has `shiraz-update-win64.zip`, the
   release without the FSR, XeSS and DittoSR files (about 130 MB of the full zip). The launcher's

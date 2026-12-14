@@ -428,10 +428,13 @@ fn download_verified_zip(
         0,
         asset_size,
     );
-    let mut response = client
-        .get(asset_url)
-        .send()
-        .with_context(|| format!("Downloading {asset_name}"))?;
+    // Literal contexts: the launcher matches "Downloading <file>" to show the error.
+    let sent = client.get(asset_url).send();
+    let mut response = if asset_name == UPDATE_ASSET_NAME {
+        sent.context("Downloading shiraz-update-win64.zip")?
+    } else {
+        sent.context("Downloading shiraz-win64.zip")?
+    };
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
