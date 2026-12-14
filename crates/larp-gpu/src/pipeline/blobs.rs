@@ -732,6 +732,9 @@ pub(crate) struct DriverWindow {
     /// Shiraz: ms pipeline workers waited for a driver slot, taken and reset.
     pub(crate) slot_wait_ms: u64,
     pub(crate) asked_past_cap: u64,
+    /// Shiraz 1.6: fresh compiles a worker put back rather than wait for a
+    /// driver slot ([`may_defer`]), taken and reset.
+    pub(crate) deferred: u64,
 }
 
 pub(crate) fn driver_window() -> DriverWindow {
@@ -748,6 +751,7 @@ pub(crate) fn driver_window() -> DriverWindow {
         slowest,
         slot_wait_ms: DRIVER_SLOT_WAIT_US.swap(0, Relaxed) / 1000,
         asked_past_cap: ASKED_PAST_CAP.swap(0, Relaxed),
+        deferred: DEFERRED_COUNT.swap(0, Relaxed),
     }
 }
 
@@ -851,6 +855,11 @@ pub(super) fn pipeline(
             ("its blob damaged".to_owned(), true)
         }
     };
+    if defer_fresh() {
+        DEFERRED.set(true);
+        DEFERRED_COUNT.fetch_add(1, Relaxed);
+        return Err(windows::core::Error::from(windows::Win32::Foundation::E_ABORT));
+    }
     let slot = DriverSlot::take();
     let created = Instant::now();
     let pso = {
@@ -975,6 +984,47 @@ thread_local! {
     /// This worker is making a pipeline a draw or dispatch asked for
     /// ([`asked_for`]): it takes no driver slot ([`DriverSlot`]).
     static ASKED_FOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This worker may put its pipeline back rather than wait for a driver
+    /// slot ([`may_defer`]); and whether it did ([`take_deferred`]).
+    static MAY_DEFER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DEFERRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Shiraz 1.6: fresh compiles workers put back ([`may_defer`]), taken by [`driver_window`].
+static DEFERRED_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 1.6: the pipeline this worker makes now may be put back on the
+/// queue, rather than wait for a place among [`driver_compile_cap`] fresh
+/// compiles, if every place is taken when it gets there. In a 1.5 log on a
+/// GTX 1650 the workers waited 6,100 s in all for a place, with
+/// pipelines whose blob was on disk (6 ms each) queued behind them: for its
+/// first three minutes the menu loaded 30 to 250 of them each 30 s. Set by
+/// `super::make` for a pipeline nothing asked for, once.
+pub(crate) fn may_defer(on: bool) {
+    MAY_DEFER.set(on);
+    DEFERRED.set(false);
+}
+
+/// Whether [`pipeline`] put back the pipeline last asked for on this
+/// thread ([`may_defer`]): nothing was made and nothing failed.
+pub(crate) fn take_deferred() -> bool {
+    DEFERRED.replace(false)
+}
+
+/// Whether the creation asked for last on this thread made nothing on
+/// purpose: passed over for its blob on disk ([`passed_over`]) or put
+/// back for later ([`take_deferred`]). Not a failure either way.
+pub(crate) fn not_made_now() -> bool {
+    passed_over() || DEFERRED.get()
+}
+
+/// Whether a fresh compile on this thread is put back now ([`may_defer`]).
+fn defer_fresh() -> bool {
+    if !MAY_DEFER.get() || !WAITS_FOR_ROOM.get() || ASKED_FOR.get() {
+        return false;
+    }
+    let cap = driver_compile_cap();
+    cap != 0 && *DRIVER_SLOTS.0.lock().unwrap_or_else(|e| e.into_inner()) >= cap
 }
 
 /// Called by each pipeline worker as it starts: its blobs wait up to

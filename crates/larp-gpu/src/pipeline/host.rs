@@ -1220,7 +1220,7 @@ impl HostPipeline {
             let pso = match made {
                 Ok(pso) => pso,
                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
-                Err(_) if super::blobs::passed_over() => return None,
+                Err(_) if super::blobs::not_made_now() => return None,
                 Err(e) if can_fallback => {
                     tracing::warn!(
                         error = %e,
@@ -1308,7 +1308,7 @@ impl HostPipeline {
             let pso = match mesh_pipeline(&host.device, &root, code(0), code(1), g, sample_mask, depth_bounds, &name) {
                 Ok(pso) => pso,
                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
-                Err(_) if super::blobs::passed_over() => return None,
+                Err(_) if super::blobs::not_made_now() => return None,
                 Err(e) if can_fallback => {
                     tracing::warn!(
                         error = %e,
@@ -1444,7 +1444,7 @@ impl HostPipeline {
         tracing::trace!(?shaders, "host pipeline: creating");
         let mut blob = name(rect_gs.as_ref());
         let mut made = make(&desc, &blob);
-        if made.is_err() && super::blobs::passed_over() {
+        if made.is_err() && super::blobs::not_made_now() {
             // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
             return None;
         }

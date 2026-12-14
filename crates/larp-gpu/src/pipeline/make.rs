@@ -377,7 +377,17 @@ pub(crate) struct Pending {
     /// The quad mask variant of this one's pipeline ([`Pending::quad_of`]),
     /// made with its graphics state.
     base: Option<Arc<Pending>>,
+    /// Shiraz 1.6: [`NOT_DEFERRED`], [`TO_REQUEUE`] or [`DEFERRED_ONCE`]
+    /// ([`Pending::deferrable`]).
+    deferral: AtomicU8,
 }
+
+/// Never put back by a worker ([`Pending::deferral`]).
+const NOT_DEFERRED: u8 = 0;
+/// Put back by the worker making it, which queues it again ([`requeue_deferred`]).
+const TO_REQUEUE: u8 = 1;
+/// Put back once and queued again: the next worker waits for a driver slot.
+const DEFERRED_ONCE: u8 = 2;
 
 // SAFETY: D3D12 objects are free-threaded; the graphics state (whose input
 // elements point into its own names) is only read after creation.
@@ -423,6 +433,7 @@ impl Pending {
             #[cfg(feature = "diagnostics")]
             evidence: DropEvidence::default(),
             base: None,
+            deferral: AtomicU8::new(NOT_DEFERRED),
         }
     }
 
@@ -444,11 +455,34 @@ impl Pending {
             #[cfg(feature = "diagnostics")]
             evidence: DropEvidence::default(),
             base: Some(base.clone()),
+            deferral: AtomicU8::new(NOT_DEFERRED),
         }
     }
 
     fn preload_tier(&self) -> u8 {
         self.preload_tier.load(Ordering::Relaxed)
+    }
+
+    /// Shiraz 1.6: whether a worker making it may put it back on the queue
+    /// once if it needs a fresh driver compile while every driver slot is
+    /// taken (`super::blobs::may_defer`), and go on to one whose blob is on
+    /// disk. A graphics pipeline nothing asked for, never drawn in an
+    /// earlier run and not a quad mask variant: compute pipelines and the
+    /// previously drawn keep their place, the title waits for them first.
+    fn deferrable(&self) -> bool {
+        !self.computes()
+            && self.base.is_none()
+            && self.preload_tier() != TIER_DRAWN
+            && self.asked.load(Ordering::Relaxed) == u64::MAX
+            && self.deferral.load(Ordering::Relaxed) == NOT_DEFERRED
+    }
+
+    /// Whether the last make put it back ([`TO_REQUEUE`]); it is then
+    /// marked as put back once.
+    fn take_requeue(&self) -> bool {
+        self.deferral
+            .compare_exchange(TO_REQUEUE, DEFERRED_ONCE, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
     }
 
     fn mark_preload_drawn(&self) {
@@ -531,6 +565,7 @@ impl Pending {
             expected.as_deref().is_some_and(super::blobs::on_disk),
         );
         let skip = decision == super::manifest::Warm::Skip;
+        super::blobs::may_defer(self.deferrable());
         let warmed = warm_or_make(
             skip,
             || {
@@ -562,6 +597,15 @@ impl Pending {
                 made
             },
         );
+        let deferred = super::blobs::take_deferred();
+        super::blobs::may_defer(false);
+        if deferred {
+            // Not made and not failed: queued again by its worker
+            // ([`requeue_deferred`]), behind those whose blob is on disk.
+            forget_described();
+            self.deferral.store(TO_REQUEUE, Ordering::Relaxed);
+            return;
+        }
         let (passed_over, skipped) = passed_over_counted(skip, warmed.is_none());
         if passed_over {
             super::blobs::PASSED_OVER.fetch_add(1, Ordering::Relaxed);
@@ -659,6 +703,7 @@ impl Pending {
             // Clear any interrupted warm-only pass, blob name and sampler notes
             // before this same thread takes the next job.
             let _ = super::blobs::unless_on_disk(false, || ());
+            super::blobs::may_defer(false);
             forget_described();
             let message = panic.downcast_ref::<String>().map(String::as_str)
                 .or_else(|| panic.downcast_ref::<&'static str>().copied())
@@ -2188,6 +2233,7 @@ fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64, [u64; 4])>) {
         slowest_fresh = %driver.slowest,
         workers_waited_for_driver_slot_ms = driver.slot_wait_ms,
         asked_for_past_the_cap = driver.asked_past_cap,
+        put_back_for_a_driver_slot = driver.deferred,
         draws_not_drawn_no_pipeline = crate::draw::take_not_made_draws(),
         "host pipeline workers: the driver's share of the last 30 s"
     );
@@ -2253,9 +2299,18 @@ fn progress() {
             } else {
                 None
             };
-            if visible && shown != Some((made, of, pressure)) {
-                shown = Some((made, of, pressure));
-                crate::overlay::show_at_top(progress_panel(made, of, pressure));
+            // Shiraz 1.6: at the menu with quick start on, say that Start
+            // need not wait. In a 1.5 log the title stood at its menu for
+            // 31 minutes with the count running, though the world would
+            // have started 5 s after Start.
+            let hint = hold && !at_phases && quick_start().is_some();
+            if visible && shown != Some((made, of, pressure, hint)) {
+                shown = Some((made, of, pressure, hint));
+                let mut panel = progress_panel(made, of, pressure);
+                if hint {
+                    panel.rows.push(quick_start_row());
+                }
+                crate::overlay::show_at_top(panel);
             } else if !visible && shown.take().is_some() {
                 crate::overlay::hide_top();
             }
@@ -2264,6 +2319,15 @@ fn progress() {
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "pipelines: no thread for their progress, the title is not held at its menu");
         end_startup();
+    }
+}
+
+/// Shiraz 1.6: the line under the count at the menu with quick start on.
+fn quick_start_row() -> crate::overlay::Row {
+    use crate::overlay::{Band, Row, Span, Tone};
+    Row {
+        band: Band::Plain,
+        spans: vec![Span { column: 0, text: "Quick start: press Start to play".into(), tone: Tone::Value }],
     }
 }
 
@@ -3528,6 +3592,9 @@ fn workers() -> bool {
                             return;
                         };
                         worker_makes(&p, asked, |p| p.make(prebind_on_worker));
+                        if p.take_requeue() {
+                            requeue_deferred(&p);
+                        }
                     }
                 });
             if let Err(e) = spawned {
@@ -3562,7 +3629,29 @@ fn worker_makes(p: &Pending, asked: Instant, make: impl FnOnce(&Pending)) {
     let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
     WORKER_NS[0].fetch_add(ns(began - asked), Ordering::Relaxed);
     WORKER_NS[1].fetch_add(ns(began.elapsed()), Ordering::Relaxed);
-    finished();
+    // One put back is still waiting: it is counted done when made.
+    if p.deferral.load(Ordering::Relaxed) != TO_REQUEUE {
+        finished();
+    }
+}
+
+/// Shiraz 1.6: queues again a pipeline its worker put back
+/// ([`Pending::deferrable`]), at the back of its own lane, so that those
+/// whose blob is on disk load first; or among those asked for, if a draw
+/// asked for it meanwhile (its ask found it being made, [`Queue::push`]).
+/// Still counted as waiting: [`worker_makes`] did not count it done.
+fn requeue_deferred(p: &Arc<Pending>) {
+    let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    if p.made.get().is_some() {
+        return;
+    }
+    let priority = if p.asked.load(Ordering::Relaxed) != u64::MAX { REQUESTED } else { QUEUED };
+    p.queue_state.store(NOT_QUEUED, Ordering::Relaxed);
+    let _ = queue.push(p, priority);
+    drop(queue);
+    for work in Work::wake_targets(priority) {
+        work.signal().notify_one();
+    }
 }
 
 /// The workers' time since the start, in ns: waiting for a pipeline to
@@ -3649,6 +3738,25 @@ mod tests {
         assert!(pending.dropped.lock().unwrap().is_some());
         pending.make_with(|_| panic!("test interrupted publication"));
         assert!(pending.dropped.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_pipeline_is_put_back_at_most_once_and_only_when_nothing_waits_for_it() {
+        let p = Pending::new(Vec::new(), None);
+        assert!(p.deferrable());
+        assert!(!p.take_requeue());
+        p.deferral.store(TO_REQUEUE, Ordering::Relaxed);
+        assert!(p.take_requeue());
+        assert!(!p.take_requeue());
+        assert!(!p.deferrable(), "put back once: the next worker waits for a driver slot");
+
+        let asked = Pending::new(Vec::new(), None);
+        asked.asked.store(3, Ordering::Relaxed);
+        assert!(!asked.deferrable(), "a draw waits for it");
+
+        let drawn = Pending::new(Vec::new(), None);
+        drawn.preload_tier.store(TIER_DRAWN, Ordering::Relaxed);
+        assert!(!drawn.deferrable(), "drawn in an earlier run");
     }
 
     #[test]
