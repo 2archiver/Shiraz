@@ -168,7 +168,16 @@ function Get-VerificationError {
     param([string]$Path, [string]$Sha256, [string]$Signer)
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'file is missing' }
-    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash
+    # Windows PowerShell can lose Get-FileHash when PowerShell 7 modules take precedence.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = $null
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        if ($stream) { $stream.Dispose() }
+        $sha.Dispose()
+    }
     if ($actual -ne $Sha256) { return "SHA-256 is $actual, expected $Sha256" }
     if ($Signer -and [IO.Path]::GetExtension($Path) -eq '.dll') {
         $signature = Get-AuthenticodeSignature -LiteralPath $Path
@@ -190,14 +199,36 @@ function Save-UpstreamFile {
     }
 }
 
+# Adapted from NotAkshaltz's #1439 for #1434. Native -File passes comma lists
+# as one string. Validate the entire selection before checking any files.
+$selected = @()
+if (-not $Components.Count) { throw 'Specify at least one component.' }
+foreach ($token in ($Components -split ',')) {
+    $name = $token.Trim()
+    if (-not $name) { throw 'Empty component name in -Components.' }
+    if (-not $runtimes.ContainsKey($name)) {
+        throw "Unknown component '$name'. Choose from: $(($runtimes.Keys | Sort-Object) -join ', ')."
+    }
+    if ($selected -notcontains $name) { $selected += $name }
+}
+
+if (-not $PSBoundParameters.ContainsKey('Destination')) {
+    $Destination = Join-Path $PSScriptRoot '..'
+} elseif ([string]::IsNullOrWhiteSpace($Destination)) {
+    throw 'Specify a non-empty destination or omit -Destination to use the package directory.'
+}
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 # PATH can hold more than one curl.exe (Windows' own and Git's): take the first.
 $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 $previousTls = [Net.ServicePointManager]::SecurityProtocol
 try {
     [Net.ServicePointManager]::SecurityProtocol = $previousTls -bor [Net.SecurityProtocolType]::Tls12
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        # Use this host's Authenticode cmdlet even when PSModulePath lists PowerShell 7 first.
+        Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
+    }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    foreach ($component in ($Components | Select-Object -Unique)) {
+    foreach ($component in $selected) {
         $runtime = $runtimes[$component]
         $folder = if ($runtime.Folder) { Join-Path $Destination $runtime.Folder } else { $Destination }
         $missing = @($runtime.Files | Where-Object {

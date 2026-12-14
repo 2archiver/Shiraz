@@ -519,6 +519,71 @@ pub fn begin_close() -> bool {
     CLOSE_GATE.begin_close()
 }
 
+// Forward validation and portable relaunch adapted from pLexiiCoGrapher's #1394.
+struct UpdateTarget<'a> {
+    base: &'a Path,
+    current: &'a Path,
+    selected: &'a Path,
+    rollback: bool,
+}
+
+impl UpdateTarget<'_> {
+    fn root(&self) -> Result<PathBuf> {
+        let dir = if self.rollback {
+            install::rollback_root(self.base, self.current, self.selected)?
+        } else {
+            let exe = if self.selected.as_os_str().is_empty() {
+                self.current
+            } else {
+                ensure!(
+                    self.selected.file_name().is_some_and(|name| {
+                        name.eq_ignore_ascii_case("vodka.exe") || name.eq_ignore_ascii_case("larp.exe")
+                    }),
+                    "Select the VODKA executable (vodka.exe)"
+                );
+                crate::config::validate_path("larpExe", self.selected)?;
+                self.selected
+            };
+            exe.parent()
+                .filter(|dir| dir.is_absolute() && dir.is_dir())
+                .context("Could not determine Shiraz's folder")?
+                .to_owned()
+        };
+        // Shiraz writes only the folder it runs from, never a vodka.exe
+        // elsewhere (that may be VODKA's own install).
+        let own = install::own_folder(self.current, Path::new(""))?.canonicalize()?;
+        let dir = dir.canonicalize()?;
+        ensure!(
+            dir == own,
+            "Shiraz updates only its own folder ({}), but the game is set to run from {}. Choose the vodka.exe in Shiraz's folder in Settings, then update again.",
+            own.display(),
+            dir.display()
+        );
+        Ok(dir)
+    }
+
+    fn apply(
+        &self,
+        original_root: &Path,
+        package: install::Package,
+        launch: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        // Recheck the runner and any saved rollback selection after download.
+        // A junction may now resolve to a different, equally valid install.
+        ensure!(
+            self.root()? == original_root,
+            "Could not determine Shiraz's folder"
+        );
+        install::apply(package, original_root, Some(self.current), |_| {
+            // The journal replaces this exact executable too. Relaunch it so
+            // portable paths and renamed launchers retain their .old cleanup.
+            // Only its bootstrap may migrate legacy settings.
+            launch(self.current)
+        })?;
+        Ok(())
+    }
+}
+
 /// Resolve the selected tag again. Only the official release hosts determine what to install.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
     let mut info = match version {
@@ -530,20 +595,13 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
-    // Shiraz writes only the folder it runs from, never a vodka.exe
-    // elsewhere (that may be VODKA's own install).
-    let own = install::own_folder(&current_exe, core_exe)?;
-    let install_dir = if version.is_some() {
-        let root = install::rollback_root(base, &current_exe, core_exe)?;
-        ensure!(
-            root.canonicalize().ok() == own.canonicalize().ok(),
-            "Shiraz rolls back only its own folder ({}).",
-            own.display()
-        );
-        root
-    } else {
-        own
+    let target = UpdateTarget {
+        base,
+        current: &current_exe,
+        selected: core_exe,
+        rollback: version.is_some(),
     };
+    let install_dir = target.root()?;
 
     let client = http_client(Duration::from_secs(300))?;
     // Shiraz: GitHub only (VODKA's mirror would install VODKA).
@@ -559,11 +617,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         0,
         None,
     );
-    if version.is_some() {
-        // The configured folder might have changed during a long download.
-        install::rollback_root(base, &current_exe, core_exe)?;
-    }
-    let (_, installed_vodka_exe) = install::apply(package, &install_dir, Some(&current_exe), |target| {
+    target.apply(&install_dir, package, |exe| {
         emit_progress(
             app,
             "restarting",
@@ -571,22 +625,11 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
             0,
             None,
         );
-        // A portable launcher may live outside the selected runner folder.
-        // Restart the same launcher so its config and saves stay selected.
-        let target = if version.is_some() { current_exe.as_path() } else { target };
-        process::command(target)
+        process::command(exe)
             .spawn()
-            .with_context(|| format!("Relaunching {}", target.display()))?;
+            .with_context(|| format!("Relaunching {}", exe.display()))?;
         Ok(())
     })?;
-    // Only a successful forward update may migrate a legacy runner.
-    if version.is_none() && installed_vodka_exe {
-        if let Ok(mut cfg) = Config::load(base)
-            && crate::config::migrate_core_exe(&mut cfg.paths, Some(&install_dir))
-        {
-            let _ = cfg.save(base);
-        }
-    }
     drop(transaction);
     app.exit(0);
     Ok(info)
@@ -692,6 +735,101 @@ mod tests {
 
     use super::*;
     use zip::write::SimpleFileOptions;
+
+    fn update_package() -> install::Package {
+        let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+        for name in ["vodka.exe", "vodka-launcher.exe"] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"replacement").unwrap();
+        }
+        install::unpack(zip.finish().unwrap(), None).unwrap()
+    }
+
+    #[test]
+    fn update_target_rejects_invalid_or_changed_runners_before_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let current = base.join("launcher.exe");
+        let runner = base.join("vodka.exe");
+        let other = base.join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(&current, b"launcher").unwrap();
+        fs::write(&runner, b"original").unwrap();
+        fs::write(other.join("game.exe"), b"unrelated").unwrap();
+        let target = UpdateTarget { base, current: &current, selected: &runner, rollback: false };
+        for path in [
+            other.clone(),
+            other.join("game.exe"),
+            other.join("larp.exe"),
+            "vodka.exe".into(),
+        ] {
+            assert!(UpdateTarget { selected: &path, ..target }.root().is_err());
+        }
+        let root = target.root().unwrap();
+        assert_eq!(root, base.canonicalize().unwrap());
+        // A valid runner in a different directory cannot authorize the original destination.
+        let changed = other.join("vodka.exe");
+        fs::write(&changed, b"other").unwrap();
+        let redirected = UpdateTarget { selected: &changed, ..target };
+        assert!(redirected.apply(&root, update_package(), |_| panic!()).is_err());
+        // Even an unchanged directory loses rollback authorization if the
+        // saved external selection disappears while downloading.
+        let config = base.join("launcher-config.json");
+        let saved = serde_json::json!({"paths": {"larpExe": changed}});
+        fs::write(&config, saved.to_string()).unwrap();
+        let rollback = UpdateTarget { rollback: true, ..redirected };
+        // Shiraz never rolls back a folder other than its own.
+        assert!(rollback.root().is_err());
+        fs::remove_file(&config).unwrap();
+        assert_eq!(fs::read(&changed).unwrap(), b"other");
+        assert_eq!(fs::read(&runner).unwrap(), b"original");
+        fs::remove_file(&runner).unwrap();
+        assert!(target.apply(&root, update_package(), |_| panic!()).is_err());
+        assert!(!runner.exists());
+        fs::create_dir(&runner).unwrap();
+        assert!(target.root().is_err());
+        assert_eq!(fs::read(&current).unwrap(), b"launcher");
+        assert!(!base.join("vodka-launcher.exe").exists());
+    }
+
+    #[test]
+    fn update_target_empty_selection_keeps_renamed_launcher_on_update_and_rollback() {
+        for rollback in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let base = dir.path();
+            let current = base.join("renamed.exe");
+            fs::write(&current, b"launcher").unwrap();
+            if rollback {
+                fs::write(base.join("vodka.exe"), b"original").unwrap();
+            }
+            let target = UpdateTarget { base, current: &current, selected: Path::new(""), rollback };
+            let root = target.root().unwrap();
+            target.apply(&root, update_package(), |exe| {
+                assert_eq!(exe, current);
+                assert_eq!(fs::read(append_suffix(exe, ".old")).unwrap(), b"launcher");
+                assert_eq!(fs::read(exe).unwrap(), b"replacement");
+                Ok(())
+            }).unwrap();
+            assert_eq!(fs::read(base.join("vodka.exe")).unwrap(), b"replacement");
+            assert_eq!(fs::read(base.join("vodka-launcher.exe")).unwrap(), b"replacement");
+            assert!(!base.join("launcher-config.json").exists());
+        }
+    }
+
+    #[test]
+    fn update_target_refuses_a_runner_outside_shiraz_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let current = base.join("portable.exe");
+        let runner = base.join("separate/vodka.exe");
+        fs::create_dir(base.join("separate")).unwrap();
+        fs::write(&runner, b"vodka").unwrap();
+        fs::write(&current, b"portable").unwrap();
+        let target = UpdateTarget { base, current: &current, selected: &runner, rollback: false };
+        assert!(target.root().is_err());
+        assert_eq!(fs::read(&runner).unwrap(), b"vodka");
+        assert_eq!(fs::read(&current).unwrap(), b"portable");
+    }
 
     #[test]
     fn semver_ordering_handles_v_prefix_and_prereleases() {
