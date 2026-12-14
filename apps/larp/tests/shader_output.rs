@@ -86,7 +86,9 @@ fn incomplete_promoted_replacement_falls_back_to_translation() {
             .arg(root.join("tests"))
             .output()
             .unwrap();
-        let log = String::from_utf8_lossy(&result.stderr);
+        // Shiraz: the stderr log can carry colour codes between a field's name
+        // and its value, so read it without them.
+        let log = plain(&String::from_utf8_lossy(&result.stderr));
         assert!(result.status.success(), "{log}");
         let summary = log.lines().find(|line| line.contains("shader replacements: folder read")).unwrap();
         if complete {
@@ -109,4 +111,22 @@ fn incomplete_promoted_replacement_falls_back_to_translation() {
     }
     check(true);
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// The text without ANSI colour sequences (`ESC [ ... letter`).
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
