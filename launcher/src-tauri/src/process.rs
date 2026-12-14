@@ -395,6 +395,15 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
 
 const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
 
+/// What Spare RAM keeps of streamed pages and of decoded data, each, in MB:
+/// 2048 (the runtime's most for decoded data) with 30 GB of RAM or more (a
+/// 32 GB PC reads about 31.8), else 1024. At the menu a 32 GB laptop still
+/// had about 9 GB free with 1024 (a user's 1.6 log), so 2 GB more leaves
+/// Windows room.
+fn spare_ram_mb(ram_gb: f64) -> &'static str {
+    if ram_gb >= 30.0 { "2048" } else { "1024" }
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     prepare_command_for_adapter(config, root, kind, std::env::var_os("LARP_WARP").as_deref())
 }
@@ -464,6 +473,13 @@ fn prepare_command_for_adapter(
     };
     child.env("LARP_SHADER_REPLACE", dir);
     let launch = &config.launch;
+    // The galaxy eyes fix changes every translation's cache key
+    // (`larp_shader::SWITCHES`), so Prepare Shaders gets it too: without it,
+    // what Prepare Shaders made was kept under another key than the game's
+    // and the game made it all again. Set only when on ("0" and unset differ).
+    if launch.clamp_hdr {
+        child.env("LARP_CLAMP_HDR", "1");
+    }
     if kind == Kind::Shaders {
         // Match the screen effects selected during play without requiring a writable profile.
         if paths.data_dir.is_absolute() {
@@ -677,9 +693,6 @@ fn prepare_command_for_adapter(
         )
         .env("SHIRAZ_DRIVER_COMPILES", driver_compiles)
         .env("SHIRAZ_FINE_TIMER", if launch.fine_timer { "1" } else { "0" });
-    if launch.clamp_hdr {
-        child.env("LARP_CLAMP_HDR", "1");
-    }
     if launch.wait_world_shaders {
         child.env("LARP_WAIT_PIPELINES", "1");
     }
@@ -697,14 +710,16 @@ fn prepare_command_for_adapter(
         child.env("LARP_THIN_THREADS", n);
     }
     // Spare RAM: keep the NVIDIA driver's shader cache resident, keep
-    // translated shaders after warmup, keep 1 GB of returned streamed pages
-    // committed and give decoded data 1 GB. All runtime only: no cache key.
+    // translated shaders after warmup, keep returned streamed pages
+    // committed and give decoded data its own memory (1 GB each, 2 GB each
+    // with 30 GB of RAM or more). All runtime only: no cache key.
     if launch.use_spare_ram {
+        let mb = spare_ram_mb(crate::pcsetup::total_ram_gb());
         child
             .env("LARP_DRIVER_CACHE_TRIM", "0")
             .env("LARP_SHED_DXIL", "0")
-            .env("LARP_ARENA_KEEP", "1024")
-            .env("LARP_INFLATE_CACHE_MB", "1024");
+            .env("LARP_ARENA_KEEP", mb)
+            .env("LARP_INFLATE_CACHE_MB", mb);
     }
     if launch.hide_pipeline_banner {
         child.env("LARP_HIDE_PIPELINE_BANNER", "1");
@@ -3797,6 +3812,48 @@ mod tests {
         assert_eq!(get("SHIRAZ_GHOST_WINDOW"), Some("0"));
         assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
         assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("1"));
+    }
+
+    #[test]
+    fn spare_ram_gives_more_on_a_32_gb_pc() {
+        assert_eq!(spare_ram_mb(31.8), "2048");
+        assert_eq!(spare_ram_mb(30.0), "2048");
+        assert_eq!(spare_ram_mb(23.9), "1024");
+        assert_eq!(spare_ram_mb(0.0), "1024");
+    }
+
+    #[test]
+    fn prepare_shaders_translates_with_the_game_s_cache_key_switches() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let clamp = |config: &Config, kind: Kind| {
+            prepare_command(config, &root, kind)
+                .unwrap()
+                .get_envs()
+                .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("LARP_CLAMP_HDR"))
+                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        for on in [true, false] {
+            config.launch.clamp_hdr = on;
+            for mode in ["balanced", "fast"] {
+                config.launch.prepare_mode = mode.into();
+                assert_eq!(clamp(&config, Kind::Shaders), clamp(&config, Kind::Play), "clamp {on}, {mode}");
+            }
+            assert_eq!(clamp(&config, Kind::Play), on.then(|| "1".to_string()));
+        }
     }
 
     #[test]

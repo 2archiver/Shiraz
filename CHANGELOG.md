@@ -3,8 +3,8 @@
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 
 Shiraz 1.6.1 builds and passes its checks on GitHub's Windows runner. None of it has been run on a
-GTX 1650 yet. Nothing in it changes the shader cache, so 1.6's shaders are kept, and the lighting
-is 1.6's.
+GTX 1650 yet. Nothing in it changes the game's shader cache, so 1.6's shaders are kept, and the
+lighting is 1.6's.
 
 - **Quicker world load after quick start:** in 1.6.0 every shader worker (8 on a 6-core laptop)
   kept compiling at full speed until the whole startup queue was made, even after quick start had
@@ -17,6 +17,23 @@ is 1.6's.
   of what each game file held (`prepare-scan.txt` in the shader cache folder), and on later runs
   passes over files that have not changed and hold no shader it has not already found in that run.
   The first run after updating still reads every file.
+- **Prepare Shaders now builds what the game uses:** since 1.6 turned the galaxy eyes fix on, the
+  game's shaders are kept under a key that includes the fix, but Prepare Shaders ran without it,
+  so everything it built was kept under another key and the game built it all again. Prepare
+  Shaders now runs with the same setting as the game. Shaders Prepare Shaders made with 1.6 are
+  still kept under the old key and are not used; the next Prepare Shaders run makes them again.
+- **Clearer "press Start" message at the menu:** while quick start lets you play, the menu now
+  says "YOU CAN PLAY NOW, NO NEED TO WAIT", then to start the game from its menu, and that shaders
+  finish in the background.
+- **Map, phone and menus get their streaming memory on 4 GB cards:** on cards under 10 GB the
+  game's streaming budgets are scaled down to fit the card; the four small ones (menus, map, phone
+  and scripts, about 41 MB in all) were cut to about a quarter with them. They now keep their full
+  size while the rest is scaled. From Darner (tyr0nsur/darner `abc58a4a`, Khaled Abbas,
+  GPL-3.0-or-later).
+- **More of a 32 GB PC's RAM:** with Use spare RAM on (the default with 24 GB or more), a PC with
+  30 GB or more now keeps up to 2 GB of returned streamed pages and 2 GB of decoded game data in
+  memory instead of 1 GB each: up to 2 GB more in use. A 1.6 log from a 32 GB laptop still had
+  about 9 GB free at the menu.
 
 - **Small updates (about 19 MB):** each release now also has `shiraz-update-win64.zip`, the
   release without the FSR, XeSS and DittoSR files (about 130 MB of the full zip). The launcher's

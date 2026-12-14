@@ -274,11 +274,28 @@ unsafe fn scale_categories(t: &Title, asked: u64) -> Option<[[u64; 2]; CATEGORIE
         // them before a hand-out.
         unsafe {
             c[0] = at.read_volatile();
-            c[1] = ((u128::from(c[0]) * u128::from(asked) / u128::from(own)) as u64) & !0xFFFF;
+            c[1] = scale_category_budget(c[0], asked, own);
             at.write_volatile(c[1]);
         }
     }
     Some(categories)
+}
+
+/// One of the title's ten category budgets (`own_cat`) for a category
+/// target of `asked` against the native pool `own_pool`. The small ones
+/// (16 MiB or less: 16, 8, 16 and 1 MiB, about 41 MiB in all, the menu,
+/// map, phone and script assets) keep their size while the target is
+/// 1024 MiB or more, so opening the map or the phone is not starved; the
+/// large world categories scale with the target. From Darner
+/// (tyr0nsur/darner abc58a4a, Khaled Abbas, GPL-3.0-or-later).
+fn scale_category_budget(own_cat: u64, asked: u64, own_pool: u64) -> u64 {
+    if own_cat == 0 || own_pool == 0 {
+        return 0;
+    }
+    if own_cat <= (16 << 20) && asked >= (1024 << 20) {
+        return own_cat & !0xFFFF;
+    }
+    ((u128::from(own_cat) * u128::from(asked) / u128::from(own_pool)) as u64) & !0xFFFF
 }
 
 /// The arena `[base, base + len)` was reserved (in place of
@@ -1743,9 +1760,11 @@ mod tests {
             let title = Title { categories: (&raw mut categories) as usize, ..*t.0 };
             // SAFETY: isolated live counters and category array, no workers.
             let changed = unsafe { scale_categories(&title, 2500 * MIB) }.unwrap();
+            // The small menu, map and phone categories keep their size
+            // (Darner abc58a4a); the world ones scale.
             assert_eq!(categories, [
                 678232064, 63242240, 65863680, 52690944, 65863680,
-                10485760, 5242880, 10485760, 655360, 0,
+                16 * MIB, 8 * MIB, 16 * MIB, MIB, 0,
             ]);
             assert_eq!(changed[0], [1029 * MIB, categories[0]]);
             assert_eq!(t.budget(), 3977 * MIB);
@@ -1753,6 +1772,21 @@ mod tests {
             // reduced category targets. Its required loads must still fit.
             assert!(t.allows(3799 * MIB));
         });
+    }
+
+    #[test]
+    fn small_categories_keep_their_size_above_a_1024_mib_target() {
+        const MIB: u64 = 1 << 20;
+        let own_pool = 3977 * MIB;
+        // The GTX 1650's automatic target (1114 MiB, from a user's log).
+        let scaled = [1029, 96, 100, 80, 100, 16, 8, 16, 1, 0]
+            .map(|mb| scale_category_budget(mb * MIB, 1114 * MIB, own_pool));
+        assert!(scaled[0] < 1029 * MIB && scaled[0] > 250 * MIB);
+        assert!(scaled[4] < 100 * MIB);
+        assert_eq!(scaled[5..], [16 * MIB, 8 * MIB, 16 * MIB, MIB, 0]);
+        // Under 1024 MiB even the small ones scale, to fit a small target.
+        assert!(scale_category_budget(16 * MIB, 768 * MIB, own_pool) < 16 * MIB);
+        assert_eq!(scale_category_budget(16 * MIB, 2048 * MIB, 0), 0);
     }
 
     #[test]
