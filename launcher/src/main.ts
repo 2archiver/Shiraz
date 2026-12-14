@@ -2732,15 +2732,6 @@ function logFilterCounts(): { all: number; game: number; shaders: number } {
 // stderr, so the stream says nothing about whether a line is an error. A line
 // is labelled by its own level; a line without one (a stall report's stack,
 // say) takes the level of the line it follows, and a panic is an error.
-const LOG_LEVEL_LABEL: Record<LogLevel, string> = {
-  out: 'OUT',
-  sys: 'SYS',
-  debug: 'DBG',
-  info: 'INFO',
-  warn: 'WARN',
-  error: 'ERR',
-  log: 'LOG',
-}
 
 let lastStderrLevel: LogLevel = 'log'
 
@@ -2758,15 +2749,17 @@ function logLevelOf(source: string, text: string, previous: LogLevel): LogLevel 
   return 'log'
 }
 
+// The label of a line's level (kept inside each function that uses it).
 function formatPlainLog(line: StoredLogLine): string {
-  return `[${line.timestamp}] [${LOG_LEVEL_LABEL[line.level] ?? line.source}] ${line.text}\n`
+  const labels: Record<string, string> = { out: 'OUT', sys: 'SYS', debug: 'DBG', info: 'INFO', warn: 'WARN', error: 'ERR', log: 'LOG' }
+  return `[${line.timestamp}] [${labels[line.level] ?? line.source}] ${line.text}\n`
 }
 
 function createLogRowElement(line: StoredLogLine): HTMLDivElement {
   const row = document.createElement('div')
   row.className = 'log-row'
   row.dataset.source = line.source
-  row.dataset.level = line.level
+  row.dataset.level = line.level ?? 'log'
 
   const time = document.createElement('span')
   time.className = 'log-time'
@@ -2774,7 +2767,8 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
 
   const src = document.createElement('span')
   src.className = 'log-src'
-  src.textContent = LOG_LEVEL_LABEL[line.level] ?? 'LOG'
+  const labels: Record<string, string> = { out: 'OUT', sys: 'SYS', debug: 'DBG', info: 'INFO', warn: 'WARN', error: 'ERR', log: 'LOG' }
+  src.textContent = labels[line.level] ?? 'LOG'
 
   const msg = document.createElement('span')
   msg.className = 'log-msg'

@@ -351,7 +351,7 @@ test('startup recovery renders localized notices and opens only the relevant des
   const main = ts.createSourceFile('main.ts', read('../src/main.ts'), ts.ScriptTarget.Latest, true)
   const names = [
     'refineFailureNotice', 'setNotice', 'renderNotice', 'runAction', 'selectTab', 'refreshRuntimes',
-    'pickPath', 'wireEvents', 'createLogRowElement', 'formatPlainLog',
+    'pickPath', 'wireEvents', 'createLogRowElement', 'formatPlainLog', 'logLevelOf',
   ]
   const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
   const calls = []
@@ -457,6 +457,17 @@ test('startup recovery renders localized notices and opens only the relevant des
   const line = { source: 'stderr', timestamp: '12:00', text: 'Error: VODKA could not initialize Direct3D 12 (0x8007000E).' }
   assert.equal(state.createLogRowElement(line).children[2].textContent, line.text)
   assert.equal(state.formatPlainLog(line), '[12:00] [stderr] ' + line.text + '\n')
+  // Shiraz 1.6.3: lines are labelled by their own level, not by the stream they came on.
+  const info = '2026-12-14T14:02:31.227366Z  INFO larp_gpu::host: 30.0 fps'
+  assert.equal(state.logLevelOf('stderr', info, 'log'), 'info')
+  assert.equal(state.logLevelOf('stderr', info.replace('INFO', 'WARN'), 'log'), 'warn')
+  assert.equal(state.logLevelOf('stderr', info.replace('INFO', 'ERROR'), 'log'), 'error')
+  assert.equal(state.logLevelOf('stderr', '    #3  vodka.exe+0x7a6450', 'warn'), 'warn')
+  assert.equal(state.logLevelOf('stderr', "thread 'main' panicked at src/run.rs:1:1", 'info'), 'error')
+  assert.equal(state.logLevelOf('stdout', 'PROGRESS 1/2', 'log'), 'out')
+  const tagged = { ...line, text: info, level: 'info' }
+  assert.equal(state.createLogRowElement(tagged).children[1].textContent, 'INFO')
+  assert.equal(state.formatPlainLog(tagged), '[12:00] [INFO] ' + info + '\n')
   state.wireEvents()
   for (const key of [null, 'Enter', ' ']) {
     for (const failure of ['agility', 'gameBuild']) {
