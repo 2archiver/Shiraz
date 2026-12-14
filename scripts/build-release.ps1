@@ -282,7 +282,7 @@ $latestInclude = Get-ChildItem -LiteralPath (Join-Path $repo 'shaders') -File -R
     Sort-Object LastWriteTimeUtc -Descending |
     Select-Object -First 1
 $sources = @(Get-ChildItem -LiteralPath $shaderSource -File |
-    Where-Object Extension -In '.hlsl', '.views', '.interface' |
+    Where-Object Extension -In '.hlsl', '.views', '.interface', '.cbvs', '.srvs', '.tsrvs', '.tuavs' |
     Where-Object {
         $stem = [IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant()
         $retiredShaders -notcontains $stem
@@ -343,7 +343,7 @@ $subfolders = @{
     'linux' = '^((setup|run|common)\.sh|README\.md)$'
     'scripts' = '^get-runtimes\.ps1$'
     'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|Open-Frame-gen-LICENSE)\.txt$'
-    'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface)$'
+    'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'
     # Shiraz: the FSR 3.1 and XeSS runtimes ship in the zip (get-runtimes.ps1, pinned and verified).
     'fsr' = '^(amd_fidelityfx_(loader|upscaler|framegeneration)_dx12\.dll|LICENSE\.md)$'
     'xess' = '^(libxess(_fg)?\.dll|libxell\.dll|LICENSE\.txt)$'
