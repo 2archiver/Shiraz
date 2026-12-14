@@ -3,7 +3,7 @@
 ## Unreleased (planned 1.6.2)
 
 On main only, not published. It builds and passes its checks on GitHub's Windows runner; none of it
-has been run on a GTX 1650 yet. Nothing here changes the shader cache.
+has been run on a GTX 1650 yet. The VODKA 0.7.2 part rebuilds the shader cache once.
 
 - **On-screen shaders first, side by side:** 1.6.1's logs showed the world's first frame stuck for
   about 5 minutes on shaders built one after another: the game waited for one, and only asked for
@@ -17,8 +17,8 @@ has been run on a GTX 1650 yet. Nothing here changes the shader cache.
   (Shiraz settings, on by default; `SHIRAZ_ASK_EARLY`).
 - **"Settings for your VRAM" stays OK once applied:** at every launch PC Setup checked your
   settings before settings.ini was read, so it saw Texture Detail as Full and asked again for
-  Series S and Texture Detail −2 levels, even when they were already set. It now waits for
-  settings.ini, and checks again if Texture Detail changes.
+  Series S and Texture Detail −2 levels, even when they were already set. It now checks
+  again once settings.ini is read or Texture Detail changes.
 - **Compiling pipelines panel:** the "YOU CAN PLAY NOW" lines no longer stay on screen once you
   are in the world (in 1.6.1 they stayed with quick start, as the count ran). **F3** now hides or
   shows the panel; shaders keep building either way. F3 is only taken while the panel is up (or
@@ -26,6 +26,11 @@ has been run on a GTX 1650 yet. Nothing here changes the shader cache.
   building is done. The launcher's **Hide compilation progress** still hides it from the start.
 - **UPSTREAMS.md:** the projects Shiraz checks before each release (VODKA, Darner, MiniXS,
   LarpCity, LarpCity Neo, clancy-larp), with their licences and what was last looked at.
+- **VODKA 0.7.2's game-side changes** (skuza-oss/vodka, GPL-3.0): direct shader bindings with
+  pooled buffers (less video memory for bindings), barrier and shader speedups, ray-tracing and
+  memory fixes, and faster clean-up when video memory runs over. Shiraz keeps its galaxy fix,
+  quick start, its own launcher and folders, and leaves out DLSS 5. VODKA's redesigned launcher is
+  not brought in. Shaders rebuild once.
 
 ## 1.6.1 — Shiraz 1.6.1: small updates, quicker world load, faster Prepare Shaders
 

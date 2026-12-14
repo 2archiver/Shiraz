@@ -50,6 +50,12 @@ pub enum Target {
     Sharpener,
     /// DLSS Ray Reconstruction: 0 off, 1 on.
     RayReconstruction,
+    /// DLSS 5 neural rendering on the finished picture
+    /// (`larp_gpu::dlss::nr`, experimental): 0 off, 1 on.
+    NeuralRendering,
+    /// The size its model works at, each side as a part of the picture's
+    /// (`larp_gpu::dlss::nr::ask_scale`): 1, 0.75 or 0.5.
+    NeuralRenderingScale,
     /// The pictures frame generation makes to each of the title's frames
     /// (`larp_gpu::dlssfg`): 0 none, 1 to 3.
     FrameGeneration,
@@ -97,6 +103,8 @@ impl Target {
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("off"),
             Target::RayReconstruction => Some("off"),
+            Target::NeuralRendering => Some("off"),
+            Target::NeuralRenderingScale => Some("100%"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
@@ -125,6 +133,8 @@ impl Target {
             | Target::Exposure
             | Target::Sharpener
             | Target::RayReconstruction
+            | Target::NeuralRendering
+            | Target::NeuralRenderingScale
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
@@ -518,6 +528,7 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_EXPOSURE"),
     },
+    // Shiraz: no DLSS 5 Neural Rendering rows (vodka 0.7.2); DLSS stays out of Shiraz.
     Setting {
         key: "frame_generation",
         page: Page::Picture,
