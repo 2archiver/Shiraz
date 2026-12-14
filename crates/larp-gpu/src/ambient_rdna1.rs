@@ -710,7 +710,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
         if *said < 8 {
             *said += 1;
-            tracing::warn!(
+            // Shiraz 1.6.3: a status line, not a warning.
+            tracing::info!(
                 ?role,
                 size = ?views.size,
                 slices = views.slices,

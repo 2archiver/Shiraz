@@ -278,7 +278,11 @@ pub(crate) fn start() {
                 if (said == 0 && s >= after_s()) || (said == 1 && s >= 3 * after_s()) {
                     said += 1;
                     say(&format!("no frame begun for {s} s (frame {frame})"));
-                    if said == 1 {
+                    // Shiraz 1.6.3: while the title's threads wait for pipelines being
+                    // compiled, the stall is the compile (the lines above say so), not
+                    // a deadlock, and the hundreds of lines of every thread's stack
+                    // only bury the log; they are printed for other stalls.
+                    if said == 1 && !crate::pipeline::title_waits_for_pipelines() {
                         // Dump stacks at the first stall report (20 s default) so we
                         // capture deadlocks before the title's 30 s watchdog kills the
                         // process (#122).

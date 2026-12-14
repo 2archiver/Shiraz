@@ -271,7 +271,8 @@ fn make_ready() -> Option<Ready> {
     TIER.store(tier as u64, Ordering::Relaxed);
     tracing::info!(tier = format_args!("{}.{}", tier / 10, tier % 10), "host ray tracing: the device's ray-tracing tier");
     if tier < D3D12_RAYTRACING_TIER_1_1.0 {
-        tracing::warn!("host ray tracing: needs tier 1.1 (inline ray queries, the tier-1.1 vertex formats)");
+        // Shiraz 1.6.3: expected on a card without DXR (the GTX 16 series), not a warning.
+        tracing::info!("host ray tracing: needs tier 1.1 (inline ray queries, the tier-1.1 vertex formats)");
         return None;
     }
     let device = host.device.cast::<ID3D12Device5>().ok()?;
@@ -658,6 +659,12 @@ fn buffer(size: u64, state: D3D12_RESOURCE_STATES, what: &'static str) -> Option
 // ---- counts ----
 
 static TIER: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 1.6.3: the card has no DXR tier 1.1 (the GTX 16 series), so programs running their
+/// own walks are what is expected there: said at info, not as warnings.
+fn host_rt_missing() -> bool {
+    TIER.load(Ordering::Relaxed) < D3D12_RAYTRACING_TIER_1_1.0 as u64
+}
 
 const C_BUILDS: usize = 0;
 const C_UPDATES: usize = 1;
@@ -2965,7 +2972,11 @@ pub(crate) fn walks_bound(hash: &str) {
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if !said.iter().any(|h| h == hash) {
         said.push(hash.to_owned());
-        tracing::warn!(hash, "host ray tracing: a program with query sites runs with its walks (its translation says why)");
+        if host_rt_missing() {
+            tracing::info!(hash, "host ray tracing: a program with query sites runs with its walks (its translation says why)");
+        } else {
+            tracing::warn!(hash, "host ray tracing: a program with query sites runs with its walks (its translation says why)");
+        }
     }
 }
 
@@ -2990,10 +3001,17 @@ pub(crate) fn walks_unbuilt(hash: &str) -> bool {
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
         if !said.iter().any(|h| h == hash) {
             said.push(hash.to_owned());
-            tracing::warn!(
-                hash,
-                "host ray tracing: a program runs with its walks of the console's structures, which nothing builds"
-            );
+            if host_rt_missing() {
+                tracing::info!(
+                    hash,
+                    "host ray tracing: a program runs with its walks of the console's structures, which nothing builds"
+                );
+            } else {
+                tracing::warn!(
+                    hash,
+                    "host ray tracing: a program runs with its walks of the console's structures, which nothing builds"
+                );
+            }
         }
     }
     #[cfg(feature = "diagnostics")]

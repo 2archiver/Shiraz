@@ -1178,6 +1178,11 @@ fn feeds_always() -> bool {
 /// Title threads waiting in [`wait_for`] now.
 static IN_WAIT: AtomicU64 = AtomicU64::new(0);
 
+/// Shiraz 1.6.3: whether any of the title's threads waits for a pipeline now.
+pub(crate) fn title_waits_for_pipelines() -> bool {
+    IN_WAIT.load(Ordering::Relaxed) != 0
+}
+
 /// Shiraz 1.6.2: whether every steady worker makes the pipelines asked for
 /// while a title thread waits ([`in_world_requested_cap`]): decided at the
 /// start of each wait, on when [`ask_early`] is and the PC has
@@ -1292,7 +1297,19 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
     }
     let waited = started.elapsed();
     crate::host::note_hitch_us(crate::host::HITCH_PSO_WAIT, waited.as_micros() as u64);
-    if waited >= Duration::from_millis(50) {
+    // Shiraz 1.6.3: every list thread waiting on the same pipeline said the same stall (six
+    // identical lines a stall in a user's log); it is said once for a pipeline and frame.
+    let first_to_say = waited >= Duration::from_millis(50) && {
+        static LAST_SAID: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+        let mut last = LAST_SAID.lock().unwrap_or_else(|e| e.into_inner());
+        let key = p.key().to_string();
+        let fresh = last.as_ref().is_none_or(|(k, f)| *f != frame || *k != key);
+        if fresh {
+            *last = Some((key, frame));
+        }
+        fresh
+    };
+    if first_to_say {
         let kind = if p.computes() {
             "compute"
         } else if p.lasting() {

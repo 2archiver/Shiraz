@@ -1392,6 +1392,7 @@ pub fn toggle_banner() {
     make::toggle_banner();
 }
 
+pub(crate) use make::title_waits_for_pipelines;
 pub(crate) use make::{
     avail_memory_headroom, drawn_preload_floor, recovering_preloads, resample_drawn_preloads,
 };

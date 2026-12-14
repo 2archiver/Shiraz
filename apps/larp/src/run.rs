@@ -395,7 +395,8 @@ fn bvh_builder(image: &larp_loader::LoadedImage, hash: &str) -> Result<()> {
         tracing::debug!("hook: {symbol} (host ray tracing)");
     }
     if larp_shader::soft_rt() {
-        tracing::warn!(
+        // Shiraz 1.6.3: the no-RT default on a card without DXR, not a warning.
+        tracing::info!(
             miss = larp_shader::soft_rt_miss(),
             "LARP_SOFT_RT: ray tracing in software: the walks are emulated, no host structures are built"
         );

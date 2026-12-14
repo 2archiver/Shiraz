@@ -304,7 +304,8 @@ fn main() -> Result<()> {
         // SAFETY: on Windows the environment is guarded by the OS; nothing has read these
         // switches yet (each is read once, later, by the translator and the layer).
         if let Some(line) = unsafe { larp_gpu::nort::apply_defaults() } {
-            tracing::warn!("{line}");
+            // Shiraz 1.6.3: expected on a card without DXR, not a warning.
+            tracing::info!("{line}");
         }
     }
     if matches!(cli.command, Command::Run { .. }) {
