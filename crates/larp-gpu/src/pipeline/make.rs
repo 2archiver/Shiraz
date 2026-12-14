@@ -2233,7 +2233,7 @@ static PLAYING_EARLY: AtomicBool = AtomicBool::new(false);
 
 /// Whether workers run at the bulk (normal) priority: during startup and
 /// loading builds, but not once the world plays ([`PLAYING_EARLY`]).
-fn bulk_priority() -> bool {
+pub(super) fn bulk_priority() -> bool {
     if PLAYING_EARLY.load(Ordering::Relaxed) {
         return false;
     }
@@ -2477,10 +2477,15 @@ fn report_workers(last: &mut Option<(Instant, u64, u64, u64, u64, [u64; 4])>) {
     if waiting == 0 && made == 0 {
         return;
     }
-    let mode = if HOLD.load(Ordering::Relaxed) {
-        "held at the menu"
-    } else if AT_PHASES.load(Ordering::Relaxed) {
+    // Shiraz 1.6.3: the startup hold lasts until the whole list is made, which
+    // after quick start can be hours of play; a 1.6.1 log said "held at the
+    // menu" for three hours in the world. Say where the game is.
+    let mode = if AT_PHASES.load(Ordering::Relaxed) {
         "held at the render phases (loading screen)"
+    } else if HOLD.load(Ordering::Relaxed) && PLAYING_EARLY.load(Ordering::Relaxed) {
+        "in world (quick start; earlier runs' list still being made)"
+    } else if HOLD.load(Ordering::Relaxed) {
+        "held at the menu"
     } else {
         "in world"
     };

@@ -1265,14 +1265,16 @@ fn send(job: Job) -> bool {
                 // At the compiling workers' priority while the title is held
                 // for its pipelines, so the queue they fill is written as
                 // fast; below the title's threads in play
-                // (`super::make::sync_worker_priority`).
+                // (`super::make::sync_worker_priority`). Shiraz 1.6.3: the same
+                // rule as the workers (`bulk_priority`), so after quick start
+                // the writers drop below the title too.
                 let mut current_bulk = None;
-                super::make::sync_worker_priority(super::make::bulk_building(), &mut current_bulk);
+                super::make::sync_worker_priority(super::make::bulk_priority(), &mut current_bulk);
                 run_writer(
                     jobs,
                     &CREATED_WANTED,
                     |name, blob, replace| {
-                        super::make::sync_worker_priority(super::make::bulk_building(), &mut current_bulk);
+                        super::make::sync_worker_priority(super::make::bulk_priority(), &mut current_bulk);
                         if let Some(dir) = entries() {
                             write(dir, disk_index(dir), &name, &blob, replace);
                         }
