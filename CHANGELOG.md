@@ -26,6 +26,13 @@ Builds and checks run on GitHub's Windows runner; none of it has been run on a G
   stack dump while the game is only waiting for shaders to compile; the "shaders touched pages
   that had no copy" warning is said once at WARN and then at DEBUG (each is put right the frame it
   is said).
+- **More streaming room on 4 GB cards:** with Stream Budget left on Default, a card with under
+  6 GB of its own memory now gets half of its budget for the game's streaming categories instead of
+  a third (about 1672 MB on a GTX 1650, up from 1114 MB; the largest category goes from 288 MB to
+  about 433 MB of the console's 1029 MB). 1.6.1 runs on a GTX 1650 at the old default had cars
+  vanishing while driving and a motorbike with no rider until it was stopped. The card's own
+  budget is still kept by the streaming pressure, which thins far textures first. Untested on a
+  GTX 1650; Stream Budget in the launcher still overrides it.
 - **VODKA 0.7.3's game-side changes** (skuza-oss/vodka v0.7.3, GPL-3.0): the NVIDIA sun-tile
   guard (the two sun-tile compute shaders run without promoted bindings on NVIDIA cards, VODKA's fix
   for 0.7.2's dark 16x16 shadow tiles; those two compile once), 2x faster BCPack texture

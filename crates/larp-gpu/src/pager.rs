@@ -190,8 +190,24 @@ fn auto_category_target(asked: u64, process_budget: u64, physical: u64, nvidia_w
     if physical >= (10 << 30) {
         return 0;
     }
+    // Shiraz 1.6.3: on a 4 GB card (a GTX 1650: budget about 3344 MB) a
+    // third cut the title's largest category from 1029 MB to 288 MB, and
+    // 1.6.1 runs there had cars vanishing while driving and a motorbike
+    // ridden by no one until it was stopped (its rider's model not streamed
+    // in). Half leaves that category about 433 MB. The card's own budget is
+    // kept by the streaming pressure (`crate::cardmem`), which thins far
+    // textures first, so the title keeps its models and loses texture detail
+    // in the distance instead. The launcher's Stream Budget still overrides.
+    if physical < SMALL_CARD_PHYSICAL {
+        return (process_budget.min(physical) / 2) & !0xFFFF;
+    }
     third
 }
+
+/// Adapters with less dedicated memory than this (4 GB cards) get half of
+/// their budget as the category target instead of a third
+/// ([`auto_category_target`]).
+const SMALL_CARD_PHYSICAL: u64 = 6 << 30;
 
 /// [`auto_category_target`]'s most on a discrete NVIDIA card under Wine.
 const NVIDIA_WINE_MOST: u64 = 3000 << 20;
@@ -2025,6 +2041,17 @@ mod tests {
         assert_eq!(auto_category_target(0, 16 << 30, 16 << 30, false), 0);
         assert_eq!(auto_category_target(0, 0, 0, false), 0);
         assert_eq!(auto_category_target(0, 8 << 30, 0, false), 0);
+    }
+
+    #[test]
+    fn auto_category_target_is_half_on_4_gb_cards() {
+        const MIB: u64 = 1 << 20;
+        // A GTX 1650 laptop: 4 GiB dedicated, a process budget of 3344 MB.
+        assert_eq!(auto_category_target(0, 3344 * MIB, 4 << 30, false), 1672 * MIB);
+        // The launcher's Stream Budget still stands.
+        assert_eq!(auto_category_target(2200 * MIB, 3344 * MIB, 4 << 30, false), 2200 * MIB);
+        // 6 GiB and up keep a third.
+        assert_eq!(auto_category_target(0, 5 << 30, 6 << 30, false), ((5 << 30) / 3) & !0xFFFF);
     }
 
     #[test]
