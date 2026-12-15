@@ -1388,5 +1388,13 @@ export default {
   "Crashes": "Аварии",
   "Both triggers pulse on impacts.": "Оба курка пульсируют при ударах.",
   "Landings": "Приземления",
-  "Both triggers pulse when the car lands from a jump.": "Оба курка пульсируют, когда машина приземляется после прыжка."
+  "Both triggers pulse when the car lands from a jump.": "Оба курка пульсируют, когда машина приземляется после прыжка.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "Выберите «Авто», чтобы подобрать число потоков под ваш процессор, или задайте от 5 до 8 потоков рендеринга.",
+  "Map / View": "Карта / Вид",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "Имитирует нажатие кнопки «Вид», чтобы открыть карту. Для смены камеры в быстрой навигации удерживайте крестовину вниз и нажимайте Space. Нажмите F7 для вида от первого лица.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "Удерживайте для быстрой навигации. Не отпуская кнопку, нажимайте Space для смены камеры.",
+  "Rain Fix (Experimental)": "Исправление дождя (экспериментальное)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "Возвращает пропавший дождь в свободном режиме в версии 1.0.2.1. Погода в миссиях и сюжетных сценах не меняется.",
+  "Rain Fix override (F10)": "Настройка дождя в F10",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "В автоматическом режиме используется настройка лаунчера. Включение или отключение в меню F10 имеет приоритет и сохраняется.",
 } satisfies Record<string, string>

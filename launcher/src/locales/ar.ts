@@ -1129,5 +1129,13 @@ export default {
   "Crashes": "الاصطدامات",
   "Both triggers pulse on impacts.": "ينبض الزنادان عند الاصطدامات.",
   "Landings": "الهبوط",
-  "Both triggers pulse when the car lands from a jump.": "ينبض الزنادان عندما تهبط السيارة بعد قفزة."
+  "Both triggers pulse when the car lands from a jump.": "ينبض الزنادان عندما تهبط السيارة بعد قفزة.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "اختر «تلقائي» ليناسب العدد معالجك أو حدد من 5 إلى 8 خيوط للرسم.",
+  "Map / View": "الخريطة / عرض",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "يرسل ضغطة على زر العرض لفتح الخريطة. للتنقل السريع، استمر في الضغط على سهم الاتجاهات لأسفل واضغط على Space للتبديل بين الكاميرات. اضغط على F7 لمنظور الشخص الأول.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "اضغط مطولاً للتنقل السريع. أثناء ذلك، اضغط على Space للتبديل بين الكاميرات.",
+  "Rain Fix (Experimental)": "إصلاح المطر (تجريبي)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "يعيد هطول المطر عند غيابه أثناء التجول الحر في الإصدار 1.0.2.1. تحتفظ المهام والمشاهد السينمائية بالطقس الخاص بها.",
+  "Rain Fix override (F10)": "تجاوز إعداد إصلاح المطر (F10)",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "يتبع الوضع التلقائي إعداد المشغّل. يتجاوزه اختيار التشغيل أو الإيقاف، ويُحفظ الاختيار من قائمة F10.",
 } satisfies Record<string, string>

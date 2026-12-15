@@ -1329,5 +1329,13 @@ export default {
   "Crashes": "碰撞",
   "Both triggers pulse on impacts.": "撞击时两个扳机脉冲震动。",
   "Landings": "落地",
-  "Both triggers pulse when the car lands from a jump.": "车辆跳跃后落地时两个扳机脉冲震动。"
+  "Both triggers pulse when the car lands from a jump.": "车辆跳跃后落地时两个扳机脉冲震动。",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "选择“自动”可根据 CPU 调整渲染线程数，也可手动选择 5 到 8 个线程。",
+  "Map / View": "地图 / 视图",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "模拟按下视图键打开地图。按住方向键下，再按 Space，即可在快速导航中切换镜头。按 F7 切换到第一人称视角。",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "按住可打开快速导航。按住的同时按 Space 可切换镜头。",
+  "Rain Fix (Experimental)": "降雨修复（实验性）",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "修复 1.0.2.1 版本中自由探索时本应下雨却没有雨的问题。任务和过场动画的天气保持不变。",
+  "Rain Fix override (F10)": "覆盖降雨修复设置（F10）",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "选择“自动”时沿用启动器设置。在 F10 菜单中选择“开”或“关”会优先使用并保存该选项。",
 } satisfies Record<string, string>

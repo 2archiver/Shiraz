@@ -1129,5 +1129,13 @@ export default {
   "Crashes": "Unfälle",
   "Both triggers pulse on impacts.": "Beide Trigger pulsieren bei Aufprallen.",
   "Landings": "Landungen",
-  "Both triggers pulse when the car lands from a jump.": "Beide Trigger pulsieren, wenn das Auto nach einem Sprung landet."
+  "Both triggers pulse when the car lands from a jump.": "Beide Trigger pulsieren, wenn das Auto nach einem Sprung landet.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "Mit Auto wird die Anzahl der Render-Threads an deine CPU angepasst. Du kannst auch 5 bis 8 wählen.",
+  "Map / View": "Karte / Ansicht",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "Sendet die Ansicht-Taste und öffnet die Karte. Halte für die Schnellnavigation das Steuerkreuz nach unten gedrückt und drücke Space, um die Kamera zu wechseln. F7 aktiviert die Ego-Perspektive.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "Für die Schnellnavigation gedrückt halten. Drücke dabei Space, um die Kamera zu wechseln.",
+  "Rain Fix (Experimental)": "Regenkorrektur (experimentell)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "Behebt fehlenden Regen im freien Spiel in Version 1.0.2.1. Das Wetter in Missionen und Zwischensequenzen bleibt unverändert.",
+  "Rain Fix override (F10)": "Regenkorrektur überschreiben (F10)",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "„Automatisch“ übernimmt die Einstellung des Launchers. „Ein“ oder „Aus“ hat Vorrang und wird im F10-Menü gespeichert.",
 } satisfies Record<string, string>

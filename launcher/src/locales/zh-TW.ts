@@ -1373,5 +1373,13 @@ export default {
   "Crashes": "碰撞",
   "Both triggers pulse on impacts.": "撞擊時兩個扳機脈衝震動。",
   "Landings": "落地",
-  "Both triggers pulse when the car lands from a jump.": "車輛跳躍後落地時兩個扳機脈衝震動。"
+  "Both triggers pulse when the car lands from a jump.": "車輛跳躍後落地時兩個扳機脈衝震動。",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "選擇「自動」可依 CPU 調整算繪執行緒數，也可手動選擇 5 到 8 個執行緒。",
+  "Map / View": "地圖 / 檢視",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "模擬按下檢視鍵開啟地圖。按住方向鍵下，再按 Space，即可在快速導覽中切換鏡頭。按 F7 切換至第一人稱視角。",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "按住可開啟快速導覽。按住的同時按 Space 可切換鏡頭。",
+  "Rain Fix (Experimental)": "降雨修正（實驗性）",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "修正 1.0.2.1 版本中自由探索時該下雨卻沒下雨的問題。任務和過場動畫的天氣維持不變。",
+  "Rain Fix override (F10)": "覆寫降雨修正設定（F10）",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "選擇「自動」時會沿用啟動器設定。在 F10 選單中選擇「開啟」或「關閉」會優先套用並儲存該選項。",
 } satisfies Record<string, string>

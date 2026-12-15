@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.4 — Shiraz 1.6.4: VODKA 0.7.4 (CPU, streaming, audio, rain)
+
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+VODKA says 0.7.4 needs no shader rebuild coming from its 0.7.2 or 0.7.3, which is what 1.6.3 has.
+
+- **VODKA 0.7.4's game-side changes** (skuza-oss/vodka v0.7.3..v0.7.4, GPL-3.0): faster draw and
+  command recording, render-phase scheduling for 6- and 8-core CPUs, smoother streaming and audio
+  (mixer timer fallback, 8-core crackle fix), scoped copy barriers, the descriptor spin yield, the
+  falling-rain fix, map/View and gym-click input fixes, the View + Menu shortcut for F10, and
+  Beer-by-Foxhound's hardening (readmet3xt-lab, GPL-3.0-or-later). `LARP_HEAP_DIRECT` stays off
+  unless set by hand.
+- **Rendering threads: Auto** (launcher, Settings): Auto lets the game pick from your CPU, 6 on a
+  6-core/12-thread CPU like the i7-10750H instead of 8, so the recording threads don't crowd the
+  cores. New installs start on Auto. A saved 5 to 8 stays as it is; pick Auto to try it.
+- **Rain Fix (Experimental)** (launcher, Game; off by default): brings back falling rain in free
+  roam on build 1.0.2.1. F10 has a live override that follows the launcher unless set.
+- **Saving settings retries a locked file:** when something (often a virus scanner) holds
+  settings.ini or bindings.ini for a moment, saving now tries again for about half a second
+  instead of failing at once (from Beer-by-Foxhound 7cfbd14, GPL-3.0-or-later). This may be behind
+  the "couldn't save" pop-ups; not confirmed.
+- **Left out:** DLSS 5 neural rendering, Reflex 2 Frame Warp's settings (RTX only), the DLSS 5
+  25% preset and workstation RTX support, VODKA's Japanese launcher text (Shiraz's launcher text
+  differs, so it needs its own translation), and VODKA's launcher updater and Linux changes.
+
 ## 1.6.3 — Shiraz 1.6.3: Prepare builds the game's pipelines, Stop keeps them, VODKA 0.7.3, Xbox trigger rumble
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.

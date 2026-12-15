@@ -1344,5 +1344,13 @@ export default {
   "Crashes": "충돌",
   "Both triggers pulse on impacts.": "충격 시 양쪽 트리거가 맥동합니다.",
   "Landings": "착지",
-  "Both triggers pulse when the car lands from a jump.": "차가 점프 후 착지하면 양쪽 트리거가 맥동합니다."
+  "Both triggers pulse when the car lands from a jump.": "차가 점프 후 착지하면 양쪽 트리거가 맥동합니다.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "자동을 선택하면 CPU에 맞춰 렌더링 스레드 수가 정해집니다. 5~8개 중 직접 선택할 수도 있습니다.",
+  "Map / View": "지도 / 보기",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "보기 버튼 입력을 보내 지도를 엽니다. 방향 패드 아래쪽을 누른 채 Space 키를 누르면 빠른 탐색에서 카메라를 전환할 수 있습니다. F7 키를 누르면 1인칭 시점으로 전환합니다.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "길게 누르면 빠른 탐색을 엽니다. 누른 채로 Space 키를 누르면 카메라를 전환합니다.",
+  "Rain Fix (Experimental)": "비 효과 수정 (실험적)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "빌드 1.0.2.1에서 자유 탐험 중 비가 내리지 않는 문제를 수정합니다. 임무와 컷신의 날씨는 그대로 유지됩니다.",
+  "Rain Fix override (F10)": "비 효과 수정 설정 재정의 (F10)",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "자동은 런처 설정을 따릅니다. F10 메뉴에서 켜기 또는 끄기를 선택하면 해당 설정이 우선 적용되고 저장됩니다.",
 } satisfies Record<string, string>

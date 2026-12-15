@@ -1376,5 +1376,13 @@ export default {
   "Crashes": "Collisions",
   "Both triggers pulse on impacts.": "Les deux gâchettes pulsent lors des chocs.",
   "Landings": "Atterrissages",
-  "Both triggers pulse when the car lands from a jump.": "Les deux gâchettes pulsent quand la voiture atterrit après un saut."
+  "Both triggers pulse when the car lands from a jump.": "Les deux gâchettes pulsent quand la voiture atterrit après un saut.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "Choisissez Automatique pour adapter le nombre de threads à votre processeur ou sélectionnez 5 à 8 threads de rendu.",
+  "Map / View": "Carte / Vue",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "Simule le bouton Vue pour ouvrir la carte. Pour changer de caméra dans la navigation rapide, maintenez le bas de la croix directionnelle et appuyez sur Space. Appuyez sur F7 pour passer en vue à la première personne.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "Maintenez pour ouvrir la navigation rapide. Appuyez sur Space sans relâcher pour changer de caméra.",
+  "Rain Fix (Experimental)": "Correction de la pluie (expérimental)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "Rétablit la pluie manquante en mode libre dans la version 1.0.2.1. Les missions et les cinématiques conservent leur propre météo.",
+  "Rain Fix override (F10)": "Priorité du réglage de pluie (F10)",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "Le mode auto suit le réglage du lanceur. Le choix Activé ou Désactivé dans le menu F10 est prioritaire et mémorisé.",
 } satisfies Record<string, string>

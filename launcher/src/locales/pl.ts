@@ -1129,5 +1129,13 @@ export default {
   "Crashes": "Zderzenia",
   "Both triggers pulse on impacts.": "Oba spusty pulsują przy uderzeniach.",
   "Landings": "Lądowania",
-  "Both triggers pulse when the car lands from a jump.": "Oba spusty pulsują, gdy auto ląduje po skoku."
+  "Both triggers pulse when the car lands from a jump.": "Oba spusty pulsują, gdy auto ląduje po skoku.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "Wybierz Auto, aby dopasować liczbę wątków do procesora, lub ustaw od 5 do 8 wątków renderowania.",
+  "Map / View": "Mapa / Widok",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "Wysyła naciśnięcie przycisku Widok, aby otworzyć mapę. Aby zmienić kamerę w szybkiej nawigacji, przytrzymaj dół krzyżaka i naciśnij Space. Naciśnij F7, aby włączyć widok z pierwszej osoby.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "Przytrzymaj, aby otworzyć szybką nawigację. Bez puszczania naciśnij Space, aby zmienić kamerę.",
+  "Rain Fix (Experimental)": "Poprawka deszczu (eksperymentalna)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "Przywraca brakujący deszcz podczas swobodnej gry w wersji 1.0.2.1. Pogoda w misjach i przerywnikach pozostaje bez zmian.",
+  "Rain Fix override (F10)": "Nadpisanie poprawki deszczu (F10)",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "Tryb automatyczny korzysta z ustawienia programu uruchamiającego. Włączenie lub wyłączenie w menu F10 ma pierwszeństwo i jest zapisywane.",
 } satisfies Record<string, string>

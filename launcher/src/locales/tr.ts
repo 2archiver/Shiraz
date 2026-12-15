@@ -1129,5 +1129,13 @@ export default {
   "Crashes": "Kazalar",
   "Both triggers pulse on impacts.": "Çarpmalarda iki tetik de atım yapar.",
   "Landings": "İnişler",
-  "Both triggers pulse when the car lands from a jump.": "Araç bir atlayıştan sonra yere indiğinde iki tetik de atım yapar."
+  "Both triggers pulse when the car lands from a jump.": "Araç bir atlayıştan sonra yere indiğinde iki tetik de atım yapar.",
+  "Choose Auto to match your CPU or select 5 to 8 rendering threads.": "İşlemcinize uygun sayıda iş parçacığı kullanmak için Otomatik seçeneğini veya 5 ile 8 arasında bir değer seçin.",
+  "Map / View": "Harita / Görünüm",
+  "Sends the View button to open the map. For Quick Navigation, hold D-Pad Down and press Space to cycle cameras. Press F7 for first-person view.": "Haritayı açmak için Görünüm düğmesine basma komutu gönderir. Hızlı gezinmede kamerayı değiştirmek için yön tuşlarından aşağıya basılı tutup Space tuşuna basın. Birinci şahıs görünümü için F7 tuşuna basın.",
+  "Hold for Quick Navigation. Press Space while holding to cycle cameras.": "Hızlı gezinme için basılı tutun. Bırakmadan Space tuşuna basarak kamerayı değiştirin.",
+  "Rain Fix (Experimental)": "Yağmur düzeltmesi (deneysel)",
+  "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "1.0.2.1 sürümünde serbest dolaşımda yağmurun yağmaması sorununu giderir. Görevlerde ve ara sahnelerde hava durumu değişmez.",
+  "Rain Fix override (F10)": "Yağmur ayarını geçersiz kıl (F10)",
+  "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "Otomatik mod başlatıcıdaki ayarı kullanır. F10 menüsünde Açık veya Kapalı seçilirse bu seçim kaydedilir ve öncelikli olur.",
 } satisfies Record<string, string>
