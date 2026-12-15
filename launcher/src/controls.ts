@@ -793,7 +793,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
     { value: 'flow', label: 'Optical flow', matches: ['flow', 'neural'] },
-    // Neural (Open-Frame-Gen) was removed in Shiraz 1.6.4: it hung a GTX 1650.
+    // Neural (Open-Frame-Gen) was removed in Shiraz 1.7.0: it hung a GTX 1650.
     { value: 'ditto', label: 'DittoSR' },
   ],
   reflex: [

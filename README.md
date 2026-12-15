@@ -34,7 +34,7 @@ The GTX 1650 has no DXR. On any card below DXR tier 1.1, Shiraz turns these on b
 | `fsr` | FSR | Yes | FSR 3.1, which ships in the zip. |
 | `dlss` | DLSS | No (RTX only) | Not for this card. |
 
-- **Neural** (Open-Frame-Gen) was removed in Shiraz 1.6.4: on a GTX 1650 it hung the GPU at 2x and 3x. A saved `frame_generator = neural` runs as optical flow.
+- **Neural** (Open-Frame-Gen) was removed in Shiraz 1.7.0: on a GTX 1650 it hung the GPU at 2x and 3x. A saved `frame_generator = neural` runs as optical flow.
 - **Optical flow** is Veshiru's built-in generator: an optical flow pass estimates motion at up to 640x360 and an interpolation pass warps both frames toward the middle, with an occlusion check and an anti-flicker blend. No network. It is cheaper and rougher on fast motion and thin moving things. It is the automatic choice when neither DLSS nor FSR can run.
 - **FSR 3.1** frame generation uses the game's motion vectors and needs the FSR upscaler on.
 

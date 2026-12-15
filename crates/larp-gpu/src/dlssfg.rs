@@ -181,7 +181,7 @@ static ASKED: AtomicU32 = AtomicU32::new(0);
 
 /// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 XeSS,
 /// 4 optical flow (Shiraz's), 6 DittoSR, 0 the default (5, the neural
-/// generator Shiraz 1.6.4 removed, is taken as 4).
+/// generator Shiraz 1.7.0 removed, is taken as 4).
 static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
 
 /// [`prepare`]'s findings by generator: the most frames it generates to one
@@ -328,14 +328,14 @@ pub fn ask(count: u32) -> u32 {
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
         match which {
-            // Shiraz 1.6.4 removed the neural generator (Open-Frame-Gen): it
+            // Shiraz 1.7.0 removed the neural generator (Open-Frame-Gen): it
             // hung a GTX 1650 (DEVICE_HUNG) at 2x and 3x. A saved `neural`
             // (5) runs as optical flow.
             Some(5) => {
                 static SAID: std::sync::Once = std::sync::Once::new();
                 SAID.call_once(|| {
                     tracing::info!(
-                        "frame generation: neural was removed in Shiraz 1.6.4 (it hung the GPU); optical flow generates instead"
+                        "frame generation: neural was removed in Shiraz 1.7.0 (it hung the GPU); optical flow generates instead"
                     )
                 });
                 4

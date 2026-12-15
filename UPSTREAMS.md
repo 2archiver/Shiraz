@@ -8,7 +8,7 @@ licence, and the upstream notices stay with the code.
 
 | Project | Where | Licence | What it is | Last looked at |
 |---|---|---|---|---|
-| VODKA | https://github.com/skuza-oss/vodka | GPL-3.0 | Shiraz's base (Rust). Releases are tagged `vX.Y.Z`; Shiraz merges each one by its tag diff. | v0.7.4 (18b1fcf3, 2026-12-15) ported in Shiraz 1.6.4, without DLSS 5 and Frame Warp settings |
+| VODKA | https://github.com/skuza-oss/vodka | GPL-3.0 | Shiraz's base (Rust). Releases are tagged `vX.Y.Z`; Shiraz merges each one by its tag diff. | v0.7.4 (18b1fcf3, 2026-12-15) ported in Shiraz 1.7.0, without DLSS 5 and Frame Warp settings |
 | Darner | git.gtahub.st/TrustNo1/Darner (TrustNo1, the original); GitHub copy https://github.com/tyr0nsur/darner | GPL-3.0 (the copy's LICENSE; the original has a LICENSE on its `main` branch) | VODKA-family build. Its 2026 builds dropped GTX 1650 support, so only check ideas and small fixes. Its offline store marks paid DLC as owned: never port that. | `main` 14db8b50, 2026-12-15 (copy): Xbox impulse trigger rumble ported (`impulse.rs`, `scripthook.rs`) |
 | MiniXS | https://github.com/Androtim/minixs | GPL-3.0 | VODKA-family build. | `main` 4265fff9, 2026-12-14 |
 | LarpCity | https://github.com/larpcity/larp | GPL-3.0-or-later | VIctory fork (Rust), VODKA's own upstream. Tags `v1.x-rc.N`. | `main` 89090d5f, `v1.4-rc.1`, 2026-12-14 |

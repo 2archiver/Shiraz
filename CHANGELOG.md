@@ -1,12 +1,16 @@
 # Changelog
 
-## 1.6.4 — Shiraz 1.6.4: Neural frame generation removed, VODKA 0.7.4 (CPU, streaming, audio, rain)
+## 1.7.0 — Shiraz 1.7.0: everything from 1.6.3 and 1.6.4, Neural frame generation removed, VODKA 0.7.4
+
+1.6.3 and 1.6.4 were never published on their own; 1.7.0 carries both.
+
+### From 1.6.4
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
 VODKA says 0.7.4 needs no shader rebuild coming from its 0.7.2 or 0.7.3, which is what 1.6.3 has.
 
 - **Neural frame generation removed:** Open-Frame-Gen's neural generator hung a GTX 1650 at 2x
-  and 3x (1.6.3 already hid it). Its code, its 176 KB model and its licence file are gone from
+  and 3x. Its code, its 176 KB model and its licence file are gone from
   Shiraz. A saved `frame_generator = neural` is read as optical flow.
 - **VODKA 0.7.5** only adds a one-click installer for Reflex 2 Frame Warp's runtime (RTX only), so
   nothing of it is ported.
@@ -29,7 +33,7 @@ VODKA says 0.7.4 needs no shader rebuild coming from its 0.7.2 or 0.7.3, which i
   25% preset and workstation RTX support, VODKA's Japanese launcher text (Shiraz's launcher text
   differs, so it needs its own translation), and VODKA's launcher updater and Linux changes.
 
-## 1.6.3 — Shiraz 1.6.3: Prepare builds the game's pipelines, Stop keeps them, VODKA 0.7.3, Xbox trigger rumble
+### From 1.6.3
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
 

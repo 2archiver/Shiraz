@@ -175,7 +175,7 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
     if value.eq_ignore_ascii_case("default") {
         return Some(None);
     }
-    // Shiraz 1.6.4 removed the neural frame generator: a saved `neural`
+    // Shiraz 1.7.0 removed the neural frame generator: a saved `neural`
     // is read as optical flow.
     let value = if s.key == "frame_generator" && value.eq_ignore_ascii_case("neural") { "flow" } else { value };
     if let Some(i) = s
