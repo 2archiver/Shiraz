@@ -1078,7 +1078,10 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         // them (#1640), eliminating multi-second title-thread stalls.
         let skip_quad = p.base.is_some() && !p.lasting() && !quad_variant_waits();
         if !skip_quad && (!p.is_async_geometry() || wait_all_graphics()) {
-            wait_for(p, frame);
+            match late_wait_cap(p) {
+                Some(cap) => wait_capped(p, cap, frame),
+                None => wait_for(p, frame),
+            }
         }
     } else {
         wait(p, frame);
@@ -1161,6 +1164,108 @@ fn waits_for_all() -> bool {
         );
         on
     })
+}
+
+/// Shiraz: how long a draw waits, in the world, for a pipeline that is not
+/// carried from frame to frame ([`Pending::lasting`]) before the draw is
+/// dropped for this frame (`SHIRAZ_LATE_PIPELINE_WAIT_MS`, default 1000;
+/// `0` waits however long, as before). None where it waits however long:
+/// before the world (loading, quick start's hold), for lasting work, and in
+/// Benchmark mode.
+///
+/// A GTX 1650 log (1.8.0, a race) froze 18 s at one checkpoint: five
+/// pipelines no earlier run had made took the NVIDIA driver 11 to 18 s each
+/// while the PC was short of memory, and every draw waited for them. The
+/// work they draw that frame is not carried on, so a dropped frame of it
+/// costs a flicker; the pipeline is still made and used once it is.
+fn late_wait_cap(p: &Pending) -> Option<Duration> {
+    if p.lasting() || p.shaders.iter().any(|shader| shader.cull) || crate::bench::on() {
+        return None;
+    }
+    let in_world = IN_WORLD.load(Ordering::Relaxed)
+        && !AT_PHASES.load(Ordering::Relaxed)
+        && (!HOLD.load(Ordering::Relaxed) || PLAYING_EARLY.load(Ordering::Relaxed));
+    if !in_world {
+        return None;
+    }
+    late_wait_ms().map(Duration::from_millis)
+}
+
+fn late_wait_ms() -> Option<u64> {
+    static MS: OnceLock<Option<u64>> = OnceLock::new();
+    *MS.get_or_init(|| {
+        let ms = parse_late_wait(std::env::var("SHIRAZ_LATE_PIPELINE_WAIT_MS").ok().as_deref());
+        tracing::info!(
+            ms = ms.unwrap_or(0),
+            "pipelines: in the world, a draw waits this long for a new pipeline before it is dropped for the frame \
+             (SHIRAZ_LATE_PIPELINE_WAIT_MS, 0 = however long; lasting work always waits)"
+        );
+        ms
+    })
+}
+
+/// `None`: no cap (`0`). Unset or unreadable: 1000 ms.
+fn parse_late_wait(value: Option<&str>) -> Option<u64> {
+    match value.map(str::trim).and_then(|v| v.parse::<u64>().ok()) {
+        Some(0) => None,
+        Some(ms) => Some(ms.clamp(50, 60_000)),
+        None => Some(1000),
+    }
+}
+
+/// Set once the title has left its first render phases
+/// ([`wait_until_all_made`]): before that every draw waits, as before.
+static IN_WORLD: AtomicBool = AtomicBool::new(false);
+
+/// What one frame may spend in all its capped waits together: three
+/// new pipelines in a frame wait one cap between them, not three.
+static FRAME_WAIT: Mutex<(u64, Duration)> = Mutex::new((u64::MAX, Duration::ZERO));
+
+/// Pipelines a draw already stopped waiting for: later frames draw without
+/// them until they are made, and do not wait again (a pipeline the driver
+/// takes 18 s over would otherwise cost a second a frame).
+static GAVE_UP: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+/// Waits up to `cap` for `p`, which the workers make (it is never made on
+/// this thread: a driver compile here took up to 18 s).
+fn wait_capped(p: &Pending, cap: Duration, frame: u64) {
+    let gave_up = GAVE_UP.get_or_init(Default::default);
+    if gave_up.lock().unwrap_or_else(|e| e.into_inner()).contains(p.key()) {
+        return;
+    }
+    let left = {
+        let mut spent = FRAME_WAIT.lock().unwrap_or_else(|e| e.into_inner());
+        if spent.0 != frame {
+            *spent = (frame, Duration::ZERO);
+        }
+        cap.saturating_sub(spent.1)
+    };
+    feeder();
+    let started = Instant::now();
+    if !left.is_zero() {
+        until_made(p, left);
+    }
+    let waited = started.elapsed();
+    {
+        let mut spent = FRAME_WAIT.lock().unwrap_or_else(|e| e.into_inner());
+        if spent.0 == frame {
+            spent.1 += waited;
+        }
+    }
+    crate::host::note_hitch_us(crate::host::HITCH_PSO_WAIT, waited.as_micros() as u64);
+    if p.made.get().is_none() {
+        gave_up.lock().unwrap_or_else(|e| e.into_inner()).insert(p.key().to_string());
+        static DROPPED: AtomicUsize = AtomicUsize::new(0);
+        let n = DROPPED.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_power_of_two() {
+            tracing::info!(
+                dropped = n,
+                waited_ms = waited.as_millis() as u64,
+                shaders = ?p.shaders,
+                "pipelines: a draw stopped waiting for a new pipeline still being made (drawn once it is made)"
+            );
+        }
+    }
 }
 
 /// The title's watchdog heartbeat (0: not known for this build).
@@ -2185,6 +2290,7 @@ pub fn wait_until_all_made() {
         PLAYING_EARLY.store(true, Ordering::Relaxed);
     }
     set_worker_phase(&AT_PHASES, false);
+    IN_WORLD.store(true, Ordering::Relaxed);
     sync_driver_compiler_priority(false);
     super::shed_dxil();
     super::blobs::report_cache_reuse("render phases");
@@ -5269,5 +5375,20 @@ mod tests {
         assert!(!headroom_allows_preload(Some((3 * GIB, 8 * GIB)), PRELOAD_UNSEEN_FLOOR_BYTES));
         assert!(!headroom_allows_preload(Some((8 * GIB, 3 * GIB)), PRELOAD_UNSEEN_FLOOR_BYTES));
         assert!(headroom_allows_preload(None, PRELOAD_UNSEEN_FLOOR_BYTES));
+    }
+}
+
+#[cfg(test)]
+mod late_wait_tests {
+    use super::parse_late_wait;
+
+    #[test]
+    fn late_pipelines_wait_a_second_unless_set() {
+        assert_eq!(parse_late_wait(None), Some(1000));
+        assert_eq!(parse_late_wait(Some("junk")), Some(1000));
+        assert_eq!(parse_late_wait(Some("0")), None);
+        assert_eq!(parse_late_wait(Some(" 250 ")), Some(250));
+        assert_eq!(parse_late_wait(Some("5")), Some(50));
+        assert_eq!(parse_late_wait(Some("999999")), Some(60_000));
     }
 }

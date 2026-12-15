@@ -1,8 +1,23 @@
 # Changelog
 
-## 1.8.1 — Shiraz 1.8.1: focus slow-motion blocks (second try), updates work the first time
+## 1.8.1 — Shiraz 1.8.1: no 18-second race freezes, focus slow-motion blocks (second try), updates work the first time
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+
+- **Race checkpoint freeze.** The 1.8.0 race log froze once for 18 seconds (02:46:47), more than a
+  third of all its pause time: a draw waited for a pipeline no earlier run had made while the
+  NVIDIA driver took 11 to 18 seconds over each of five new ones, and the PC's free memory fell
+  from about 9.5 GB to 1.1 GB as it did. In the world, a draw now waits at most 1 second for a
+  pipeline that is not carried from frame to frame, and all such waits in one frame share that
+  second; after that the draw is left out until the pipeline is made (a missing effect for those
+  seconds, not a frozen game), and later frames do not wait for it again. Loading screens, quick
+  start's hold, work carried from frame to frame (hair, sky and light caches) and Benchmark mode
+  still wait however long. `SHIRAZ_LATE_PIPELINE_WAIT_MS` sets the wait (50 to 60000; `0` waits
+  however long, as in 1.8.0). Not tested on a GTX 1650. The race log's other pauses (about 25 of
+  250 to 700 ms) are not fixed here: most are the graphics card waiting while its memory ran
+  1.1 to 1.5 GB over its 3.3 GB, which Windows then keeps in shared system RAM, and list threads
+  waiting on that. Cutscene audio drifting is most likely these pauses (the sound plays on while
+  frames stop); not checked separately.
 
 - **Focus slow-motion (L2+R2) blocks, second try.** 1.8.0's fix never came into play: its log line
   ("kept apart textures that share a console page but no bytes") is missing from the 1.8.0 focus
