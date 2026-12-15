@@ -123,7 +123,7 @@ $env:LARP_RESOLUTION = '1600x900'
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
 | `SHIRAZ_QUICK_START` (launcher: Advanced → Quick Start) | on (30 s) | Seconds the loading screen waits for shaders before the world starts anyway (`1`/`on` is 30, `5` to `3600`). The rest are built while you play, below the game's own threads; expect pop-in at first. |
 | `SHIRAZ_FORCE_NO_RT` (launcher: Advanced → Hardware ray tracing, off) | off | Uses the no-RT lighting even on a DXR 1.1 card. Greyed out in the launcher on cards without DXR 1.1, which always use it. |
-| `SHIRAZ_BENCHMARK` (launcher: Advanced → Benchmark mode) | off | For testers who send runs to Activity.wtf: waits for every shader, keeps hardware ray tracing, no loop caps, frame generation off, and writes a "Shiraz benchmark receipt" with PASS/FAIL per gate to the log every 15 s. A card without DXR 1.1 fails the ray tracing gate, and the receipt says so. Slower; see the 1.7.1 notes in the changelog. |
+| `SHIRAZ_BENCHMARK` (launcher: Advanced → Benchmark mode; see [Benchmarking from source](#benchmarking-from-source)) | off | For testers who send runs to Activity.wtf: waits for every shader, keeps hardware ray tracing, no loop caps, frame generation off, and writes a "Shiraz benchmark receipt" with PASS/FAIL per gate to the log every 15 s. A card without DXR 1.1 fails the ray tracing gate, and the receipt says so. Slower; see the 1.7.1 notes in the changelog. |
 | `SHIRAZ_CONSOLE_BVH` | off | **Experimental, untested.** `1` lets the console's own builder make the ray-tracing structures and walks rays over them in software, instead of every ray missing. Likely slow; see below. |
 | `frame_generator` | auto | `fsr`, `xess`, `flow` and `ditto`. Shiraz has no DLSS. |
 
@@ -315,6 +315,27 @@ This writes `dist\shiraz-win64`, `dist\shiraz-win64.zip` and `dist\SHA256SUMS.tx
 ```
 
 The build needs a DirectX Shader Compiler that accepts `-HV 2021`. If the Windows Kits one is older, install a current dxc and set `DXC` to it before building. Shiraz's own `.cargo/config.toml` builds for `x86-64-v3` (AVX2, which the i7-10750H has), the same as the release zip.
+
+### Benchmarking from source
+
+Benchmark mode is one environment variable read by the game itself (`vodka.exe`), so it works the same in a build from source, in the release zip and under any launcher: set `SHIRAZ_BENCHMARK=1` before the game starts. It needs nothing else: with it on, Quick start is off, hardware ray tracing stays on (any `SHIRAZ_FORCE_NO_RT` is ignored), translated loops have no cap and frame generation is off. Translated shaders change with it, so the first run with it rebuilds them once.
+
+From a PowerShell window in the build's folder (a `play.ps1` can hold the same lines):
+
+```powershell
+$env:SHIRAZ_BENCHMARK = '1'
+.\vodka.exe run 'F:\Games\Xbox Series Title\game_scarlett_master.exe' --execute --console series-s
+```
+
+For a launcher that starts `vodka.exe` for you, such as Americas Launcher's custom runner, set it for your Windows user once, then close and reopen that launcher so it picks it up (`setx SHIRAZ_BENCHMARK 0` turns it off again):
+
+```powershell
+setx SHIRAZ_BENCHMARK 1
+```
+
+Shiraz's own launcher sets the variable itself from **Advanced → Benchmark mode**, so a `setx` value does not reach a game it starts.
+
+What to look for in the log: a "Shiraz benchmark receipt" line at the first frame and every 15 seconds, with PASS or FAIL for G1 to G4 and frame generation, and the counters behind each. At a present the game waits for held GPU work by its own fences, with no time limit, and warns "G3 watchdog" in the log every 5 seconds while it waits; `SHIRAZ_BENCH_SETTLE_MS` sets a limit instead, and every present forced at it counts against G3. A card below DXR 1.1 (a GTX 1650, for one) fails G2, and the receipt says why. No receipt from a DXR 1.1 card has come back yet, so none of these gates has been seen passing on real hardware.
 
 ## Where the lighting comes from
 

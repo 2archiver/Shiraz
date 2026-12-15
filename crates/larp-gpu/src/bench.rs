@@ -1,4 +1,5 @@
-//! Shiraz 1.7.1 Benchmark mode (`SHIRAZ_BENCHMARK=1`; the launcher's Advanced → Benchmark mode).
+//! Shiraz Benchmark mode (`SHIRAZ_BENCHMARK=1` in the game's environment, which a build from
+//! source and any launcher can set; Shiraz's launcher has it under Advanced → Benchmark mode).
 //!
 //! Made for testers who submit runs to Activity.wtf, whose four gates ask a build to show, in a
 //! log, that it did none of these: skip geometry while pipelines compile (G1), trace rays without
@@ -11,8 +12,10 @@
 //!   quad mask variants included, and quick start is off (`crate::pipeline`).
 //! - G2: unbuilt top levels are not dropped on any vendor (`crate::rt`). On a card below DXR
 //!   tier 1.1 the run cannot pass: the receipt says so at the start and in every receipt.
-//! - G3: a present first waits, up to [`settle_limit`], for the queues to run what they hold by
-//!   their own fences and memory values, and only then forces what is left (counted).
+//! - G3: a present waits for the queues to run what they hold by their own fences and memory
+//!   values, with no limit by default (since 1.7.2), so nothing is forced at a present; a watchdog
+//!   warns while a present waits. `SHIRAZ_BENCH_SETTLE_MS` sets a limit, past which what is left
+//!   is forced and counted against G3.
 //! - G4: translated loops get no iteration limit (`larp_shader::emit::loop_limit`), mesh
 //!   dispatches keep their y and z, and indirect `DispatchMeshX` runs through indirect execution.
 //! - Frame generation is off.
@@ -84,42 +87,84 @@ pub(crate) static MESH_INDIRECT_RUN: Count = Count::new();
 
 static PRESENTS: AtomicU64 = AtomicU64::new(0);
 
-/// How long a present waits for the queues to settle before it forces them (G3):
-/// `SHIRAZ_BENCH_SETTLE_MS`, 1 to 10,000; 1,000 by default.
-pub(crate) fn settle_limit() -> Duration {
-    static LIMIT: OnceLock<Duration> = OnceLock::new();
+/// How long a present may wait for its queues before what they still hold is forced (G3).
+/// None (the default since 1.7.2): no limit, a present waits as long as its queues hold work, so
+/// nothing is ever forced at a present. `SHIRAZ_BENCH_SETTLE_MS` (1 to 600,000) sets a limit for a
+/// run that would rather go on than wait; every present it forces counts against G3.
+pub(crate) fn settle_limit() -> Option<Duration> {
+    static LIMIT: OnceLock<Option<Duration>> = OnceLock::new();
     *LIMIT.get_or_init(|| {
-        let ms = std::env::var("SHIRAZ_BENCH_SETTLE_MS")
+        std::env::var("SHIRAZ_BENCH_SETTLE_MS")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .filter(|ms| (1..=10_000).contains(ms))
-            .unwrap_or(1_000);
-        Duration::from_millis(ms)
+            .filter(|ms| (1..=600_000).contains(ms))
+            .map(Duration::from_millis)
     })
 }
 
+/// How often the G3 watchdog warns while a present is still waiting for its queues.
+const WATCHDOG_EVERY: Duration = Duration::from_secs(5);
+
+/// Watchdog warnings said in a run (the first [`WATCHDOG_SAID_MAX`]).
+static WATCHDOG_SAID: AtomicU64 = AtomicU64::new(0);
+const WATCHDOG_SAID_MAX: u64 = 32;
+
+/// Presents that the watchdog warned about (each counted once, said or not).
+static PRESENTS_WATCHDOG: AtomicU64 = AtomicU64::new(0);
+
 /// G3 at a present, in Benchmark mode: runs `step` (one unforced pass over the queues; true
-/// once nothing is held) until it says the queues are settled or [`settle_limit`] has passed.
-/// Whether the queues settled. The caller forces what is left either way.
+/// once nothing is held) until the queues have run what they hold by their own fences and memory
+/// values. With no [`settle_limit`] (the default) that is as long as it takes: nothing is forced,
+/// and a watchdog warns every [`WATCHDOG_EVERY`] while the present still waits. Whether the queues
+/// settled; false only when a limit was set and ran out, and the caller then forces what is left.
 pub(crate) fn settle_at_present(mut step: impl FnMut() -> bool) -> bool {
     if step() {
         return true;
     }
     let started = Instant::now();
     let limit = settle_limit();
+    let mut next_warning = WATCHDOG_EVERY;
+    let mut warned = false;
     let settled = loop {
         std::thread::sleep(Duration::from_micros(200));
         if step() {
             break true;
         }
-        if started.elapsed() >= limit {
+        let waited = started.elapsed();
+        if limit.is_some_and(|limit| waited >= limit) {
             break false;
+        }
+        if waited >= next_warning {
+            next_warning += WATCHDOG_EVERY;
+            if !warned {
+                warned = true;
+                PRESENTS_WATCHDOG.fetch_add(1, Relaxed);
+            }
+            if WATCHDOG_SAID.fetch_add(1, Relaxed) < WATCHDOG_SAID_MAX {
+                tracing::warn!(
+                    waited_ms = waited.as_millis() as u64,
+                    queues = ?crate::queue::held_count(),
+                    "Shiraz benchmark: G3 watchdog: a present has waited {} s for its queues, which still hold \
+                     work behind unmet waits; nothing is forced, the present keeps waiting (the first {} \
+                     warnings are said)",
+                    waited.as_secs(),
+                    WATCHDOG_SAID_MAX,
+                );
+            }
         }
     };
     let us = started.elapsed().as_micros() as u64;
     LONGEST_SETTLE_US.fetch_max(us, Relaxed);
     if settled {
         PRESENTS_HELD.one();
+        if warned {
+            tracing::warn!(
+                waited_ms = us / 1000,
+                "Shiraz benchmark: G3 watchdog: the present that waited ran after {} ms, its queues settled by \
+                 their own fences and memory values (nothing forced)",
+                us / 1000,
+            );
+        }
     } else {
         PRESENTS_FORCED.one();
         static SAID: AtomicU64 = AtomicU64::new(0);
@@ -127,8 +172,9 @@ pub(crate) fn settle_at_present(mut step: impl FnMut() -> bool) -> bool {
             tracing::warn!(
                 waited_ms = us / 1000,
                 queues = ?crate::queue::held_count(),
-                "Shiraz benchmark: G3 watchdog: a present waited {} ms and its queues still held work behind unmet \
-                 waits; they are forced on and this counts against G3 (the first 16 are said)",
+                "Shiraz benchmark: G3: a present reached the SHIRAZ_BENCH_SETTLE_MS limit after {} ms with its \
+                 queues still holding work behind unmet waits; they are forced on and this counts against G3 \
+                 (the first 16 are said)",
                 us / 1000,
             );
         }
@@ -227,10 +273,15 @@ fn receipt(presents: u64, elapsed: Duration) {
             ("presents_forced", PRESENTS_FORCED.get()),
         ],
         &format!(
-            " (presents that waited for their queues: {}, longest wait {} ms, watchdog {} ms)",
+            " (presents that waited for their queues: {}, longest wait {} ms, presents the watchdog warned \
+             about: {}, {})",
             PRESENTS_HELD.get(),
             LONGEST_SETTLE_US.load(Relaxed) / 1000,
-            settle_limit().as_millis()
+            PRESENTS_WATCHDOG.load(Relaxed),
+            match settle_limit() {
+                None => "no wait limit: nothing is forced at a present".to_owned(),
+                Some(limit) => format!("wait limit {} ms from SHIRAZ_BENCH_SETTLE_MS", limit.as_millis()),
+            }
         ),
     );
     let limit = larp_shader::emit::loop_limit();

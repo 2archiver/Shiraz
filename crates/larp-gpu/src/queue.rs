@@ -1152,16 +1152,18 @@ extern "system" fn present(
     // met at a present" (each wait passed so, the first 16) and "a queue
     // still held a submission at a present" (once).
     //
-    // Shiraz Benchmark mode (G3): the present first waits for the queues to run what they hold
-    // by their own fences and memory values, up to a watchdog (`crate::bench::settle_limit`,
-    // logged and counted when it runs out); only what is still held then is forced.
-    if crate::bench::on() {
-        crate::bench::settle_at_present(|| {
+    // Shiraz Benchmark mode (G3): the present waits for the queues to run what they hold by
+    // their own fences and memory values, as on the console, and nothing is forced: no limit by
+    // default, a watchdog warning in the log while it waits. Only with a limit set
+    // (`SHIRAZ_BENCH_SETTLE_MS`) is what is still held forced once it runs out, and counted.
+    let settled = crate::bench::on()
+        && crate::bench::settle_at_present(|| {
             release_held(false, Releaser::Present);
             WAITING_LEN.load(Ordering::Acquire) == 0
         });
+    if !settled {
+        release_held(true, Releaser::Present);
     }
-    release_held(true, Releaser::Present);
     crate::bench::presented();
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
     if frame.is_power_of_two() {

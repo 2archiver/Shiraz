@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.2 — Shiraz 1.7.2: the old Xbox vibration by default, Accurate Xbox Vibration as a setting
+## 1.7.2 — Shiraz 1.7.2: the old Xbox vibration by default, Accurate Xbox Vibration as a setting, Benchmark mode never forces a present
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a pad yet.
 
@@ -13,6 +13,14 @@ Builds and checks run on GitHub's Windows runner; none of it has been run on a p
   1.7.1's softer curve, ramps and quieter braking and drift stay. The launcher's Trigger Rumble
   Strength still sets the trigger motors.
 - Pads without trigger motors (some PowerA wired pads) feel only the grip motors either way.
+- **Benchmark mode, G3:** a present now waits for held GPU work by its own fences and memory
+  values with no time limit, and nothing is forced at a present (1.7.1 forced it after 1 second).
+  While a present waits, a "G3 watchdog" warning goes to the log every 5 seconds.
+  `SHIRAZ_BENCH_SETTLE_MS` still sets a limit for a run that would rather go on, and each present
+  forced at it counts against G3. Untested: if the game's own frame pacing ever needs the forced
+  release, a present can wait for good, and the watchdog lines are where that shows.
+- README: **Benchmarking from source**, for testers who build Shiraz themselves or use another
+  launcher (`SHIRAZ_BENCHMARK=1` on `vodka.exe`, a PowerShell example and the `setx` route).
 - Darner: its newest rumble change on its GitHub mirror (tyr0nsur/darner) is already in Shiraz;
   the original host (git.gtahub.st) could not be reached from the build machine.
 
