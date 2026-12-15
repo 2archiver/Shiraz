@@ -633,7 +633,7 @@ test('on-foot layout is a single localized switch reflecting the saved preferenc
   const state = {
     bindingsLoading: false, bindingsSource: undefined, bindingsState: { keys: {}, aimSensitivity: 0.0015, sensitivity: 0.135 },
     autoPadLayoutControl, keybindGroups, boot: { singleKeyActions: [] }, capturingBind: null, lookKeysOpen: false,
-    promptStyleOptions, autoCenterOptions, sprintModeOptions, icons: {}, dualsenseFields: [], renderFieldByKey: () => '',
+    promptStyleOptions, autoCenterOptions, sprintModeOptions, icons: {}, dualsenseFields: [], xboxFields: [], renderFieldByKey: () => '',
     t, tx: (...args) => esc(t(...args)), esc, renderSwitch, renderChoices,
   }
   runInNewContext(ts.transpileModule(functions.map(node => node.getText()).join('\n'), {
