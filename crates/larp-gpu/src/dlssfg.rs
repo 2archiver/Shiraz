@@ -335,6 +335,18 @@ pub fn ask(count: u32) -> u32 {
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
         match which {
+            // Shiraz 1.6.3: the neural generator (5) runs as optical flow.
+            // A player saw GPU crashes with it; it is held back until that
+            // is understood.
+            Some(5) => {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    tracing::info!(
+                        "frame generation: neural is held back in Shiraz 1.6.3 (GPU crashes were seen); optical flow generates instead"
+                    )
+                });
+                4
+            }
             // 1 was DLSS, which Shiraz no longer has: the default.
             Some(n @ (2..=6)) => n,
             _ => 0,

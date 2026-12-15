@@ -786,7 +786,8 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
     { value: 'flow', label: 'Optical flow' },
-    { value: 'neural', label: 'Neural (Open-Frame-Gen)' },
+    // Neural (Open-Frame-Gen) is held back: GPU crashes were seen with it.
+    // A saved `neural` runs as optical flow.
     { value: 'ditto', label: 'DittoSR' },
   ],
   reflex: [

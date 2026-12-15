@@ -4,6 +4,10 @@
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
 
+- **Neural frame generation held back:** on a GTX 1650 the neural generator (Open-Frame-Gen)
+  hung the GPU twice in a row (DXGI_ERROR_DEVICE_HUNG about 11 s after it started, at 2x and at
+  3x); DittoSR 2x in between ran fine. The launcher no longer offers Neural, and a saved `neural`
+  runs as optical flow (the log says so once). The cause is not known yet.
 - **Xbox trigger rumble** (from Darner, TrustNo1, GPL-3.0; `impulse.rs` at 58987f79 with
   04f7b76b's drift fix): XInput has no trigger motors, so the trigger rumble the game asks for was
   dropped on Xbox One and Series pads. With exactly one Xbox pad connected (USB or the Xbox wireless
