@@ -2,9 +2,9 @@
 
 Shiraz runs the Xbox Series version of GTA VI on a Windows PC, and it is tuned for one kind of machine: a laptop with a **GTX 1650 4 GB** (Turing, no hardware ray tracing, no DLSS), an i7-10750H and 32 GB of RAM. Its defaults, fixes and frame generators are chosen for a card that the usual builds leave behind.
 
-Shiraz started from VODKA v0.5.5 by skuza, now carries everything up to VODKA v0.7.0, and keeps VODKA's engine (see "Where Shiraz comes from" below). What it adds is aimed at three problems on cards without ray tracing: scenes that render wrong when ray tracing is off, frame rates too low to enjoy, and frame generation that needs an RTX card or a separate download.
+Shiraz started from VODKA v0.5.5 by skuza, now carries everything up to VODKA v0.7.4, and keeps VODKA's engine (see "Where Shiraz comes from" below). What it adds is aimed at three problems on cards without ray tracing: scenes that render wrong when ray tracing is off, frame rates too low to enjoy, and frame generation that needs an RTX card or a separate download.
 
-> **Status:** nothing in Shiraz has been tested in game yet. The Rust code type-checks for Windows; the shaders are compiled and checked by the release workflow. Report what you see, good or bad.
+> **Status:** Shiraz is played and tested on one machine only: a GTX 1650 4 GB laptop. On that machine, Shiraz 1.5 to 1.6.2 launched and reached the open world, and indoor lighting has looked right since 1.6.1. The neural frame generator hung the card at 2x and 3x, so it was removed in 1.7.0. Not confirmed yet on that machine: 1.7.0 itself, a full Prepare Shaders run with no in-game compiling, the intro's green tiles, cars and bikes vanishing while driving, and VRAM use staying under 4 GB. AMD and Intel cards and RTX cards are untested with Shiraz. Each build is compiled and its automated tests run on GitHub's Windows runner. Report what you see, good or bad.
 
 **This repository and its release zip contain no game files, game code, game assets, saves or caches.** Supply your own copy of the title. Shiraz is independent of the game's developer and publisher.
 
@@ -14,11 +14,11 @@ Shiraz started from VODKA v0.5.5 by skuza, now carries everything up to VODKA v0
 
 The GTX 1650 has no DXR. On any card below DXR tier 1.1, Shiraz turns these on by itself:
 
-- **NVIDIA GeForce RTX** is the tested Windows configuration. **AMD Radeon RDNA 2 and newer** support is experimental. Start with FSR and leave NVIDIA features off. GPUs without mesh shaders may show missing objects. Intel graphics remain unverified.
+- Shiraz is tested on a **GTX 1650** only. It keeps VODKA's experimental support for **AMD Radeon RDNA 2 and newer**, which is untested with Shiraz: start with FSR. GPUs without mesh shaders may show missing objects. Intel graphics are unverified.
 - Selected Radeon RX 7000 cards enable the car glass shader by default. RX 6000, RX 9000 and unrecognized Radeon devices skip it because some drivers hang or crash during compilation. Car windows may appear dark or flicker when it is skipped. Set `LARP_AMD_GLASS_PREPASS=0` before starting the launcher to disable the shader on other Radeon cards.
 - Windows 10 or 11 x64 and an x86-64-v3 CPU with AVX2. For experimental Linux support, see the [Linux guide](linux/README.md).
-- A Direct3D 12 GPU and driver with enhanced barriers, Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. Hardware ray tracing requires DXR. The benchmark below used an RTX 3070 and the Series S preset. Other GPUs, drivers, and the Series X preset may behave differently. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
-- On Windows, Microsoft Direct3D 12 Agility SDK 1.620.2 beside the executable. The downloader also offers DLSS, FidelityFX, Streamline, and SDL3 for the features you use.
+- A Direct3D 12 GPU and driver with enhanced barriers, Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. Hardware ray tracing requires DXR. VODKA's benchmark below used an RTX 3070 and the Series S preset; Shiraz has not been benchmarked. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
+- On Windows, Microsoft Direct3D 12 Agility SDK 1.620.2 beside the executable. The launcher installs it, and SDL3 if you want it.
 
 - **Ray-traced programs still run.** Instead of being dropped, they run with every ray missing, so the passes that read their results get sane values (from AURA and Larp-Fall). This is aimed at the black or white phone screen, dark interiors and "galaxy" eyes that come from those passes reading nothing.
 - **Indoor light estimate.** An ambient stand-in (`LARP_RDNA1_AMBIENT=0.85`) replaces the indirect light that ray tracing would have added, so interiors are not near black.
@@ -26,13 +26,16 @@ The GTX 1650 has no DXR. On any card below DXR tier 1.1, Shiraz turns these on b
 
 `SHIRAZ_NO_RT_DEFAULTS=0` turns all of these defaults off. Any of the variables you set yourself wins over Shiraz's default.
 
-### Four frame generators, all in the box
+### Frame generators that don't need an RTX card
 
-| `frame_generator` | Launcher name | Runs on a GTX 1650 | Needs |
+| `frame_generator` | Launcher name | On a GTX 1650 | Needs |
 | --- | --- | --- | --- |
-| `flow` | Optical flow | Yes | Nothing. Works from the pictures alone. |
-| `fsr` | FSR | Yes | FSR 3.1, which ships in the zip. |
-| `dlss` | DLSS | No (RTX only) | Not for this card. |
+| `flow` | Optical flow | Expected to run (not yet checked at length) | Nothing. Works from the pictures alone. |
+| `fsr` | FSR | Expected to run | FSR 3.1, which ships in the zip. |
+| `ditto` | DittoSR | 2x ran without a crash in one run | DittoSR (Vancete, MIT), which ships in the zip. Experimental. |
+| `xess` | XeSS | Untested | Intel XeSS 3.0.2, which ships in the zip. |
+
+Shiraz has no DLSS and no DLSS frame generation.
 
 - **Neural** (Open-Frame-Gen) was removed in Shiraz 1.7.0: on a GTX 1650 it hung the GPU at 2x and 3x. A saved `frame_generator = neural` runs as optical flow.
 - **Optical flow** is Veshiru's built-in generator: an optical flow pass estimates motion at up to 640x360 and an interpolation pass warps both frames toward the middle, with an occlusion check and an anti-flicker blend. No network. It is cheaper and rougher on fast motion and thin moving things. It is the automatic choice when neither DLSS nor FSR can run.
@@ -118,11 +121,11 @@ $env:LARP_RESOLUTION = '1600x900'
 | `LARP_SOFT_RT`, `LARP_SOFT_RT_MISS` | `1` below DXR 1.1 | Run ray-traced programs with every ray missing. |
 | `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
-| `SHIRAZ_QUICK_START` (launcher: Advanced → Quick Start) | off | Seconds the loading screen waits for shaders before the world starts anyway (`1`/`on` is 30, `5` to `3600`). The rest are built while you play, below the game's own threads; expect pop-in at first. |
+| `SHIRAZ_QUICK_START` (launcher: Advanced → Quick Start) | on (30 s) | Seconds the loading screen waits for shaders before the world starts anyway (`1`/`on` is 30, `5` to `3600`). The rest are built while you play, below the game's own threads; expect pop-in at first. |
 | `SHIRAZ_CONSOLE_BVH` | off | **Experimental, untested.** `1` lets the console's own builder make the ray-tracing structures and walks rays over them in software, instead of every ray missing. Likely slow; see below. |
 | `frame_generator` | auto | `fsr`, `xess`, `flow` and `ditto`. Shiraz has no DLSS. |
 
-Everything else (`settings.ini` keys, the `F9` HUD, `F10` menu, keyboard and mouse controls, mods folder, ultrawide and 16:10, screen-effect toggles) works as it does in VODKA 0.7.0. See [CHANGELOG.md](CHANGELOG.md) for the details.
+Everything else (`settings.ini` keys, the `F9` HUD, `F10` menu, keyboard and mouse controls, mods folder, ultrawide and 16:10, screen-effect toggles) works as it does in VODKA 0.7.4. See [CHANGELOG.md](CHANGELOG.md) for the details.
 
 ### Experimental: software ray tracing (`SHIRAZ_CONSOLE_BVH=1`)
 
@@ -136,7 +139,7 @@ Install Rust (rustup; the toolchain is pinned in `rust-toolchain.toml`), Visual 
 
 Choose **Performance overlay size** in **Graphics** or **F10 → Picture** to resize the F9 panel from 75% to 200%. The panel shrinks to fit smaller windows. The default is 100%. An explicit `LARP_PANEL_SCALE` value such as `125%` overrides the saved size.
 
-**XeSS frame generation** — Install **Intel XeSS** under **Runtimes**, set **Frame generation** to **2x**, then select **XeSS** as the **Frame generator** on NVIDIA or AMD. Restart the game. You can keep DLSS as your upscaler. This selects Intel’s swap chain and skips MFG Unlocker. It does not load a separate XeSS engine from an external SM86 pack.
+**XeSS frame generation** — Install **Intel XeSS** under **Runtimes**, set **Frame generation** to **2x**, then select **XeSS** as the **Frame generator** on NVIDIA or AMD. Restart the game. This selects Intel’s swap chain. It does not load a separate XeSS engine from an external SM86 pack.
 
 FSR is also available for both upscaler and frame generator (`frame_generator = fsr`, `frame_generation = 2x`). The benchmark figures below count native rendered frames with frame generation disabled.
 
@@ -194,7 +197,7 @@ All five shader/hook toggles default to **On** (leaving the title's look and ful
 
 ## Performance
 
-Measured on an **RTX 3070 8 GB** + **Ryzen 5 7600 (6C/12T)**, Xbox Series S preset, **1920×1080**, **DLSS Quality (Preset K)**, **Hardware Ray Tracing ON**, **Native / Frame Generation OFF**, 8 subrender workers, warm caches:
+These are **VODKA's** figures, kept from its README. Shiraz has not been benchmarked. Measured on an **RTX 3070 8 GB** + **Ryzen 5 7600 (6C/12T)**, Xbox Series S preset, **1920×1080**, **DLSS Quality (Preset K)**, **Hardware Ray Tracing ON**, **Native / Frame Generation OFF**, 8 subrender workers, warm caches:
 
 ### VODKA v0.4.0 vs LarpCity `v1.2.6-rc.2` (Back-to-Back Warm Runs, `-NoCardTimes`)
 
@@ -311,14 +314,25 @@ This writes `dist\shiraz-win64`, `dist\shiraz-win64.zip` and `dist\SHA256SUMS.tx
 
 The build needs a DirectX Shader Compiler that accepts `-HV 2021`. If the Windows Kits one is older, install a current dxc and set `DXC` to it before building. Shiraz's own `.cargo/config.toml` builds for `x86-64-v3` (AVX2, which the i7-10750H has), the same as the release zip.
 
+## Where the lighting comes from
+
+Shiraz 1.6.0 merged VODKA 0.7.1 but kept Shiraz 1.5's lighting instead of VODKA 0.7.1's, and every version since keeps it. It is built from:
+
+- **The no-RT path** (ideas and code from **AURA** and **Larp-Fall**, GPL-3.0): ray-traced programs run with every ray missing, an ambient estimate stands in for ray-traced indirect light indoors, and missed reflections are capped. Turned on by itself below DXR 1.1.
+- **The galaxy HDR clamp** (`LARP_CLAMP_HDR`, from **clancy-larp** by **ka1qux**): stops eyes and glasses from showing a "galaxy" of bad values. On by default since 1.6.0 (launcher toggle).
+- **Zeroed discarded textures** (`SHIRAZ_ZERO_DISCARDED`, from **LarpCity larp** `3f516a15`, GPL-3.0): textures the game throws away start as zeros, as on the console. On by default.
+- **The brightness slider** (F10 → Picture → Brightness, the idea from **LarpCity larp**'s `LARP_EXPOSURE`; Shiraz's own shader): off (0 EV) by default, for rooms that look too dark.
+
 ## Where Shiraz comes from
 
-Shiraz is a fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched at v0.5.5 (`8c65543`) and brought up to v0.7.0 (`ad61e45`). VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls, launcher and most of the performance work. Shiraz keeps all of that and changes the parts listed above.
+Shiraz is a fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, branched at v0.5.5 (`8c65543`) and brought up to v0.7.4 (`18b1fcf`, in Shiraz 1.7.0). VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls, launcher and most of the performance work. Shiraz keeps all of that and changes the parts listed above.
 
 Shiraz also borrows from:
 
 - **Veshiru** (2archiver): the frame pacer behind the frame generation guard, and the optical flow generator.
 - **AURA** and **Larp-Fall**: the ideas behind the miss-everything ray path, the ambient estimate and the reflection cap.
+- **Darner** (TrustNo1, GPL-3.0): Xbox trigger rumble through Windows.Gaming.Input (launcher: **Controls → Xbox Controller**), ported directly in 1.7.0, and smaller streaming budgets on 4 GB cards.
+- **DittoSR** (Vancete, MIT): an experimental frame generator.
 - **AMD** (FidelityFX / FSR 3.1, MIT) and **Intel** (XeSS 3.0.2), shipped with their licences.
 
 Through VODKA, Shiraz also carries code and work from **VIctory** (Marvisak and contributors, the original layer), **XCL** (ivall), **Darner** (TrustNo1), **larp (CNF build)**, **Community Enhanced larp** (gamingwithhomie), **VI-Ultrawide** (outcome), **Universal MFG-Unlocker** (dashdogy), **OceanDrive** (SpaYco), **larpcity/larp**, **GIMZZY**, **DropItLikeItsHot** (RicerBoy), **MiniXS** (Androtim) and **Boxon** (CaullenOmdahl). Their own notices stay with their code.
