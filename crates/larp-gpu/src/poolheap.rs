@@ -1223,17 +1223,33 @@ pub(crate) fn report() {
 }
 
 /// Whether the alias pool uses 64 KiB reserved/tiled resources (`#5693`) on
-/// supported GPUs (`LARP_ALIAS_TILED`: default on; `0` falls back to placed).
+/// supported GPUs (`LARP_ALIAS_TILED`).
+///
+/// Shiraz: off unless `LARP_ALIAS_TILED=1`. The tiled layout puts every
+/// member over one of the title's pages on the same 64 KiB host tile, the
+/// whole tile, however few bytes of that page they have in common; each host
+/// copy uses all of its tile, so a member keeps none of the bytes the title
+/// leaves it outside the shared ones (larpcity/larp#1816). Placed heaps keep
+/// the common-byte limit ([`alias_overlap_limit`]). The focus slow-motion
+/// screen showed it on a GTX 1650: 128 by 128 pixel blocks of other targets
+/// over the slowed picture, which is one 64 KiB tile of a 4-byte texture.
+/// Memory: VODKA's notes put the placed packing at 476 to 499 MB; a 1.8.0
+/// log had 514 MB in tiles. With the common-byte limit it may be more.
 fn alias_tiled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("LARP_ALIAS_TILED")
-            .is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
-        if !on {
-            tracing::info!("alias pool: tiled layout disabled (LARP_ALIAS_TILED=0); using placed heaps");
-        }
+        let on = tiled_asked(std::env::var("LARP_ALIAS_TILED").ok().as_deref());
+        tracing::info!(
+            on,
+            "alias pool: tiled layout (LARP_ALIAS_TILED=1 to turn on; Shiraz uses placed heaps, which keep the common-byte limit)"
+        );
         on
     })
+}
+
+/// `LARP_ALIAS_TILED`: only `1` (or `on`/`true`) turns the tiled layout on.
+fn tiled_asked(value: Option<&str>) -> bool {
+    value.map(str::trim).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true"))
 }
 
 /// Whether, in the tiled layout, members that share a console page but no
@@ -1374,6 +1390,16 @@ mod alias_policy_tests {
         }
         let shares = policy.sharing(&[26, 10, 28, 28], &mut pages, &by_page, tiled);
         (pages, shares)
+    }
+
+    #[test]
+    fn the_tiled_layout_is_off_unless_asked_for() {
+        assert!(!tiled_asked(None));
+        assert!(!tiled_asked(Some("")));
+        assert!(!tiled_asked(Some("0")));
+        assert!(tiled_asked(Some("1")));
+        assert!(tiled_asked(Some(" on ")));
+        assert!(tiled_asked(Some("TRUE")));
     }
 
     #[test]

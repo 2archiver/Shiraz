@@ -1,9 +1,22 @@
 # Changelog
 
-## 1.8.1 — Shiraz 1.8.1: updates work the first time, no old versions kept
+## 1.8.1 — Shiraz 1.8.1: focus slow-motion blocks (second try), updates work the first time
 
-Builds and checks run on GitHub's Windows runner; the update itself has not been tried on a real
-install yet.
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+
+- **Focus slow-motion (L2+R2) blocks, second try.** 1.8.0's fix never came into play: its log line
+  ("kept apart textures that share a console page but no bytes") is missing from the 1.8.0 focus
+  log, so no texture pair matched it. The blocks in the 1.8.0 screenshots are 128 by 128 pixels,
+  which is one 64 KB tile of a 4-byte texture: the size of a tile in VODKA's tiled layout of the
+  shared render-target memory. That layout puts textures over one of the console's memory pages on
+  the same tile, the whole tile, however few bytes they share there, so a texture loses the bytes
+  the console keeps for it outside the shared ones (the class of bug LarpCity fixed in its own
+  layout, larpcity/larp#1816, GPL-3.0). Shiraz now uses LarpCity's placed layout, which keeps that
+  limit, on every card; it is the layout AMD cards already used. `LARP_ALIAS_TILED=1` brings the
+  tiled layout back. This is the leading cause from the screenshots and the code, not a confirmed
+  one: the next focus screenshot and log will tell. The card memory it takes is not measured yet
+  (VODKA's notes put it about level with the tiled layout); the log line "alias pool: ... laid out
+  on the host" shows it. No shader rebuild.
 
 - **Updating could take several tries.** When an update replaces the running launcher, the old one
   is kept as `vodka-launcher.exe.old` until the new launcher starts and deletes it. The new launcher
