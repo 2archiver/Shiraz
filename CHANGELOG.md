@@ -1,8 +1,37 @@
 # Changelog
 
-## 1.7.4 — Shiraz 1.7.4: pick the monitor the game opens on
+## 1.8.0 — Shiraz 1.8: focus slow-motion blocks, streaming while driving, pick the monitor
 
-Builds and checks run on GitHub's Windows runner; none of it has been run with two monitors yet.
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 or with
+two monitors yet.
+
+- **Focus slow-motion (L2+R2) blocks, from scratch.** The blocks of green and of other surfaces
+  over the slowed picture look like two of the title's screen buffers sharing card memory that the
+  title keeps apart. In the tiled alias pool (NVIDIA), buffers that sit side by side in one console
+  page, with no byte in common, were put on the same host tile; each host copy fills its whole
+  tile, so they wrote over each other. Such pairs now get tiles of their own (the log counts them:
+  "kept apart textures that share a console page but no bytes"). This costs some card memory; how
+  much is not measured yet. `SHIRAZ_ALIAS_DISJOINT=0` turns it off. Not confirmed on a 1650: the
+  next focus log and screenshot will show whether the blocks are gone. No upstream (VODKA,
+  LarpCity, Darner, MiniXS, clancy-larp, funk-larp) has a fix for this to port.
+- **Streaming while driving.** The 1.7.3 drive log had far fewer long frames than 1.7 (a frame
+  over 150 ms in 12% of 5-second windows, against 55%), and no card waits in them; the time went
+  in the game's own threads, and the card stayed 0.7–1.0 GB over Windows's memory budget. On PCs
+  with 12 logical CPUs or fewer, the title's threads and the render workers run at ABOVE_NORMAL
+  while the texture streaming workers stayed at NORMAL, so streaming waited behind them. The
+  streaming workers now run at ABOVE_NORMAL too, and are not slowed by Windows power throttling.
+  `SHIRAZ_STREAM_PRIORITY=0` turns it off; PCs with more than 12 logical CPUs are unchanged.
+  Untested on the 1650: it may cost some frame rate where streaming is busy. VODKA 0.7.6, which
+  is said to fix the same starving, is not published yet (VODKA's newest is 0.7.5).
+- **Map menu and first start after an update:** the shader list is tied to the exact
+  `vodka.exe`, so every update starts with an empty list and the first start builds it again (the
+  1.7.3 log: about 6 minutes to the world the first time, about 1 minute once the list was saved).
+  Not changed in this version: keying the list by the shader sources instead (as LarpCity #5928
+  and funk-larp d84cc6ed do) is a bigger change, left for a later version.
+- **funk-larp** (funkyraptorzz/funk-larp, GPL-3.0) is now in UPSTREAMS.md. Nothing ported from it
+  in this version (see there).
+
+### Pick the monitor the game opens on
 
 - **New launcher setting: Settings → Graphics → Monitor.** It lists the monitors Windows reports
   (for example "Display 2 · 2560×1440"). The game opens on the one you pick, and with Display mode

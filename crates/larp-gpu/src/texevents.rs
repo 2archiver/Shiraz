@@ -1317,15 +1317,46 @@ impl Shard {
     }
 }
 
-/// New Windows threads start at NORMAL. Keep that priority and only apply
-/// the optional E-core affinity. A failed placement must not strand work.
+/// New Windows threads start at NORMAL. Apply the optional E-core affinity,
+/// and on hosts of 12 logical CPUs or fewer lift the streaming workers to
+/// the title's own cap ([`stream_lift`]). A failed placement must not
+/// strand work.
 pub(crate) fn start_texture_worker(name: &str) {
     if std::panic::catch_unwind(|| {
         larp_tracy::thread_name(name);
         crate::host::background_thread(true);
+        if stream_lift() {
+            crate::host::disable_thread_power_throttling();
+            // SAFETY: changes only this worker thread's own priority.
+            unsafe {
+                use windows::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+                };
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            }
+        }
     }).is_err() {
         tracing::warn!("{name}: background worker setup panicked, continuing");
     }
+}
+
+/// Shiraz: on 12 logical CPUs or fewer the title's threads and the render
+/// workers run at ABOVE_NORMAL, so streaming workers left at NORMAL wait
+/// behind them while driving (late road textures, long frames). Lift them
+/// to the same level (`SHIRAZ_STREAM_PRIORITY`: unset or anything but `0`
+/// is on; 13+ logical CPUs are left as they were).
+fn stream_lift() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let on = lift_streaming(logical, std::env::var("SHIRAZ_STREAM_PRIORITY").ok().as_deref());
+        tracing::info!(on, logical, "streaming workers at ABOVE_NORMAL on small CPUs (SHIRAZ_STREAM_PRIORITY)");
+        on
+    })
+}
+
+fn lift_streaming(logical: usize, setting: Option<&str>) -> bool {
+    logical <= 12 && setting.map(str::trim) != Some("0")
 }
 
 fn texture_threads(logical: usize, setting: Option<&str>) -> usize {
@@ -6084,6 +6115,14 @@ pub mod mips {
 #[cfg(test)]
 mod registry_tests {
     use super::*;
+
+    #[test]
+    fn streaming_is_lifted_only_on_small_cpus_unless_turned_off() {
+        assert!(lift_streaming(12, None));
+        assert!(lift_streaming(8, Some("1")));
+        assert!(!lift_streaming(12, Some(" 0 ")));
+        assert!(!lift_streaming(16, None));
+    }
 
     #[test]
     fn texture_reader_sizing_and_routing() {

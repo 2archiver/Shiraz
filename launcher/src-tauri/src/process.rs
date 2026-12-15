@@ -741,7 +741,7 @@ fn prepare_command_for_adapter(
         )
         .env("SHIRAZ_DRIVER_COMPILES", driver_compiles)
         .env("SHIRAZ_FINE_TIMER", if launch.fine_timer { "1" } else { "0" })
-        // Shiraz 1.7.4, runtime only: the monitor the window opens on (empty: where
+        // Shiraz 1.8.0, runtime only: the monitor the window opens on (empty: where
         // Windows puts it). Always set, so one left in the environment does not move it.
         .env("SHIRAZ_MONITOR", launch.game_monitor.trim())
         // Shiraz 1.7.1. Both change the translated shaders (Benchmark mode lifts the loop

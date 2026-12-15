@@ -161,7 +161,7 @@ pub struct LaunchOptions {
     /// through XInput, as before 1.7.0 (`LARP_IMPULSE_TRIGGERS=0`). A new key,
     /// so 1.7.0's saved `xboxTriggers: true` does not carry over.
     pub xbox_accurate_vibration: bool,
-    /// Shiraz 1.7.4: the monitor the game opens on, as a Windows display device
+    /// Shiraz 1.8.0: the monitor the game opens on, as a Windows display device
     /// (`\\.\DISPLAY2`), passed as `SHIRAZ_MONITOR`. Empty (the default) leaves
     /// the window where Windows puts it, as before.
     pub game_monitor: String,

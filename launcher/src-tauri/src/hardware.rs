@@ -12,7 +12,7 @@ pub struct Hardware {
     /// 0 without DXR), for the Hardware ray tracing and Benchmark mode rows. None when no
     /// device could be made to ask.
     pub rt_tier: Option<i32>,
-    /// Shiraz 1.7.4: the monitors on the desktop, for the Monitor setting, in display order.
+    /// Shiraz 1.8.0: the monitors on the desktop, for the Monitor setting, in display order.
     pub monitors: Vec<Monitor>,
 }
 

@@ -777,12 +777,29 @@ fn try_layout(
         total
     };
     let mut isolated = 0usize;
+    let mut disjoint = 0usize;
+    let keep_disjoint = tiled && tiled_disjoint_apart();
     for i in 0..ones.len() {
         for j in (i + 1)..ones.len() {
             if !shares[i][j] {
                 continue;
             }
             let (a, b) = (&ones[i], &ones[j]);
+            // Shiraz: two members side by side in one console page (no
+            // byte in common) would land on the same host tile, and each
+            // host copy uses all of its tile, so they overwrite each other
+            // with no barrier between them (the tiled green and smeared
+            // blocks over the focus slow-motion). Keep such pairs apart.
+            if keep_disjoint && common_bytes(a, b) == 0 {
+                shares[i][j] = false;
+                shares[j][i] = false;
+                let smaller = if a.size <= b.size { i } else { j };
+                if !pages_of[smaller].is_empty() {
+                    pages_of[smaller].clear();
+                    disjoint += 1;
+                }
+                continue;
+            }
             let conflict = if tiled {
                 incompatible_tiled_2d_pair((&a.desc, a.bytes), (&b.desc, b.bytes), || common_bytes(a, b))
             } else {
@@ -807,6 +824,9 @@ fn try_layout(
     }
     if isolated != 0 {
         tracing::info!(isolated, "alias pool: separated partially overlapping HDR textures in the tiled heap");
+    }
+    if disjoint != 0 {
+        tracing::info!(disjoint, "alias pool: kept apart textures that share a console page but no bytes");
     }
     let common: Vec<Vec<u64>> = if limit_overlap {
         let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
@@ -1216,6 +1236,20 @@ fn alias_tiled() -> bool {
     })
 }
 
+/// Whether, in the tiled layout, members that share a console page but no
+/// byte of it are kept on host tiles of their own (`SHIRAZ_ALIAS_DISJOINT`:
+/// unset or anything but `0` is on). Shiraz's fix for the focus slow-motion
+/// blocks; costs some card memory.
+fn tiled_disjoint_apart() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("SHIRAZ_ALIAS_DISJOINT")
+            .is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
+        tracing::info!(on, "alias pool: page neighbours kept apart in tiles (SHIRAZ_ALIAS_DISJOINT)");
+        on
+    })
+}
+
 /// Whether the alias pool's heaps are kept at `D3D12_RESIDENCY_PRIORITY_HIGH`
 /// (`LARP_RESIDENCY_ALIAS_POOL`: unset or anything but `0` is on), on every card.
 fn alias_pool_high() -> bool {
@@ -1579,6 +1613,26 @@ mod tiled_layout_tests {
         assert_eq!(offsets[..3], [0, 8, 0]);
         assert_eq!(placed[0].iter().map(|p| p.1).max(), Some(14));
         assert_eq!(placed[0].len(), 3);
+    }
+
+    #[test]
+    fn page_neighbours_with_no_common_bytes_get_tiles_of_their_own() {
+        const T: u64 = PAGE as u64;
+        // Two small targets side by side in one console page: each host
+        // copy is one full tile. Shared, both land on the page's tile.
+        let sizes = [(T, T), (T, T)];
+        let whole = [false, false];
+        let shared = vec![vec![false, true], vec![true, false]];
+        let pages_of = vec![vec![[1, 1]], vec![[1, 1]]];
+        let (_, maps, _) = tile_layout(&sizes, &whole, &pages_of, &shared);
+        assert_eq!(maps[0], maps[1], "the overwrite the fix removes");
+        // Kept apart (shares off, the smaller detached from the page),
+        // they never meet on a tile.
+        let apart = vec![vec![false; 2]; 2];
+        let pages_of = vec![vec![[1, 1]], Vec::new()];
+        let (_, maps, top) = tile_layout(&sizes, &whole, &pages_of, &apart);
+        assert_ne!(maps[0], maps[1]);
+        assert_eq!(top, 2);
     }
 
     #[test]

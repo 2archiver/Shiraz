@@ -1537,7 +1537,7 @@ function launchChoiceLabel(label: string): string {
 }
 
 /**
- * Shiraz 1.7.4: the Monitor setting's choices: Main monitor, each monitor Windows
+ * Shiraz 1.8.0: the Monitor setting's choices: Main monitor, each monitor Windows
  * reports, and a saved one that is not connected now.
  */
 function monitorChoices(): [string, string][] {
