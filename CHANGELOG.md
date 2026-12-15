@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.1 — Shiraz 1.8.1: no 18-second race freezes, cars and solid objects kept loaded, focus slow-motion blocks (second try), updates work the first time
+## 1.8.1 — Shiraz 1.8.1: no 18-second race freezes, focus slow-motion blocks (second try), updates work the first time
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
 
@@ -18,17 +18,6 @@ Builds and checks run on GitHub's Windows runner; none of it has been run on a G
   1.1 to 1.5 GB over its 3.3 GB, which Windows then keeps in shared system RAM, and list threads
   waiting on that. Cutscene audio drifting is most likely these pauses (the sound plays on while
   frames stop); not checked separately.
-
-- **Cars vanishing ahead, driving through low-detail objects.** On a 4 GB card Shiraz cut the
-  game's own streaming categories to less than half of the console's (its largest from 1029 MB to
-  433 MB), and the game evicts or delays models to stay inside them: cars ahead, riders, and the
-  detailed (solid) version of what is near the road. Those categories are the game's memory in
-  the PC's RAM, not on the card. On a PC with 24 GB of RAM or more they now keep the console's
-  sizes, using some of your spare RAM; the card's own memory is still kept by thinning far
-  textures. The log says "the title keeps the console's category budgets". The launcher's Stream
-  Budget still lowers them. That collision comes with the detailed model is how the game appears
-  to work, not something Shiraz can see; the next drive log and your eyes will tell. Not measured
-  yet on the card's memory: if pauses get worse, a Stream Budget of 1672 MB is 1.8.0's setting.
 
 - **Focus slow-motion (L2+R2) blocks, second try.** 1.8.0's fix never came into play: its log line
   ("kept apart textures that share a console page but no bytes") is missing from the 1.8.0 focus
