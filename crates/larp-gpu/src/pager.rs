@@ -423,7 +423,7 @@ pub fn install(title: Title, in_flight: fn(usize, usize) -> bool, budget: Option
 /// mapping (`intermapRegisterDmaMapping: Failed to insert new mapping node`,
 /// then the run dies, sometimes with the PC): on an RTX 3080 12 GB, driver
 /// 620.73, a budget of 5000 MB had three of five runs end so, 3000 MB none.
-fn auto_category_target(asked: u64, process_budget: u64, physical: u64, nvidia_wine: bool) -> u64 {
+fn auto_category_target(asked: u64, process_budget: u64, physical: u64, nvidia_wine: bool, pc_ram_gib: u64) -> u64 {
     if asked != 0 {
         return asked;
     }
@@ -445,10 +445,41 @@ fn auto_category_target(asked: u64, process_budget: u64, physical: u64, nvidia_w
     // kept by the streaming pressure (`crate::cardmem`), which thins far
     // textures first, so the title keeps its models and loses texture detail
     // in the distance instead. The launcher's Stream Budget still overrides.
+    //
+    // Shiraz 1.8.1: cars still vanished ahead at half (1.8.0, a GTX 1650 with
+    // 32 GB), and low-detail objects could be driven through. The categories
+    // are the title's own memory, held in the PC's RAM: nothing of the arena
+    // is on the card (see the module notes), and the card's memory is kept by
+    // the streaming pressure apart from them. A 4 GB card on a PC with
+    // [`ROOMY_PC_RAM_GIB`] or more keeps the console's categories, so the
+    // title does not evict nearby models (cars, riders, the solid detail of
+    // the road) to stay inside a smaller one; the 1.8.0 log had 9 to 19 GB of
+    // RAM free before its one freeze. Not yet measured on the card's memory.
     if physical < SMALL_CARD_PHYSICAL {
+        if pc_ram_gib >= ROOMY_PC_RAM_GIB {
+            return 0;
+        }
         return (process_budget.min(physical) / 2) & !0xFFFF;
     }
     third
+}
+
+/// Installed RAM (GiB, rounded down: a 32 GB PC reads 31) from which a 4 GB
+/// card keeps the console's streaming categories ([`auto_category_target`]).
+const ROOMY_PC_RAM_GIB: u64 = 23;
+
+/// Installed RAM in GiB, rounded down; 0 when unknown.
+fn pc_ram_gib() -> u64 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut memory = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        // SAFETY: dwLength names the size of the provided output structure.
+        if unsafe { GlobalMemoryStatusEx(&mut memory) } != 0 {
+            return memory.ullTotalPhys >> 30;
+        }
+    }
+    0
 }
 
 /// Adapters with less dedicated memory than this (4 GB cards) get half of
@@ -487,8 +518,17 @@ fn lower_categories() {
     let process = crate::cardmem::figures().map_or(0, |f| f.budget);
     // Apply PR #746 only to a discrete NVIDIA adapter under Wine.
     let nvidia_wine = physical != 0 && crate::host::on_wine() && larp_shader::emit::host_nvidia();
-    let asked = auto_category_target(asked, process, physical, nvidia_wine);
+    let ram = pc_ram_gib();
+    let asked = auto_category_target(asked, process, physical, nvidia_wine, ram);
     if asked == 0 {
+        if physical != 0 && physical < SMALL_CARD_PHYSICAL {
+            tracing::info!(
+                pc_ram_gib = ram,
+                "streamed memory: the title keeps the console's category budgets (a small card on a PC with RAM to \
+                 spare: the categories are held in RAM, the card's memory is kept by the streaming pressure; the \
+                 launcher's Stream Budget lowers them)"
+            );
+        }
         return;
     }
     let t = title();
@@ -2401,39 +2441,43 @@ mod tests {
     #[test]
     fn auto_category_target_only_lowers_small_cards_without_an_asked_budget() {
         const MIB: u64 = 1 << 20;
-        assert_eq!(auto_category_target(2000 * MIB, 8 << 30, 8 << 30, false), 2000 * MIB);
-        assert_eq!(auto_category_target(2000 * MIB, 16 << 30, 16 << 30, false), 2000 * MIB);
-        assert_eq!(auto_category_target(0, 8 << 30, 8 << 30, false), ((8 << 30) / 3) & !0xFFFF);
-        assert_eq!(auto_category_target(0, 6 << 30, 8 << 30, false), 2 << 30);
-        assert_eq!(auto_category_target(0, 8 << 30, 16 << 30, false), 0);
-        assert_eq!(auto_category_target(0, 4 << 30, 16 << 30, false), 0);
-        assert_eq!(auto_category_target(0, 10 << 30, 10 << 30, false), 0);
-        assert_eq!(auto_category_target(0, 16 << 30, 16 << 30, false), 0);
-        assert_eq!(auto_category_target(0, 0, 0, false), 0);
-        assert_eq!(auto_category_target(0, 8 << 30, 0, false), 0);
+        assert_eq!(auto_category_target(2000 * MIB, 8 << 30, 8 << 30, false, 0), 2000 * MIB);
+        assert_eq!(auto_category_target(2000 * MIB, 16 << 30, 16 << 30, false, 0), 2000 * MIB);
+        assert_eq!(auto_category_target(0, 8 << 30, 8 << 30, false, 0), ((8 << 30) / 3) & !0xFFFF);
+        assert_eq!(auto_category_target(0, 6 << 30, 8 << 30, false, 0), 2 << 30);
+        assert_eq!(auto_category_target(0, 8 << 30, 16 << 30, false, 0), 0);
+        assert_eq!(auto_category_target(0, 4 << 30, 16 << 30, false, 0), 0);
+        assert_eq!(auto_category_target(0, 10 << 30, 10 << 30, false, 0), 0);
+        assert_eq!(auto_category_target(0, 16 << 30, 16 << 30, false, 0), 0);
+        assert_eq!(auto_category_target(0, 0, 0, false, 0), 0);
+        assert_eq!(auto_category_target(0, 8 << 30, 0, false, 0), 0);
     }
 
     #[test]
     fn auto_category_target_is_half_on_4_gb_cards() {
         const MIB: u64 = 1 << 20;
         // A GTX 1650 laptop: 4 GiB dedicated, a process budget of 3344 MB.
-        assert_eq!(auto_category_target(0, 3344 * MIB, 4 << 30, false), 1672 * MIB);
+        assert_eq!(auto_category_target(0, 3344 * MIB, 4 << 30, false, 0), 1672 * MIB);
         // The launcher's Stream Budget still stands.
-        assert_eq!(auto_category_target(2200 * MIB, 3344 * MIB, 4 << 30, false), 2200 * MIB);
+        assert_eq!(auto_category_target(2200 * MIB, 3344 * MIB, 4 << 30, false, 0), 2200 * MIB);
+        // With 23 GiB of RAM or more (a 32 GB PC), the console's categories.
+        assert_eq!(auto_category_target(0, 3344 * MIB, 4 << 30, false, 31), 0);
+        assert_eq!(auto_category_target(0, 3344 * MIB, 4 << 30, false, 15), 1672 * MIB);
+        assert_eq!(auto_category_target(2200 * MIB, 3344 * MIB, 4 << 30, false, 31), 2200 * MIB);
         // 6 GiB and up keep a third.
-        assert_eq!(auto_category_target(0, 5 << 30, 6 << 30, false), ((5 << 30) / 3) & !0xFFFF);
+        assert_eq!(auto_category_target(0, 5 << 30, 6 << 30, false, 0), ((5 << 30) / 3) & !0xFFFF);
     }
 
     #[test]
     fn auto_category_target_on_nvidia_under_wine_is_a_third_at_most_3000_mb() {
         const MIB: u64 = 1 << 20;
         // An asked-for target still stands.
-        assert_eq!(auto_category_target(5000 * MIB, 10 << 30, 12 << 30, true), 5000 * MIB);
+        assert_eq!(auto_category_target(5000 * MIB, 10 << 30, 12 << 30, true, 0), 5000 * MIB);
         // Any card size: a third, at most 3000 MB.
-        assert_eq!(auto_category_target(0, 10302 * MIB, 12 << 30, true), 3000 * MIB);
-        assert_eq!(auto_category_target(0, 22 << 30, 24 << 30, true), 3000 * MIB);
-        assert_eq!(auto_category_target(0, 7 << 30, 8 << 30, true), ((7 << 30) / 3) & !0xFFFF);
-        assert_eq!(auto_category_target(0, 0, 0, true), 0);
+        assert_eq!(auto_category_target(0, 10302 * MIB, 12 << 30, true, 0), 3000 * MIB);
+        assert_eq!(auto_category_target(0, 22 << 30, 24 << 30, true, 0), 3000 * MIB);
+        assert_eq!(auto_category_target(0, 7 << 30, 8 << 30, true, 0), ((7 << 30) / 3) & !0xFFFF);
+        assert_eq!(auto_category_target(0, 0, 0, true, 0), 0);
     }
 
     static TEST_SERIAL: Mutex<()> = Mutex::new(());
