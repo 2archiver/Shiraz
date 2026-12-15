@@ -1144,4 +1144,10 @@ export default {
   "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "1.0.2.1 sürümünde serbest dolaşımda yağmurun yağmaması sorununu giderir. Görevlerde ve ara sahnelerde hava durumu değişmez.",
   "Rain Fix override (F10)": "Yağmur ayarını geçersiz kıl (F10)",
   "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "Otomatik mod başlatıcıdaki ayarı kullanır. F10 menüsünde Açık veya Kapalı seçilirse bu seçim kaydedilir ve öncelikli olur.",
+  "Monitor": "Monitör",
+  "The monitor the game opens on. In borderless fullscreen it fills that monitor.": "Oyunun açıldığı monitör. Kenarlıksız tam ekranda oyun bu monitörü doldurur.",
+  "Main monitor": "Ana monitör",
+  "Display {0}": "Ekran {0}",
+  "primary": "ana ekran",
+  "{0} (not connected)": "{0} (bağlı değil)",
 } satisfies Record<string, string>

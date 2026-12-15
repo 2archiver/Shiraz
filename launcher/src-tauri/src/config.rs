@@ -161,6 +161,10 @@ pub struct LaunchOptions {
     /// through XInput, as before 1.7.0 (`LARP_IMPULSE_TRIGGERS=0`). A new key,
     /// so 1.7.0's saved `xboxTriggers: true` does not carry over.
     pub xbox_accurate_vibration: bool,
+    /// Shiraz 1.7.4: the monitor the game opens on, as a Windows display device
+    /// (`\\.\DISPLAY2`), passed as `SHIRAZ_MONITOR`. Empty (the default) leaves
+    /// the window where Windows puts it, as before.
+    pub game_monitor: String,
     /// Their strength in percent: `100`, `75`, `50` or `25`.
     pub xbox_trigger_strength: String,
     /// The car feedback on the triggers, and each of its cases.
@@ -233,6 +237,7 @@ impl Default for LaunchOptions {
             ds_lightbar: "dynamic".into(),
             ds_haptics: true,
             xbox_accurate_vibration: false,
+            game_monitor: String::new(),
             xbox_trigger_strength: "100".into(),
             xbox_car_feedback: true,
             xbox_rumble_braking: true,

@@ -98,6 +98,13 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'gameMonitor',
+    label: 'Monitor',
+    description: 'The monitor the game opens on. In borderless fullscreen it fills that monitor.',
+    control: 'select',
+    choices: [['', 'Main monitor']],
+  },
+  {
     key: 'perfOverlay',
     label: 'Performance Overlay',
     description: 'Press F9 to show FPS, frame time and video memory use.',
@@ -617,6 +624,7 @@ export const keybindGroups: KeybindGroupMeta[] = [
 export const graphicsTabFields: string[] = [
   'console',
   'display_mode',
+  'gameMonitor',
   'hdr',
   'resolution',
   'ultrawide',

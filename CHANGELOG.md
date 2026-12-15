@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.4 — Shiraz 1.7.4: pick the monitor the game opens on
+
+Builds and checks run on GitHub's Windows runner; none of it has been run with two monitors yet.
+
+- **New launcher setting: Settings → Graphics → Monitor.** It lists the monitors Windows reports
+  (for example "Display 2 · 2560×1440"). The game opens on the one you pick, and with Display mode
+  on Borderless (the default) it fills that monitor. **Main monitor** (the default) opens where
+  Windows puts new windows, as before. If the picked monitor is not connected, the game opens on
+  the main monitor and the log says so.
+- **Fullscreen by default:** the game already starts in borderless fullscreen unless Display mode
+  is Windowed; Alt+Enter still switches. Exclusive fullscreen is not offered: the D3D12 path keeps
+  the swap chain out of it on purpose.
+- Resolution **Auto** still follows the main monitor's size. On a second monitor of another shape,
+  pick that monitor's resolution, or the picture keeps black bars.
+- Benchmark mode, the lighting and the shader cache are unchanged (the monitor is not part of the
+  cache key, so nothing is rebuilt).
+
 ## 1.7.3 — Shiraz 1.7.3: more free RAM while driving
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.

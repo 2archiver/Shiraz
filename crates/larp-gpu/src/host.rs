@@ -16719,15 +16719,27 @@ impl Host {
             // windowed was requested via settings or LARP_DISPLAY_MODE.
             let asked = DISPLAY_ASKED.load(Ordering::Acquire);
             let env_mode = std::env::var("LARP_DISPLAY_MODE").ok();
+            // With the launcher's Monitor setting (SHIRAZ_MONITOR), the
+            // window first moves onto that monitor ([`PLACE`]), so
+            // borderless fullscreen covers it.
+            let place = if chosen_monitor().is_some() { PLACE } else { 0 };
             if startup_borderless(asked, env_mode.as_deref()) {
                 let _ = PostMessageW(
                     Some(hwnd),
                     WM_APP_BORDERLESS,
                     WPARAM(usize::from(ASKED_BORDERLESS)),
-                    LPARAM(0),
+                    LPARAM(place),
                 );
                 tracing::info!("display mode: borderless fullscreen queued");
             } else {
+                if place != 0 {
+                    let _ = PostMessageW(
+                        Some(hwnd),
+                        WM_APP_BORDERLESS,
+                        WPARAM(usize::from(ASKED_WINDOWED)),
+                        LPARAM(place),
+                    );
+                }
                 tracing::info!("display mode: windowed");
             }
             let copy = self.new_list()?;
@@ -17863,6 +17875,117 @@ pub fn ask_display_mode(borderless: bool) {
     }
 }
 
+/// `WM_APP_BORDERLESS` `lparam` at startup: move the window onto the
+/// monitor the launcher's Monitor setting names before the mode is applied
+/// ([`place_on_chosen_monitor`]).
+const PLACE: isize = 1;
+
+/// The monitor the launcher's Monitor setting names in `SHIRAZ_MONITOR` (a
+/// Windows display device such as `\\.\DISPLAY2`), or `None` when it is
+/// empty or not set: the window then opens where Windows puts it, as before.
+fn chosen_monitor() -> Option<String> {
+    let name = std::env::var("SHIRAZ_MONITOR").ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Whether a display device name as Windows gives it (`device`, NUL padded)
+/// is `want`, case aside.
+fn same_display(device: &[u16], want: &str) -> bool {
+    let end = device.iter().position(|&c| c == 0).unwrap_or(device.len());
+    String::from_utf16_lossy(&device[..end]).eq_ignore_ascii_case(want.trim())
+}
+
+/// Where a `w` x `h` window goes to sit in the middle of the work area
+/// `[left, top, right, bottom]`; a bigger window keeps its top left corner
+/// inside it.
+fn centre_in(work: [i32; 4], w: i32, h: i32) -> (i32, i32) {
+    let [left, top, right, bottom] = work;
+    let x = left + (right - left - w) / 2;
+    let y = top + (bottom - top - h) / 2;
+    (x.max(left), y.max(top))
+}
+
+/// Moves `hwnd` onto the monitor [`chosen_monitor`] names, in the middle of
+/// its work area, keeping its size. Borderless fullscreen then covers that
+/// monitor, since it covers the one the window is on. Nothing moves when the
+/// setting is empty, the monitor is not connected (the window stays on the
+/// main monitor) or the window is already there. On the window's thread.
+fn place_on_chosen_monitor(hwnd: HWND) {
+    let Some(want) = chosen_monitor() else {
+        return;
+    };
+    let _dpi = PerMonitorDpiAwareness::enter();
+    /// `MONITORINFOEXW`, laid out as Windows fills it.
+    #[repr(C)]
+    #[allow(dead_code)]
+    struct MonitorInfo {
+        size: u32,
+        monitor: [i32; 4],
+        work: [i32; 4],
+        flags: u32,
+        device: [u16; 32],
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumDisplayMonitors(
+            dc: isize,
+            clip: *const [i32; 4],
+            each: unsafe extern "system" fn(isize, isize, *mut [i32; 4], isize) -> i32,
+            data: isize,
+        ) -> i32;
+        fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+        fn MonitorFromWindow(window: isize, flags: u32) -> isize;
+    }
+    struct Search {
+        want: String,
+        found: Option<(isize, [i32; 4])>,
+    }
+    unsafe extern "system" fn each(monitor: isize, _: isize, _: *mut [i32; 4], data: isize) -> i32 {
+        // SAFETY: `data` is the `Search` below, alive for the whole enumeration.
+        let search = unsafe { &mut *(data as *mut Search) };
+        let mut info = MonitorInfo {
+            size: size_of::<MonitorInfo>() as u32,
+            monitor: [0; 4],
+            work: [0; 4],
+            flags: 0,
+            device: [0; 32],
+        };
+        // SAFETY: a monitor Windows hands us, and an info of the size it says.
+        if unsafe { GetMonitorInfoW(monitor, &mut info) } != 0 && same_display(&info.device, &search.want) {
+            search.found = Some((monitor, info.work));
+            return 0;
+        }
+        1
+    }
+    let mut search = Search { want, found: None };
+    // SAFETY: every monitor on the desktop, into `search`, which outlives the call.
+    unsafe { EnumDisplayMonitors(0, std::ptr::null(), each, &mut search as *mut Search as isize) };
+    let Some((monitor, work)) = search.found else {
+        tracing::warn!(monitor = %search.want, "display mode: the chosen monitor is not connected; the game stays on the main monitor");
+        return;
+    };
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+    // SAFETY: our caller's window, on its own thread; plain calls on it.
+    unsafe {
+        if MonitorFromWindow(hwnd.0 as isize, MONITOR_DEFAULTTONEAREST) == monitor {
+            tracing::info!(monitor = %search.want, "display mode: already on the chosen monitor");
+            return;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            tracing::warn!("display mode: the window's place is not known; not moved to the chosen monitor");
+            return;
+        }
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        let (x, y) = centre_in(work, w, h);
+        match SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) {
+            Ok(()) => tracing::info!(monitor = %search.want, x, y, "display mode: moved to the chosen monitor"),
+            Err(e) => tracing::warn!(error = %e, monitor = %search.want, "display mode: could not move to the chosen monitor"),
+        }
+    }
+}
+
 /// Current live window mode string for the in-game settings menu.
 pub fn display_mode_status() -> String {
     if SHOWN_IN.load(Ordering::Acquire) == 0 {
@@ -17893,6 +18016,9 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         if wparam == REFIT {
             refit_borderless(HWND(hwnd));
             return true;
+        }
+        if lparam == PLACE {
+            place_on_chosen_monitor(HWND(hwnd));
         }
         let is_borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
         let want_windowed = wparam == usize::from(ASKED_WINDOWED);
@@ -19484,9 +19610,27 @@ mod prelude_sends_tests {
 #[cfg(test)]
 mod borderless_tests {
     use super::{
-        ASKED_BORDERLESS, ASKED_WINDOWED, Borderless, PerMonitorDpiAwareness, fit_aspect,
-        startup_borderless,
+        ASKED_BORDERLESS, ASKED_WINDOWED, Borderless, PerMonitorDpiAwareness, centre_in,
+        fit_aspect, same_display, startup_borderless,
     };
+
+    #[test]
+    fn chosen_monitor_matches_its_device_name_and_lands_inside_it() {
+        let mut device = [0u16; 32];
+        for (slot, c) in device.iter_mut().zip(r"\\.\DISPLAY2".encode_utf16()) {
+            *slot = c;
+        }
+        assert!(same_display(&device, r"\\.\DISPLAY2"));
+        assert!(same_display(&device, r" \\.\display2 "));
+        assert!(!same_display(&device, r"\\.\DISPLAY1"));
+        assert!(!same_display(&device, r"\\.\DISPLAY22"));
+        // A 1280x720 window in a second 1920x1040 work area to the right.
+        assert_eq!(centre_in([1920, 0, 3840, 1040], 1280, 720), (2240, 160));
+        // Bigger than the work area: its top left stays inside.
+        assert_eq!(centre_in([1920, 0, 3840, 1040], 2560, 1440), (1920, 0));
+        // A monitor left of the main one has negative coordinates.
+        assert_eq!(centre_in([-1920, 0, 0, 1080], 1280, 720), (-1600, 180));
+    }
 
     #[cfg(windows)]
     #[test]

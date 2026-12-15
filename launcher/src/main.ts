@@ -1536,6 +1536,28 @@ function launchChoiceLabel(label: string): string {
   return label === 'Native input' && getLanguage() === 'en' ? 'Native' : t(label)
 }
 
+/**
+ * Shiraz 1.7.4: the Monitor setting's choices: Main monitor, each monitor Windows
+ * reports, and a saved one that is not connected now.
+ */
+function monitorChoices(): [string, string][] {
+  const choices: [string, string][] = [['', 'Main monitor']]
+  for (const monitor of hardware?.monitors ?? []) {
+    let label = `${t('Display {0}', monitor.number || monitor.device)} · ${monitor.width}×${monitor.height}`
+    if (monitor.primary) label += ` · ${t('primary')}`
+    choices.push([monitor.device, label])
+  }
+  const saved = config.launch.gameMonitor ?? ''
+  if (saved && !choices.some(([value]) => value === saved)) {
+    choices.push([saved, hardware ? t('{0} (not connected)', saved) : saved])
+  }
+  return choices
+}
+
+function launchFieldChoices(field: LaunchFieldMeta): [string, string][] | undefined {
+  return field.key === 'gameMonitor' ? monitorChoices() : field.choices
+}
+
 function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   const id = field.control === 'dll' ? 'path-mfgUnlocker' : 'option-' + field.key
   const val = config.launch[field.key]
@@ -1609,7 +1631,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
     controlHtml = `
       <div class="select-wrap">
         <select id="${id}" class="select-native" data-option="${esc(field.key)}"${dim.disabled ? ' disabled' : ''}>
-          ${field.choices.map(([v, l]) => `<option value="${esc(v)}"${String(val) === v ? ' selected' : ''}>${esc(launchChoiceLabel(l))}</option>`).join('')}
+          ${(launchFieldChoices(field) ?? []).map(([v, l]) => `<option value="${esc(v)}"${String(val) === v ? ' selected' : ''}>${esc(launchChoiceLabel(l))}</option>`).join('')}
         </select>
         <span class="select-chevron">${icons.chevron}</span>
       </div>`
@@ -3510,7 +3532,7 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   Object.assign(config.launch, { [key]: value })
   const field = launchFields.find(f => f.key === key)
   const label = key === 'resolution' ? t('Resolution') : t(field?.label ?? key)
-  const choice = field?.choices?.find(([id]) => id === String(value))
+  const choice = (field && launchFieldChoices(field))?.find(([id]) => id === String(value))
   const valStr = choice ? launchChoiceLabel(choice[1])
     : typeof value === 'boolean' ? (value ? t('On') : t('Off'))
     : value == null ? t('Default') : formatChoiceLabel(String(value))

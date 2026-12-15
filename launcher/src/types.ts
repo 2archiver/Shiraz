@@ -83,6 +83,8 @@ export interface LaunchOptions {
   dsLightbar: string
   dsHaptics: boolean
   xboxAccurateVibration: boolean
+  /** Shiraz 1.7.4: the monitor the game opens on; empty for the main monitor. */
+  gameMonitor: string
   xboxTriggerStrength: string
   xboxCarFeedback: boolean
   xboxRumbleBraking: boolean
@@ -159,6 +161,17 @@ export interface Hardware {
   logicalCores: number
   os: string
   rtTier: number | null
+  /** Shiraz 1.7.4: the monitors on the desktop, for the Monitor setting. */
+  monitors: Monitor[]
+}
+
+export interface Monitor {
+  /** The Windows display device, such as \\.\DISPLAY2. */
+  device: string
+  number: number
+  width: number
+  height: number
+  primary: boolean
 }
 
 export interface ProcessStatus {

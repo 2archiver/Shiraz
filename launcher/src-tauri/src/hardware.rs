@@ -12,6 +12,50 @@ pub struct Hardware {
     /// 0 without DXR), for the Hardware ray tracing and Benchmark mode rows. None when no
     /// device could be made to ask.
     pub rt_tier: Option<i32>,
+    /// Shiraz 1.7.4: the monitors on the desktop, for the Monitor setting, in display order.
+    pub monitors: Vec<Monitor>,
+}
+
+/// A monitor on the desktop, as the Monitor setting lists it.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Monitor {
+    /// The Windows display device (`\\.\DISPLAY2`): what the setting saves.
+    pub device: String,
+    /// Its number in the device name (2), for the label.
+    pub number: u32,
+    pub width: i32,
+    pub height: i32,
+    /// The main monitor: the desktop's top left corner is on it.
+    pub primary: bool,
+}
+
+/// The number at the end of a display device name (`\\.\DISPLAY2` is 2).
+fn display_number(device: &str) -> Option<u32> {
+    let digits = device.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let start = digits.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    digits[start..].parse().ok()
+}
+
+/// Turns DXGI outputs (device name, desktop left, top, right, bottom) into the list,
+/// once per device and in display order.
+fn monitors_from(outputs: impl IntoIterator<Item = (String, [i32; 4])>) -> Vec<Monitor> {
+    let mut monitors: Vec<Monitor> = Vec::new();
+    for (device, [left, top, right, bottom]) in outputs {
+        let device = device.trim_end_matches('\0').to_owned();
+        if device.is_empty() || monitors.iter().any(|m| m.device.eq_ignore_ascii_case(&device)) {
+            continue;
+        }
+        monitors.push(Monitor {
+            number: display_number(&device).unwrap_or(0),
+            device,
+            width: right - left,
+            height: bottom - top,
+            primary: left == 0 && top == 0,
+        });
+    }
+    monitors.sort_by_key(|m| (m.number, m.device.clone()));
+    monitors
 }
 
 #[cfg(windows)]
@@ -59,6 +103,7 @@ pub fn detect() -> Hardware {
             })
     };
     let rt_tier = adapter.as_ref().and_then(|(adapter, _)| rt_tier(adapter));
+    let monitors = monitors();
     let adapter = adapter.map(|(_, desc)| desc);
     let os = if unsafe { RtlGetVersion(&mut version) }.is_ok() {
         let name = if version.dwBuildNumber >= 22000 {
@@ -84,7 +129,34 @@ pub fn detect() -> Hardware {
         logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
         os,
         rt_tier,
+        monitors,
     }
+}
+
+/// The monitors on the desktop, from every adapter's outputs (a laptop's
+/// screen and an HDMI port can hang off different GPUs).
+#[cfg(windows)]
+fn monitors() -> Vec<Monitor> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    // SAFETY: plain DXGI queries; everything is let go of before this returns.
+    let outputs = unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return Vec::new();
+        };
+        let mut outputs = Vec::new();
+        for adapter in (0..).map_while(|index| factory.EnumAdapters1(index).ok()) {
+            for output in (0..).map_while(|index| adapter.EnumOutputs(index).ok()) {
+                let Ok(desc) = output.GetDesc() else { continue };
+                if !desc.AttachedToDesktop.as_bool() {
+                    continue;
+                }
+                let r = desc.DesktopCoordinates;
+                outputs.push((String::from_utf16_lossy(&desc.DeviceName), [r.left, r.top, r.right, r.bottom]));
+            }
+        }
+        outputs
+    };
+    monitors_from(outputs)
 }
 
 /// The adapter's D3D12 ray-tracing tier (11 is DXR 1.1, 0 none): a device is made on it at
@@ -122,5 +194,31 @@ pub fn detect() -> Hardware {
         logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
         os: std::env::consts::OS.to_owned(),
         rt_tier: None,
+        monitors: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Monitor, display_number, monitors_from};
+
+    #[test]
+    fn monitors_are_listed_once_each_in_display_order() {
+        assert_eq!(display_number(r"\\.\DISPLAY2"), Some(2));
+        assert_eq!(display_number(r"\\.\DISPLAY12"), Some(12));
+        assert_eq!(display_number("screen"), None);
+        let listed = monitors_from([
+            (r"\\.\DISPLAY2".to_owned() + "\0\0", [1920, 0, 4480, 1440]),
+            (r"\\.\DISPLAY1".to_owned(), [0, 0, 1920, 1080]),
+            (r"\\.\display2".to_owned(), [1920, 0, 4480, 1440]),
+            (String::new(), [0, 0, 1, 1]),
+        ]);
+        assert_eq!(
+            listed,
+            [
+                Monitor { device: r"\\.\DISPLAY1".into(), number: 1, width: 1920, height: 1080, primary: true },
+                Monitor { device: r"\\.\DISPLAY2".into(), number: 2, width: 2560, height: 1440, primary: false },
+            ]
+        );
     }
 }

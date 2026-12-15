@@ -1144,4 +1144,10 @@ export default {
   "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "Restaura a chuva quando ela não aparece no modo livre da versão 1.0.2.1. As missões e cenas mantêm o próprio clima.",
   "Rain Fix override (F10)": "Substituir ajuste de chuva (F10)",
   "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "O modo automático segue o inicializador. Ativar ou desativar a correção pelo menu F10 tem prioridade e salva a escolha.",
+  "Monitor": "Monitor",
+  "The monitor the game opens on. In borderless fullscreen it fills that monitor.": "O monitor em que o jogo abre. Em tela cheia sem bordas, o jogo ocupa esse monitor.",
+  "Main monitor": "Monitor principal",
+  "Display {0}": "Tela {0}",
+  "primary": "principal",
+  "{0} (not connected)": "{0} (não conectado)",
 } satisfies Record<string, string>

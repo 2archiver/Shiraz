@@ -1388,4 +1388,10 @@ export default {
   "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "修正 1.0.2.1 版本中自由探索時該下雨卻沒下雨的問題。任務和過場動畫的天氣維持不變。",
   "Rain Fix override (F10)": "覆寫降雨修正設定（F10）",
   "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "選擇「自動」時會沿用啟動器設定。在 F10 選單中選擇「開啟」或「關閉」會優先套用並儲存該選項。",
+  "Monitor": "顯示器",
+  "The monitor the game opens on. In borderless fullscreen it fills that monitor.": "遊戲開啟時所在的顯示器。無邊框全螢幕時，遊戲會填滿該顯示器。",
+  "Main monitor": "主顯示器",
+  "Display {0}": "顯示器 {0}",
+  "primary": "主顯示器",
+  "{0} (not connected)": "{0}（未連接）",
 } satisfies Record<string, string>

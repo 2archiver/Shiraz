@@ -88,7 +88,7 @@ test('PlayStation input uses one localized select and preserves effects while SD
   assert.deepEqual(field(input).choices.map(([id]) => id), ['auto', 'native', 'sdl'])
   const main = ts.createSourceFile('main.ts', read('../src/main.ts'), ts.ScriptTarget.Latest, true)
   const names = ['renderLaunchFieldRow', 'getFieldDimState', 'launchChoiceLabel', 'isLaunchModified',
-    'handleLaunchInput', 'setLaunchOptionValue']
+    'handleLaunchInput', 'setLaunchOptionValue', 'launchFieldChoices']
   const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
   const prefs = { dsTriggers: true, dsTriggerStrength: 'weak', dsLightbar: 'amber', dsHaptics: false }
   const config = { launch: { dsInput: 'auto', ...prefs } }
@@ -576,7 +576,7 @@ test('GPU removal preserves the verified reason and reserves memory advice for V
 test('save import results and option changes render localized, escaped labels', async () => {
   const main = ts.createSourceFile('main.ts', read('../src/main.ts'), ts.ScriptTarget.Latest, true)
   const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) &&
-    ['renderSaves', 'setLaunchOptionValue', 'launchChoiceLabel'].includes(node.name?.text))
+    ['renderSaves', 'setLaunchOptionValue', 'launchChoiceLabel', 'launchFieldChoices'].includes(node.name?.text))
   const source = functions.map(node => node.getText()).join('\n') + '\n;({ renderSaves, setLaunchOptionValue })'
   const path = 'F:/Old & new'
   const setupResults = {}

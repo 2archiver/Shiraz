@@ -1359,4 +1359,10 @@ export default {
   "Restores missing rain in free roam on build 1.0.2.1. Missions and cutscenes keep their own weather.": "빌드 1.0.2.1에서 자유 탐험 중 비가 내리지 않는 문제를 수정합니다. 임무와 컷신의 날씨는 그대로 유지됩니다.",
   "Rain Fix override (F10)": "비 효과 수정 설정 재정의 (F10)",
   "Auto follows the launcher toggle. On or Off overrides it and is saved by F10.": "자동은 런처 설정을 따릅니다. F10 메뉴에서 켜기 또는 끄기를 선택하면 해당 설정이 우선 적용되고 저장됩니다.",
+  "Monitor": "모니터",
+  "The monitor the game opens on. In borderless fullscreen it fills that monitor.": "게임이 열리는 모니터입니다. 테두리 없는 전체 화면에서는 이 모니터를 가득 채웁니다.",
+  "Main monitor": "주 모니터",
+  "Display {0}": "디스플레이 {0}",
+  "primary": "주 디스플레이",
+  "{0} (not connected)": "{0} (연결 안 됨)",
 } satisfies Record<string, string>
