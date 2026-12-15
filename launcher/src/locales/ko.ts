@@ -313,6 +313,7 @@ export default {
   "Download verified Intel XeSS SR + Frame Gen + XeLL DLLs in one click.": "검증된 Intel XeSS SR + 프레임 생성 + XeLL DLL을 한 번의 클릭으로 다운로드합니다.",
   "Downloading": "다운로드 중",
   "Downloading Shiraz v{0}…": "Shiraz v{0} 다운로드 중…",
+  "Download interrupted, trying again ({0} of 3)…": "다운로드가 중단되어 다시 시도하는 중 (3회 중 {0}회)…",
   "Downloading official archive": "공식 아카이브 다운로드 중",
   "Downloading {0}": "{0} 다운로드 중",
   "Downloading…": "다운로드 중…",

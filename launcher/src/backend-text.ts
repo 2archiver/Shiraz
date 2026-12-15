@@ -21,6 +21,7 @@ const formattedMessages: readonly [RegExp, string][] = [
   [/\b(\d+) GB free on the shader cache drive\.$/, '{0} GB free on the shader cache drive.'],
   [/^Fetching checksums for v([^\s]+)…$/, 'Fetching checksums for v{0}…'],
   [/^Downloading Shiraz v([^\s]+)…$/, 'Downloading Shiraz v{0}…'],
+  [/^Download interrupted, trying again \(([^\s)]+) of 3\)…$/, 'Download interrupted, trying again ({0} of 3)…'],
   [/^Installing Shiraz v([^\s]+)…$/, 'Installing Shiraz v{0}…'],
   // As `updater.rs` sends it: an ASCII hyphen and three dots.
   [/^Installed v([^\s]+) - restarting Shiraz\.\.\.$/, 'Updated to v{0} — restarting Shiraz…'],

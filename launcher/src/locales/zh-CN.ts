@@ -309,6 +309,7 @@ export default {
   "Download verified Intel XeSS SR + Frame Gen + XeLL DLLs in one click.": "一键下载已校验的 Intel XeSS 超分辨率、帧生成和 XeLL 的 DLL 文件。",
   "Downloading": "正在下载",
   "Downloading Shiraz v{0}…": "正在下载 Shiraz v{0}…",
+  "Download interrupted, trying again ({0} of 3)…": "下载中断，正在重试（第 {0} 次，共 3 次）…",
   "Downloading official archive": "正在下载官方压缩包",
   "Downloading {0}": "正在下载 {0}",
   "Downloading…": "正在下载…",

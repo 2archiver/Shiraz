@@ -329,6 +329,7 @@ export default {
   "Downloaded release archive contained no Shiraz files": "В загруженном архиве нет файлов Shiraz",
   "Downloading": "Загрузка",
   "Downloading Shiraz v{0}…": "Загрузка Shiraz v{0}…",
+  "Download interrupted, trying again ({0} of 3)…": "Загрузка прервана, повторная попытка ({0} из 3)…",
   "Downloading official archive": "Загрузка официального архива",
   "Downloading {0}": "Загрузка {0}",
   "Downloading…": "Загрузка…",

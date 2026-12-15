@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.8.1 — Shiraz 1.8.1: updates work the first time, no old versions kept
+
+Builds and checks run on GitHub's Windows runner; the update itself has not been tried on a real
+install yet.
+
+- **Updating could take several tries.** When an update replaces the running launcher, the old one
+  is kept as `vodka-launcher.exe.old` until the new launcher starts and deletes it. The new launcher
+  tried that once, straight away, while the old one was often still closing; the file stayed, and
+  the next update stopped with "A launcher backup already exists". The new launcher now keeps
+  trying for about 15 seconds in the background, and an update that still finds that file (and it
+  is Shiraz's own launcher) removes it or moves it aside instead of stopping. Which failure the 1.8
+  update actually hit is not known: there was no error text in the report. A dropped or stalled
+  download is now tried again (3 tries in all, checksum checked each time).
+- **No previous version left behind.** After an update lands, the copies of the old release's
+  files are deleted straight away; any that a program still held open are deleted at a later
+  start, along with backup folders older updates left in Shiraz's folder (`.vodka-restore-…`,
+  `.vodka-undo-…`). Settings, saves, shader and pipeline caches, logs and mods are never touched.
+  A folder an update kept because it could not put every file back is marked
+  `KEEP-THIS-BACKUP.txt` and left alone. The update's own temporary folders are now named
+  `.shiraz-…`.
+- **Correction to 1.8.0's notes.** The 1.7.3 drive log's "12% of windows" covered only its first
+  minutes. Over the whole session (about 100 minutes in the world) it was about 50%, close to
+  1.7.1's 51%, and it got worse the longer the game ran.
+
 ## 1.8.0 — Shiraz 1.8: focus slow-motion blocks, streaming while driving, pick the monitor
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 or with

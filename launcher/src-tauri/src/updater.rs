@@ -330,10 +330,25 @@ fn http_client(timeout: Duration) -> Result<Client> {
 
 /// The old launcher can still be running when the new one starts. Retry
 /// cleanup on the next launch, without treating arbitrary .old files as ours.
+/// Shiraz: keep trying for about 15 s in the background (the old launcher
+/// is usually still exiting), then remove earlier updates' leftover backup
+/// folders, so no previous version stays in Shiraz's folder.
 pub fn cleanup_old_launcher() {
-    if let Ok(exe) = std::env::current_exe() {
-        cleanup_backup(&append_suffix(&exe, ".old"));
-    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let old = append_suffix(&exe, ".old");
+    let folder = exe.parent().map(Path::to_owned);
+    let _ = std::thread::Builder::new().name("shiraz-update-cleanup".into()).spawn(move || {
+        for _ in 0..30 {
+            cleanup_backup(&old);
+            if fs::symlink_metadata(&old).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if let Some(folder) = folder {
+            install::cleanup_leftovers(&folder, Duration::from_secs(600));
+        }
+    });
 }
 
 fn cleanup_backup(path: &Path) {
@@ -531,6 +546,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             | "launcher-config.json" | "shiraz-portable.txt" | "vodka-portable.txt"
             | "bindings.ini" | "launcher.log"
     ) || first.starts_with(".vodka-")
+        || first.starts_with(".shiraz-")
         || first.ends_with(".old");
     (!protected).then_some(clean)
 }
@@ -657,6 +673,15 @@ impl UpdateTarget<'_> {
     }
 }
 
+/// Whether a failed download is worth a second try: not when the release
+/// itself is refused (an unknown host, a missing file or size limit).
+fn retry_download(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}");
+    !["Refusing", "Unexpected download host", "is missing", "size limit"]
+        .iter()
+        .any(|word| text.contains(word))
+}
+
 /// Resolve the selected tag again. Only the official release hosts determine what to install.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
     let mut info = match version {
@@ -678,7 +703,26 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 
     let client = http_client(Duration::from_secs(300))?;
     // Shiraz: GitHub only (VODKA's mirror would install VODKA).
-    let temp = download_verified_zip(app, &client, &info, &install_dir)?;
+    // Shiraz: a dropped or stalled download is tried again (3 tries in all)
+    // instead of failing the update; the checksum is checked on every try.
+    let mut tries = 0;
+    let temp = loop {
+        tries += 1;
+        match download_verified_zip(app, &client, &info, &install_dir) {
+            Ok(temp) => break temp,
+            Err(error) if tries < 3 && retry_download(&error) => {
+                emit_progress(
+                    app,
+                    "downloading",
+                    format!("Download interrupted, trying again ({} of 3)…", tries + 1),
+                    0,
+                    None,
+                );
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let archive = temp.reopen().context("Reopening downloaded update archive")?;
     let package = install::unpack(archive, version)?;
 
@@ -710,6 +754,16 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_dropped_downloads_are_tried_again() {
+        assert!(retry_download(&anyhow!("error sending request").context("Downloading shiraz-update-win64.zip")));
+        assert!(retry_download(&anyhow!("Release size differs from the published metadata")));
+        assert!(!retry_download(&anyhow!("Refusing download from an unknown host")));
+        assert!(!retry_download(&anyhow!("Unexpected download host")));
+        assert!(!retry_download(&anyhow!("Release is missing shiraz-win64.zip")));
+        assert!(!retry_download(&anyhow!("Update archive exceeded size limit")));
+    }
+
     #[test]
     fn cleanup_leaves_unrelated_backups_and_runners_untouched() {
         let folder = tempfile::tempdir().unwrap();
@@ -775,6 +829,7 @@ mod tests {
             "mods/a.txt",
             "vodka-launcher.exe.old",
             ".vodka-restore-1/0",
+            ".shiraz-restore-1/0",
             "linux/../run.sh",
             "../escape.txt",
             "/etc/passwd",

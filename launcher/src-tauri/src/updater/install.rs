@@ -165,7 +165,7 @@ impl Change<'_> {
         // overwritten or removed. Only discard bytes this update installed.
         let parent = self.dest.parent().context("Missing update directory")?;
         let holding = tempfile::Builder::new()
-            .prefix(".vodka-undo-")
+            .prefix(".shiraz-undo-")
             .tempdir_in(parent)?;
         let path = holding.path().join("installed");
         move_to_vacant(&self.dest, &path)?;
@@ -191,6 +191,7 @@ impl Change<'_> {
         })();
         if let Err(error) = result {
             if let Err(back) = move_to_vacant(&path, &self.dest) {
+                mark_kept(holding.path());
                 let _ = holding.keep();
                 bail!(
                     "{error:#}. Could not put back {} ({back:#})",
@@ -250,7 +251,7 @@ fn retain_launcher(original: &Path, backups: &Path) -> Result<PathBuf> {
     } else {
         Some(
             tempfile::Builder::new()
-                .prefix(".vodka-restore-")
+                .prefix(".shiraz-restore-")
                 .tempdir_in(parent)?,
         )
     };
@@ -264,6 +265,7 @@ fn retain_launcher(original: &Path, backups: &Path) -> Result<PathBuf> {
         copy.as_file().sync_all()?;
         copy.persist_noclobber(&recovery)?;
     }
+    mark_kept(folder);
     if let Some(dir) = separate {
         let _ = dir.keep();
     }
@@ -295,6 +297,9 @@ impl<'a> Journal<'a> {
         // process cleans up this one backup after the old launcher exits.
         let backup = if running {
             let path = append_suffix(dest, ".old");
+            if metadata(&path)?.is_some() {
+                self.clear_stale_launcher(&path);
+            }
             ensure!(
                 metadata(&path)?.is_none(),
                 "A launcher backup already exists at {}. Close all Shiraz windows, wait for the old launcher to exit, then reopen Shiraz and retry.",
@@ -306,6 +311,29 @@ impl<'a> Journal<'a> {
         };
         move_to_vacant(dest, &backup).with_context(|| format!("Backing up {}", dest.display()))?;
         Ok(Some(backup))
+    }
+
+    /// Shiraz: an earlier update's launcher backup (`.old`) that startup
+    /// cleanup could not remove yet (the old launcher was still exiting)
+    /// used to stop the next update. Remove it, or, while its image is
+    /// still in use, move it in with this update's backups (deleted after
+    /// the update, else at a later start). A file that is not a launcher
+    /// backup is left for the error below.
+    fn clear_stale_launcher(&self, path: &Path) {
+        let ours = metadata(path).ok().flatten().is_some_and(|m| m.is_file() && m.len() <= MAX_RELEASE_MEMBER)
+            && fs::read(path).is_ok_and(|bytes| super::history::launcher_backup(&bytes));
+        if !ours {
+            return;
+        }
+        for attempt in 0..10 {
+            if fs::remove_file(path).is_ok() || !path.exists() {
+                return;
+            }
+            if attempt < 9 {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        }
+        let _ = move_to_vacant(path, &self.backups.path().join("stale-launcher.old"));
     }
 
     fn replace(
@@ -367,6 +395,7 @@ impl<'a> Journal<'a> {
                 "{cause:#}. The update was not installed: every file was put back as it was, so the current Shiraz still works"
             );
         }
+        mark_kept(self.backups.path());
         anyhow!(
             "{cause:#}. Could not restore all files: {}. Backups retained in {}",
             failures.join(", "),
@@ -495,7 +524,7 @@ pub(super) fn apply(
 ) -> Result<(Option<Vec<u8>>, bool)> {
     let mut journal = Journal {
         backups: tempfile::Builder::new()
-            .prefix(".vodka-restore-")
+            .prefix(".shiraz-restore-")
             .tempdir_in(root)?,
         changed: Vec::new(),
         created: Vec::new(),
@@ -545,7 +574,65 @@ pub(super) fn apply(
     if let Err(error) = result {
         return Err(journal.restore(error));
     }
+    // Shiraz: the old release's files are not kept once the update has
+    // landed. A file still held open (a virus scanner, the old launcher
+    // exiting) is removed at a later start ([`cleanup_leftovers`]).
+    let backups = journal.backups.keep();
+    for attempt in 0..5 {
+        if fs::remove_dir_all(&backups).is_ok() || !backups.exists() {
+            break;
+        }
+        if attempt < 4 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
     Ok((package.launcher, package.vodka))
+}
+
+/// The name of the file that keeps a backup folder from [`cleanup_leftovers`]:
+/// written where an update could not put every file back.
+const KEEP_MARKER: &str = "KEEP-THIS-BACKUP.txt";
+
+fn mark_kept(dir: &Path) {
+    let _ = fs::write(
+        dir.join(KEEP_MARKER),
+        "Shiraz could not put every file back after a failed update. These are the originals; Shiraz leaves this folder alone.\r\n",
+    );
+}
+
+/// Shiraz: remove what earlier updates left in Shiraz's folder: the old
+/// release's backups and undo folders that could not be deleted at the time
+/// (a file was still in use), once they are `min_age` old. A folder marked
+/// with [`KEEP_MARKER`] (a failed update's only copy) is kept. Player files
+/// are never under these names.
+pub(super) fn cleanup_leftovers(root: &Path, min_age: std::time::Duration) -> usize {
+    const PREFIXES: [&str; 4] = [".shiraz-restore-", ".shiraz-undo-", ".vodka-restore-", ".vodka-undo-"];
+    let Ok(entries) = fs::read_dir(root) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !PREFIXES.iter().any(|prefix| name.starts_with(prefix)) {
+            continue;
+        }
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let path = entry.path();
+        if path.join(KEEP_MARKER).exists() {
+            continue;
+        }
+        let old_enough = entry
+            .metadata()
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.elapsed().ok())
+            .is_some_and(|age| age >= min_age);
+        if old_enough && fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 #[cfg(test)]
@@ -647,7 +734,10 @@ mod tests {
         assert!(root.join("vodka-launcher.exe.old").is_file());
         for entry in fs::read_dir(root).unwrap() {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-            assert!(!name.starts_with(".vodka-") && !name.starts_with(".tmp"), "left behind: {name}");
+            assert!(
+                !name.starts_with(".vodka-") && !name.starts_with(".shiraz-") && !name.starts_with(".tmp"),
+                "left behind: {name}"
+            );
         }
         println!(
             "Updated {} with {}: all {checked} files of the release, the player's files untouched.",
@@ -862,7 +952,7 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with(".vodka-restore-")
+                    .starts_with(".shiraz-restore-")
             })
             .unwrap();
         assert!(
@@ -876,6 +966,77 @@ mod tests {
                 .flatten()
                 .any(|entry| fs::read(entry.path()).unwrap() == b"original script")
         );
+    }
+
+    #[test]
+    fn a_successful_update_keeps_no_copy_of_the_old_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let current = root.join("vodka-launcher.exe");
+        fs::write(&current, b"old launcher").unwrap();
+        fs::write(root.join("vodka.exe"), b"old core").unwrap();
+        fs::create_dir_all(root.join("data")).unwrap();
+        fs::write(root.join("data/save.bin"), b"save").unwrap();
+        fs::write(root.join("launcher-config.json"), b"{}").unwrap();
+        apply(package(), root, Some(&current), |_| Ok(())).unwrap();
+        assert_eq!(fs::read(root.join("vodka.exe")).unwrap(), b"new core");
+        assert_eq!(fs::read(root.join("data/save.bin")).unwrap(), b"save");
+        assert_eq!(fs::read(root.join("launcher-config.json")).unwrap(), b"{}");
+        let mut names: Vec<String> = fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        // Only the running launcher's own image, which the new launcher removes.
+        assert!(names.iter().all(|name| !name.starts_with(".shiraz-") && !name.starts_with(".vodka-")), "{names:?}");
+        let old_core = names.iter().any(|name| {
+            let path = root.join(name);
+            path.is_file() && fs::read(&path).unwrap() == b"old core"
+        });
+        assert!(!old_core, "{names:?}");
+    }
+
+    #[test]
+    fn a_stale_launcher_backup_no_longer_blocks_the_next_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let current = root.join("vodka-launcher.exe");
+        fs::write(&current, b"old launcher").unwrap();
+        let stale = root.join("vodka-launcher.exe.old");
+        fs::write(&stale, b"MZ...VODKA-BUILD-ID:123456789abc-20261212000000;launcher-config.json").unwrap();
+        apply(package(), root, Some(&current), |_| Ok(())).unwrap();
+        assert_eq!(fs::read(&current).unwrap(), b"new launcher");
+        assert_eq!(fs::read(&stale).unwrap(), b"old launcher");
+
+        // A file Shiraz did not write under that name still stops the update.
+        fs::write(&stale, b"someone else's file").unwrap();
+        let error = apply(package(), root, Some(&current), |_| Ok(())).unwrap_err();
+        assert!(format!("{error:#}").contains("A launcher backup already exists"), "{error:#}");
+        assert_eq!(fs::read(&stale).unwrap(), b"someone else's file");
+    }
+
+    #[test]
+    fn leftover_backup_folders_are_removed_unless_marked_to_keep() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in [".shiraz-restore-a", ".vodka-restore-b", ".shiraz-undo-c", ".vodka-undo-d", ".shiraz-restore-kept"] {
+            fs::create_dir(root.join(name)).unwrap();
+            fs::write(root.join(name).join("0"), b"old").unwrap();
+        }
+        mark_kept(&root.join(".shiraz-restore-kept"));
+        fs::create_dir(root.join("data")).unwrap();
+        fs::write(root.join(".shiraz-restore-file"), b"not a folder").unwrap();
+        // Too new: an update may still be using them.
+        assert_eq!(cleanup_leftovers(root, std::time::Duration::from_secs(3600)), 0);
+        assert_eq!(cleanup_leftovers(root, std::time::Duration::ZERO), 4);
+        let mut left: Vec<String> = fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, [".shiraz-restore-file", ".shiraz-restore-kept", "data"]);
     }
 
     #[test]
@@ -940,6 +1101,9 @@ mod tests {
         {
             if entry.path().is_dir() {
                 for backup in fs::read_dir(entry.path()).unwrap().flatten() {
+                    if backup.file_name() == KEEP_MARKER {
+                        continue;
+                    }
                     assert!(error.contains(&backup.path().display().to_string()));
                     originals.push(fs::read(backup.path()).unwrap());
                 }

@@ -282,6 +282,7 @@ export default {
   "Download verified Intel XeSS SR + Frame Gen + XeLL DLLs in one click.": "نزّل ملفات DLL التي تم التحقق منها لتقنيات Intel XeSS SR وFrame Gen وXeLL بنقرة واحدة.",
   "Downloading": "جارٍ التنزيل",
   "Downloading Shiraz v{0}…": "جارٍ تنزيل Shiraz v{0}…",
+  "Download interrupted, trying again ({0} of 3)…": "انقطع التنزيل، جارٍ المحاولة مجددًا ({0} من 3)…",
   "Downloading {0}": "جارٍ تنزيل {0}",
   "Downloading…": "جارٍ التنزيل…",
   "Draw distance scale": "مقياس مسافة الرسم",

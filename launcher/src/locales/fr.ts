@@ -351,6 +351,7 @@ export default {
   "Download verified Intel XeSS SR + Frame Gen + XeLL DLLs in one click.": "Téléchargez en un clic les DLL vérifiées Intel XeSS SR, génération d’images et XeLL.",
   "Downloading": "Téléchargement",
   "Downloading Shiraz v{0}…": "Téléchargement de Shiraz v{0}…",
+  "Download interrupted, trying again ({0} of 3)…": "Téléchargement interrompu, nouvel essai ({0} sur 3)…",
   "Downloading official archive": "Téléchargement de l’archive officielle",
   "Downloading {0}": "Téléchargement de {0}",
   "Downloading…": "Téléchargement…",
