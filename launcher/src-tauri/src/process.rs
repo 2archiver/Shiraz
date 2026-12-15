@@ -442,14 +442,12 @@ fn impulse_env(launch: &crate::config::LaunchOptions) -> Vec<(&'static str, Stri
 
 const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
 
-/// What Spare RAM keeps of streamed pages and of decoded data, each, in MB:
-/// 2048 (the runtime's most for decoded data) with 30 GB of RAM or more (a
-/// 32 GB PC reads about 31.8), else 1024. At the menu a 32 GB laptop still
-/// had about 9 GB free with 1024 (a user's 1.6 log), so 2 GB more leaves
-/// Windows room.
-fn spare_ram_mb(ram_gb: f64) -> &'static str {
-    if ram_gb >= 30.0 { "2048" } else { "1024" }
-}
+/// What Spare RAM keeps of streamed pages and of decoded data, each, in MB.
+/// 1.6.1 to 1.7.2 gave 2048 each with 30 GB of RAM or more. Since Prepare
+/// Shaders holds every pipeline (1.7.0), a 32 GB laptop's 1.7.1 run had 0.3
+/// to 0.9 GB of RAM free while driving in the city, so 1.7.3 keeps 1024 on
+/// every PC and leaves Windows those 2 GB.
+const SPARE_RAM_MB: &str = "1024";
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     prepare_command_for_adapter(config, root, kind, std::env::var_os("LARP_WARP").as_deref())
@@ -769,15 +767,14 @@ fn prepare_command_for_adapter(
     }
     // Spare RAM: keep the NVIDIA driver's shader cache resident, keep
     // translated shaders after warmup, keep returned streamed pages
-    // committed and give decoded data its own memory (1 GB each, 2 GB each
-    // with 30 GB of RAM or more). All runtime only: no cache key.
+    // committed and give decoded data its own memory (1 GB each). All
+    // runtime only: no cache key.
     if launch.use_spare_ram {
-        let mb = spare_ram_mb(crate::pcsetup::total_ram_gb());
         child
             .env("LARP_DRIVER_CACHE_TRIM", "0")
             .env("LARP_SHED_DXIL", "0")
-            .env("LARP_ARENA_KEEP", mb)
-            .env("LARP_INFLATE_CACHE_MB", mb);
+            .env("LARP_ARENA_KEEP", SPARE_RAM_MB)
+            .env("LARP_INFLATE_CACHE_MB", SPARE_RAM_MB);
     }
     if launch.hide_pipeline_banner {
         child.env("LARP_HIDE_PIPELINE_BANNER", "1");
@@ -3849,6 +3846,14 @@ mod tests {
         launch.thin_threads = "4".into();
         launch.patch_waits = false;
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        // Spare RAM keeps 1 GB each since 1.7.3, on every PC.
+        for key in ["LARP_ARENA_KEEP", "LARP_INFLATE_CACHE_MB"] {
+            let value = child
+                .get_envs()
+                .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(key))
+                .and_then(|(_, v)| v);
+            assert_eq!(value, Some(std::ffi::OsStr::new("1024")), "{key}");
+        }
         let set: Vec<String> = child
             .get_envs()
             .filter(|(_, value)| value.is_some())
@@ -3989,14 +3994,6 @@ mod tests {
         assert_eq!(get("SHIRAZ_GHOST_WINDOW"), Some("0"));
         assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
         assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("1"));
-    }
-
-    #[test]
-    fn spare_ram_gives_more_on_a_32_gb_pc() {
-        assert_eq!(spare_ram_mb(31.8), "2048");
-        assert_eq!(spare_ram_mb(30.0), "2048");
-        assert_eq!(spare_ram_mb(23.9), "1024");
-        assert_eq!(spare_ram_mb(0.0), "1024");
     }
 
     #[test]

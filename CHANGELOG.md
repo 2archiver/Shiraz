@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.3 — Shiraz 1.7.3: more free RAM while driving
+
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+
+- **Use spare RAM keeps 1 GB each again, on every PC.** 1.6.1 to 1.7.2 kept 2 GB of streamed
+  pages and 2 GB of decoded data on PCs with 30 GB of RAM or more. Since 1.7.0 Prepare Shaders
+  holds every pipeline in memory, and a 1.7.1 log from a 32 GB laptop had only 0.3 to 0.9 GB of
+  RAM free while driving in the chapter 3 city. These 2 GB go back to Windows. Untested: whether
+  the hitches with no card wait behind them (about a quarter of that run's) get fewer.
+- Not changed, and seen in that log too: five compute shaders still do not translate (the same
+  ones in VODKA and the other forks), and one indirect draw signature is still dropped. Most
+  long frames there waited on the card, which 1.7.2's memory change is aimed at.
+
 ## 1.7.2 — Shiraz 1.7.2: the old Xbox vibration by default, Accurate Xbox Vibration as a setting, Benchmark mode never forces a present
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a pad yet.
