@@ -420,6 +420,11 @@ fn hold(this: This, what: impl FnOnce() -> Held) -> bool {
 /// list's bottom-of-pipe write may be into a fence), never from inside
 /// one. `by` says who calls, for the count of waits to take
 /// [`RELEASING`].
+/// The queues still holding work behind a wait, for Shiraz Benchmark mode's G3 watchdog.
+pub(crate) fn held_report() -> usize {
+    WAITING_LEN.load(Ordering::Acquire)
+}
+
 pub(crate) fn release_held(all: bool, by: Releaser) {
     if WAITING_LEN.load(Ordering::Acquire) == 0 {
         return;
@@ -520,7 +525,11 @@ fn drain_held(all: bool) {
                     Some(_) => None,
                 };
                 match held.pop_front().expect("the queue holds the entry just checked") {
-                    Held::Wait(..) => {}
+                    Held::Wait(fence, value) => {
+                        if all && crate::fence::value(fence.as_this()) < value {
+                            crate::bench::UNMET_WAITS.one();
+                        }
+                    }
                     Held::Value(wait) => {
                         // The part behind the wait goes behind the write
                         // that meets it, on whichever host queue.
@@ -534,6 +543,7 @@ fn drain_held(all: bool) {
                         // Passed at a present without being met: what the
                         // queue stood at.
                         if all && met.is_none() {
+                            crate::bench::UNMET_WAITS.one();
                             static SEEN: AtomicU64 = AtomicU64::new(0);
                             if SEEN.fetch_add(1, Ordering::Relaxed) < 16 {
                                 tracing::warn!(
@@ -597,6 +607,7 @@ fn drain_held(all: bool) {
                             }
                         }
                         if all {
+                            crate::bench::FORCED_RUNS.one();
                             #[cfg(feature = "diagnostics")]
                             crate::copystat::add(crate::copystat::C::Forced, 1);
                             static ONCE: AtomicBool = AtomicBool::new(false);
@@ -1140,7 +1151,18 @@ extern "system" fn present(
     // run's log shows when it happens: "a wait for a memory value was not
     // met at a present" (each wait passed so, the first 16) and "a queue
     // still held a submission at a present" (once).
+    //
+    // Shiraz Benchmark mode (G3): the present first waits for the queues to run what they hold
+    // by their own fences and memory values, up to a watchdog (`crate::bench::settle_limit`,
+    // logged and counted when it runs out); only what is still held then is forced.
+    if crate::bench::on() {
+        crate::bench::settle_at_present(|| {
+            release_held(false, Releaser::Present);
+            WAITING_LEN.load(Ordering::Acquire) == 0
+        });
+    }
     release_held(true, Releaser::Present);
+    crate::bench::presented();
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
     if frame.is_power_of_two() {
         let (draws, dispatches) = crate::list::take_counts();

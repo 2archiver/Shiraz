@@ -161,6 +161,23 @@ pub use interphigh::{
 };
 pub use shader::{MESH_REPORT_BUCKETS, MESH_REPORT_DWORDS, mesh_report_cell, mesh_report_slot};
 
+/// [`loop_limit`] in Shiraz's Benchmark mode ([`benchmark`]): no limit. Loops get no
+/// iteration counter, so they end only by their own test, as on the console (Activity.wtf's
+/// G4). A loop that never meets its test then runs until Windows resets the card.
+pub const NO_LOOP_LIMIT: u32 = u32::MAX;
+
+/// Whether Shiraz's Benchmark mode is on (`SHIRAZ_BENCHMARK` is `1`, `on`, `true` or `yes`):
+/// the mode for runs submitted against Activity.wtf's four gates (`larp-gpu`'s `bench`). Here
+/// it lifts the loop limit ([`NO_LOOP_LIMIT`]). Read once.
+pub fn benchmark() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("SHIRAZ_BENCHMARK").is_ok_and(|v| {
+            matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")
+        })
+    })
+}
+
 /// The loop limit without an override: 2^20.
 pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
 
@@ -176,7 +193,9 @@ pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
 pub fn loop_limit() -> u32 {
     static LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
-        if cfg!(feature = "diagnostics") {
+        if benchmark() {
+            NO_LOOP_LIMIT
+        } else if cfg!(feature = "diagnostics") {
             parse_loop_limit(std::env::var("LARP_SHADER_LOOP_LIMIT").ok().as_deref())
         } else {
             lower::LOOP_LIMIT

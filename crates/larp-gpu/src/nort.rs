@@ -105,18 +105,36 @@ fn off(value: &std::ffi::OsStr) -> bool {
 /// # Safety
 /// Call before any other thread exists (it sets environment variables).
 pub unsafe fn apply_defaults() -> Option<String> {
-    if std::env::var_os("SHIRAZ_NO_RT_DEFAULTS").is_some_and(|v| off(&v)) {
-        return Some("Shiraz no-RT defaults: off (SHIRAZ_NO_RT_DEFAULTS=0)".into());
-    }
     // No device to ask: take the card as one without ray tracing. On a card
     // that has it this only costs ray-traced light; guessing the other way
     // drops every ray-traced program on a card that has none.
     let (tier, shown) = match default_adapter_tier() {
-        Some(tier) => (tier, format!("{}.{}", tier / 10, tier % 10)),
+        Some(tier) => {
+            crate::bench::note_tier(tier);
+            (tier, format!("{}.{}", tier / 10, tier % 10))
+        }
         None => (0, "unknown (no D3D12 device to ask)".to_owned()),
     };
-    if tier >= D3D12_RAYTRACING_TIER_1_1.0 {
-        return Some(format!("Shiraz no-RT defaults: not needed, the card's ray-tracing tier is {shown}"));
+    // Shiraz Benchmark mode needs hardware ray tracing (Activity.wtf's G2).
+    let bench = if !crate::bench::on() {
+        ""
+    } else if tier >= D3D12_RAYTRACING_TIER_1_1.0 {
+        "; Benchmark mode: hardware ray tracing on (G2)"
+    } else {
+        "; Benchmark mode: this card has no DXR 1.1 ray tracing, so G2 cannot pass on it (the receipt says FAIL)"
+    };
+    if std::env::var_os("SHIRAZ_NO_RT_DEFAULTS").is_some_and(|v| off(&v)) {
+        return Some(format!("Shiraz no-RT defaults: off (SHIRAZ_NO_RT_DEFAULTS=0){bench}"));
+    }
+    // Shiraz 1.7.1: the launcher's Hardware ray tracing setting, off on a card that has it
+    // (`SHIRAZ_FORCE_NO_RT=1`): the no-RT path below runs as on a card without it. Benchmark
+    // mode keeps hardware ray tracing.
+    let forced = !crate::bench::on()
+        && std::env::var_os("SHIRAZ_FORCE_NO_RT").is_some_and(|v| {
+            v.to_str().is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+        });
+    if tier >= D3D12_RAYTRACING_TIER_1_1.0 && !forced {
+        return Some(format!("Shiraz no-RT defaults: not needed, the card's ray-tracing tier is {shown}{bench}"));
     }
     // Experimental `SHIRAZ_CONSOLE_BVH=1`: rays walk real structures, so no forced misses and no
     // ambient stand-in for the light they now give (`larp_shader::console_bvh`).
@@ -135,7 +153,8 @@ pub unsafe fn apply_defaults() -> Option<String> {
         }
     }
     Some(format!(
-        "Shiraz no-RT defaults: the card's ray-tracing tier is {shown} (below 1.1); set {} (already set ones kept)",
+        "Shiraz no-RT defaults: the card's ray-tracing tier is {shown}{}; set {} (already set ones kept){bench}",
+        if forced { ", hardware ray tracing turned off in the launcher" } else { " (below 1.1)" },
         if set.is_empty() { "nothing".to_owned() } else { set.join(" ") }
     ))
 }

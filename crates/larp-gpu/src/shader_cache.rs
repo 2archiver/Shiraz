@@ -294,7 +294,11 @@ fn build() -> &'static [u8; 32] {
     static BUILD: OnceLock<[u8; 32]> = OnceLock::new();
     BUILD.get_or_init(|| {
         let limit = larp_shader::emit::loop_limit();
-        if limit != larp_shader::emit::DEFAULT_LOOP_LIMIT {
+        if limit == larp_shader::emit::NO_LOOP_LIMIT {
+            tracing::info!(
+                "Shiraz benchmark: translated loops have no iteration limit (G4); shaders are cached apart from normal play's"
+            );
+        } else if limit != larp_shader::emit::DEFAULT_LOOP_LIMIT {
             tracing::info!(
                 limit,
                 "LARP_SHADER_LOOP_LIMIT: translated loops stop sooner"

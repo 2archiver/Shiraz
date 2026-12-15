@@ -1110,7 +1110,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
 /// geometry and shadow PSOs (useful for deterministic benchmarks or debugging).
 fn wait_all_graphics() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LARP_WAIT_PIPELINES").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::bench::on() || std::env::var_os("LARP_WAIT_PIPELINES").is_some_and(|v| v == "1"))
 }
 
 /// `LARP_QUAD_VARIANT_WAIT=1` restores synchronous waiting on non-lasting quad
@@ -1119,7 +1119,7 @@ fn wait_all_graphics() -> bool {
 fn quad_variant_waits() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("LARP_QUAD_VARIANT_WAIT").is_some_and(|v| v == "1");
+        let on = crate::bench::on() || std::env::var_os("LARP_QUAD_VARIANT_WAIT").is_some_and(|v| v == "1");
         if on {
             tracing::info!("pipelines: draws wait for their quad mask variant being made (LARP_QUAD_VARIANT_WAIT)");
         }
@@ -1144,7 +1144,16 @@ fn quad_variant_waits() -> bool {
 fn waits_for_all() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = HEARTBEAT.load(Ordering::Relaxed) != 0;
+        // Shiraz Benchmark mode (G1): every draw and dispatch waits for its pipeline, also where
+        // the title's watchdog cannot be fed (a long wait there may end the title).
+        let on = HEARTBEAT.load(Ordering::Relaxed) != 0 || crate::bench::on();
+        if crate::bench::on() {
+            tracing::info!(
+                heartbeat_known = HEARTBEAT.load(Ordering::Relaxed) != 0,
+                "Shiraz benchmark: G1: every draw and dispatch waits for its pipeline (world geometry, shadows and quad \
+                 variants included); quick start is off"
+            );
+        }
         tracing::info!(
             on,
             "pipelines: draws and dispatches wait for every pipeline being made, however long (where the title's \
@@ -2257,7 +2266,8 @@ fn quick_start() -> Option<Duration> {
     static AFTER: OnceLock<Option<Duration>> = OnceLock::new();
     *AFTER.get_or_init(|| {
         let asked = std::env::var("SHIRAZ_QUICK_START").ok();
-        let after = quick_start_after(asked.as_deref());
+        // Shiraz Benchmark mode (G1): the loading screen waits for every pipeline.
+        let after = if crate::bench::on() { None } else { quick_start_after(asked.as_deref()) };
         tracing::info!(
             asked = asked.as_deref().unwrap_or(""),
             seconds = after.map(|d| d.as_secs()),

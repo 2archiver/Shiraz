@@ -714,6 +714,13 @@ fn carry_reset<T>(
 // Since the last report.
 /// By generator ([`Generator::index`]).
 static GENERATED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+/// Frames generated since the start, all generators (Shiraz Benchmark mode's receipt).
+static GENERATED_ALL: AtomicU64 = AtomicU64::new(0);
+
+/// Frames generated since the start, by every generator.
+pub(crate) fn generated_total() -> u64 {
+    GENERATED_ALL.load(Relaxed)
+}
 static PRESENTED: AtomicU64 = AtomicU64::new(0);
 static TITLE_FRAMES: AtomicU64 = AtomicU64::new(0);
 /// By generator.
@@ -1712,6 +1719,14 @@ fn switch(
     window: ([u32; 2], DXGI_FORMAT),
     (generator, wanted): (Generator, u32),
 ) -> u32 {
+    // Shiraz Benchmark mode: frame generation is off, so every frame counted is the title's own.
+    let wanted = if wanted != 0 && crate::bench::on() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| tracing::info!("Shiraz benchmark: frame generation is off (honest frame counts)"));
+        0
+    } else {
+        wanted
+    };
     let current = generated_each();
     if wanted == current && (wanted == 0 || running() == Some(generator)) {
         return current;
@@ -1964,6 +1979,7 @@ pub(crate) fn present(
         }
         p.failures = 0;
         GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
+        GENERATED_ALL.fetch_add(u64::from(each), Relaxed);
         p.show(host, Shown::Generated(0));
         let step = p.interval / (each + 1);
         for k in 1..each {
@@ -2124,6 +2140,7 @@ pub(crate) fn present(
     p.earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
+    GENERATED_ALL.fetch_add(u64::from(each), Relaxed);
     // The first generated frame now; the others and the title's own at
     // even steps of its frame time.
     p.show(host, Shown::Generated(0));
@@ -2548,6 +2565,7 @@ fn streamline_frame(
     *earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[Generator::Dlss.index()].fetch_add(u64::from(active_count), Relaxed);
+    GENERATED_ALL.fetch_add(u64::from(active_count), Relaxed);
     // How DLSS-G stands (as of the last present), each frame: a change of
     // status is said at once, the rest every ten seconds or so. As Darner
     // does: on, asked for 2 or more, yet showing one frame a present for

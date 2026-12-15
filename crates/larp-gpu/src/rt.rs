@@ -173,7 +173,6 @@ struct Ready {
     /// instance misses: written by shaders, read here, plus its cached GPU address.
     counts: ID3D12Resource,
     counts_gpu: u64,
-    #[cfg(feature = "diagnostics")]
     counts_data: usize,
     copies: Copies,
 }
@@ -255,6 +254,19 @@ fn made() -> Option<&'static Ready> {
     READY.get().and_then(Option::as_ref)
 }
 
+/// Instances that named no host structure since ray tracing was set up (the instance pass
+/// counts them in the counts buffer at `larp_shader::emit::sites::RT_COUNTS`): rays that
+/// would have hit them miss (Shiraz Benchmark mode's G2). None before ray tracing is set up.
+pub(crate) fn instance_misses_total() -> Option<u64> {
+    let ready = made()?;
+    // SAFETY: the counts buffer's mapping holds COUNTS_DWORDS dwords; the pass adds to this
+    // one while it is read (it may be one behind).
+    let n = unsafe {
+        std::ptr::read_volatile((ready.counts_data as *const u32).add(larp_shader::emit::sites::RT_COUNTS as usize))
+    };
+    Some(u64::from(n))
+}
+
 fn make_ready() -> Option<Ready> {
     let _zone = larp_tracy::zone!("ray tracing: set-up");
     let host = host()?;
@@ -307,7 +319,6 @@ fn make_ready() -> Option<Ready> {
         empty_gpu,
         counts,
         counts_gpu,
-        #[cfg(feature = "diagnostics")]
         counts_data: data as usize,
         copies,
     })
@@ -785,6 +796,9 @@ static DECLARED: Mutex<Vec<(String, [u64; 3])>> = Mutex::new(Vec::new());
 /// table, else (diagnostics builds) in [`DECLARED`]: a structure slot outside the table is
 /// one a replacement declares.
 fn count(hash: &str, what: usize) {
+    if what == P_DROPPED {
+        crate::bench::RT_SKIPPED.one();
+    }
     if let Some(k) = u64::from_str_radix(hash, 16).ok().and_then(larp_shader::emit::sites::program) {
         P[k][what].fetch_add(1, Ordering::Relaxed);
         return;
@@ -859,6 +873,7 @@ impl Refusal {
 
     /// A build refused.
     fn count(self) {
+        crate::bench::RT_REFUSED_BUILDS.one();
         C[C_REFUSED + self.index()].fetch_add(1, Ordering::Relaxed);
     }
 
@@ -2314,6 +2329,7 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
     }
     list.keep(&ready.empty);
     count(hash, P_BOUND_EMPTY);
+    crate::bench::RT_UNBUILT_EMPTY.one();
     Some((ready.empty_gpu, pool))
 }
 
@@ -2329,10 +2345,15 @@ fn in_structure_memory(at: u64) -> bool {
 /// Other adapters retain the existing empty-TLAS fallback by default.
 fn drop_unbuilt() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| drop_unbuilt_for(
-        larp_shader::emit::host_is_amd(),
-        std::env::var("LARP_DROP_UNBUILT_RT").ok().as_deref(),
-    ))
+    *ON.get_or_init(|| {
+        // Shiraz Benchmark mode (G2): nothing is dropped for a structure not built yet, on any
+        // card (on AMD that can hang the card: vodka-rdna 48c2cb4).
+        if crate::bench::on() {
+            tracing::info!("Shiraz benchmark: G2: ray-traced dispatches are not dropped for unbuilt top levels, on any card");
+            return false;
+        }
+        drop_unbuilt_for(larp_shader::emit::host_is_amd(), std::env::var("LARP_DROP_UNBUILT_RT").ok().as_deref())
+    })
 }
 
 fn drop_unbuilt_for(amd: bool, asked: Option<&str>) -> bool {
@@ -2767,6 +2788,7 @@ fn oversized_blas_uses_slab_only_for_a_valid_short_allocation() {
 fn placed(dest: u64, need: u64, top: bool, what: &'static str) -> Option<Placement> {
     let refuse = |why: Option<usize>| {
         if let Some(why) = why {
+            crate::bench::RT_REFUSED_BUILDS.one();
             C[why].fetch_add(1, Ordering::Relaxed);
         }
         discard(dest);

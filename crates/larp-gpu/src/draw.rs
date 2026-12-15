@@ -5038,6 +5038,7 @@ impl State {
         }
         let Some(p) = crate::pipeline::host_pipeline(pipeline) else {
             NOT_MADE_DRAWS.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_READY_SKIPS.one();
             #[cfg(feature = "diagnostics")]
             my_counter_shard().failed(PrepPath::Direct, PrepFailure::Pipeline);
             return None;
@@ -6589,6 +6590,7 @@ impl State {
         self.rect_indirect_cache = None;
         if crate::pipeline::is_skipped(self.pipeline as This) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_drop(self.pipeline as This);
             return;
@@ -6597,6 +6599,7 @@ impl State {
         // calls not hooked.
         if crate::pipeline::is_builder(self.pipeline as This) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             once!("ray-tracing structure builder: a stage of the console's is dispatched (its calls are not hooked), not run");
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_why_of(
@@ -6611,6 +6614,7 @@ impl State {
                 "dispatch: dropped, no host pipeline"
             );
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             #[cfg(feature = "diagnostics")]
             {
                 my_counter_shard().failed(PrepPath::Direct, PrepFailure::Pipeline);
@@ -6627,6 +6631,7 @@ impl State {
             #[cfg(feature = "diagnostics")]
             my_counter_shard().failed(PrepPath::Direct, PrepFailure::Bind);
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             return;
         }
         self.observe_rr_dispatch(p);
@@ -7561,6 +7566,7 @@ impl State {
         let x = if x > 65_535 {
             static SAID: std::sync::Once = std::sync::Once::new();
             SAID.call_once(|| tracing::warn!(groups = x, "a mesh dispatch over 65,535 groups is cut to 65,535"));
+            crate::bench::MESH_CUT.one();
             65_535
         } else {
             x
@@ -7594,6 +7600,7 @@ impl State {
         self.queried(list, ran);
         if !ran {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             #[cfg(feature = "diagnostics")]
             dropped(self.pipeline);
         }
@@ -10509,6 +10516,7 @@ impl State {
         self.queried(list, ran);
         if !ran {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             #[cfg(feature = "diagnostics")]
             dropped(self.pipeline);
         }
@@ -10701,6 +10709,7 @@ impl State {
         self.queried(list, ran);
         if !ran {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::bench::NOT_RUN.one();
             #[cfg(feature = "diagnostics")]
             dropped(self.pipeline);
         }

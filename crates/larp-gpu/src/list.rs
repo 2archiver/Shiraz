@@ -2494,10 +2494,7 @@ mod state {
     pub(super) extern "system" fn dispatch_mesh(this: This, x: u32, y: u32, z: u32) {
         let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
         super::count_draw();
-        if y * z != 1 {
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)"));
-        }
+        let Some(x) = mesh_groups(x, y, z) else { return };
         with_state(this, |list, s| s.dispatch_mesh(list, x));
     }
     /// `DispatchMeshX(x, flags, indirect arguments, payload)`.
@@ -2513,6 +2510,11 @@ mod state {
         let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
         super::count_draw();
         if indirect != 0 {
+            if crate::bench::on() {
+                with_state(this, |list, s| mesh_indirect(list, s, indirect));
+                return;
+            }
+            crate::bench::MESH_INDIRECT_DROPPED.one();
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
             return;
@@ -2681,6 +2683,7 @@ fn execute_indirect_with(
         crate::pipeline::note_why(format!("unsupported indirect signature {args:?}"));
     }
     INDIRECT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::bench::INDIRECT_DROPPED.one();
     thread_local! {
         static RECENT: [std::cell::Cell<Option<usize>>; 16] = const { [const { std::cell::Cell::new(None) }; 16] };
     }
@@ -3223,3 +3226,49 @@ pub(crate) fn submitted_as(this: This) -> This {
 
 #[cfg(test)]
 mod wait_tests;
+
+/// The groups a mesh dispatch of `x` by `y` by `z` groups runs, as the host's x (translated mesh
+/// programs read only their group's x, `larp_shader`'s `Input::MeshGroup`). Normal play runs x
+/// alone when y or z is more than 1 (said once). Shiraz Benchmark mode (G4) runs every group,
+/// numbered in a line, x first: `x * y * z` (assumed to be how the console numbers them; not
+/// confirmed). None: nothing to run.
+pub(crate) fn mesh_groups(x: u32, y: u32, z: u32) -> Option<u32> {
+    if y == 1 && z == 1 {
+        return Some(x);
+    }
+    crate::bench::MESH_YZ.one();
+    if !crate::bench::on() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)"));
+        crate::bench::MESH_CUT.one();
+        return Some(x);
+    }
+    let all = u64::from(x) * u64::from(y) * u64::from(z);
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        tracing::info!(x, y, z, "Shiraz benchmark: G4: a mesh dispatch with y or z groups runs all of them, in a line")
+    });
+    if all == 0 {
+        return None;
+    }
+    // (over 65,535 the dispatch is cut, and counted, by `draw::State::dispatch_mesh`)
+    Some(u32::try_from(all).unwrap_or(u32::MAX))
+}
+
+/// Shiraz Benchmark mode (G4): a `DispatchMeshX` whose group count is in GPU memory at
+/// `address` runs as an indirect mesh dispatch (one record of x, y and z, as D3D12 reads it)
+/// instead of being dropped. Untested: the record's layout on the console is assumed.
+pub(crate) fn mesh_indirect(list: &crate::host::HostList, s: &mut crate::draw::State, address: u64) {
+    const MESH: u32 = 10;
+    let spec = (MESH, 12, 1);
+    let buffer = crate::indirect::Buffer { base: address, width: 12, offset: 0 };
+    let ran = crate::indirect::records(spec, buffer, None).is_some_and(|r| s.execute_indirect(list, spec, r));
+    s.queried(list, ran);
+    if ran {
+        crate::bench::MESH_INDIRECT_RUN.one();
+    } else {
+        crate::bench::MESH_INDIRECT_DROPPED.one();
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| tracing::warn!("Shiraz benchmark: G4: an indirect mesh dispatch could not run (said once)"));
+    }
+}

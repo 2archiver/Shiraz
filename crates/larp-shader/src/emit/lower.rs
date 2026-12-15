@@ -4832,7 +4832,8 @@ impl<'a> Lower<'a> {
             let back = |q: usize| self.block[q].is_some() && self.rpo[b] <= self.rpo[q];
             let header = p.blocks[b].preds.iter().any(|&q| back(q))
                 && counted.get_or_insert_with(|| super::counted::Counted::new(p)).passes(b, back).is_none();
-            if header {
+            // Benchmark mode (`super::NO_LOOP_LIMIT`): no counters, so no loop is cut short.
+            if header && super::loop_limit() != super::NO_LOOP_LIMIT {
                 let blk = self.block[b].expect("reachable");
                 let phi = self.s.m.phi(blk, self.s.t.i32);
                 self.counters.insert(b, (phi, Vec::new()));
