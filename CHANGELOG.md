@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.7.1 — Shiraz 1.7.1: Benchmark mode for testers, hardware ray tracing setting, gentler Xbox trigger rumble
+
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 or on a
+DXR card yet. Normal play keeps 1.7.0's defaults and lighting.
+
+- **Benchmark mode** (launcher, Advanced; off by default): for testers who send runs to
+  Activity.wtf. It follows the four gates and the frame generation rule:
+  - G1: every pipeline, async geometry program and quad variant is waited for; nothing is
+    skipped while it builds, and Quick start is off.
+  - G2: hardware ray tracing stays on and unbuilt acceleration structures are not dropped (AMD
+    too). A card without DXR 1.1 cannot pass G2; the log says so at launch and in each receipt.
+  - G3: present waits for held queue work to settle (a watchdog of 1 second per present,
+    `SHIRAZ_BENCH_SETTLE_MS`), and every forced release is counted and logged.
+  - G4: translated shader loops have no iteration cap, mesh dispatches keep y and z, and indirect
+    mesh dispatches run through ExecuteIndirect instead of being dropped.
+  - Frame generation is off, so frame counts are real frames.
+  - The log gets a "Shiraz benchmark receipt" line at the first frame and every 15 seconds, with
+    PASS or FAIL for each gate and the counters behind it.
+  - Untested assumptions: mesh y and z run as one line of groups, and the indirect mesh record is
+    three dwords. With no loop caps a shader can hang the card (the caps were added after a hang in
+    the opening cutscene). G3 is a bounded wait before the old release, not a fully queued present.
+  - Turning it on or off rebuilds the shaders once. Loads and plays slower.
+  - Tester steps: cold boot, the opening cutscene and a short walk, then send the receipt lines
+    from the log.
+- **Hardware ray tracing** (launcher, Advanced; on by default): turning it off uses Shiraz's
+  no-RT lighting on any card. On cards without DXR 1.1, like the GTX 1650, it is greyed out with
+  the reason and the no-RT lighting is used as before. No pop-ups.
+- **Xbox trigger rumble, gentler and smoother** (Shiraz's own tuning, untested on a pad):
+  - levels follow a softer curve, so low and medium rumble is lighter and full rumble stays full;
+  - motors ramp up fast and fade out slower instead of jumping every 12 ms, and the pad is only
+    written when a level changes;
+  - the in-game Vibration strength now scales the car feedback, not only the title's own rumble;
+  - light braking no longer hums, the constant low buzz is lower, and ordinary fast corners no
+    longer count as drifts.
+  - Darner's newest rumble work (its mirror, checked today) is already in 1.7.0.
+
 ## 1.7.0 — Shiraz 1.7.0: everything from 1.6.3 and 1.6.4, Neural frame generation removed, VODKA 0.7.4
 
 1.6.3 and 1.6.4 were never published on their own; 1.7.0 carries both.

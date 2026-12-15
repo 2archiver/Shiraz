@@ -122,6 +122,8 @@ $env:LARP_RESOLUTION = '1600x900'
 | `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
 | `SHIRAZ_QUICK_START` (launcher: Advanced → Quick Start) | on (30 s) | Seconds the loading screen waits for shaders before the world starts anyway (`1`/`on` is 30, `5` to `3600`). The rest are built while you play, below the game's own threads; expect pop-in at first. |
+| `SHIRAZ_FORCE_NO_RT` (launcher: Advanced → Hardware ray tracing, off) | off | Uses the no-RT lighting even on a DXR 1.1 card. Greyed out in the launcher on cards without DXR 1.1, which always use it. |
+| `SHIRAZ_BENCHMARK` (launcher: Advanced → Benchmark mode) | off | For testers who send runs to Activity.wtf: waits for every shader, keeps hardware ray tracing, no loop caps, frame generation off, and writes a "Shiraz benchmark receipt" with PASS/FAIL per gate to the log every 15 s. A card without DXR 1.1 fails the ray tracing gate, and the receipt says so. Slower; see the 1.7.1 notes in the changelog. |
 | `SHIRAZ_CONSOLE_BVH` | off | **Experimental, untested.** `1` lets the console's own builder make the ray-tracing structures and walks rays over them in software, instead of every ray missing. Likely slow; see below. |
 | `frame_generator` | auto | `fsr`, `xess`, `flow` and `ditto`. Shiraz has no DLSS. |
 
