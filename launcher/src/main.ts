@@ -234,6 +234,17 @@ function formatBytes(bytes: number): string {
   return t('{0} B', bytes)
 }
 
+/**
+ * A card's own memory as it is sold (Shiraz 1.7.2): a whole number when the driver's figure is
+ * within a quarter GiB of one, so a 4 GB GTX 1650 (about 3.87 GiB as Windows gives it) reads 4.
+ */
+function formatCardMemory(bytes: number): string {
+  const gib = bytes / 1024 ** 3
+  const whole = Math.round(gib)
+  if (whole >= 1 && Math.abs(gib - whole) <= 0.25) return t('{0} GiB', whole)
+  return formatBytes(bytes)
+}
+
 function formatDuration(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000))
   const hours = Math.floor(totalSec / 3600)
@@ -1348,7 +1359,7 @@ function updateQuickGraphics(): void {
 
 function renderFactsBarInner(): string {
   const gpuShort = compactGpuName(hardware?.gpu)
-  const vram = hardware?.vramBytes != null ? formatBytes(hardware.vramBytes) : ''
+  const vram = hardware?.vramBytes != null ? formatCardMemory(hardware.vramBytes) : ''
   const gpuLine = vram ? `${gpuShort} · ${vram}` : gpuShort
   const gameName = config.paths.gameDir ? baseName(config.paths.gameDir) : t('Not set')
   const { verified: verifiedCount, recommended, pending } = selectedRuntimes()

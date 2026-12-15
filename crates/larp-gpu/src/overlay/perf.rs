@@ -611,18 +611,40 @@ mod sampler {
         bytes as f64 / f64::from(1u32 << 30)
     }
 
-    fn vram_rows(used: u64, target: Option<u64>, budget: u64) -> [Row; 2] {
+    /// The card's own memory as it is sold: a whole number of GB when the size the driver gives
+    /// is within a quarter GB of one (a 4 GB GTX 1650 reports a little under 4 GiB), else to a
+    /// tenth.
+    fn card_size(bytes: u64) -> String {
+        let size = gb(bytes);
+        let whole = size.round();
+        if (size - whole).abs() <= 0.25 { format!("{whole:.0} GB") } else { format!("{size:.1} GB") }
+    }
+
+    /// The card's memory rows (Shiraz 1.7.2): the use against the card's real size, then the
+    /// share of it Windows gives the game (the DXGI budget: the desktop and other programs keep
+    /// the rest; past it Windows moves the game's memory to the PC's and frames stall), then the
+    /// lower figure Shiraz aims to stay under.
+    fn vram_rows(used: u64, card: u64, target: Option<u64>, budget: u64) -> Vec<Row> {
         let tone = if used > budget { Tone::Fixed } else { Tone::Value };
-        let used = gb(used);
-        let usage = match target.map(gb) {
-            Some(target) => {
-                // Keep both figures within four columns, even on cards over 99 GB.
-                let precision = usize::from(used.max(target) < 99.95);
-                format!("used {used:.precision$}  target {target:.precision$} GB")
-            }
-            None => format!("used {used:.1} GB"),
+        let usage = if card == 0 {
+            format!("used {:.1} GB", gb(used))
+        } else {
+            format!("used {:.1} of {}", gb(used), card_size(card))
         };
-        [line("VRAM", usage, tone), line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value)]
+        let mut rows = vec![
+            line("VRAM", usage, tone),
+            line("Windows budget", format!("{:.1} GB", gb(budget)), Tone::Value),
+        ];
+        if let Some(target) = target {
+            rows.push(line("Shiraz target", format!("{:.1} GB", gb(target)), Tone::Value));
+        }
+        rows
+    }
+
+    /// The card's real size, asked once ([`crate::host::Host::adapter_memory`]).
+    fn card_memory() -> u64 {
+        static CARD: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        *CARD.get_or_init(|| crate::host::host().map_or(0, |h| h.adapter_memory()))
     }
 
     /// A size as the pools' rows give it: GB with a decimal from 1 GB on,
@@ -814,7 +836,7 @@ mod sampler {
             rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_resident())), Tone::Value));
             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
                 let target = crate::cardmem::figures().map(|f| f.target());
-                rows.extend(vram_rows(g[0][1], target, g[0][0]));
+                rows.extend(vram_rows(g[0][1], card_memory(), target, g[0][0]));
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
                     let tone = if g[1][1] > g[1][0] { Tone::Fixed } else { Tone::Value };
@@ -875,20 +897,30 @@ mod sampler {
         use crate::framewarp::{OverlayStats, WarpState};
 
         #[test]
-        fn vram_rows_distinguish_target_from_dxgi_budget() {
-            let rows = vram_rows(10 << 30, Some(8 << 30), 9 << 30);
-            assert_eq!(rows[0], line("VRAM", "used 10.0  target 8.0 GB", Tone::Fixed));
-            assert_eq!(rows[1], line("DXGI budget", "9.0 GB", Tone::Value));
-            let rows = vram_rows(9 << 30, Some(8 << 30), 9 << 30);
+        fn vram_rows_show_the_card_size_the_windows_budget_and_the_target() {
+            let rows = vram_rows(10 << 30, 12 << 30, Some(8 << 30), 9 << 30);
+            assert_eq!(rows[0], line("VRAM", "used 10.0 of 12 GB", Tone::Fixed));
+            assert_eq!(rows[1], line("Windows budget", "9.0 GB", Tone::Value));
+            assert_eq!(rows[2], line("Shiraz target", "8.0 GB", Tone::Value));
+            let rows = vram_rows(9 << 30, 12 << 30, Some(8 << 30), 9 << 30);
             assert_eq!(rows[0].spans[1].tone, Tone::Value);
-            let rows = vram_rows(8 << 30, None, 9 << 30);
+            let rows = vram_rows(8 << 30, 0, None, 9 << 30);
             assert_eq!(rows[0], line("VRAM", "used 8.0 GB", Tone::Value));
+            assert_eq!(rows.len(), 2);
+        }
+
+        #[test]
+        fn a_4_gb_card_reads_as_4_gb() {
+            // A GTX 1650's driver gives about 3.87 GiB.
+            assert_eq!(card_size(4_155_965_440), "4 GB");
+            assert_eq!(card_size(6 << 30), "6 GB");
+            assert_eq!(card_size((3 << 30) + (1 << 29)), "3.5 GB");
         }
 
         #[test]
         fn vram_rows_fit_columns() {
-            for capacity in [96u64, 128, 192] {
-                for row in vram_rows(capacity << 30, Some((capacity - 6) << 30), (capacity - 1) << 30) {
+            for capacity in [4u64, 96, 128, 192] {
+                for row in vram_rows(capacity << 30, capacity << 30, Some((capacity - 2) << 30), (capacity - 1) << 30) {
                     let value = &row.spans[1];
                     assert!(row.spans[0].text.len() < value.column as usize);
                     assert_eq!(value.column as usize + value.text.len(), COLUMNS as usize);

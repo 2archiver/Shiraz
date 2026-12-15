@@ -19,6 +19,13 @@ Builds and checks run on GitHub's Windows runner; none of it has been run on a p
   `SHIRAZ_BENCH_SETTLE_MS` still sets a limit for a run that would rather go on, and each present
   forced at it counts against G3. Untested: if the game's own frame pacing ever needs the forced
   release, a present can wait for good, and the watchdog lines are where that shows.
+- **Card memory figures:** the F9 panel's VRAM row now shows the use against the card's real
+  size ("used 2.9 of 4 GB" on a GTX 1650, which Windows reports as about 3.9 GB), and two rows
+  under it say what the lower figures are: **Windows budget** (about 3.3 GB on a 4 GB laptop
+  card: the share of the card Windows gives the game while the desktop and other programs keep the
+  rest; past it Windows moves memory to the PC's and frames stall) and **Shiraz target** (about
+  3.1 GB, where Shiraz starts freeing memory). The launcher's GPU line says 4 GiB too. Only the
+  figures shown changed; how much memory the game uses did not.
 - README: **Benchmarking from source**, for testers who build Shiraz themselves or use another
   launcher (`SHIRAZ_BENCHMARK=1` on `vodka.exe`, a PowerShell example and the `setx` route).
 - Darner: its newest rumble change on its GitHub mirror (tyr0nsur/darner) is already in Shiraz;
