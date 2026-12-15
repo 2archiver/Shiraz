@@ -19,6 +19,16 @@ Builds and checks run on GitHub's Windows runner; none of it has been run on a p
   `SHIRAZ_BENCH_SETTLE_MS` still sets a limit for a run that would rather go on, and each present
   forced at it counts against G3. Untested: if the game's own frame pacing ever needs the forced
   release, a present can wait for good, and the watchdog lines are where that shows.
+- **Driving stalls on 4 GB cards (first step):** in the 1.7 log from a GTX 1650 the game used
+  about 5.6 GB of card memory against a 3.3 GB budget in the chapter 3 city, and most long frames
+  were the game waiting for the card (a median of 170 ms) while Windows moved memory to and from
+  the PC. Copies of the game's buffer objects, which the card only reads, were made on the card
+  whatever its use and reached about 1.2 GB. They now go to the PC's memory once the card is past
+  Shiraz's room for copies, the same rule other copies already followed. The card memory summary
+  in the log now splits the Copies pool by kind, so the next log shows what is left. Untested on
+  the 1650: reading those copies over the bus may cost some fps where the card had room before.
+- **Benchmark mode stays apart from normal play:** tests now check that with `SHIRAZ_BENCHMARK`
+  unset or `0`, loops keep their limit and a present runs as in 1.7.1 without the G3 wait.
 - **Card memory figures:** the F9 panel's VRAM row now shows the use against the card's real
   size ("used 2.9 of 4 GB" on a GTX 1650, which Windows reports as about 3.9 GB), and two rows
   under it say what the lower figures are: **Windows budget** (about 3.3 GB on a 4 GB laptop

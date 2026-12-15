@@ -169,6 +169,9 @@ pub(crate) struct Shadow {
     held: crate::finals::Held,
     /// Its place in a heap shared with other copies (`crate::ownedslab`).
     slab: Option<crate::ownedslab::Placed>,
+    /// Of a buffer object's copy (`uploaded`): made in the PC's memory because the card had no
+    /// room by the layer's budget (Shiraz 1.7.2, [`UPLOADED_IN_PC`]).
+    uploaded_in_pc: bool,
     pub(crate) place: crate::cardmem::placeline::Mark,
 }
 
@@ -1917,6 +1920,24 @@ pub(crate) fn taken_copies() -> [u64; 2] {
 /// [`OWNED_LIVE`].
 static UPLOADED_LIVE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
+/// Of [`UPLOADED_LIVE`], the copies made in the PC's memory for want of room on the card: how
+/// many and their bytes (Shiraz 1.7.2).
+static UPLOADED_IN_PC: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// For the card memory summary (`crate::cardmem`): the buffer objects' copies in the card's
+/// memory and in the PC's, in bytes; then the copies of big title buffers in the card's memory
+/// with their "before" twins, and the mapped windows.
+pub(crate) fn copies_by_kind() -> [u64; 4] {
+    let uploaded = UPLOADED_LIVE[1].load(Ordering::Relaxed);
+    let in_pc = UPLOADED_IN_PC[1].load(Ordering::Relaxed);
+    [
+        uploaded.saturating_sub(in_pc),
+        in_pc,
+        CARD_BYTES[0].load(Ordering::Relaxed) + CARD_BYTES[1].load(Ordering::Relaxed),
+        MAPPED[0].load(Ordering::Relaxed),
+    ]
+}
+
 /// For the buffer objects' lines: [`UPLOADED_LIVE`].
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub(crate) fn uploaded_copies() -> [u64; 2] {
@@ -1938,6 +1959,10 @@ impl Drop for Shadow {
         if self.uploaded.is_some() {
             UPLOADED_LIVE[0].fetch_sub(1, Ordering::Relaxed);
             UPLOADED_LIVE[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+            if self.uploaded_in_pc {
+                UPLOADED_IN_PC[0].fetch_sub(1, Ordering::Relaxed);
+                UPLOADED_IN_PC[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+            }
         } else if self.fed {
             // Not among the copies of memory the GPU owns.
         } else if self.owned {
@@ -2431,6 +2456,7 @@ impl Shadow {
             readback: None,
             held: Default::default(),
             slab: None,
+            uploaded_in_pc: false,
             place: crate::cardmem::placeline::Mark::new(),
         }
     }
@@ -2698,9 +2724,25 @@ impl Shadow {
         } else {
             None
         };
-        let (buffer, object_direct, slab) = match direct {
-            Some((buffer, map)) => (buffer, Some(Box::new(objdirect::Direct::new(map))), None),
-            None => match crate::ownedslab::shadow_buffer(size, false) {
+        // Shiraz 1.7.2: these copies were made in the card's memory whatever its use, and on a
+        // 4 GB card they reached about 1.2 GB while the card ran at 5.6 GB of a 3.3 GB budget
+        // (1.7 launcher.log, chapter 3 city): Windows then moved memory to and from the PC's
+        // and frames waited hundreds of ms for the card. The GPU only reads them, so where
+        // the card has no room by the layer's budget (`crate::cardmem::may_place`) the copy is
+        // made in the PC's memory, which the card reads over the bus.
+        let in_pc = direct.is_none() && !crate::cardmem::may_place(size);
+        let pc = if in_pc {
+            crate::ownedslab::shadow_buffer(size, true)
+                .map(|(buffer, placed)| (buffer, Some(placed)))
+                .or_else(|| host().and_then(|h| h.shared_buffer(crate::hostmem::Pool::Copies, size)).map(|(b, _)| (b, None)))
+        } else {
+            None
+        };
+        let uploaded_in_pc = pc.is_some();
+        let (buffer, object_direct, slab) = match (direct, pc) {
+            (Some((buffer, map)), _) => (buffer, Some(Box::new(objdirect::Direct::new(map))), None),
+            (None, Some((buffer, placed))) => (buffer, None, placed),
+            (None, None) => match crate::ownedslab::shadow_buffer(size, false) {
                 Some((buffer, placed)) => (buffer, None, Some(placed)),
                 None => (host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?, None, None),
             },
@@ -2716,6 +2758,11 @@ impl Shadow {
         shadow.slab = slab;
         UPLOADED_LIVE[0].fetch_add(1, Ordering::Relaxed);
         UPLOADED_LIVE[1].fetch_add(size, Ordering::Relaxed);
+        if uploaded_in_pc {
+            shadow.uploaded_in_pc = true;
+            UPLOADED_IN_PC[0].fetch_add(1, Ordering::Relaxed);
+            UPLOADED_IN_PC[1].fetch_add(size, Ordering::Relaxed);
+        }
         Some(shadow)
     }
 

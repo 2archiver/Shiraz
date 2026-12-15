@@ -171,11 +171,13 @@ pub const NO_LOOP_LIMIT: u32 = u32::MAX;
 /// it lifts the loop limit ([`NO_LOOP_LIMIT`]). Read once.
 pub fn benchmark() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var("SHIRAZ_BENCHMARK").is_ok_and(|v| {
-            matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")
-        })
-    })
+    *ON.get_or_init(|| benchmark_from(std::env::var("SHIRAZ_BENCHMARK").ok().as_deref()))
+}
+
+/// [`benchmark`] for a value of `SHIRAZ_BENCHMARK`: only `1`, `on`, `true` or `yes` turn it on;
+/// unset, empty, `0`, `off` or anything else leave normal play as it is.
+pub fn benchmark_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
 }
 
 /// The loop limit without an override: 2^20.
@@ -192,15 +194,45 @@ pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
 /// translation, so the shader cache must key on it (`larp-gpu`'s does).
 pub fn loop_limit() -> u32 {
     static LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *LIMIT.get_or_init(|| {
-        if benchmark() {
-            NO_LOOP_LIMIT
-        } else if cfg!(feature = "diagnostics") {
-            parse_loop_limit(std::env::var("LARP_SHADER_LOOP_LIMIT").ok().as_deref())
-        } else {
-            lower::LOOP_LIMIT
+    *LIMIT.get_or_init(|| loop_limit_for(benchmark(), std::env::var("LARP_SHADER_LOOP_LIMIT").ok().as_deref()))
+}
+
+/// [`loop_limit`] for whether Benchmark mode is on and `LARP_SHADER_LOOP_LIMIT`'s value: only
+/// Benchmark mode lifts the limit; normal play keeps [`DEFAULT_LOOP_LIMIT`] (or the diagnostics
+/// override).
+fn loop_limit_for(benchmark: bool, asked: Option<&str>) -> u32 {
+    if benchmark {
+        NO_LOOP_LIMIT
+    } else if cfg!(feature = "diagnostics") {
+        parse_loop_limit(asked)
+    } else {
+        lower::LOOP_LIMIT
+    }
+}
+
+#[cfg(test)]
+mod benchmark_tests {
+    use super::*;
+
+    #[test]
+    fn benchmark_mode_is_off_unless_asked_for() {
+        for off in [None, Some(""), Some("0"), Some("off"), Some("false"), Some("no"), Some(" 2 ")] {
+            assert!(!benchmark_from(off), "{off:?}");
         }
-    })
+        for on in ["1", "on", "true", "yes", " ON ", "Yes"] {
+            assert!(benchmark_from(Some(on)), "{on}");
+        }
+    }
+
+    #[test]
+    fn only_benchmark_mode_lifts_the_loop_limit() {
+        assert_eq!(loop_limit_for(true, None), NO_LOOP_LIMIT);
+        assert_ne!(loop_limit_for(false, None), NO_LOOP_LIMIT);
+        if !cfg!(feature = "diagnostics") {
+            assert_eq!(loop_limit_for(false, None), DEFAULT_LOOP_LIMIT);
+            assert_eq!(loop_limit_for(false, Some("5")), DEFAULT_LOOP_LIMIT);
+        }
+    }
 }
 
 /// Whether a lane stopped by the iteration limit ([`loop_limit`]) says so:

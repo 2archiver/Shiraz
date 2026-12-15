@@ -582,6 +582,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         // (Each host pipeline's code lies in the card's memory in no pool:
         // what the driver holds grows with them.)
         pipelines = { let [made, loaded, ..] = crate::pipeline::host_counts(); made + loaded },
+        // Shiraz 1.7.2: what the Copies pool holds, by kind (`crate::shadow::copies_by_kind`).
+        copies = %{ let [o, p, c, m] = crate::shadow::copies_by_kind(); format!("objects {} (in the PC's memory {}), big buffers {}, mapped {}", mb(o), mb(p), mb(c), mb(m)) },
         "card memory summary"
     );
     #[cfg(feature = "diagnostics")]

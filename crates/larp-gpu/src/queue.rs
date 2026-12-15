@@ -414,17 +414,25 @@ fn hold(this: This, what: impl FnOnce() -> Held) -> bool {
     true
 }
 
+/// The queues still holding work behind a wait, for Shiraz Benchmark mode's G3 watchdog.
+pub(crate) fn held_count() -> usize {
+    WAITING_LEN.load(Ordering::Acquire)
+}
+
+/// Whether a present forces what its queues still hold (Shiraz 1.7.2). Normal play: always, as
+/// before, and `settle` is not run. Benchmark mode: only when `settle` (the G3 wait,
+/// `crate::bench::settle_at_present`) says the queues did not settle, which with no
+/// `SHIRAZ_BENCH_SETTLE_MS` limit does not happen.
+fn forces_at_present(benchmark: bool, settle: impl FnOnce() -> bool) -> bool {
+    !(benchmark && settle())
+}
+
 /// Runs what waiting queues hold as far as their fences have been reached
 /// (`all`: all of it), each queue's in the order it was given. Called
 /// where a fence may have moved: after a signal and after a submission (a
 /// list's bottom-of-pipe write may be into a fence), never from inside
 /// one. `by` says who calls, for the count of waits to take
 /// [`RELEASING`].
-/// The queues still holding work behind a wait, for Shiraz Benchmark mode's G3 watchdog.
-pub(crate) fn held_count() -> usize {
-    WAITING_LEN.load(Ordering::Acquire)
-}
-
 pub(crate) fn release_held(all: bool, by: Releaser) {
     if WAITING_LEN.load(Ordering::Acquire) == 0 {
         return;
@@ -1156,12 +1164,13 @@ extern "system" fn present(
     // their own fences and memory values, as on the console, and nothing is forced: no limit by
     // default, a watchdog warning in the log while it waits. Only with a limit set
     // (`SHIRAZ_BENCH_SETTLE_MS`) is what is still held forced once it runs out, and counted.
-    let settled = crate::bench::on()
-        && crate::bench::settle_at_present(|| {
+    let forces = forces_at_present(crate::bench::on(), || {
+        crate::bench::settle_at_present(|| {
             release_held(false, Releaser::Present);
             WAITING_LEN.load(Ordering::Acquire) == 0
-        });
-    if !settled {
+        })
+    });
+    if forces {
         release_held(true, Releaser::Present);
     }
     crate::bench::presented();
@@ -1338,6 +1347,27 @@ const fn queue_table(newer: bool) -> [*const (); 38] {
 
 static FUNCTIONS: Table<38> = Table(queue_table(false));
 static NEWER_FUNCTIONS: Table<38> = Table(queue_table(true));
+
+#[cfg(test)]
+mod present_tests {
+    use super::forces_at_present;
+
+    #[test]
+    fn normal_play_forces_at_present_without_the_benchmark_wait() {
+        let mut waited = false;
+        assert!(forces_at_present(false, || {
+            waited = true;
+            true
+        }));
+        assert!(!waited, "the G3 wait runs only in Benchmark mode");
+    }
+
+    #[test]
+    fn benchmark_mode_forces_only_when_the_wait_did_not_settle() {
+        assert!(!forces_at_present(true, || true));
+        assert!(forces_at_present(true, || false));
+    }
+}
 
 #[cfg(test)]
 mod tests {
