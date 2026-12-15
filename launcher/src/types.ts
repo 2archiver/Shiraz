@@ -79,6 +79,15 @@ export interface LaunchOptions {
   dsTriggerStrength: string
   dsLightbar: string
   dsHaptics: boolean
+  xboxTriggers: boolean
+  xboxTriggerStrength: string
+  xboxCarFeedback: boolean
+  xboxRumbleBraking: boolean
+  xboxRumbleTraction: boolean
+  xboxRumbleShifts: boolean
+  xboxRumbleDamage: boolean
+  xboxRumbleCrashes: boolean
+  xboxRumbleLandings: boolean
   dstorageCacheGb: number | null
   useMfgUnlocker: boolean
   mfgUnlocker: string

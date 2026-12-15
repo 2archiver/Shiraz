@@ -221,7 +221,13 @@ pub fn shutdown() {
     {
         haptics::stop();
         playstation::stop_rumble();
+        crate::impulse::stop();
     }
+}
+
+/// Whether the in-game Vibration strength lets motors run (not 0).
+pub(crate) fn feedback_on() -> bool {
+    Feedback::current().enabled()
 }
 
 pub(crate) fn note_input(input: LastInput) {
@@ -1459,9 +1465,10 @@ impl Device {
             supported_input: kind(index),
             // Low and high frequency, plus the trigger motors when the
             // DualSense hooks are on (their levels drive the trigger rumble
-            // fallback; larpcity/larp#1525).
+            // fallback; larpcity/larp#1525) or Xbox impulse triggers are on
+            // (`crate::impulse`).
             rumble_motors: if index == PAD {
-                if playstation::hooks_enabled() { 0xF } else { 0x3 }
+                if playstation::hooks_enabled() || crate::impulse::enabled() { 0xF } else { 0x3 }
             } else {
                 0
             },
@@ -2346,6 +2353,7 @@ extern "system" fn set_rumble(this: *const Device, params: *const [f32; 4]) {
     }
     let feedback = Feedback::current();
     if !feedback.enabled() {
+        crate::impulse::title_triggers(0, 0.0, 0.0);
         return;
     }
     let [low, high, left_trigger, right_trigger] = if params.is_null() {
@@ -2357,6 +2365,9 @@ extern "system" fn set_rumble(this: *const Device, params: *const [f32; 4]) {
     if playstation::enabled() {
         playstation::set_levels(feedback, left_trigger, right_trigger);
     }
+    // XInput has no trigger motors: an Xbox pad's go through
+    // Windows.Gaming.Input (`crate::impulse`, from Darner).
+    crate::impulse::title_triggers(0, left_trigger, right_trigger);
     let speed = |level: f32| (level.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
     // The call returns at once, as the API's does: the levels are left for
     // the rumble thread, which sets the newest on the host. The title calls
@@ -2645,6 +2656,13 @@ mod host {
                     return;
                 }
                 let (low, high) = request.speeds();
+                if slot == 0 {
+                    crate::impulse::grip(low, high);
+                }
+                if crate::impulse::takes_slot(slot) {
+                    // The impulse output sets all four motors of this pad.
+                    return;
+                }
                 let speeds = XINPUT_VIBRATION {
                     wLeftMotorSpeed: low,
                     wRightMotorSpeed: high,

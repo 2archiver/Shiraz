@@ -21,8 +21,11 @@ zlib-rs.workspace = true
 blake3.workspace = true
 tracing.workspace = true
 larp-tracy.workspace = true
-# DualSense audio haptics (`gameinput/haptics.rs`, from larpcity/larp).
+# DualSense audio haptics (`gameinput/haptics.rs`, from larpcity/larp) and Xbox trigger motors (`impulse.rs`, from Darner).
 windows = { workspace = true, features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Gaming_Input",
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_System_Com",

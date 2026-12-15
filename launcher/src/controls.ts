@@ -160,6 +160,66 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'xboxTriggers',
+    label: 'Xbox Trigger Rumble',
+    description: 'Xbox One and Series pads feel the game in their triggers. Needs one pad on USB or the Xbox wireless adapter.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxTriggerStrength',
+    label: 'Trigger Rumble Strength',
+    description: 'How strongly the trigger motors run.',
+    control: 'select',
+    choices: [
+      ['100', '100%'],
+      ['75', '75%'],
+      ['50', '50%'],
+      ['25', '25%'],
+    ],
+  },
+  {
+    key: 'xboxCarFeedback',
+    label: 'Car Feedback in Triggers',
+    description: 'Braking, ABS, wheel spin, drifts, gear shifts and crashes felt in the triggers while driving.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxRumbleBraking',
+    label: 'Braking and ABS',
+    description: 'Left trigger hums while braking and pulses under hard braking.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxRumbleTraction',
+    label: 'Wheel Spin and Drifts',
+    description: 'Right trigger rumbles when the wheels spin or the car slides.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxRumbleShifts',
+    label: 'Gear Shifts',
+    description: 'A short pulse in the right trigger at each upshift.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxRumbleDamage',
+    label: 'Engine Damage',
+    description: 'Right trigger shakes when the engine is badly damaged.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxRumbleCrashes',
+    label: 'Crashes',
+    description: 'Both triggers pulse on impacts.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxRumbleLandings',
+    label: 'Landings',
+    description: 'Both triggers pulse when the car lands from a jump.',
+    control: 'toggle',
+  },
+  {
     key: 'ultrawide',
     label: 'Ultrawide',
     description: 'Fits the game and menus to a wide screen.',
@@ -557,6 +617,19 @@ export const graphicsTabFields: string[] = [
 
 /** DualSense options shown on the Controls page. */
 export const dualsenseFields: string[] = ['dsInput', 'dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics']
+
+/** Xbox impulse trigger options (from Darner) shown on the Controls page. */
+export const xboxFields: string[] = [
+  'xboxTriggers',
+  'xboxTriggerStrength',
+  'xboxCarFeedback',
+  'xboxRumbleBraking',
+  'xboxRumbleTraction',
+  'xboxRumbleShifts',
+  'xboxRumbleDamage',
+  'xboxRumbleCrashes',
+  'xboxRumbleLandings',
+]
 
 /** Post-processing & screen effect toggles shown under Graphics. */
 export const postfxFields: string[] = [

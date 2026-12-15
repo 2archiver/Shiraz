@@ -23,6 +23,7 @@ import {
   friendlyDescriptions,
   gameTabLaunchFields,
   dualsenseFields,
+  xboxFields,
   gameTabPathKeys,
   graphicsTabFields,
   fovSlider, fovSetting,
@@ -2188,6 +2189,11 @@ function renderKeybindsTab(): string {
     <div class="adv-section">
       <h3 class="adv-section-title">${tx('DualSense Controller')}</h3>
       <div class="flat-rows">${dualsenseFields.map(renderFieldByKey).join('')}</div>
+    </div>
+
+    <div class="adv-section">
+      <h3 class="adv-section-title">${tx('Xbox Controller')}</h3>
+      <div class="flat-rows">${xboxFields.map(renderFieldByKey).join('')}</div>
     </div>
 
     <div class="adv-section">

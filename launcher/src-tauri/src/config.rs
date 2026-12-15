@@ -147,6 +147,18 @@ pub struct LaunchOptions {
     pub ds_trigger_strength: String,
     pub ds_lightbar: String,
     pub ds_haptics: bool,
+    /// Xbox impulse triggers (from Darner): `LARP_IMPULSE_TRIGGERS=0` when off.
+    pub xbox_triggers: bool,
+    /// Their strength in percent: `100`, `75`, `50` or `25`.
+    pub xbox_trigger_strength: String,
+    /// The car feedback on the triggers, and each of its cases.
+    pub xbox_car_feedback: bool,
+    pub xbox_rumble_braking: bool,
+    pub xbox_rumble_traction: bool,
+    pub xbox_rumble_shifts: bool,
+    pub xbox_rumble_damage: bool,
+    pub xbox_rumble_crashes: bool,
+    pub xbox_rumble_landings: bool,
     pub dstorage_cache_gb: Option<u64>,
     pub use_mfg_unlocker: bool,
     pub mfg_unlocker: PathBuf,
@@ -203,6 +215,15 @@ impl Default for LaunchOptions {
             ds_trigger_strength: "strong".into(),
             ds_lightbar: "dynamic".into(),
             ds_haptics: true,
+            xbox_triggers: true,
+            xbox_trigger_strength: "100".into(),
+            xbox_car_feedback: true,
+            xbox_rumble_braking: true,
+            xbox_rumble_traction: true,
+            xbox_rumble_shifts: true,
+            xbox_rumble_damage: true,
+            xbox_rumble_crashes: true,
+            xbox_rumble_landings: true,
             dstorage_cache_gb: None,
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
@@ -432,6 +453,10 @@ impl Config {
 
     pub fn validate(&self) -> Result<()> {
         let options = &self.launch;
+        ensure!(
+            matches!(options.xbox_trigger_strength.as_str(), "100" | "75" | "50" | "25"),
+            "Choose an Xbox trigger strength"
+        );
         ensure!(
             matches!(options.console.as_str(), "series-x" | "series-s"),
             "Choose a console"

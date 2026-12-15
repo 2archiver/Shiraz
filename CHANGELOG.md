@@ -1,8 +1,19 @@
 # Changelog
 
-## 1.6.3 — Shiraz 1.6.3 (in progress on main, not released)
+## 1.6.3 — Shiraz 1.6.3: Prepare builds the game's pipelines, Stop keeps them, VODKA 0.7.3, Xbox trigger rumble
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+
+- **Xbox trigger rumble** (from Darner, TrustNo1, GPL-3.0; `impulse.rs` at 58987f79 with
+  04f7b76b's drift fix): XInput has no trigger motors, so the trigger rumble the game asks for was
+  dropped on Xbox One and Series pads. With exactly one Xbox pad connected (USB or the Xbox wireless
+  adapter; Bluetooth may not expose the trigger motors), all four motors now go out through
+  Windows.Gaming.Input: the game's own trigger rumble, plus car feedback read from the game once per
+  script update (left trigger: braking hum and ABS pulses; right trigger: wheel spin, drifts above
+  about 29 km/h, upshifts and a damaged engine; both: crashes and landings). Launcher, Controls >
+  Xbox Controller: on/off, strength (100/75/50/25%), car feedback on/off and a switch for each case.
+  The in-game vibration strength at 0 still mutes it. Untested on real hardware here; it changes
+  nothing for keyboard, DualSense, or more than one pad.
 
 - **Prepare Shaders builds the game's own pipelines:** Full checked one test pipeline per shader
   (26,184 in a 1.6.1 log), never the pipelines the game itself makes (about 97,000 in the same

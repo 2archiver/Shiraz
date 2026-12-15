@@ -369,6 +369,10 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_HAPTICS",
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_LIGHTBAR",
+    "LARP_IMPULSE_TRIGGERS",
+    "LARP_IMPULSE_STRENGTH",
+    "LARP_IMPULSE_CAR",
+    "LARP_IMPULSE_OFF",
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
     "LARP_DSTORAGE_CACHE_GB",
@@ -394,6 +398,44 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
             .iter()
             .filter_map(|def| def.env)
             .any(|key| key.eq_ignore_ascii_case(upper_name))
+}
+
+/// Xbox impulse triggers (`larp-hle` `impulse.rs`, from Darner): only what
+/// differs from the runtime's defaults (all on, full strength) is set.
+fn impulse_env(launch: &crate::config::LaunchOptions) -> Vec<(&'static str, String)> {
+    if !launch.xbox_triggers {
+        return vec![("LARP_IMPULSE_TRIGGERS", "0".into())];
+    }
+    let mut env = Vec::new();
+    let strength = match launch.xbox_trigger_strength.as_str() {
+        "75" => Some("0.75"),
+        "50" => Some("0.5"),
+        "25" => Some("0.25"),
+        _ => None,
+    };
+    if let Some(strength) = strength {
+        env.push(("LARP_IMPULSE_STRENGTH", strength.into()));
+    }
+    if !launch.xbox_car_feedback {
+        env.push(("LARP_IMPULSE_CAR", "0".into()));
+        return env;
+    }
+    let off: Vec<&str> = [
+        (launch.xbox_rumble_braking, "braking"),
+        (launch.xbox_rumble_traction, "traction"),
+        (launch.xbox_rumble_shifts, "shifts"),
+        (launch.xbox_rumble_damage, "damage"),
+        (launch.xbox_rumble_crashes, "crashes"),
+        (launch.xbox_rumble_landings, "landings"),
+    ]
+    .into_iter()
+    .filter(|(on, _)| !on)
+    .map(|(_, name)| name)
+    .collect();
+    if !off.is_empty() {
+        env.push(("LARP_IMPULSE_OFF", off.join(",")));
+    }
+    env
 }
 
 const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
@@ -759,6 +801,9 @@ fn prepare_command_for_adapter(
     }
     if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
         child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
+    }
+    for (key, value) in impulse_env(launch) {
+        child.env(key, value);
     }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());
@@ -2146,6 +2191,26 @@ fn cpp_specific_hint(lower: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xbox_impulse_settings_set_only_what_differs() {
+        let mut launch = Config::default().launch;
+        assert!(impulse_env(&launch).is_empty());
+        launch.xbox_trigger_strength = "50".into();
+        launch.xbox_rumble_shifts = false;
+        launch.xbox_rumble_landings = false;
+        assert_eq!(
+            impulse_env(&launch),
+            [("LARP_IMPULSE_STRENGTH", "0.5".to_owned()), ("LARP_IMPULSE_OFF", "shifts,landings".to_owned())]
+        );
+        launch.xbox_car_feedback = false;
+        assert_eq!(
+            impulse_env(&launch),
+            [("LARP_IMPULSE_STRENGTH", "0.5".to_owned()), ("LARP_IMPULSE_CAR", "0".to_owned())]
+        );
+        launch.xbox_triggers = false;
+        assert_eq!(impulse_env(&launch), [("LARP_IMPULSE_TRIGGERS", "0".to_owned())]);
+    }
 
     const HOST: &str = "2026-12-12T10:41:33.655710Z ERROR larp_gpu::host: host device: no D3D12 device; command lists will not run error=Fehler (0x887E0003)";
     const SDK: &str = "Error: The D3D12 SDK version configuration of the host exe is invalid.";
