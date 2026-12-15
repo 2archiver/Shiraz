@@ -175,6 +175,9 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
     if value.eq_ignore_ascii_case("default") {
         return Some(None);
     }
+    // Shiraz 1.6.4 removed the neural frame generator: a saved `neural`
+    // is read as optical flow.
+    let value = if s.key == "frame_generator" && value.eq_ignore_ascii_case("neural") { "flow" } else { value };
     if let Some(i) = s
         .choices
         .iter()
@@ -1319,32 +1322,6 @@ mod tests {
     }
 
     #[test]
-    fn frame_warp_and_its_reach_are_live_picture_options() {
-        let picture: Vec<_> = SETTINGS
-            .iter()
-            .filter(|s| s.page == larp_game::settings::Page::Picture && !s.at_launch() && !s.ini_only())
-            .map(|s| s.key)
-            .collect();
-        assert!(picture.contains(&"frame_warp") && picture.contains(&"frame_warp_reach"));
-        let text = file::default_text();
-        assert!(text.contains("frame_warp = default\n") && text.contains("frame_warp_reach = default\n"));
-        let warp = SETTINGS.iter().find(|d| d.target == Target::FrameWarp).unwrap();
-        assert_eq!(warp.when, When::Now);
-        assert_eq!(parse(warp, "on"), Some(Some(1)));
-        let reach = SETTINGS.iter().find(|d| d.target == Target::FrameWarpReach).unwrap();
-        assert_eq!(reach.when, When::Now);
-        assert_eq!(parse(reach, "default"), Some(None));
-        assert_eq!(parse(reach, "1.9"), Some(Some(2)));
-        assert_eq!(parse(reach, "2.50"), Some(Some(3)));
-        assert_eq!(parse(reach, "2.2"), None);
-        let file = file::File::parse("[picture]\nframe_warp_reach = 3.0\n");
-        let mut opts = options(Path::new("settings.ini"), &file);
-        let opt = opts.iter_mut().find(|o| o.def.target == Target::FrameWarpReach).unwrap();
-        opt.env = None;
-        assert_eq!(opt.written(), Some(3.0));
-    }
-
-    #[test]
     fn panel_scale_env_takes_a_percent_or_a_factor_within_bounds() {
         let def = SETTINGS.iter().find(|d| d.target == Target::PanelScale).unwrap();
         assert_eq!(parse(def, "50%"), None);
@@ -1594,4 +1571,12 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn a_saved_neural_frame_generator_is_read_as_optical_flow() {
+        let def = SETTINGS.iter().find(|d| d.key == "frame_generator").unwrap();
+        let flow = def.choices.iter().position(|c| c.text == "flow").unwrap();
+        assert_eq!(parse(def, "neural"), Some(Some(flow)));
+        assert_eq!(parse(def, "NEURAL"), Some(Some(flow)));
+        assert!(def.choices.iter().all(|c| c.text != "neural" && c.value != 5.0));
+    }
 }

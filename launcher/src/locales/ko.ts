@@ -1290,7 +1290,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "위에서 프레임 생성을 켜야 DLSS, FSR, XeSS, 광학 흐름 또는 신경망을 고를 수 있습니다.",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0}: 업데이트 확인 (GitHub)",
   "Check for updates (GitHub)": "업데이트 확인 (GitHub)",
-  "FSR, Optical flow and Neural work on most GPUs.": "FSR, 광학 흐름, 뉴럴은 대부분의 GPU에서 작동합니다.",
+  "FSR and Optical flow work on most GPUs.": "FSR과 광학 흐름은 대부분의 GPU에서 작동합니다.",
   "Optical flow": "광학 흐름",
   "Neural (Open-Frame-Gen)": "신경망 (Open-Frame-Gen)",
   "Quick Start": "빠른 시작",

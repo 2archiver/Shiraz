@@ -1075,7 +1075,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "فعّل «توليد الإطارات» أعلاه للاختيار بين DLSS وFSR وXeSS والتدفق البصري والعصبي.",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0}: البحث عن تحديثات (GitHub)",
   "Check for updates (GitHub)": "البحث عن تحديثات (GitHub)",
-  "FSR, Optical flow and Neural work on most GPUs.": "تعمل FSR والتدفق البصري والعصبي على معظم بطاقات الرسوميات.",
+  "FSR and Optical flow work on most GPUs.": "تعمل FSR والتدفق البصري على معظم بطاقات الرسوميات.",
   "Optical flow": "التدفق البصري",
   "Neural (Open-Frame-Gen)": "عصبي (Open-Frame-Gen)",
   "Quick Start": "البدء السريع",

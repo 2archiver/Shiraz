@@ -50,8 +50,6 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc flowfg
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc neuralfg
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Build and package
         shell: pwsh

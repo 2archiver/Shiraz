@@ -1,10 +1,15 @@
 # Changelog
 
-## 1.6.4 — Shiraz 1.6.4: VODKA 0.7.4 (CPU, streaming, audio, rain)
+## 1.6.4 — Shiraz 1.6.4: Neural frame generation removed, VODKA 0.7.4 (CPU, streaming, audio, rain)
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
 VODKA says 0.7.4 needs no shader rebuild coming from its 0.7.2 or 0.7.3, which is what 1.6.3 has.
 
+- **Neural frame generation removed:** Open-Frame-Gen's neural generator hung a GTX 1650 at 2x
+  and 3x (1.6.3 already hid it). Its code, its 176 KB model and its licence file are gone from
+  Shiraz. A saved `frame_generator = neural` is read as optical flow.
+- **VODKA 0.7.5** only adds a one-click installer for Reflex 2 Frame Warp's runtime (RTX only), so
+  nothing of it is ported.
 - **VODKA 0.7.4's game-side changes** (skuza-oss/vodka v0.7.3..v0.7.4, GPL-3.0): faster draw and
   command recording, render-phase scheduling for 6- and 8-core CPUs, smoother streaming and audio
   (mixer timer fallback, 8-core crackle fix), scoped copy barriers, the descriptor spin yield, the

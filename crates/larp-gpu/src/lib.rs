@@ -66,7 +66,6 @@ pub mod xefg;
 mod fsrfg;
 mod fg_guard;
 mod flowfg;
-mod neuralfg;
 pub mod capture;
 pub mod console;
 pub mod copyback;

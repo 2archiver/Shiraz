@@ -1319,7 +1319,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "開啟上方的「影格生成」後，即可選擇 DLSS、FSR、XeSS、光流或神經網路。",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0} · 檢查更新（GitHub）",
   "Check for updates (GitHub)": "檢查更新（GitHub）",
-  "FSR, Optical flow and Neural work on most GPUs.": "FSR、光流與神經網路適用於大多數 GPU。",
+  "FSR and Optical flow work on most GPUs.": "FSR 與光流適用於大多數 GPU。",
   "Optical flow": "光流",
   "Neural (Open-Frame-Gen)": "神經網路（Open-Frame-Gen）",
   "Quick Start": "快速啟動",

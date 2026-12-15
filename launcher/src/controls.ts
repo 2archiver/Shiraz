@@ -716,7 +716,7 @@ export const friendlyDescriptions: Record<string, string> = {
   upscaler_sharpening: 'Adjusts edge sharpness after upscaling.',
   upscaler_sharpener: 'RCAS reduces halos. CAS brings out fine detail.',
   frame_generation: 'Adds extra frames for smoother motion.',
-  frame_generator: 'FSR, Optical flow and Neural work on most GPUs.',
+  frame_generator: 'FSR and Optical flow work on most GPUs.',
   reflex: 'Reduces the delay between input and what you see.',
   texture_detail: 'Lower this if you run out of video memory.',
   motion_blur: 'Blurs movement to make it look smoother.',
@@ -792,9 +792,8 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'default', label: 'Auto' },
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
-    { value: 'flow', label: 'Optical flow' },
-    // Neural (Open-Frame-Gen) is held back: GPU crashes were seen with it.
-    // A saved `neural` runs as optical flow.
+    { value: 'flow', label: 'Optical flow', matches: ['flow', 'neural'] },
+    // Neural (Open-Frame-Gen) was removed in Shiraz 1.6.4: it hung a GTX 1650.
     { value: 'ditto', label: 'DittoSR' },
   ],
   reflex: [

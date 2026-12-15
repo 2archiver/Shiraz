@@ -30,16 +30,15 @@ The GTX 1650 has no DXR. On any card below DXR tier 1.1, Shiraz turns these on b
 
 | `frame_generator` | Launcher name | Runs on a GTX 1650 | Needs |
 | --- | --- | --- | --- |
-| `neural` | Neural (Open-Frame-Gen) | Yes | Nothing. Its 88K-weight model is inside `vodka.exe`. |
 | `flow` | Optical flow | Yes | Nothing. Works from the pictures alone. |
 | `fsr` | FSR | Yes | FSR 3.1, which ships in the zip. |
 | `dlss` | DLSS | No (RTX only) | Not for this card. |
 
-- **Neural** is the Open-Frame-Gen NanoModel v17 that Veshiru uses: a small network (about 88,000 FP16 weights) estimates motion and an occlusion mask from the last two frames at up to 640x360, then warps them into the in-between frame. Only used when you pick it.
+- **Neural** (Open-Frame-Gen) was removed in Shiraz 1.6.4: on a GTX 1650 it hung the GPU at 2x and 3x. A saved `frame_generator = neural` runs as optical flow.
 - **Optical flow** is Veshiru's built-in generator: an optical flow pass estimates motion at up to 640x360 and an interpolation pass warps both frames toward the middle, with an occlusion check and an anti-flicker blend. No network. It is cheaper and rougher on fast motion and thin moving things. It is the automatic choice when neither DLSS nor FSR can run.
 - **FSR 3.1** frame generation uses the game's motion vectors and needs the FSR upscaler on.
 
-Neural and optical flow need no runtime, no upscaler, no motion vectors and no ray tracing, so they run on any D3D12 card.
+Optical flow needs no runtime, no upscaler, no motion vectors and no ray tracing, so it runs on any D3D12 card.
 
 With multiple controllers connected, Auto checks for duplicate input from remapping software. This can delay PlayStation buttons and triggers by about 16 ms. Two simultaneous button presses on different controllers can look like a duplicate.
 
@@ -47,7 +46,7 @@ If a PlayStation controller does not respond, install **SDL3** under **Runtimes*
 
 If the mouse pointer stays visible while you use a controller, try setting `LARP_HIDE_PAD_CURSOR=1`. You can also edit `bindings.ini` during play. The game reloads saved changes automatically.
 
-Set the count with `frame_generation = 2x`, `3x` or `4x` (`off` to disable). Neural, optical flow and FSR share one guard (from Veshiru's frame pacer): no frame is generated across a hitch over 100 ms or a loading stall of 400 ms or more, and below `LARP_FG_MIN_FPS` real frames a second generation steps aside. On cards below DXR 1.1 that floor defaults to 25, because generating from fewer real frames than that looks worse than not generating.
+Set the count with `frame_generation = 2x`, `3x` or `4x` (`off` to disable). Optical flow and FSR share one guard (from Veshiru's frame pacer): no frame is generated across a hitch over 100 ms or a loading stall of 400 ms or more, and below `LARP_FG_MIN_FPS` real frames a second generation steps aside. On cards below DXR 1.1 that floor defaults to 25, because generating from fewer real frames than that looks worse than not generating.
 
 ### FSR 3.1 and XeSS in the zip
 
@@ -64,11 +63,11 @@ These are starting points, not measured results. In `settings.ini` beside `vodka
 ```ini
 upscaler = fsr
 upscaler_mode = performance
-frame_generator = neural
+frame_generator = flow
 frame_generation = 2x
 ```
 
-- `frame_generator` can be `neural`, `flow` or `fsr` on this card. If generated frames smear in fast scenes, try another one before turning it off: they fail in different ways.
+- `frame_generator` can be `flow`, `fsr` or `ditto` on this card. If generated frames smear in fast scenes, try another one before turning it off: they fail in different ways.
 - Leave ray tracing and DLSS options alone: this card can't run them, and Shiraz's no-RT path takes their place.
 - On a laptop with two GPUs, make sure `vodka.exe` runs on the GTX 1650 and not the Intel UHD. The launcher's **PC Setup** page checks this.
 
@@ -121,7 +120,7 @@ $env:LARP_RESOLUTION = '1600x900'
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
 | `SHIRAZ_QUICK_START` (launcher: Advanced → Quick Start) | off | Seconds the loading screen waits for shaders before the world starts anyway (`1`/`on` is 30, `5` to `3600`). The rest are built while you play, below the game's own threads; expect pop-in at first. |
 | `SHIRAZ_CONSOLE_BVH` | off | **Experimental, untested.** `1` lets the console's own builder make the ray-tracing structures and walks rays over them in software, instead of every ray missing. Likely slow; see below. |
-| `frame_generator` | auto | `fsr`, `xess`, `flow`, `neural` and `ditto`. Shiraz has no DLSS. |
+| `frame_generator` | auto | `fsr`, `xess`, `flow` and `ditto`. Shiraz has no DLSS. |
 
 Everything else (`settings.ini` keys, the `F9` HUD, `F10` menu, keyboard and mouse controls, mods folder, ultrawide and 16:10, screen-effect toggles) works as it does in VODKA 0.7.0. See [CHANGELOG.md](CHANGELOG.md) for the details.
 
@@ -318,8 +317,7 @@ Shiraz is a fork of [VODKA](https://github.com/skuza-oss/vodka) by **skuza**, br
 
 Shiraz also borrows from:
 
-- **Veshiru** (2archiver): the frame pacer behind the frame generation guard, the optical flow generator, and the Open-Frame-Gen integration that Shiraz's neural generator follows.
-- **Open-Frame-Gen** (Deadly-pro, MIT): the NanoModel v17 weights and network. Licence in `third-party/open-frame-gen/LICENSE.txt`, and in the zip as `licenses/Open-Frame-gen-LICENSE.txt`.
+- **Veshiru** (2archiver): the frame pacer behind the frame generation guard, and the optical flow generator.
 - **AURA** and **Larp-Fall**: the ideas behind the miss-everything ray path, the ambient estimate and the reflection cap.
 - **AMD** (FidelityFX / FSR 3.1, MIT) and **Intel** (XeSS 3.0.2), shipped with their licences.
 

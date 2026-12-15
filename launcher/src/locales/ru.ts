@@ -1334,7 +1334,7 @@ export default {
   "Turn on Frame Generation above to choose DLSS, FSR, XeSS, Optical flow or Neural.": "Включите генерацию кадров выше, чтобы выбрать DLSS, FSR, XeSS, оптический поток или нейросетевую.",
   "Shiraz v{0}: check for updates (GitHub)": "Shiraz v{0}: проверить обновления (GitHub)",
   "Check for updates (GitHub)": "Проверить обновления (GitHub)",
-  "FSR, Optical flow and Neural work on most GPUs.": "FSR, оптический поток и нейросеть работают на большинстве GPU.",
+  "FSR and Optical flow work on most GPUs.": "FSR и оптический поток работают на большинстве GPU.",
   "Optical flow": "Оптический поток",
   "Neural (Open-Frame-Gen)": "Нейросетевая (Open-Frame-Gen)",
   "Quick Start": "Быстрый старт",
