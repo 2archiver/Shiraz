@@ -104,6 +104,13 @@ pub struct LaunchOptions {
     /// World draws wait for their shaders instead of being left out
     /// (`LARP_WAIT_PIPELINES`): no missing objects, more hitches.
     pub wait_world_shaders: bool,
+    /// Shiraz 1.7.1: hardware ray tracing on a card with DXR 1.1 (off:
+    /// `SHIRAZ_FORCE_NO_RT=1`, the no-RT path). Does nothing on a card
+    /// without it, which always takes the no-RT path.
+    pub hardware_rt: bool,
+    /// Shiraz 1.7.1 Benchmark mode for testers (`SHIRAZ_BENCHMARK=1`):
+    /// Activity.wtf's four gates kept, every counter logged as a receipt.
+    pub benchmark: bool,
     /// Discarded render targets are zeroed (`SHIRAZ_ZERO_DISCARDED`).
     pub zero_discarded: bool,
     /// The shaders the frame being drawn binds are built first, side by
@@ -192,6 +199,8 @@ impl Default for LaunchOptions {
             clamp_hdr: true,
             adaptive_workers: true,
             wait_world_shaders: false,
+            hardware_rt: true,
+            benchmark: false,
             zero_discarded: true,
             ask_early: true,
             hide_not_responding: true,

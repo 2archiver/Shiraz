@@ -53,6 +53,8 @@ export interface LaunchOptions {
   clampHdr: boolean
   adaptiveWorkers: boolean
   waitWorldShaders: boolean
+  hardwareRt: boolean
+  benchmark: boolean
   zeroDiscarded: boolean
   askEarly: boolean
   hideNotResponding: boolean
@@ -156,6 +158,7 @@ export interface Hardware {
   vramBytes: number | null
   logicalCores: number
   os: string
+  rtTier: number | null
 }
 
 export interface ProcessStatus {

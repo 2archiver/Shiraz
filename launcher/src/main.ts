@@ -419,6 +419,14 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
 
+  if (key === 'hardwareRt') {
+    if (hardwarePending) return { disabled: true, offHint: t('Detecting…') }
+    const tier = hardware?.rtTier
+    if (tier != null && tier < 11) {
+      return { disabled: true, offHint: t('This card has no DXR 1.1 ray tracing, so Shiraz always uses its no-RT lighting here.') }
+    }
+    if (config.launch.benchmark) return { disabled: true, offHint: t('On while Benchmark mode is on.') }
+  }
   if (!isNvidiaGpu() && key === 'reflex') {
     return { disabled: true, offHint: t('Needs an NVIDIA card.') }
   }

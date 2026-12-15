@@ -347,6 +347,18 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'hardwareRt',
+    label: 'Hardware ray tracing',
+    description: "Uses the card's ray tracing hardware (DXR 1.1: RTX cards, Radeon RX 6000 and newer, Intel Arc). Off uses Shiraz's no-RT lighting instead. Turning it on or off rebuilds the shaders once.",
+    control: 'toggle',
+  },
+  {
+    key: 'benchmark',
+    label: 'Benchmark mode',
+    description: 'For testers who send runs to Activity.wtf. Every shader is waited for and nothing is skipped or cut short, frame generation is off, and the log gets a benchmark receipt every 15 seconds. Hardware ray tracing stays on; a card without DXR 1.1 cannot pass the ray tracing check, and the receipt says so. Loads and plays slower. Turning it on or off rebuilds the shaders once.',
+    control: 'toggle',
+  },
+  {
     key: 'clampHdr',
     label: 'Galaxy eyes fix',
     description: 'Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.',
@@ -668,6 +680,8 @@ export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir'
 // Shiraz: no DLSS preset, INT8, sharpener, Ray Reconstruction or MFG rows.
 export const advancedEngineFields: string[] = [
   'asyncCompute',
+  'hardwareRt',
+  'benchmark',
   'prepareMode',
   'quickStart',
   'lazyPipelines',

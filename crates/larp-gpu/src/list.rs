@@ -2494,7 +2494,7 @@ mod state {
     pub(super) extern "system" fn dispatch_mesh(this: This, x: u32, y: u32, z: u32) {
         let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
         super::count_draw();
-        let Some(x) = mesh_groups(x, y, z) else { return };
+        let Some(x) = super::mesh_groups(x, y, z) else { return };
         with_state(this, |list, s| s.dispatch_mesh(list, x));
     }
     /// `DispatchMeshX(x, flags, indirect arguments, payload)`.
@@ -2511,7 +2511,7 @@ mod state {
         super::count_draw();
         if indirect != 0 {
             if crate::bench::on() {
-                with_state(this, |list, s| mesh_indirect(list, s, indirect));
+                with_state(this, |list, s| super::mesh_indirect(list, s, indirect));
                 return;
             }
             crate::bench::MESH_INDIRECT_DROPPED.one();

@@ -126,7 +126,7 @@ pub(crate) fn settle_at_present(mut step: impl FnMut() -> bool) -> bool {
         if SAID.fetch_add(1, Relaxed) < 16 {
             tracing::warn!(
                 waited_ms = us / 1000,
-                queues = ?crate::queue::held_report(),
+                queues = ?crate::queue::held_count(),
                 "Shiraz benchmark: G3 watchdog: a present waited {} ms and its queues still held work behind unmet \
                  waits; they are forced on and this counts against G3 (the first 16 are said)",
                 us / 1000,

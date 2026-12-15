@@ -39,6 +39,15 @@
 //! vehicle feedback model and its defaults, the script functions it reads,
 //! and the output. Darner's F1 > Controls > Vibration rows are launcher
 //! settings here.
+//!
+//! Shiraz 1.7.1 (its own tuning, from a report that the triggers felt harsh
+//! and odd on a wired Xbox One pad even at 50%): the trigger motors follow a
+//! felt curve ([`felt`]: low levels are much weaker, full stays full), so the
+//! strength setting reads as it says; levels ramp up and down
+//! ([`Ramp`]) instead of jumping every 12 ms; the in-game Vibration strength
+//! scales the car feedback too ([`game_strength`]); the pad is only written
+//! when a level changes; and the steady hums (light braking, drifting in an
+//! ordinary corner) start later and run softer.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -80,6 +89,8 @@ static VEHICLE_RT: AtomicU32 = AtomicU32::new(0);
 static TITLE_LT: AtomicU32 = AtomicU32::new(0);
 static TITLE_RT: AtomicU32 = AtomicU32::new(0);
 static GRIP: AtomicU32 = AtomicU32::new(0);
+/// The in-game Vibration strength, 0 to 10 (10 until the title says).
+static GAME_STRENGTH: AtomicU32 = AtomicU32::new(10);
 /// Last time (ms since start) the readings were logged.
 static LOGGED: AtomicU64 = AtomicU64::new(0);
 
@@ -193,6 +204,46 @@ fn load(a: &AtomicU32) -> f32 {
 /// over with [`grip`].
 pub(crate) fn takes_slot(slot: usize) -> bool {
     slot == 0 && DRIVING.load(Ordering::Acquire)
+}
+
+/// The in-game Vibration strength (0 to 10), which the title applies to its own levels: the
+/// car feedback, which is ours, follows it too.
+pub(crate) fn game_strength(strength: u32) {
+    if strength <= 10 {
+        GAME_STRENGTH.store(strength, Ordering::Relaxed);
+    }
+}
+
+/// The trigger level a motor is driven at for `level` (0 to 1): the motors are felt strongly
+/// at low levels, so the level is raised to 1.5 (0.25 is driven at 0.125, 0.5 at 0.35, 1 at 1).
+fn felt(level: f32) -> f32 {
+    if level.is_nan() || level <= 0.0 {
+        return 0.0;
+    }
+    level.min(1.0).powf(1.5)
+}
+
+/// The trigger motors' ramps: a level rises over about three output periods (36 ms) and
+/// falls over about eight (100 ms), so the motors do not jump between levels each period.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ramp {
+    now: [f32; 2],
+}
+
+impl Ramp {
+    const RISE: f32 = 0.55;
+    const FALL: f32 = 0.25;
+
+    fn step(&mut self, target: [f32; 2]) -> [f32; 2] {
+        for (n, t) in self.now.iter_mut().zip(target) {
+            let t = t.clamp(0.0, 1.0);
+            *n += (t - *n) * if t > *n { Self::RISE } else { Self::FALL };
+            if *n < 0.004 {
+                *n = 0.0;
+            }
+        }
+        self.now
+    }
 }
 
 /// The grip motor speeds the title asked for on slot 0.
@@ -382,6 +433,8 @@ fn output_loop() {
     let mut looked = Instant::now().checked_sub(LOOK_FOR_PAD).unwrap_or_else(Instant::now);
     let mut said_none = false;
     let off = GamepadVibration { LeftMotor: 0.0, RightMotor: 0.0, LeftTrigger: 0.0, RightTrigger: 0.0 };
+    let mut ramp = Ramp::default();
+    let mut sent: Option<([f32; 4], Instant)> = None;
     loop {
         std::thread::sleep(OUTPUT);
         if looked.elapsed() >= LOOK_FOR_PAD {
@@ -394,6 +447,7 @@ fn output_loop() {
                 }
                 (Some(old), None) => {
                     let _ = old.SetVibration(off);
+                    sent = None;
                     tracing::info!("impulse triggers: no single Xbox pad any more; grips back on XInput");
                 }
                 _ => {}
@@ -412,27 +466,47 @@ fn output_loop() {
             test_levels(now_ms())
         } else if !crate::modules::gameinput::feedback_on() {
             // The in-game Vibration strength is 0.
+            ramp = Ramp::default();
             (0.0, 0.0, 0.0, 0.0)
         } else {
             let grip = GRIP.load(Ordering::Relaxed);
-            (
-                f32::from((grip >> 16) as u16) / 65535.0,
-                f32::from(grip as u16) / 65535.0,
-                load(&VEHICLE_LT).max(load(&TITLE_LT)) * strength(),
-                load(&VEHICLE_RT).max(load(&TITLE_RT)) * strength(),
-            )
+            let [lt, rt] = trigger_levels(
+                [load(&VEHICLE_LT), load(&VEHICLE_RT)],
+                [load(&TITLE_LT), load(&TITLE_RT)],
+                GAME_STRENGTH.load(Ordering::Relaxed),
+                strength(),
+            );
+            let [lt, rt] = ramp.step([lt, rt]);
+            (f32::from((grip >> 16) as u16) / 65535.0, f32::from(grip as u16) / 65535.0, lt, rt)
         };
+        let now = [low, high, lt, rt].map(|v| v.clamp(0.0, 1.0));
+        // Written when a level changes, and again every 250 ms.
+        let due = sent.is_none_or(|(last, at)| {
+            at.elapsed() >= Duration::from_millis(250) || last.iter().zip(now).any(|(a, b)| (a - b).abs() > 0.002)
+        });
+        if !due {
+            continue;
+        }
+        sent = Some((now, Instant::now()));
         let _ = p.SetVibration(GamepadVibration {
-            LeftMotor: f64::from(low.clamp(0.0, 1.0)),
-            RightMotor: f64::from(high.clamp(0.0, 1.0)),
-            LeftTrigger: f64::from(lt.clamp(0.0, 1.0)),
-            RightTrigger: f64::from(rt.clamp(0.0, 1.0)),
+            LeftMotor: f64::from(now[0]),
+            RightMotor: f64::from(now[1]),
+            LeftTrigger: f64::from(now[2]),
+            RightTrigger: f64::from(now[3]),
         });
     }
 }
 
 #[cfg(not(windows))]
 fn output_loop() {}
+
+/// The trigger motors' levels: the car feedback (`vehicle`, scaled by the in-game Vibration
+/// strength `game` of 10) or the title's own levels (`title`, which the title scales itself),
+/// whichever is stronger, on the [`felt`] curve, times the launcher's strength.
+fn trigger_levels(vehicle: [f32; 2], title: [f32; 2], game: u32, launcher: f32) -> [f32; 2] {
+    let game = game.min(10) as f32 / 10.0;
+    [0, 1].map(|i| felt((vehicle[i] * game).max(title[i])) * launcher.clamp(0.0, 1.0))
+}
 
 /// Stops the pad's four motors (on exit).
 pub fn stop() {
@@ -511,7 +585,8 @@ impl Config {
     fn with_gain(gain: f32) -> Self {
         Self {
             gain,
-            brake_gain: 0.14,
+            // Shiraz 1.7.1: softer and only from a firmer pull (was 0.14 from 0.18).
+            brake_gain: 0.12,
             abs_freq_hz: 15.0,
             abs_min_brake: 0.55,
             abs_gain: 0.25,
@@ -521,8 +596,10 @@ impl Config {
             launch_gain: 0.45,
             launch_min_speed: 1.0,
             launch_max_speed: 22.0,
-            drift_min_angle: 8.0,
-            drift_gain: 0.55,
+            // Shiraz 1.7.1: from 12 degrees (was 8) and softer (was 0.55), so an ordinary
+            // fast corner, where the title's cars slide a little, does not hum.
+            drift_min_angle: 12.0,
+            drift_gain: 0.42,
             // About 29 km/h: below it a slow vehicle that steers by its rear
             // wheels (a forklift) slides sideways at its centre in every turn.
             drift_min_speed: 8.0,
@@ -530,7 +607,7 @@ impl Config {
             damage_gain: 0.22,
             impact_gain: 0.60,
             landing_gain: 0.55,
-            motor_floor: 0.08,
+            motor_floor: 0.05,
             max_trigger: 1.0,
         }
     }
@@ -673,7 +750,7 @@ impl Engine {
 
         // Left: a light hum while braking, and ABS pulses.
         let mut lt = 0.0f32;
-        if !s.airborne && brake > 0.18 && speed > 3.0 {
+        if !s.airborne && brake > 0.3 && speed > 3.0 {
             lt = c.brake_gain * brake;
         }
         let abs = !s.airborne
@@ -724,13 +801,13 @@ impl Engine {
     }
 }
 
-/// Gain, a cut-off below 0.02, a floor the motors can be felt at, and the cap.
+/// Gain, a cut-off below 0.03, a floor the motors can be felt at, and the cap.
 fn shape(v: f32, c: &Config) -> f32 {
     if v.is_nan() || v <= 0.0 || c.gain <= 0.0 {
         return 0.0;
     }
     let v = v * c.gain;
-    if v < 0.02 {
+    if v < 0.03 {
         return 0.0;
     }
     v.max(c.motor_floor).clamp(0.0, c.max_trigger)
@@ -775,8 +852,8 @@ mod tests {
     fn light_braking_hums_the_left_trigger_only() {
         let s: Vec<_> = (0..10).map(|i| car(i * 16, 20.0, 20.0, 0.0, 0.0, 0.4)).collect();
         let last = *run(&s).last().unwrap();
-        // 0.14 x 0.4 is below the floor the motor is felt at, so the floor.
-        assert_eq!(last, (0.08, 0.0));
+        // 0.12 x 0.4 is below the floor the motor is felt at, so the floor.
+        assert_eq!(last, (0.05, 0.0));
     }
 
     #[test]
@@ -822,7 +899,8 @@ mod tests {
         assert_eq!(shape(0.5, &c), 0.0);
         let c = Config::with_gain(1.0);
         assert_eq!(shape(0.01, &c), 0.0);
-        assert_eq!(shape(0.03, &c), 0.08, "raised to the floor");
+        assert_eq!(shape(0.01, &c), 0.0);
+        assert_eq!(shape(0.035, &c), 0.05, "raised to the floor");
         assert_eq!(shape(2.0, &c), 1.0);
     }
 
@@ -875,6 +953,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_light_pull_of_the_brake_is_silent() {
+        let s: Vec<_> = (0..10).map(|i| car(i * 16, 20.0, 20.0, 0.0, 0.0, 0.25)).collect();
+        assert_eq!(*run(&s).last().unwrap(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_felt_curve_keeps_full_and_softens_low_levels() {
+        assert_eq!(felt(0.0), 0.0);
+        assert_eq!(felt(1.0), 1.0);
+        assert!((felt(0.25) - 0.125).abs() < 1e-6);
+        assert!(felt(0.5) < 0.36 && felt(0.5) > 0.35);
+        assert_eq!(felt(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn the_game_strength_scales_the_car_feedback_not_the_titles_levels() {
+        let full = trigger_levels([0.8, 0.0], [0.0, 0.3], 10, 1.0);
+        let half = trigger_levels([0.8, 0.0], [0.0, 0.3], 5, 1.0);
+        assert!(half[0] < full[0] && half[0] > 0.0);
+        assert_eq!(half[1], full[1], "the title scales its own");
+        assert_eq!(trigger_levels([1.0, 1.0], [0.0, 0.0], 0, 1.0), [0.0, 0.0]);
+        let launcher_half = trigger_levels([1.0, 1.0], [0.0, 0.0], 10, 0.5);
+        assert_eq!(launcher_half, [0.5, 0.5]);
+    }
+
+    #[test]
+    fn the_ramp_rises_fast_and_falls_slower() {
+        let mut r = Ramp::default();
+        let up: Vec<f32> = (0..4).map(|_| r.step([1.0, 0.0])[0]).collect();
+        assert!(up[0] > 0.5 && up[3] > 0.95, "{up:?}");
+        let down: Vec<f32> = (0..4).map(|_| r.step([0.0, 0.0])[0]).collect();
+        assert!(down[0] > 0.7 && down[3] > 0.25 && down[3] < 0.35, "{down:?}");
+        let mut r = Ramp::default();
+        for _ in 0..40 {
+            r.step([1.0, 1.0]);
+        }
+        for _ in 0..40 {
+            r.step([0.0, 0.0]);
+        }
+        assert_eq!(r.step([0.0, 0.0]), [0.0, 0.0], "settles at 0");
     }
 
     #[test]

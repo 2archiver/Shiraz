@@ -8,6 +8,10 @@ pub struct Hardware {
     vram_bytes: Option<usize>,
     logical_cores: usize,
     os: String,
+    /// Shiraz 1.7.1: the card's D3D12 ray-tracing tier as D3D12 numbers it (11 is DXR 1.1;
+    /// 0 without DXR), for the Hardware ray tracing and Benchmark mode rows. None when no
+    /// device could be made to ask.
+    pub rt_tier: Option<i32>,
 }
 
 #[cfg(windows)]
@@ -49,11 +53,13 @@ pub fn detect() -> Hardware {
                             )
                             .ok()
                     })
-                    .filter_map(|adapter| adapter.GetDesc1().ok())
-                    .find(|desc| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
+                    .filter_map(|adapter| adapter.GetDesc1().ok().map(|desc| (adapter, desc)))
+                    .find(|(_, desc)| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
                         && (desc.DedicatedVideoMemory > 0 || matches!(desc.VendorId, 0x10de | 0x1002 | 0x8086)))
             })
     };
+    let rt_tier = adapter.as_ref().and_then(|(adapter, _)| rt_tier(adapter));
+    let adapter = adapter.map(|(_, desc)| desc);
     let os = if unsafe { RtlGetVersion(&mut version) }.is_ok() {
         let name = if version.dwBuildNumber >= 22000 {
             "Windows 11"
@@ -77,6 +83,33 @@ pub fn detect() -> Hardware {
         vram_bytes: adapter.map(|desc| desc.DedicatedVideoMemory),
         logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
         os,
+        rt_tier,
+    }
+}
+
+/// The adapter's D3D12 ray-tracing tier (11 is DXR 1.1, 0 none): a device is made on it at
+/// feature level 11.0, asked, and let go of.
+#[cfg(windows)]
+fn rt_tier(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter1) -> Option<i32> {
+    use windows::Win32::Graphics::{
+        Direct3D::D3D_FEATURE_LEVEL_11_0,
+        Direct3D12::{
+            D3D12CreateDevice, D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_DATA_D3D12_OPTIONS5,
+            ID3D12Device,
+        },
+    };
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain D3D12 calls on a live adapter; the device is let go of before this returns.
+    unsafe {
+        D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
+        let device = device?;
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+        let asked = device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5,
+            (&raw mut options).cast(),
+            std::mem::size_of_val(&options) as u32,
+        );
+        Some(if asked.is_ok() { options.RaytracingTier.0 } else { 0 })
     }
 }
 
@@ -88,5 +121,6 @@ pub fn detect() -> Hardware {
         vram_bytes: None,
         logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
         os: std::env::consts::OS.to_owned(),
+        rt_tier: None,
     }
 }

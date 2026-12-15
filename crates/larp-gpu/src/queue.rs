@@ -421,7 +421,7 @@ fn hold(this: This, what: impl FnOnce() -> Held) -> bool {
 /// one. `by` says who calls, for the count of waits to take
 /// [`RELEASING`].
 /// The queues still holding work behind a wait, for Shiraz Benchmark mode's G3 watchdog.
-pub(crate) fn held_report() -> usize {
+pub(crate) fn held_count() -> usize {
     WAITING_LEN.load(Ordering::Acquire)
 }
 

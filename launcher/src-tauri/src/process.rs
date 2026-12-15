@@ -711,7 +711,8 @@ fn prepare_command_for_adapter(
         )
         .env(
             "SHIRAZ_QUICK_START",
-            if launch.quick_start { "30" } else { "0" },
+            // Benchmark mode waits for every pipeline (G1).
+            if launch.quick_start && !launch.benchmark { "30" } else { "0" },
         )
         .env(
             "LARP_PERF_OVERLAY",
@@ -740,7 +741,15 @@ fn prepare_command_for_adapter(
             if launch.hide_not_responding { "0" } else { "1" },
         )
         .env("SHIRAZ_DRIVER_COMPILES", driver_compiles)
-        .env("SHIRAZ_FINE_TIMER", if launch.fine_timer { "1" } else { "0" });
+        .env("SHIRAZ_FINE_TIMER", if launch.fine_timer { "1" } else { "0" })
+        // Shiraz 1.7.1. Both change the translated shaders (Benchmark mode lifts the loop
+        // limit; the no-RT path is set below tier 1.1 or when ray tracing is off), so
+        // Prepare Shaders gets them too: shaders prepared one way are not reused the other.
+        .env("SHIRAZ_BENCHMARK", if launch.benchmark { "1" } else { "0" })
+        .env(
+            "SHIRAZ_FORCE_NO_RT",
+            if launch.hardware_rt || launch.benchmark { "0" } else { "1" },
+        );
     if launch.wait_world_shaders {
         child.env("LARP_WAIT_PIPELINES", "1");
     }
