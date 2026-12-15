@@ -156,8 +156,11 @@ pub struct LaunchOptions {
     pub ds_trigger_strength: String,
     pub ds_lightbar: String,
     pub ds_haptics: bool,
-    /// Xbox impulse triggers (from Darner): `LARP_IMPULSE_TRIGGERS=0` when off.
-    pub xbox_triggers: bool,
+    /// Accurate Xbox vibration (Darner's impulse triggers and car feedback).
+    /// Off by default since 1.7.2: the pad gets the game's own two-motor rumble
+    /// through XInput, as before 1.7.0 (`LARP_IMPULSE_TRIGGERS=0`). A new key,
+    /// so 1.7.0's saved `xboxTriggers: true` does not carry over.
+    pub xbox_accurate_vibration: bool,
     /// Their strength in percent: `100`, `75`, `50` or `25`.
     pub xbox_trigger_strength: String,
     /// The car feedback on the triggers, and each of its cases.
@@ -229,7 +232,7 @@ impl Default for LaunchOptions {
             ds_trigger_strength: "strong".into(),
             ds_lightbar: "dynamic".into(),
             ds_haptics: true,
-            xbox_triggers: true,
+            xbox_accurate_vibration: false,
             xbox_trigger_strength: "100".into(),
             xbox_car_feedback: true,
             xbox_rumble_braking: true,

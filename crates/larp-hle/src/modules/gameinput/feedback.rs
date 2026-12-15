@@ -45,8 +45,6 @@ impl Feedback {
 /// Only the title's settings manager publishes this value. Hardware I/O
 /// stays on the output threads, even when the title stops issuing requests.
 pub(crate) fn set_feedback_strength(strength: u32) {
-    // The Xbox trigger motors' car feedback follows the slider too (`crate::impulse`).
-    crate::impulse::game_strength(strength);
     let previous = Feedback::current();
     let next = previous.with_strength(strength);
     if previous != next {

@@ -24,8 +24,10 @@
 //! Bluetooth pads may not expose their trigger motors to Windows; USB and the
 //! Xbox wireless adapter do. The in-game Vibration strength at 0 mutes them.
 //!
-//! Launcher, Controls > Xbox Controller (no `setx` needed):
-//! `LARP_IMPULSE_TRIGGERS=0` turns it all off; `LARP_IMPULSE_STRENGTH`
+//! Launcher, Controls > Xbox Controller > Accurate Xbox Vibration (no `setx`
+//! needed): off by default since Shiraz 1.7.2, so the pad keeps the title's
+//! two-motor rumble on XInput as before 1.7.0; `LARP_IMPULSE_TRIGGERS=1`
+//! turns it on; `LARP_IMPULSE_STRENGTH`
 //! (0 to 1) is the trigger motors' strength; `LARP_IMPULSE_CAR=0` turns the
 //! vehicle feedback off (the title's own trigger levels stay);
 //! `LARP_IMPULSE_OFF` lists the cases left out (`braking`, `traction`,
@@ -44,8 +46,7 @@
 //! and odd on a wired Xbox One pad even at 50%): the trigger motors follow a
 //! felt curve ([`felt`]: low levels are much weaker, full stays full), so the
 //! strength setting reads as it says; levels ramp up and down
-//! ([`Ramp`]) instead of jumping every 12 ms; the in-game Vibration strength
-//! scales the car feedback too ([`game_strength`]); the pad is only written
+//! ([`Ramp`]) instead of jumping every 12 ms; the pad is only written
 //! when a level changes; and the steady hums (light braking, drifting in an
 //! ordinary corner) start later and run softer.
 
@@ -89,8 +90,6 @@ static VEHICLE_RT: AtomicU32 = AtomicU32::new(0);
 static TITLE_LT: AtomicU32 = AtomicU32::new(0);
 static TITLE_RT: AtomicU32 = AtomicU32::new(0);
 static GRIP: AtomicU32 = AtomicU32::new(0);
-/// The in-game Vibration strength, 0 to 10 (10 until the title says).
-static GAME_STRENGTH: AtomicU32 = AtomicU32::new(10);
 /// Last time (ms since start) the readings were logged.
 static LOGGED: AtomicU64 = AtomicU64::new(0);
 
@@ -157,10 +156,11 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
-/// Whether impulse triggers are wanted (`LARP_IMPULSE_TRIGGERS`, on unless `0`).
+/// Whether impulse triggers are wanted (`LARP_IMPULSE_TRIGGERS`, off unless `1`/`on`).
 pub fn enabled() -> bool {
-    static ON: std::sync::LazyLock<bool> =
-        std::sync::LazyLock::new(|| env("LARP_IMPULSE_TRIGGERS").is_none_or(|v| v != "0"));
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        env("LARP_IMPULSE_TRIGGERS").is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+    });
     *ON
 }
 
@@ -204,14 +204,6 @@ fn load(a: &AtomicU32) -> f32 {
 /// over with [`grip`].
 pub(crate) fn takes_slot(slot: usize) -> bool {
     slot == 0 && DRIVING.load(Ordering::Acquire)
-}
-
-/// The in-game Vibration strength (0 to 10), which the title applies to its own levels: the
-/// car feedback, which is ours, follows it too.
-pub(crate) fn game_strength(strength: u32) {
-    if strength <= 10 {
-        GAME_STRENGTH.store(strength, Ordering::Relaxed);
-    }
 }
 
 /// The trigger level a motor is driven at for `level` (0 to 1): the motors are felt strongly
@@ -473,7 +465,6 @@ fn output_loop() {
             let [lt, rt] = trigger_levels(
                 [load(&VEHICLE_LT), load(&VEHICLE_RT)],
                 [load(&TITLE_LT), load(&TITLE_RT)],
-                GAME_STRENGTH.load(Ordering::Relaxed),
                 strength(),
             );
             let [lt, rt] = ramp.step([lt, rt]);
@@ -503,9 +494,8 @@ fn output_loop() {}
 /// The trigger motors' levels: the car feedback (`vehicle`, scaled by the in-game Vibration
 /// strength `game` of 10) or the title's own levels (`title`, which the title scales itself),
 /// whichever is stronger, on the [`felt`] curve, times the launcher's strength.
-fn trigger_levels(vehicle: [f32; 2], title: [f32; 2], game: u32, launcher: f32) -> [f32; 2] {
-    let game = game.min(10) as f32 / 10.0;
-    [0, 1].map(|i| felt((vehicle[i] * game).max(title[i])) * launcher.clamp(0.0, 1.0))
+fn trigger_levels(vehicle: [f32; 2], title: [f32; 2], launcher: f32) -> [f32; 2] {
+    [0, 1].map(|i| felt(vehicle[i].max(title[i])) * launcher.clamp(0.0, 1.0))
 }
 
 /// Stops the pad's four motors (on exit).
@@ -971,14 +961,11 @@ mod tests {
     }
 
     #[test]
-    fn the_game_strength_scales_the_car_feedback_not_the_titles_levels() {
-        let full = trigger_levels([0.8, 0.0], [0.0, 0.3], 10, 1.0);
-        let half = trigger_levels([0.8, 0.0], [0.0, 0.3], 5, 1.0);
-        assert!(half[0] < full[0] && half[0] > 0.0);
-        assert_eq!(half[1], full[1], "the title scales its own");
-        assert_eq!(trigger_levels([1.0, 1.0], [0.0, 0.0], 0, 1.0), [0.0, 0.0]);
-        let launcher_half = trigger_levels([1.0, 1.0], [0.0, 0.0], 10, 0.5);
-        assert_eq!(launcher_half, [0.5, 0.5]);
+    fn the_louder_of_car_and_title_drives_each_trigger_at_the_launcher_strength() {
+        assert_eq!(trigger_levels([1.0, 0.0], [0.0, 1.0], 1.0), [1.0, 1.0]);
+        assert_eq!(trigger_levels([0.0, 0.0], [0.0, 0.0], 1.0), [0.0, 0.0]);
+        assert_eq!(trigger_levels([1.0, 1.0], [0.0, 0.0], 0.5), [0.5, 0.5]);
+        assert!(trigger_levels([0.25, 0.0], [0.0, 0.0], 1.0)[0] < 0.25);
     }
 
     #[test]

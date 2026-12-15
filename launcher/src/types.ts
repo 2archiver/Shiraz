@@ -82,7 +82,7 @@ export interface LaunchOptions {
   dsTriggerStrength: string
   dsLightbar: string
   dsHaptics: boolean
-  xboxTriggers: boolean
+  xboxAccurateVibration: boolean
   xboxTriggerStrength: string
   xboxCarFeedback: boolean
   xboxRumbleBraking: boolean

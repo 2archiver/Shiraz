@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.2 — Shiraz 1.7.2: the old Xbox vibration by default, Accurate Xbox Vibration as a setting
+
+Builds and checks run on GitHub's Windows runner; none of it has been run on a pad yet.
+
+- **Xbox vibration is back to how it was before 1.7.0 by default:** the game's own rumble in the
+  two grip motors, through XInput. Darner's trigger rumble and car feedback are now a launcher
+  setting, **Controls → Xbox Controller → Accurate Xbox Vibration**, off by default. 1.7.0's saved
+  "Xbox Trigger Rumble: on" is not carried over. Running `vodka.exe` without the launcher also
+  keeps it off unless `LARP_IMPULSE_TRIGGERS=1`.
+- **Accurate Xbox Vibration no longer reads the game's Vibration strength** for the car feedback;
+  1.7.1's softer curve, ramps and quieter braking and drift stay. The launcher's Trigger Rumble
+  Strength still sets the trigger motors.
+- Pads without trigger motors (some PowerA wired pads) feel only the grip motors either way.
+- Darner: its newest rumble change on its GitHub mirror (tyr0nsur/darner) is already in Shiraz;
+  the original host (git.gtahub.st) could not be reached from the build machine.
+
 ## 1.7.1 — Shiraz 1.7.1: Benchmark mode for testers, hardware ray tracing setting, gentler Xbox trigger rumble
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 or on a

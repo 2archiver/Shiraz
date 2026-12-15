@@ -333,7 +333,7 @@ Shiraz also borrows from:
 
 - **Veshiru** (2archiver): the frame pacer behind the frame generation guard, and the optical flow generator.
 - **AURA** and **Larp-Fall**: the ideas behind the miss-everything ray path, the ambient estimate and the reflection cap.
-- **Darner** (TrustNo1, GPL-3.0): Xbox trigger rumble through Windows.Gaming.Input (launcher: **Controls → Xbox Controller**), ported directly in 1.7.0, and smaller streaming budgets on 4 GB cards.
+- **Darner** (TrustNo1, GPL-3.0): Xbox trigger rumble through Windows.Gaming.Input (launcher: **Controls → Xbox Controller → Accurate Xbox Vibration**, off by default since 1.7.2), ported directly in 1.7.0, and smaller streaming budgets on 4 GB cards.
 - **DittoSR** (Vancete, MIT): an experimental frame generator.
 - **AMD** (FidelityFX / FSR 3.1, MIT) and **Intel** (XeSS 3.0.2), shipped with their licences.
 

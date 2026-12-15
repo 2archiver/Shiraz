@@ -160,9 +160,9 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
-    key: 'xboxTriggers',
-    label: 'Xbox Trigger Rumble',
-    description: 'Xbox One and Series pads feel the game in their triggers. Needs one pad on USB or the Xbox wireless adapter.',
+    key: 'xboxAccurateVibration',
+    label: 'Accurate Xbox Vibration',
+    description: "Off: the game's usual rumble in the two grip motors, as before Shiraz 1.7. On: the game's trigger rumble and car feedback (braking, wheel spin, shifts, crashes) in the trigger motors too. Needs one Xbox pad on USB or the Xbox wireless adapter. Pads without trigger motors only feel the usual rumble.",
     control: 'toggle',
   },
   {
@@ -638,7 +638,7 @@ export const dualsenseFields: string[] = ['dsInput', 'dsTriggers', 'dsTriggerStr
 
 /** Xbox impulse trigger options (from Darner) shown on the Controls page. */
 export const xboxFields: string[] = [
-  'xboxTriggers',
+  'xboxAccurateVibration',
   'xboxTriggerStrength',
   'xboxCarFeedback',
   'xboxRumbleBraking',

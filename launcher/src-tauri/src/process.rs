@@ -401,13 +401,14 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
             .any(|key| key.eq_ignore_ascii_case(upper_name))
 }
 
-/// Xbox impulse triggers (`larp-hle` `impulse.rs`, from Darner): only what
-/// differs from the runtime's defaults (all on, full strength) is set.
+/// Accurate Xbox vibration (`larp-hle` `impulse.rs`, from Darner): off unless
+/// `LARP_IMPULSE_TRIGGERS=1`; when on, only what differs from its defaults
+/// (every case, full strength) is set.
 fn impulse_env(launch: &crate::config::LaunchOptions) -> Vec<(&'static str, String)> {
-    if !launch.xbox_triggers {
+    if !launch.xbox_accurate_vibration {
         return vec![("LARP_IMPULSE_TRIGGERS", "0".into())];
     }
-    let mut env = Vec::new();
+    let mut env = vec![("LARP_IMPULSE_TRIGGERS", "1".to_string())];
     let strength = match launch.xbox_trigger_strength.as_str() {
         "75" => Some("0.75"),
         "50" => Some("0.5"),
@@ -2211,20 +2212,30 @@ mod tests {
     #[test]
     fn xbox_impulse_settings_set_only_what_differs() {
         let mut launch = Config::default().launch;
-        assert!(impulse_env(&launch).is_empty());
+        assert_eq!(impulse_env(&launch), [("LARP_IMPULSE_TRIGGERS", "0".to_owned())]);
+        launch.xbox_accurate_vibration = true;
+        assert_eq!(impulse_env(&launch), [("LARP_IMPULSE_TRIGGERS", "1".to_owned())]);
         launch.xbox_trigger_strength = "50".into();
         launch.xbox_rumble_shifts = false;
         launch.xbox_rumble_landings = false;
         assert_eq!(
             impulse_env(&launch),
-            [("LARP_IMPULSE_STRENGTH", "0.5".to_owned()), ("LARP_IMPULSE_OFF", "shifts,landings".to_owned())]
+            [
+                ("LARP_IMPULSE_TRIGGERS", "1".to_owned()),
+                ("LARP_IMPULSE_STRENGTH", "0.5".to_owned()),
+                ("LARP_IMPULSE_OFF", "shifts,landings".to_owned())
+            ]
         );
         launch.xbox_car_feedback = false;
         assert_eq!(
             impulse_env(&launch),
-            [("LARP_IMPULSE_STRENGTH", "0.5".to_owned()), ("LARP_IMPULSE_CAR", "0".to_owned())]
+            [
+                ("LARP_IMPULSE_TRIGGERS", "1".to_owned()),
+                ("LARP_IMPULSE_STRENGTH", "0.5".to_owned()),
+                ("LARP_IMPULSE_CAR", "0".to_owned())
+            ]
         );
-        launch.xbox_triggers = false;
+        launch.xbox_accurate_vibration = false;
         assert_eq!(impulse_env(&launch), [("LARP_IMPULSE_TRIGGERS", "0".to_owned())]);
     }
 
