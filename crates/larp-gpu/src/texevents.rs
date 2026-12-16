@@ -1289,20 +1289,20 @@ fn read_bytes(late: &Late, by_drain: bool) -> Bytes {
 // read: read_late may itself take the registry and upload locks.
 #[derive(Default)]
 struct Shard {
-    waiting: Mutex<VecDeque<Arc<Late>>>,
+    waiting: Mutex<VecDeque<(Arc<Late>, crate::list::DetileQueued)>>,
     ready: Condvar,
 }
 
 impl Shard {
     fn push(&self, late: Arc<Late>) {
-        lock(&self.waiting).push_back(late);
+        lock(&self.waiting).push_back((late, crate::list::DetileQueued::new()));
         self.ready.notify_one();
     }
 
     fn pop(&self) -> Arc<Late> {
         let mut waiting = lock(&self.waiting);
         loop {
-            if let Some(late) = waiting.pop_front() {
+            if let Some((late, _)) = waiting.pop_front() {
                 return late;
             }
             waiting = self.ready.wait(waiting).unwrap_or_else(|e| e.into_inner());
