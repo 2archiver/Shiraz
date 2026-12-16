@@ -6827,7 +6827,7 @@ impl State {
                 return None;
             }
             let index = self.single(heap_key, views)?;
-            let res = views.make_held(index, &view).ok()??;
+            let res = views.make_held(index, &view).ok()?.0?;
             // SAFETY: live D3D12 resource returned by make_held.
             let desc = unsafe { res.GetDesc() };
             Some((desc, views.gpu_handle(index), res))
