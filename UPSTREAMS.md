@@ -2,7 +2,7 @@
 
 Shiraz is a fork of VODKA. These are the projects Shiraz checks for fixes and
 features before each release, as the Shiraz author asked. All of them are
-GPL-3.0 (most say "or later"), like Shiraz, except ReXS (see its row). When code is brought in, the commit
+GPL-3.0 (most say "or later"), like Shiraz. When code is brought in, the commit
 and the CHANGELOG name the project, its author, the upstream commit and the
 licence, and the upstream notices stay with the code.
 
@@ -10,7 +10,6 @@ licence, and the upstream notices stay with the code.
 |---|---|---|---|---|
 | VODKA | https://github.com/skuza-oss/vodka | GPL-3.0 | Shiraz's base (Rust). Releases are tagged `vX.Y.Z`; Shiraz merges each one by its tag diff. | v0.7.4 (18b1fcf3) ported in Shiraz 1.7.0, without DLSS 5 and Frame Warp settings; v0.7.5 (926b76cb, 2026-12-15) is an RTX Frame Warp installer only, skipped. v0.7.6 (0f331e08, 2026-12-16): 19c68e65a, b3fd72215, db5079b1e, bf7b00e3f, a40d8cf88 and 3f1f5ef0b ported in Shiraz 1.8.2; DLSS/RR, Frame Warp, launcher, F10 split, HDR sliders, Perf Alerts and the split-lighting change (6fe66cacc) left out |
 | Darner | git.gtahub.st/TrustNo1/Darner (TrustNo1, the original); GitHub copy https://github.com/tyr0nsur/darner | GPL-3.0 (the copy's LICENSE; the original has a LICENSE on its `main` branch) | VODKA-family build. Its 2026 builds dropped GTX 1650 support, so only check ideas and small fixes. Its offline store marks paid DLC as owned: never port that. | `main` 14db8b50, 2026-12-15 (copy): Xbox impulse trigger rumble ported (`impulse.rs`, `scripthook.rs`); `main` 4bd8354d (git.gtahub.st), 2026-12-16: title files read through the host file cache (#928, 98636a8, `files.rs`, `LARP_FILE_BUFFERED`); tag v2026.12.16.01 (be1f4ab, 2026-12-16): empty record pool guard (PR #1132, `heap_events.rs`), Water W1 safeguards (9c89f8e, `6871d6e4b3ac9a10.compute.hlsl`) and D3D background threads at idle (`bgidle.rs`, `LARP_D3D_BG_IDLE`) ported in Shiraz 1.9.3; DLSS 5 HDR10, RT on 8 GB, F1 rows and buffer/heap/texture work-ahead left out |
-| ReXS (was MiniXS) | https://github.com/Androtim/ReXS (old repo https://github.com/Androtim/minixs) | ReXS/XBuild Source-Available Personal-Use License 1.0: **not open source**. It forbids publishing or distributing any copy or modified copy, so no ReXS code may go into Shiraz. The old MiniXS repo's GPL-3.0 code stays usable | MiniXS restarted from scratch as ReXS (working name XBuild), a new Windows and Linux layer, not VODKA-based. Read it for ideas and findings only, and write any Shiraz change from scratch. Added at the Shiraz author's request, 2026-12-16. | ReXS `main` 5bcc93c, 2026-12-16: licence read, nothing ported. MiniXS `main` 4265fff9, 2026-12-14 |
 | LarpCity | https://github.com/larpcity/larp | GPL-3.0-or-later | VIctory fork (Rust), VODKA's own upstream. Tags `v1.x-rc.N`. | `main` 89090d5f, `v1.4-rc.1`, 2026-12-14; 2026-12-16: GitHub gave no access from the build machine |
 | LarpCity Neo | https://github.com/larpcity/larpcity-neo | GPL-3.0 | A separate C++ layer, not the Rust code base: read it for ideas and fixes, port by hand. Tagged `neo-tN`. | `main` c052a8b7, `neo-t12`, 2026-12-14; 2026-12-16: GitHub gave no access from the build machine |
 | clancy-larp | https://github.com/ka1qux/clancy-larp | GPL-3.0 | VODKA-family build (HDR clamp came from here). | `main` 98b12a5e, 2026-12-14; `main` 89d5b3a4 (1.9.2), 2026-12-16: the idea of more DirectStorage workers on small processors with plenty of memory (a62a0092b) taken for hard disks in Shiraz 1.9.0, own code; its streaming-pressure dwell (e9d38e5f3) and whole-buffer zlib inflate (73a4017ae) are candidates for later; its alias-pool slack (f669d65ec) not needed (Shiraz already shares the members) |
@@ -19,11 +18,15 @@ licence, and the upstream notices stay with the code.
 | Revive | https://github.com/VictoryX-dev/Revive | GPL-3.0 | VictoryX build that ports LarpCity v1.4-rc.1 and Ravana work. Added at the Shiraz author's request, 2026-12-16. | `main` 2a93ebc7, 2026-12-15: read, nothing ported for 1.9 (its v5 stack is DLSS/RT/XeSS heavy) |
 | vodka-rdna | https://github.com/VGLALALA/vodka-rdna | GPL-3.0 | AMD-focused VODKA fork. Added at the Shiraz author's request, 2026-12-16. | `main` 706416a8, 2026-12-16: weapon-draw stutter fix (c5764df12, heap-pass helper threads) read; Shiraz's heap pass differs (striped view locks already on), candidate for later with a gunfight log. Pipeline preload cap (f48ed0690) not needed at Shiraz's ~56% start-up card use |
 | mothercore | https://activity.wtf/builds/mothercore | Unknown: no source repository or licence found on that page | Build listed on activity.wtf. Does not launch on the Shiraz author's PC; take nothing without source, a GPL-3.0-compatible licence and testing. Added at the Shiraz author's request, 2026-12-16. | 2026-12-16: no source found, nothing taken |
+| Kelvaroq | https://github.com/fablinoo/kelvaroq | GPL-3.0-or-later (its LICENSE and engine/NOTICE; NOTICE adds GPL section 7(e) terms for the Kelvaroq name, logo and look, so never take those) | Mega-fork of VIctory, larp, Darner, VODKA and many others, with its own crate names (`kelvaroq-*`). A portwatch admin called it the best build they had seen. Added at the Shiraz author's request, 2026-12-16. | `main` eae2fc6 (0.3.1-test.46), 2026-12-16: one squashed import with no history. Streamed-texture band drop already in Shiraz (`cardmem.rs`, LarpCity PR #5691); CAS sharpening and anisotropic filtering already in Shiraz; VRAM trim (`memory/card_budget/trim.rs`, frees idle texture copies on a full card) noted for a later port; nothing ported yet |
 | VODKA pull requests | https://github.com/skuza-oss/vodka/pulls | GPL-3.0 | Not yet merged VODKA changes the Shiraz author points to. | #3337 (QuickWick1, f5b3b6aa2, "Wicked-DynamicHUD") ported in Shiraz 1.9.0 as F10 HUD placement, off by default |
 
 Also looked at once (GTX 10/16 forks of VODKA, GPL-3.0): gleb4456/LARP-no-rtx-fix,
 CheatoOfficial/pascalvodka, Viztay/vodka-Copia, null-pointer-it/vodka-gtx10.
 New forks show up on activity.wtf and portwatch-vi.xyz.
+
+Dropped at the Shiraz author's request, 2026-12-16 (the project looks abandoned): MiniXS
+(Androtim/minixs) and its successor ReXS. Code Shiraz already took from MiniXS keeps its credit in the CHANGELOG.
 
 ## Rules when porting
 
@@ -41,10 +44,9 @@ New forks show up on activity.wtf and portwatch-vi.xyz.
 ```
 git remote add vodka https://github.com/skuza-oss/vodka
 git remote add darner https://github.com/tyr0nsur/darner
-git remote add minixs https://github.com/Androtim/minixs
-git remote add rexs https://github.com/Androtim/ReXS   # read only: its licence forbids reuse
 git remote add larpcity https://github.com/larpcity/larp
 git remote add larpcity-neo https://github.com/larpcity/larpcity-neo
 git remote add clancy https://github.com/ka1qux/clancy-larp
 git remote add funk https://github.com/funkyraptorzz/funk-larp
+git remote add kelvaroq https://github.com/fablinoo/kelvaroq
 ```
