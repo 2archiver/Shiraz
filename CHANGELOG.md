@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.3 — Shiraz 1.8.3: the brightness slider no longer stops the game at start
+
+- **The game stopped at its first frame with the brightness slider set** (any value but 0, e.g.
+  +0.25 EV): "a host command list did not close (The parameter is incorrect)", then a GPU failure
+  (0x887A0005). The slider's pass leaves the picture as a render target, and the present then
+  asked for a change from render target to render target before drawing the interface over it,
+  which D3D12 refuses. The present now asks for a state change only when the state differs. This
+  bug was in the present since the slider came in (1.2.0); it showed whenever the slider was on
+  and the interface was drawn. Builds and checks run on GitHub's Windows runner; not run on a
+  GTX 1650 yet.
+
 ## 1.8.2 — Shiraz 1.8.2: textures stop going round on the card, VODKA 0.7.6's driving and pacing fixes
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.

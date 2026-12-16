@@ -16634,9 +16634,15 @@ impl Host {
             // planes drawn, a saved frame is read from the picture.
             let drawn = !over.is_empty();
             let mut state = D3D12_RESOURCE_STATE_PRESENT;
+            // A transition into the state `back` is already in is an invalid
+            // barrier, and the list then fails to close: the brightness
+            // slider (`planes::expose`) leaves `back` a render target, the
+            // state the interface planes are drawn in.
             let to = |state: &mut D3D12_RESOURCE_STATES, next: D3D12_RESOURCE_STATES| {
-                list.ResourceBarrier(&[transition(&back, *state, next)]);
-                *state = next;
+                if *state != next {
+                    list.ResourceBarrier(&[transition(&back, *state, next)]);
+                    *state = next;
+                }
             };
             to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
             // Experimental native Frame Warp: runs strictly on the HUDless 3D
