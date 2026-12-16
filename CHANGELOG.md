@@ -11,6 +11,13 @@
   and the interface was drawn. Builds and checks run on GitHub's Windows runner; not run on a
   GTX 1650 yet.
 
+- **A log line for slow loading.** Every 30 seconds the log now says how many of the title's
+  streaming reads finished, how many MB they brought in, the most that waited at once and the
+  longest one waited for a worker ("streaming reads: ..."). The 1.8.1 and 1.8.2 logs had nothing
+  that shows what an interior (Yasmani's office takes about a minute) or a fast drive waits on;
+  with this line the next log can tell reads that fall behind from the card or the pipelines.
+  Nothing else changes.
+
 ## 1.8.2 — Shiraz 1.8.2: textures stop going round on the card, VODKA 0.7.6's driving and pacing fixes
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.

@@ -39,6 +39,7 @@ use windows_sys::Win32::System::Threading::{
 
 mod inflate_cache;
 mod scratch;
+mod backlog;
 mod stats;
 mod store;
 
@@ -855,6 +856,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
             larp_gpu::mips::landed(into, result.is_ok());
         }
         stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
+        backlog::read(u64::from(job.request.destination_size));
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish` publishes status completion (larp #5461).
         job.request.release_file();
@@ -1077,6 +1079,7 @@ impl Lanes {
                 urgent |= lane.class >= 2;
             }
         }
+        backlog::waiting(waiting, oldest);
         let enabled = larp_gpu::list::update_dstorage_pressure(waiting, oldest, urgent);
         (waiting, enabled)
     }
