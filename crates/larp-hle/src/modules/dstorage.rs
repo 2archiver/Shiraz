@@ -40,6 +40,7 @@ use windows_sys::Win32::System::Threading::{
 mod inflate_cache;
 mod scratch;
 mod backlog;
+mod disk;
 mod stats;
 mod store;
 
@@ -163,6 +164,7 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     tracing::debug!(archive = basename(&name), iid = iid_text(iid), "dstorage: file opened");
     // SAFETY: a handle we just opened and nobody else owns.
     let file = unsafe { std::fs::File::from_raw_handle(handle) };
+    disk::note(&file);
     let id = store::FileId::of(&name, &file);
     let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(file, id));
     put(out, file)
@@ -595,6 +597,15 @@ fn burst_workers_for(base: usize, primary: usize, ecores: usize) -> usize {
     }
 }
 
+/// Shiraz 1.8.4: helpers that also take reads while reads wait, but only
+/// when the game's archives are on a hard disk ([`disk`]), so more reads are
+/// in flight for the disk to order. With the burst helpers, never past the
+/// memory's worker cap (`base`): two primaries and two burst helpers leave
+/// four of twelve on a 6C/12T PC with 32 GB.
+fn disk_workers_for(base: usize, primary: usize, burst: usize) -> usize {
+    if burst == 0 { 0 } else { base.saturating_sub(primary + burst).min(4) }
+}
+
 /// Opt in to matching the list translators on busy CPUs (@marquezinii, #1276).
 /// Unset and unknown values keep normal priority without reading translator settings.
 #[cfg(any(windows, test))]
@@ -654,23 +665,33 @@ fn scheduler() -> Option<&'static Scheduler> {
             .or_else(|_| std::env::var("DARNER_DSTORAGE_WORKERS"))
             .ok()
             .and_then(|n| n.trim().parse::<usize>().ok());
-        let (workers, burst) = match explicit {
-            Some(n) => (n.clamp(1, 64), 0),
+        let (workers, burst, disk) = match explicit {
+            Some(n) => (n.clamp(1, 64), 0, 0),
             None => {
                 let base = dstorage_workers_for(total_ram_gib(), parallelism);
                 let primary = streaming_workers(base, parallelism, ecores);
-                (primary, burst_workers_for(base, primary, ecores))
+                let burst = burst_workers_for(base, primary, ecores);
+                (primary, burst, disk_workers_for(base, primary, burst))
             }
         };
+        let helpers = burst + disk;
         let mut slot = 0;
-        let (started, burst_started) = spawn_workers(workers, burst, |i, helper| {
-            let name = if helper { format!("dstorage burst {i}") } else { format!("dstorage {i}") };
-            let reader = (slot, workers + burst);
+        let (started, burst_started) = spawn_workers(workers, helpers, |i, helper| {
+            // The last `disk` helpers take reads only on a hard disk (`disk`).
+            let on_disk = helper && i >= workers + burst;
+            let name = if on_disk {
+                format!("dstorage disk {i}")
+            } else if helper {
+                format!("dstorage burst {i}")
+            } else {
+                format!("dstorage {i}")
+            };
+            let reader = (slot, workers + helpers);
             let started = std::thread::Builder::new()
                 .name(name)
                 .spawn(move || {
                     READER_SLOT.set(reader);
-                    work(scheduler, helper, reader.0);
+                    work(scheduler, helper, on_disk, reader.0);
                 })
                 .is_ok();
             slot += usize::from(started);
@@ -685,6 +706,7 @@ fn scheduler() -> Option<&'static Scheduler> {
             workers = started,
             requested = workers,
             burst = burst_started,
+            hard_disk_helpers = disk,
             "dstorage: workers"
         );
         #[cfg(feature = "diagnostics")]
@@ -777,7 +799,7 @@ fn set_worker_priority(priority: i32, burst: bool) -> bool {
 }
 
 /// Run the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
+fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, reader: usize) {
     crate::modules::placement::bind_background_ecores(true);
     static PRIORITY: OnceLock<(i32, bool)> = OnceLock::new();
     let (primary, auto) = *PRIORITY.get_or_init(|| {
@@ -798,7 +820,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
     let _ = set_worker_priority(base, burst);
     let mut lanes = scheduler.lock();
     loop {
-        let mut job = match lanes.start_for(burst, &scheduler.work) {
+        let mut job = match lanes.start_on(burst, on_disk, &scheduler.work) {
             Some(job) => job,
             None => {
                 if current != base {
@@ -813,7 +835,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
                     }
                     // Avoid spinning when the OS rejects demotion; retry on the
                     // next wake/job while keeping `current` accurate.
-                    if let Some(next) = lanes.start_for(burst, &scheduler.work) {
+                    if let Some(next) = lanes.start_on(burst, on_disk, &scheduler.work) {
                         next
                     } else {
                         lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
@@ -870,6 +892,15 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
 }
 
 impl Lanes {
+    /// A hard-disk helper ([`disk_workers_for`]) takes reads as a burst
+    /// helper does, and only on a hard disk.
+    fn start_on(&mut self, burst: bool, on_disk: bool, work: &Condvar) -> Option<Job> {
+        if on_disk && !disk::on_hard_disk() {
+            return None;
+        }
+        self.start_for(burst, work)
+    }
+
     /// Burst workers only admit work when queued reads build up past the burst
     /// threshold or a High/Realtime lane (`class >= 2`) is waiting while the
     /// primary workers are occupied. Declining due to low load must not mark
@@ -2050,6 +2081,18 @@ mod queue_tests {
         assert_eq!(full, [0xA5; 4]);
         zero_rest(&mut full, 9);
         assert_eq!(full, [0xA5; 4]);
+    }
+
+    #[test]
+    fn hard_disk_helpers_stay_within_the_memory_cap() {
+        // 6C/12T with 32 GB: base 12, two primaries, two burst, four more.
+        assert_eq!(disk_workers_for(12, 2, 2), 4);
+        // 16 GB: base 4, nothing left.
+        assert_eq!(disk_workers_for(4, 2, 2), 0);
+        // 24 GB: base 6, two left.
+        assert_eq!(disk_workers_for(6, 2, 2), 2);
+        // No burst helpers (hybrid CPUs, explicit counts): none.
+        assert_eq!(disk_workers_for(12, 8, 0), 0);
     }
 
     #[test]

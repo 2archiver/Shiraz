@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.4 — Shiraz 1.8.4: more reads at once when the game is on a hard disk
+
+- **Streaming on a hard disk.** In a 1.8.3 session with the game on a laptop hard disk, the
+  title kept 1,300 to 4,000 streaming reads waiting at once, and single reads waited 4 to 24 s
+  for a worker (the "streaming reads" line); only two to four reads were in flight, so the
+  disk had little to order. Shiraz now asks Windows once, at the first archive the title opens,
+  whether that drive has a seek penalty (a hard disk). If it does, up to four more helper workers
+  take reads while reads are waiting, so up to eight are in flight. They run below normal
+  priority like the other helpers, stay within the installed memory's worker cap (four more on a
+  6-core/12-thread PC with 32 GB, two with 24 GB, none with 16 GB), and stay parked on an SSD.
+  The log says what it found ("dstorage: the drive of the game's archives"). Idea from
+  clancy-larp's six DirectStorage workers on small processors with 24 GB or more (a62a0092b,
+  GPL-3.0); the code is Shiraz's own. Testers: `LARP_HARD_DISK_READS=0` turns it off,
+  `LARP_DSTORAGE_WORKERS` still sets every count by hand. Builds and checks run on GitHub's
+  Windows runner; not run on a hard disk or a GTX 1650 yet, so how much faster loading gets is
+  not measured.
+
 ## 1.8.3 — Shiraz 1.8.3: the brightness slider no longer stops the game at start
 
 - **The game stopped at its first frame with the brightness slider set** (any value but 0, e.g.
