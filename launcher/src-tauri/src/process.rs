@@ -1506,7 +1506,7 @@ impl Runner {
                 config.paths.larp_exe.display()
             ));
             let result = runner.run(first, &config, &root, nvidia, &mut output);
-            if kind == Kind::Play && config.launch.auto_minimize {
+            if kind == Kind::Play && config.launch.minimize_while_playing {
                 if let Some(window) = output.app.get_webview_window("main") {
                     let _ = window.unminimize();
                     let _ = window.set_focus();
@@ -1621,7 +1621,7 @@ impl Runner {
         let report = self.execute(
             first,
             output,
-            kind == Kind::Play && config.launch.auto_minimize,
+            kind == Kind::Play && config.launch.minimize_while_playing,
         )?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)

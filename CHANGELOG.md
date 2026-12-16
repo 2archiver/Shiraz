@@ -9,6 +9,15 @@
   pauses, but the focus slow-motion can show blocks again). Runtime only, no shader rebuild. A
   `LARP_ALIAS_TILED` left by `setx` is now cleared; the launcher's toggle wins.
 
+- **HUD placement (F10 > Picture, off by default).** With the F9 counter showing, the top-left
+  stats (health, armour, stamina) can move below or beside it instead of being covered. Choices:
+  off, dynamic screen edges down or right, or by F9 size (FPS 1 down/FPS 2 right, or the other way
+  round). Ported from VODKA pull request #3337 by QuickWick1 ("Wicked-DynamicHUD", GPL-3.0),
+  taken from the pull request's source; Shiraz adds the "off" choice and starts there. Off costs
+  nothing; on, it looks at HUD draws only while the F9 panel shows.
+- **The launcher no longer minimizes when the game starts.** "Minimize Launcher While Playing"
+  (Game tab) is now off by default and starts off for everyone on 1.9, since the old setting was
+  on by default; turn it on to get the old behaviour back.
 - **Streaming on a hard disk.** In a 1.8.3 session with the game on a laptop hard disk, the
   title kept 1,300 to 4,000 streaming reads waiting at once, and single reads waited 4 to 24 s
   for a worker (the "streaming reads" line); only two to four reads were in flight, so the

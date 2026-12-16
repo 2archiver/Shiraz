@@ -1351,4 +1351,12 @@ export default {
   "Display {0}": "显示器 {0}",
   "primary": "主显示器",
   "{0} (not connected)": "{0}（未连接）",
+  "Dynamic screen edges down": "动态屏幕边缘，向下",
+  "Dynamic screen edges right": "动态屏幕边缘，向右",
+  "Dyn FPS 1 Down/FPS 2 Right": "动态 FPS 1 向下/FPS 2 向右",
+  "Dyn FPS 1 Right/FPS 2 Down": "动态 FPS 1 向右/FPS 2 向下",
+  "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "关：游戏启动时启动器保持原位。开：启动器最小化，退出游戏后恢复。",
+  "Sharper focus slow-motion": "更清晰的专注慢动作",
+  "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "让专注慢动作不出现方块。关闭后可释放约 680 MB 显存，在 4 GB 显卡上可能减少卡顿，但方块可能再次出现。",
+  "HUD placement": "HUD 位置",
 } satisfies Record<string, string>

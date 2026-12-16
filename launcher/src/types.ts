@@ -68,7 +68,7 @@ export interface LaunchOptions {
   prepareMode: 'full' | 'balanced' | 'fast'
   perfOverlay: boolean
   hidePipelineBanner: boolean
-  autoMinimize: boolean
+  minimizeWhilePlaying: boolean
   gameLanguage: string
   ultrawide: boolean
   disableNativeMods: boolean

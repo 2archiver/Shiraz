@@ -1410,4 +1410,12 @@ export default {
   "Display {0}": "Дисплей {0}",
   "primary": "основной",
   "{0} (not connected)": "{0} (не подключён)",
+  "Dynamic screen edges down": "Динамические края экрана, вниз",
+  "Dynamic screen edges right": "Динамические края экрана, вправо",
+  "Dyn FPS 1 Down/FPS 2 Right": "Дин. FPS 1 вниз/FPS 2 вправо",
+  "Dyn FPS 1 Right/FPS 2 Down": "Дин. FPS 1 вправо/FPS 2 вниз",
+  "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Выкл.: лаунчер остаётся на месте при запуске игры. Вкл.: он сворачивается и возвращается, когда вы выходите из игры.",
+  "Sharper focus slow-motion": "Более чёткое замедление фокуса",
+  "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Убирает блоки в замедлении фокуса. Если выключить, освободится около 680 МБ видеопамяти, что может уменьшить подтормаживания на карте с 4 ГБ, но блоки могут вернуться.",
+  "HUD placement": "Расположение HUD",
 } satisfies Record<string, string>

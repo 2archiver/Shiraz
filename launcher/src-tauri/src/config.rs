@@ -143,7 +143,10 @@ pub struct LaunchOptions {
     pub prepare_mode: String,
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
-    pub auto_minimize: bool,
+    /// Shiraz 1.9: the launcher minimizes while the game runs only when
+    /// asked. A new key (`minimizeWhilePlaying`, off by default), so the old
+    /// `autoMinimize` that was on by default is left behind.
+    pub minimize_while_playing: bool,
     pub game_language: String,
     pub ultrawide: bool,
     pub disable_native_mods: bool,
@@ -226,7 +229,7 @@ impl Default for LaunchOptions {
             prepare_mode: "full".into(),
             perf_overlay: false,
             hide_pipeline_banner: false,
-            auto_minimize: true,
+            minimize_while_playing: false,
             game_language: "auto".into(),
             ultrawide: false,
             disable_native_mods: false,

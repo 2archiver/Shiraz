@@ -1151,4 +1151,12 @@ export default {
   "Display {0}": "Ekran {0}",
   "primary": "główny",
   "{0} (not connected)": "{0} (niepodłączony)",
+  "Dynamic screen edges down": "Dynamiczne krawędzie ekranu, w dół",
+  "Dynamic screen edges right": "Dynamiczne krawędzie ekranu, w prawo",
+  "Dyn FPS 1 Down/FPS 2 Right": "Dyn. FPS 1 w dół/FPS 2 w prawo",
+  "Dyn FPS 1 Right/FPS 2 Down": "Dyn. FPS 1 w prawo/FPS 2 w dół",
+  "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Wyłączone: launcher zostaje na miejscu po starcie gry. Włączone: minimalizuje się i wraca po wyjściu z gry.",
+  "Sharper focus slow-motion": "Ostrzejsze spowolnienie skupienia",
+  "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Utrzymuje spowolnienie skupienia bez bloków. Wyłączenie zwalnia około 680 MB pamięci karty graficznej, co może dać mniej przycięć na karcie 4 GB, ale bloki mogą wrócić.",
+  "HUD placement": "Położenie HUD",
 } satisfies Record<string, string>

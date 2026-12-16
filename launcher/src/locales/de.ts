@@ -1151,4 +1151,12 @@ export default {
   "Display {0}": "Bildschirm {0}",
   "primary": "Hauptbildschirm",
   "{0} (not connected)": "{0} (nicht verbunden)",
+  "Dynamic screen edges down": "Dynamisch an den Bildschirmrändern, nach unten",
+  "Dynamic screen edges right": "Dynamisch an den Bildschirmrändern, nach rechts",
+  "Dyn FPS 1 Down/FPS 2 Right": "Dyn. FPS 1 unten/FPS 2 rechts",
+  "Dyn FPS 1 Right/FPS 2 Down": "Dyn. FPS 1 rechts/FPS 2 unten",
+  "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Aus: Der Launcher bleibt beim Spielstart, wo er ist. An: Er wird minimiert und kommt zurück, wenn du das Spiel beendest.",
+  "Sharper focus slow-motion": "Schärfere Fokus-Zeitlupe",
+  "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Hält die Fokus-Zeitlupe frei von Blöcken. Ausgeschaltet spart das etwa 680 MB Grafikspeicher, was auf einer 4-GB-Karte weniger Ruckler bedeuten kann, aber die Blöcke können zurückkommen.",
+  "HUD placement": "HUD-Platzierung",
 } satisfies Record<string, string>

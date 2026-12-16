@@ -1151,4 +1151,12 @@ export default {
   "Display {0}": "Schermo {0}",
   "primary": "principale",
   "{0} (not connected)": "{0} (non collegato)",
+  "Dynamic screen edges down": "Bordi schermo dinamici, in basso",
+  "Dynamic screen edges right": "Bordi schermo dinamici, a destra",
+  "Dyn FPS 1 Down/FPS 2 Right": "Din. FPS 1 basso/FPS 2 destra",
+  "Dyn FPS 1 Right/FPS 2 Down": "Din. FPS 1 destra/FPS 2 basso",
+  "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Disattivato: il launcher resta dov'è all'avvio del gioco. Attivato: si riduce a icona e torna quando esci dal gioco.",
+  "Sharper focus slow-motion": "Rallentatore di mira più nitido",
+  "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Mantiene il rallentatore di mira senza blocchi. Disattivarlo libera circa 680 MB di memoria grafica, il che può ridurre gli scatti su una scheda da 4 GB, ma i blocchi possono tornare.",
+  "HUD placement": "Posizione HUD",
 } satisfies Record<string, string>

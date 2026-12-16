@@ -1151,4 +1151,12 @@ export default {
   "Display {0}": "Ekran {0}",
   "primary": "ana ekran",
   "{0} (not connected)": "{0} (bağlı değil)",
+  "Dynamic screen edges down": "Dinamik ekran kenarları, aşağı",
+  "Dynamic screen edges right": "Dinamik ekran kenarları, sağa",
+  "Dyn FPS 1 Down/FPS 2 Right": "Din. FPS 1 aşağı/FPS 2 sağ",
+  "Dyn FPS 1 Right/FPS 2 Down": "Din. FPS 1 sağ/FPS 2 aşağı",
+  "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Kapalı: oyun başladığında başlatıcı olduğu yerde kalır. Açık: simge durumuna küçülür ve oyundan çıkınca geri gelir.",
+  "Sharper focus slow-motion": "Daha net odak ağır çekimi",
+  "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Odak ağır çekimini bloksuz tutar. Kapatmak yaklaşık 680 MB grafik belleği boşaltır; bu 4 GB kartta daha az takılma demek olabilir, ama bloklar geri gelebilir.",
+  "HUD placement": "HUD konumu",
 } satisfies Record<string, string>
