@@ -23,6 +23,7 @@ mod aftermath;
 mod allocators;
 mod askwhy;
 mod bgidle;
+mod vramtrim;
 mod texheap;
 mod barriers;
 mod byteviews;

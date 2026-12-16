@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.9.4 — Shiraz 1.9.4: frees card memory from textures nobody has looked at for a while
+
+Lighting, the focus fix (placed alias layout) and the 1.9.2 gun preview change are as they were.
+No DLSS 5, nothing RTX-only.
+
+- **Less card memory held by textures out of view.** When the card's memory runs short, the copies
+  on the card of title textures that no frame has used for a while are let go, oldest first, and
+  made again from the game's own memory the next time something draws them. How long "a while"
+  is depends on how full the card is: five minutes when there is room, down to two seconds (and
+  60 frames) once the card is over its budget, as a GTX 1650 laptop is most of the time in the city.
+  Only textures the game fills itself and that can be filled again whole are touched: render
+  targets, depth, textures the PC side wrote, the alias pool (so the focus fix) and anything a
+  list, a view slot or an upload still holds are never let go. A texture that comes back is kept
+  for at least a minute, and the waits grow (up to eight times) when what is let go keeps coming
+  back, so a camera turning back and forth does not churn. The log says "VRAM trim: tier ..."
+  every 30 seconds while it works, with what it let go and what came back.
+  `SHIRAZ_VRAM_TRIM=0` turns it off. Ported from the VRAM trim in Kelvaroq 0.3.1-test.46
+  (https://github.com/fablinoo/kelvaroq, GPL-3.0-or-later, the Kelvaroq contributors); its buffer
+  and mip heap parts rest on pieces Shiraz does not have and were left out.
+- **Not taken from Kelvaroq:** DLSS frame generation x3/x4, Anti-Lag 2, XeLL and its 8 GB card
+  presets (none useful on a 1650). Its band drop, CAS sharpening and anisotropic filtering were
+  already in Shiraz.
+
 ## 1.9.3 — Shiraz 1.9.3: Darner v2026.12.16.01 fixes for long play and water
 
 Ported from Darner v2026.12.16.01 (git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later). Lighting,
