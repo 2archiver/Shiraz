@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.9.3 — Shiraz 1.9.3: Darner v2026.12.16.01 fixes for long play and water
+
+Ported from Darner v2026.12.16.01 (git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later). Lighting,
+the focus fix and the 1.9.2 gun preview change are as they were. No DLSS 5, nothing RTX-only.
+
+- **Crash after long play in busy scenes.** When the title's 48-byte graphics record pool runs
+  out, its rebuild wrote the new record at address 0. Now the rebuild waits until a record is
+  freed and tries again on a later call; the log says "graphics records: the title's 48-byte
+  record pool is empty ..." when it happens. Darner PR #1132 by GCSC666, after a mitigation by
+  LinkoArts and Jaxe (larp issue #6419). Always on.
+- **Shore water tiles.** The water transmission shader (`6871d6e4b3ac9a10`) skips sums that are
+  not numbers, keeps its slice writes inside the volume and lets only the lanes that march vote
+  for the extremes, so a bad value can no longer spread over a tile at the shore. GCSC666's
+  Water Test W1 in Darner, with safeguards by GIMZZY from funk-larp v1.5.2 (GPL-3.0-or-later).
+  The one water shader is rebuilt; nothing else.
+- **Less CPU taken from the game.** The D3D12 runtime's background compile threads ("D3D
+  Background Thread") run at idle priority while you play, so they only use processors the game
+  leaves free. Their work still gets done, a little later. The log's "LARP_D3D_BG_IDLE" lines say
+  how many were found. `LARP_D3D_BG_IDLE=0` leaves them as before. Not during Prepare Shaders.
+  From Darner's `bgidle`.
+- **Checked and not needed:** the thick 3D texture slab layout, the sky blocks fix with Dark
+  screen edges off, the faster watched-range lookups and safe ReBAR (used only where the card
+  offers it) were already in Shiraz. Left out: DLSS 5 on HDR10, ray tracing on 8 GB cards, F1
+  panel and text size, flight stick fixes, and the work-ahead worker threads (larger changes,
+  kept for a later version).
+
 ## 1.9.2 — Shiraz 1.9.2: a first try at the blurred Ammu-Nation gun preview
 
 - **Ammu-Nation gun preview (best guess, untested in game).** The gun shows as a dark, blurred

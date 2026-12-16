@@ -2387,6 +2387,11 @@ fn select_device(usage: HostUse) -> Result<SelectedDevice, DeviceFailure> {
         let name = adapter_name(&desc);
         match checked_device(&adapter, desc.VendorId, usage) {
             Ok((device, integrated)) => {
+                // The runtime's background compile threads at idle priority while
+                // the game runs (`crate::bgidle`, `LARP_D3D_BG_IDLE`).
+                if matches!(usage, HostUse::Gameplay) {
+                    crate::bgidle::start();
+                }
                 tried.push(format!("{name}: usable{}", if integrated { " (integrated)" } else { "" }));
                 Some(((device, adapter, desc), integrated))
             }
