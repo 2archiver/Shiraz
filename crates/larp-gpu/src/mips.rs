@@ -2846,6 +2846,9 @@ fn sparse_heaps() -> Option<SparseHeaps> {
     };
     let figures = crate::cardmem::figures().map(|f| (f, crate::cardmem::compaction_threshold(f)));
     let card_over = compaction_pressure(figures, always)?;
+    if !always && !backoff_allows() {
+        return None;
+    }
     let (ids, free) = crate::texheap::sparse(SPARSE_MILLI, COMPACT_HEAPS)?;
     if ids.is_empty() || free == 0 {
         return None;
@@ -2864,6 +2867,90 @@ fn sparse_heaps() -> Option<SparseHeaps> {
         at_budget: figures.is_some_and(|(f, _)| f.used >= f.budget),
     };
     Some(SparseHeaps { ids, page: page as usize, revisions, pressure })
+}
+
+/// Shiraz 1.8.2: moving stops for a while when it frees no heap.
+///
+/// A 4 GB card past its target in a busy city kept moving ~150 MB of
+/// textures a minute (9 GB in 80 minutes) while the pools' heaps stayed at
+/// ~200 MB: the same textures went round, each move a GPU copy, and the
+/// minutes that moved most had the most GPU waits. So after every
+/// [`BACKOFF_CHECK_BYTES`] moved, the pools' heap bytes are compared with
+/// those at the start of that stretch: down by a heap or more and moving
+/// goes on; otherwise it rests [`BACKOFF_FIRST`], doubling up to
+/// [`BACKOFF_LONGEST`] while it keeps freeing nothing. `always` mode and
+/// `SHIRAZ_COMPACT_BACKOFF=0` skip the rest.
+const BACKOFF_CHECK_BYTES: u64 = 64 << 20;
+const BACKOFF_FIRST: std::time::Duration = std::time::Duration::from_secs(30);
+const BACKOFF_LONGEST: std::time::Duration = std::time::Duration::from_secs(480);
+
+#[derive(Default)]
+struct Backoff {
+    /// Moved bytes and pools' heap bytes at the start of this stretch.
+    start: Option<(u64, u64)>,
+    resting_until: Option<std::time::Instant>,
+    rest: std::time::Duration,
+    rests: u64,
+}
+
+impl Backoff {
+    /// Whether moving may go on at `now`, with `moved` bytes moved since
+    /// the start of the run and `heaps` bytes in the pools' heaps, heaps
+    /// being `block` bytes each. Reports when a rest starts.
+    fn allows(&mut self, now: std::time::Instant, moved: u64, heaps: u64, block: u64) -> Result<bool, std::time::Duration> {
+        if let Some(until) = self.resting_until {
+            if now < until {
+                return Ok(false);
+            }
+            self.resting_until = None;
+            self.start = None;
+        }
+        let Some((moved_at, heaps_at)) = self.start else {
+            self.start = Some((moved, heaps));
+            return Ok(true);
+        };
+        if moved.saturating_sub(moved_at) < BACKOFF_CHECK_BYTES {
+            return Ok(true);
+        }
+        if heaps.saturating_add(block.max(1)) <= heaps_at {
+            self.rest = std::time::Duration::ZERO;
+            self.start = Some((moved, heaps));
+            return Ok(true);
+        }
+        self.rest = if self.rest.is_zero() { BACKOFF_FIRST } else { (self.rest * 2).min(BACKOFF_LONGEST) };
+        self.resting_until = Some(now + self.rest);
+        self.rests += 1;
+        Err(self.rest)
+    }
+}
+
+fn backoff_on(value: Option<&str>) -> bool {
+    !matches!(value.map(str::trim), Some(v) if v == "0" || v.eq_ignore_ascii_case("off"))
+}
+
+fn backoff_allows() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| backoff_on(std::env::var("SHIRAZ_COMPACT_BACKOFF").ok().as_deref())) {
+        return true;
+    }
+    static STATE: OnceLock<Mutex<Backoff>> = OnceLock::new();
+    let Ok(mut state) = STATE.get_or_init(Default::default).try_lock() else { return false };
+    let heaps = crate::texheap::blocks().map_or(0, |[_, pooled, _]| pooled);
+    match state.allows(std::time::Instant::now(), COMPACTED[1].load(Relaxed), heaps, crate::texheap::block()) {
+        Ok(allowed) => allowed,
+        Err(rest) => {
+            let rests = state.rests;
+            if rests.is_power_of_two() {
+                tracing::info!(
+                    rest_s = rest.as_secs(),
+                    rests,
+                    heaps_mb = heaps >> 20,
+                    "textures: moving them on the card freed no heap, resting (SHIRAZ_COMPACT_BACKOFF=0 keeps moving)"
+                );
+            }
+            false
+        }
+    }
 }
 
 /// Arkenoz's VODKA #1008 moves the scan earlier. Only crossing the actual
@@ -4337,6 +4424,40 @@ mod kept_limit_tests {
         assert_eq!(compaction_pressure(Some((f, threshold)), true), Some(false));
         let busy = Figures { used: 13 << 30, ..f };
         assert_eq!(compaction_pressure(Some((busy, threshold)), false), Some(false));
+    }
+
+    #[test]
+    fn moving_rests_when_it_frees_no_heap_and_doubles_up_to_the_longest() {
+        use super::{BACKOFF_CHECK_BYTES as C, BACKOFF_FIRST, BACKOFF_LONGEST, Backoff, backoff_on};
+        use std::time::{Duration, Instant};
+        const B: u64 = 32 << 20;
+        let t = Instant::now();
+        let mut b = Backoff::default();
+        assert_eq!(b.allows(t, 0, 200 * (1 << 20), B), Ok(true));
+        assert_eq!(b.allows(t, C - 1, 200 * (1 << 20), B), Ok(true));
+        // A heap freed: moving goes on.
+        assert_eq!(b.allows(t, C, 200 * (1 << 20) - B, B), Ok(true));
+        // Nothing freed: rests, doubling.
+        let heaps = 200 * (1 << 20) - B;
+        assert_eq!(b.allows(t, 2 * C, heaps, B), Err(BACKOFF_FIRST));
+        assert_eq!(b.allows(t + BACKOFF_FIRST - Duration::from_millis(1), 3 * C, heaps, B), Ok(false));
+        let mut now = t + BACKOFF_FIRST;
+        let mut moved = 3 * C;
+        let mut rest = BACKOFF_FIRST;
+        for _ in 0..8 {
+            assert_eq!(b.allows(now, moved, heaps, B), Ok(true));
+            moved += C;
+            rest = (rest * 2).min(BACKOFF_LONGEST);
+            assert_eq!(b.allows(now, moved, heaps, B), Err(rest));
+            now += rest;
+        }
+        assert_eq!(rest, BACKOFF_LONGEST);
+        // Freeing a heap again starts the rests over.
+        assert_eq!(b.allows(now, moved, heaps, B), Ok(true));
+        assert_eq!(b.allows(now, moved + C, heaps - B, B), Ok(true));
+        assert_eq!(b.allows(now, moved + 2 * C, heaps - B, B), Err(BACKOFF_FIRST));
+        assert!(backoff_on(None) && backoff_on(Some("1")));
+        assert!(!backoff_on(Some(" 0 ")) && !backoff_on(Some("off")));
     }
 
     #[test]
