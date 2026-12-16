@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.8.2 — Shiraz 1.8.2: textures stop going round on the card, VODKA 0.7.6's driving and pacing fixes
+
+Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
+
+- **Textures moved on the card for nothing.** The full 1.8.0 log (80 minutes in the city) shows
+  Shiraz moving textures from one card memory heap to another to free whole heaps: 9.1 GB moved,
+  about 150 MB a minute, while those heaps stayed at about 200 MB in all and the card stayed 1.3
+  to 1.7 GB over its 3.3 GB. Each move is a copy on the graphics card, and the minutes with the
+  most moving had about 3.5 times the pauses of the quiet ones (2.5 a minute against 8.8; that
+  is a correlation, driving into new streets also raises both). Now, after each 64 MB moved, the
+  heaps must have shrunk by at least one heap; if not, moving rests 30 seconds, then 1, 2, 4 and
+  at most 8 minutes while it keeps freeing nothing, and starts over once it frees one.
+  `SHIRAZ_COMPACT_BACKOFF=0` moves as 1.8.1 did. Not tested on a GTX 1650.
+
+- **VODKA 0.7.6** (skuza-oss/vodka, GPL-3.0). Taken from it:
+  - Driving texture streaming stalls (19c68e65a): texture streaming no longer starved by the
+    pipeline, translation and lighting threads; the thread making a pipeline a draw waits on
+    runs above normal priority while it does (Shiraz's 1-second wait cap from 1.8.1 stays).
+  - The NVIDIA driver's shader cache is mapped at startup (a40d8cf88), so the first new pipeline
+    in the world no longer waits 4 to 12 seconds on it. No shader rebuild.
+  - CPU preparation and frame pacing (3f1f5ef0b): logging written by a background thread, faster
+    GPU texture detiling, uploads sent together, lighter descriptor and draw preparation.
+  - Audio threads on the fastest cores and out of Windows' power saving (db5079b1e), which may
+    help the cutscene audio drifting; not checked.
+  - Descriptor fixes against a placeholder being kept as the real view (b3fd72215), and the thin
+    stream yield off by default as VODKA measured it better off (bf7b00e3f).
+  Left out: DLSS and Ray Reconstruction changes, Frame Warp, VODKA's launcher (fit bar, badges,
+  installer), the F10 menu split, HDR sliders, Perf Alerts, Series S upscaler default, ultrawide,
+  the sun-tile change for AMD and Intel (NVIDIA untouched), and the split-lighting change
+  (6fe66cacc), kept out so lighting stays exactly as it is.
+
 ## 1.8.1 — Shiraz 1.8.1: no 18-second race freezes, focus slow-motion blocks (second try), updates work the first time
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
