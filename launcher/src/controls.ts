@@ -378,6 +378,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'focusFix',
+    label: 'Sharper focus slow-motion',
+    description: 'Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.',
+    control: 'toggle',
+  },
+  {
     key: 'hideNotResponding',
     label: 'Hide "Not responding"',
     description: 'Stops Windows covering the game with a "Not responding" window while a shader is built. The game can still pause.',
@@ -717,6 +723,7 @@ export const shirazFields: string[] = [
   'waitWorldShaders',
   'clampHdr',
   'zeroDiscarded',
+  'focusFix',
   'hideNotResponding',
   'submitAhead',
   'fineTimer',

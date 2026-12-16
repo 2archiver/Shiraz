@@ -56,6 +56,7 @@ export interface LaunchOptions {
   hardwareRt: boolean
   benchmark: boolean
   zeroDiscarded: boolean
+  focusFix: boolean
   askEarly: boolean
   hideNotResponding: boolean
   driverCompiles: string

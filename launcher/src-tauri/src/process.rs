@@ -388,6 +388,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_INFLATE_CACHE_MB",
     "LARP_THIN_THREADS",
     "LARP_PATCH_WAITS",
+    "LARP_ALIAS_TILED",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -757,6 +758,11 @@ fn prepare_command_for_adapter(
     }
     if launch.submit_ahead {
         child.env("LARP_SUBMIT_AHEAD", "1");
+    }
+    // Shiraz 1.9: off trades the focus slow-motion fix for about 680 MB of
+    // card memory (the tiled alias layout). Runtime only: no shader rebuild.
+    if !launch.focus_fix {
+        child.env("LARP_ALIAS_TILED", "1");
     }
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
@@ -3991,6 +3997,8 @@ mod tests {
         for key in ["LARP_WAIT_PIPELINES", "LARP_SUBMIT_AHEAD", "LARP_DRIVER_CACHE_TRIM", "LARP_SHED_DXIL", "LARP_THIN_THREADS", "LARP_PATCH_WAITS"] {
             assert_eq!(get(key), None, "{key} set with its switch off");
         }
+        // The focus slow-motion fix is on by default: the tiled layout stays off.
+        assert_eq!(get("LARP_ALIAS_TILED"), None);
         assert_eq!(get("SHIRAZ_ADAPTIVE_WORKERS"), Some("1"));
         assert_eq!(get("SHIRAZ_ZERO_DISCARDED"), Some("1"));
         assert_eq!(get("SHIRAZ_ASK_EARLY"), Some("1"));
@@ -3998,6 +4006,14 @@ mod tests {
         assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
         assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("1"));
         assert_eq!(get("SHIRAZ_MONITOR"), Some(""));
+        // Off, it asks for the tiled layout (less card memory).
+        config.launch.focus_fix = false;
+        let tiled = prepare_command(&config, &root, Kind::Play)
+            .unwrap()
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("LARP_ALIAS_TILED"))
+            .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
+        assert_eq!(tiled.as_deref(), Some("1"));
     }
 
     #[test]

@@ -113,6 +113,10 @@ pub struct LaunchOptions {
     pub benchmark: bool,
     /// Discarded render targets are zeroed (`SHIRAZ_ZERO_DISCARDED`).
     pub zero_discarded: bool,
+    /// Shiraz 1.9: the 1.8.1 focus slow-motion fix (placed alias heaps). Off
+    /// sets `LARP_ALIAS_TILED=1`: about 680 MB less card memory, but the
+    /// focus slow-motion can show blocks again. Runtime only, no rebuild.
+    pub focus_fix: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
     pub ask_early: bool,
@@ -209,6 +213,7 @@ impl Default for LaunchOptions {
             hardware_rt: true,
             benchmark: false,
             zero_discarded: true,
+            focus_fix: true,
             ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),

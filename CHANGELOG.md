@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.8.4 — Shiraz 1.8.4: more reads at once when the game is on a hard disk
+## 1.9.0 — Shiraz 1.9: faster streaming from a hard disk, and a card-memory choice for focus
+
+- **Sharper focus slow-motion (new launcher toggle, on by default).** The 1.8.1 focus fix keeps
+  the alias heaps in the placed layout, which costs about 680 MB of graphics memory (1.8.1 log:
+  1194 MB against 514 MB). On a 4 GB card that runs 1 to 2 GB over its budget while driving, those
+  680 MB matter, so the choice is now yours: off sets `LARP_ALIAS_TILED=1` (fewer card-memory
+  pauses, but the focus slow-motion can show blocks again). Runtime only, no shader rebuild. A
+  `LARP_ALIAS_TILED` left by `setx` is now cleared; the launcher's toggle wins.
 
 - **Streaming on a hard disk.** In a 1.8.3 session with the game on a laptop hard disk, the
   title kept 1,300 to 4,000 streaming reads waiting at once, and single reads waited 4 to 24 s
