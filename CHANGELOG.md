@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.1 — Shiraz 1.9.1: HUD placement moves only the stats
+
+- **HUD placement no longer nudges other text.** With HUD placement on and the F9 counter showing,
+  other HUD text could jump along with the top-left stats. Two causes in the VODKA PR #3337 code:
+  the stats icon's learned place was keyed by screen corner only, so a text draw at the same spot
+  in any other widget of that corner (the feed and help text near the radar) moved too; and the
+  draws after the last stats row, up to the next widget, moved with it. The place is now keyed by
+  the widget's position, and a draw whose own transform sits in the right or bottom half of the
+  screen stays put. Runtime only, no shader rebuild.
+
 ## 1.9.0 — Shiraz 1.9: faster streaming from a hard disk, and a card-memory choice for focus
 
 - **Sharper focus slow-motion (new launcher toggle, on by default).** The 1.8.1 focus fix keeps

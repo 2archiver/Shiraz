@@ -7811,7 +7811,9 @@ impl State {
             learned_icon = (plain_icon && crate::hud_layout::is_icon_place(self.hud_quad_key, index))
                 || (circle && crate::hud_layout::is_icon_circle_place(self.hud_quad_key, index));
         }
-        let in_group = self.hud_stats_target != 0 && self.hud_stats_target == target;
+        let in_group = self.hud_stats_target != 0
+            && self.hud_stats_target == target
+            && (stencil || !crate::hud_layout::left_the_stats(place.translation));
         let own = !stencil && !in_group && place.translation.is_some_and(crate::hud_layout::is_stats_draw);
         let icon = !stencil && !in_group && !own && learned_icon;
         if crate::hud_layout::tracing() {

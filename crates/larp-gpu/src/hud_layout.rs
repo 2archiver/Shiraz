@@ -118,13 +118,31 @@ pub(crate) fn is_stats_draw((x, y): (f32, f32)) -> bool {
     is_stats((x, y)) && !whole_screen && y < 0.995
 }
 
-/// A widget quad's place as one number: the corner of the screen it is in
-/// (1 to 4; 0 is the start of a command list), not its exact translation. A widget that slides while it
-/// shows (the workout panel at the bottom right, x 0.66 to 0.67 from frame
-/// to frame) keeps its key, so the first stats icon's place after it is
-/// still known (the lightning, alone at the squat rack).
+/// A widget quad's place as one number (0 is the start of a command list):
+/// its translation to a tenth of the screen's half-width and half-height.
+/// A widget that slides a little while it shows (the workout panel at the
+/// bottom right, x 0.66 to 0.67 from frame to frame) keeps its key, so the
+/// first stats icon's place after it is still known (the lightning, alone
+/// at the squat rack). Shiraz 1.9.1: VODKA PR #3337 keyed by the screen
+/// corner alone, so a text draw at the same place in any other widget of
+/// that corner (the notification feed and help text share the radar's)
+/// was moved with the stats icon.
 pub(crate) fn quad_key((x, y): (f32, f32)) -> u32 {
-    1 + u32::from(x >= 0.0) + 2 * u32::from(y >= 0.0)
+    if !x.is_finite() || !y.is_finite() {
+        return u32::MAX;
+    }
+    let cell = |v: f32| ((v * 10.0).round().clamp(-100.0, 100.0) as i32 + 128) as u32;
+    1 + (cell(x) | cell(y) << 8)
+}
+
+/// Whether a draw of a stats row's group is somewhere else by its own UI
+/// transform: in the right or bottom half of the screen. The group runs to
+/// the next widget quad, and text drawn after the last stats row without a
+/// quad of its own (subtitles, prompts, the feed) was moved with the stats
+/// (Shiraz 1.9.1). A whole-screen transform (-1, 1) or one that cannot be
+/// read still counts as the stats'.
+pub(crate) fn left_the_stats(translation: Option<(f32, f32)>) -> bool {
+    translation.is_some_and(|(x, y)| x.is_finite() && y.is_finite() && (x > 0.0 || y < 0.0))
 }
 
 /// Where the first stats row's icon has recently been drawn: the widget
@@ -369,8 +387,12 @@ mod tests {
         assert!(!is_icon_place(radar, 1)); // the radar map
         assert!(!is_icon_place(radar, 8));
         assert!(!is_icon_place(quad_key((0.946, 0.885)), 9)); // the money's quad
-        // A sliding widget keeps its key; widgets in other corners do not share it.
+        // A sliding widget keeps its key; widgets elsewhere do not share it,
+        // even in the same corner (the feed above the radar).
         assert_eq!(quad_key((0.6636, -0.7704)), quad_key((0.6737, -0.7778)));
+        assert_ne!(quad_key((-0.978_395, -0.35)), radar);
+        assert!(!is_icon_place(quad_key((-0.978_395, -0.35)), 9));
+        assert_ne!(quad_key((f32::NAN, 0.5)), 0);
         assert_ne!(quad_key((0.6636, -0.7704)), radar);
         assert_ne!(quad_key((0.6636, -0.7704)), quad_key((0.946, 0.885)));
         // The start of a list (key 0): the lightning alone at the squat rack,
@@ -381,6 +403,18 @@ mod tests {
         assert!(is_icon_circle_place(radar, 8)); // the circle, just before the icon
         assert!(!is_icon_circle_place(radar, 9));
         assert!(!is_icon_circle_place(radar, 7));
+    }
+
+    /// A draw after the last stats row: subtitles and prompts (bottom or
+    /// right) stay put; the rows' own draws and whole-screen ones move.
+    #[test]
+    fn text_after_the_stats_rows_stays_put() {
+        assert!(left_the_stats(Some((-0.4, -0.85)))); // subtitles
+        assert!(left_the_stats(Some((0.6, 0.9)))); // top right
+        assert!(!left_the_stats(Some((-1.005, 0.955))));
+        assert!(!left_the_stats(Some((-1.0, 1.0))));
+        assert!(!left_the_stats(None));
+        assert!(!left_the_stats(Some((f32::NAN, -0.5))));
     }
 
     #[test]
