@@ -18,6 +18,16 @@
   with this line the next log can tell reads that fall behind from the card or the pipelines.
   Nothing else changes.
 
+- **Loading reads the game's archives through Windows' file cache.** The game opens its archives
+  with Windows' file cache turned off and, while loading, reads them in tens of thousands of small
+  pieces, each of which then waits for the drive. Shiraz now opens read-only game files with the
+  cache on, so Windows reads ahead and keeps recently read parts in RAM (useful with 32 GB). The
+  bytes read are the same; files opened for writing keep their settings. Ported from Darner
+  (TrustNo1, GPL-3.0, PR #928, originally by aidanthehorrible), whose author measured the time
+  from start to the first world frame falling from 129–139 s to 47–48 s on a SATA SSD. Not
+  measured on a GTX 1650 laptop yet. `LARP_FILE_BUFFERED=0` turns it off for testing; the log
+  names the first file opened with each set of flags and sums up read bursts ("title ReadFile").
+
 ## 1.8.2 — Shiraz 1.8.2: textures stop going round on the card, VODKA 0.7.6's driving and pacing fixes
 
 Builds and checks run on GitHub's Windows runner; none of it has been run on a GTX 1650 yet.
