@@ -681,6 +681,8 @@ fn try_layout(
         /// Console byte span and per-page sub-ranges (`larpcity/larp#1816`).
         bytes: u64,
         spans: Vec<([usize; 2], usize, usize)>,
+        /// Where each of `spans` starts, in bytes from the member's start.
+        starts: Vec<usize>,
     }
     let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS::default();
     // SAFETY: a plain query into a structure of the size given.
@@ -741,6 +743,7 @@ fn try_layout(
             .take_while(|p| p.0 < m.end)
             .map(|p| (p.1, address.max(p.0) - p.0, m.end.min(p.0 + PAGE) - p.0))
             .collect();
+        let starts = pages[first..].iter().take_while(|p| p.0 < m.end).map(|p| address.max(p.0) - address).collect();
         ones.push(One {
             address,
             desc: m.desc,
@@ -749,6 +752,7 @@ fn try_layout(
             heap: if one_heap { 0 } else { kind(&m.desc) },
             bytes: (m.end - address) as u64,
             spans,
+            starts,
         });
     }
     let formats: Vec<_> = ones.iter().map(|o| o.desc.Format.0).collect();
@@ -828,19 +832,27 @@ fn try_layout(
     if disjoint != 0 {
         tracing::info!(disjoint, "alias pool: kept apart textures that share a console page but no bytes");
     }
+    let mut geo: HashMap<(usize, usize), Shared> = HashMap::new();
     let common: Vec<Vec<u64>> = if limit_overlap {
-        let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
+        let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize, usize)>> = HashMap::new();
         for (i, one) in ones.iter().enumerate() {
-            for &(page, lo, hi) in &one.spans {
-                on_page.entry(page).or_default().push((i, lo, hi));
+            for (&(page, lo, hi), &start) in one.spans.iter().zip(&one.starts) {
+                on_page.entry(page).or_default().push((i, lo, hi, start));
             }
         }
         let mut c = vec![vec![0u64; ones.len()]; ones.len()];
         for there in on_page.values() {
-            for &(i, a0, a1) in there {
-                for &(j, b0, b1) in there {
+            for &(i, a0, a1, sa) in there {
+                for &(j, b0, b1, sb) in there {
                     if i != j && a1.min(b1) > a0.max(b0) {
-                        c[i][j] += (a1.min(b1) - a0.max(b0)) as u64;
+                        let (x0, x1) = (a0.max(b0), a1.min(b1));
+                        c[i][j] += (x1 - x0) as u64;
+                        // Shiraz 1.9.2: where in each member the shared bytes are.
+                        let (i0, i1) = ((sa + x0 - a0) as u64, (sa + x1 - a0) as u64);
+                        let (j0, j1) = ((sb + x0 - b0) as u64, (sb + x1 - b0) as u64);
+                        geo.entry((i, j))
+                            .and_modify(|g| g.add(i0, i1, j0, j1))
+                            .or_insert(Shared { first: (i0, j0), mine: (i0, i1), theirs: (j0, j1) });
                     }
                 }
             }
@@ -884,33 +896,12 @@ fn try_layout(
             }
             allowed_overlap(common, a.bytes, a.size, b.bytes, b.size)
         };
-        let mut order: Vec<usize> = (0..ones.len()).collect();
-        order.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
-        let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps_n];
-        let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps_n];
-        let mut offsets = vec![0u64; ones.len()];
-        for &i in &order {
-            let one = &ones[i];
-            let there = &mut placed[one.heap];
-            let at = ends[one.heap]
-                .iter()
-                .map(|&end| end.next_multiple_of(one.alignment))
-                .find(|&at| {
-                    there.iter().all(|&(from, to, j)| {
-                        to <= at
-                            || from >= at + one.size
-                            || (shares[i][j] && to.min(at + one.size) - from.max(at) <= allow(i, j))
-                    })
-                })
-                .unwrap_or(0);
-            offsets[i] = at;
-            there.push((at, at + one.size, i));
-            let end = at + one.size;
-            let ends = &mut ends[one.heap];
-            if let Err(spot) = ends.binary_search(&end) {
-                ends.insert(spot, end);
-            }
-        }
+        let limited: Vec<Limited> = ones
+            .iter()
+            .map(|o| Limited { size: o.size, alignment: o.alignment, heap: o.heap, address: o.address, bytes: o.bytes })
+            .collect();
+        let keep_place = alias_console_place();
+        let (offsets, placed) = place_limited(&limited, &shares, allow, &geo, heaps_n, keep_place);
         (offsets, placed)
     } else {
         let packed: Vec<Packed> = ones
@@ -1165,6 +1156,114 @@ fn pack(ones: &[Packed], shares: &[Vec<bool>], heaps_n: usize) -> (Vec<u64>, Vec
     (offsets, placed)
 }
 
+/// The console bytes two alias-pool members have in common (Shiraz 1.9.2):
+/// where they lie in each member, in bytes from its start (`mine` for the
+/// first of the pair, `theirs` for the second), and where the first of them
+/// lies in each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Shared {
+    first: (u64, u64),
+    mine: (u64, u64),
+    theirs: (u64, u64),
+}
+
+impl Shared {
+    fn add(&mut self, i0: u64, i1: u64, j0: u64, j1: u64) {
+        if i0 < self.first.0 {
+            self.first = (i0, j0);
+        }
+        self.mine = (self.mine.0.min(i0), self.mine.1.max(i1));
+        self.theirs = (self.theirs.0.min(j0), self.theirs.1.max(j1));
+    }
+}
+
+/// A member as [`place_limited`] lays it out: its host size and alignment,
+/// its heap, its console address and its console byte span.
+struct Limited {
+    size: u64,
+    alignment: u64,
+    heap: usize,
+    address: usize,
+    bytes: u64,
+}
+
+/// `at` bytes into a member of `bytes` console bytes, scaled to its host `size`.
+fn on_host(at: u64, bytes: u64, size: u64) -> u64 {
+    (at as u128 * size as u128 / bytes.max(1) as u128) as u64
+}
+
+/// The placed layout with the common-byte limit: largest first. Up to 1.9.1
+/// each went at the lowest offset where every overlap was within the limit,
+/// so a member that sits in the middle (or the end) of a larger one on the
+/// console was laid over the larger one's start, over bytes the title keeps
+/// there (the Ammu-Nation gun preview drawn into the blurred backdrop, best
+/// guess; it was only partly blurred with the tiled layout, which keeps each
+/// console page's place). Now a member may overlap one already placed only
+/// where the two share their console bytes, scaled to host size (within one
+/// alignment either way, the host's layouts being its own), and the first
+/// offsets tried are those that put it beside each partner as the console
+/// has it; then the ends of those placed, as before. `keep_place` false is
+/// the 1.9.1 layout.
+fn place_limited(
+    ones: &[Limited],
+    shares: &[Vec<bool>],
+    allow: impl Fn(usize, usize) -> u64,
+    geo: &HashMap<(usize, usize), Shared>,
+    heaps_n: usize,
+    keep_place: bool,
+) -> (Vec<u64>, Vec<Vec<(u64, u64, usize)>>) {
+    let mut order: Vec<usize> = (0..ones.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
+    let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps_n];
+    let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps_n];
+    let mut offsets = vec![0u64; ones.len()];
+    for &i in &order {
+        let one = &ones[i];
+        let at = {
+            let there = &placed[one.heap];
+            let slack = one.alignment.max(PAGE as u64);
+            let inside = |h: (u64, u64), c: (u64, u64), bytes: u64, size: u64| {
+                h.0 + slack >= on_host(c.0, bytes, size) && h.1 <= on_host(c.1, bytes, size) + slack
+            };
+            let fits = |at: u64| {
+                there.iter().all(|&(from, to, j)| {
+                    if to <= at || from >= at + one.size {
+                        return true;
+                    }
+                    let (lo, hi) = (from.max(at), to.min(at + one.size));
+                    if !shares[i][j] || hi - lo > allow(i, j) {
+                        return false;
+                    }
+                    if !keep_place {
+                        return true;
+                    }
+                    let Some(g) = geo.get(&(i, j)) else { return false };
+                    let other = &ones[j];
+                    inside((lo - at, hi - at), g.mine, one.bytes, one.size)
+                        && inside((lo - from, hi - from), g.theirs, other.bytes, other.size)
+                })
+            };
+            let beside = there.iter().filter(|_| keep_place).filter_map(|&(from, _, j)| {
+                let g = geo.get(&(i, j))?;
+                let want = (from + on_host(g.first.1, ones[j].bytes, ones[j].size))
+                    .checked_sub(on_host(g.first.0, one.bytes, one.size))?;
+                Some(want / one.alignment * one.alignment)
+            });
+            let after = ends[one.heap].iter().map(|&end| end.next_multiple_of(one.alignment));
+            let top = ends[one.heap].last().copied().unwrap_or(0).next_multiple_of(one.alignment);
+            beside.chain(after).find(|&at| fits(at)).unwrap_or(top)
+        };
+        offsets[i] = at;
+        placed[one.heap].push((at, at + one.size, i));
+        let end = at + one.size;
+        let ends = &mut ends[one.heap];
+        if let Err(spot) = ends.binary_search(&end) {
+            ends.insert(spot, end);
+        }
+    }
+    (offsets, placed)
+}
+
 /// The size and alignment of a texture of `desc` made castable to `casts`,
 /// where there are any and the host has the call that says.
 fn castable_info(host: &crate::host::Host, desc: &D3D12_RESOURCE_DESC, casts: &[u32]) -> Option<(u64, u64)> {
@@ -1280,6 +1379,18 @@ fn alias_pool_high() -> bool {
 
 /// Whether alias-pool host overlaps are bounded to each pair's common console bytes
 /// (`LARP_ALIAS_OVERLAP_LIMIT`: unset or anything but `0` is on; issue #215 / larpcity #1816).
+/// Whether the placed layout keeps each overlap where the console has it
+/// (`SHIRAZ_ALIAS_CONSOLE_PLACE`: unset or anything but `0` is on; Shiraz 1.9.2).
+fn alias_console_place() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("SHIRAZ_ALIAS_CONSOLE_PLACE")
+            .is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
+        tracing::info!(on, "alias pool: overlaps kept where the console has them (SHIRAZ_ALIAS_CONSOLE_PLACE)");
+        on
+    })
+}
+
 fn alias_overlap_limit() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
@@ -1612,6 +1723,86 @@ mod overlap_tests {
         assert_eq!(allowed_overlap(0, 4 << 20, 4 << 20, 2 << 20, 2 << 20), 0);
         // Full overlap caps at the smaller member's host size.
         assert_eq!(allowed_overlap(2 << 20, 4 << 20, 4 << 20, 2 << 20, 2 << 20), 2 << 20);
+    }
+}
+
+#[cfg(test)]
+mod placed_position_tests {
+    use super::{place_limited, Limited, Shared, PAGE};
+    use std::collections::HashMap;
+
+    fn member(size: u64, bytes: u64, address: usize) -> Limited {
+        Limited { size, alignment: PAGE as u64, heap: 0, address, bytes }
+    }
+
+    /// Member 0 holds members 1 and 2 on the console, 1 at `at1` and 2 at
+    /// the start; 1 and 2 share nothing.
+    fn nested(at1: u64, scale: u64) -> (Vec<Limited>, Vec<Vec<bool>>, HashMap<(usize, usize), Shared>) {
+        let p = PAGE as u64;
+        let ones = vec![member(4 * p * scale, 4 * p, 0), member(p * scale, p, 1), member(p * scale, p, 2)];
+        let mut shares = vec![vec![false; 3]; 3];
+        let mut geo = HashMap::new();
+        for (k, at) in [(1, at1), (2, 0)] {
+            shares[0][k] = true;
+            shares[k][0] = true;
+            geo.insert((0, k), Shared { first: (at, 0), mine: (at, at + p), theirs: (0, p) });
+            geo.insert((k, 0), Shared { first: (0, at), mine: (0, p), theirs: (at, at + p) });
+        }
+        (ones, shares, geo)
+    }
+
+    fn allow_all(_: usize, _: usize) -> u64 {
+        u64::MAX
+    }
+
+    #[test]
+    fn a_member_inside_another_goes_where_the_console_has_it() {
+        let p = PAGE as u64;
+        let (ones, shares, geo) = nested(2 * p, 1);
+        let (offsets, placed) = place_limited(&ones, &shares, allow_all, &geo, 1, true);
+        assert_eq!(offsets, [0, 2 * p, 0]);
+        let top = placed[0].iter().map(|x| x.1).max().unwrap();
+        assert_eq!(top, 4 * p, "no more memory than the console layout");
+    }
+
+    #[test]
+    fn switched_off_it_is_the_old_layout() {
+        let p = PAGE as u64;
+        let (ones, shares, geo) = nested(2 * p, 1);
+        let (offsets, _) = place_limited(&ones, &shares, allow_all, &geo, 1, false);
+        assert_eq!(offsets, [0, 0, p], "1.9.1 laid member 1 over member 0's start");
+    }
+
+    #[test]
+    fn host_scaling_keeps_the_relative_place() {
+        let p = PAGE as u64;
+        let (ones, shares, geo) = nested(2 * p, 2);
+        let (offsets, _) = place_limited(&ones, &shares, allow_all, &geo, 1, true);
+        assert_eq!(offsets, [0, 4 * p, 0]);
+    }
+
+    #[test]
+    fn a_member_that_cannot_line_up_with_its_partner_is_kept_apart() {
+        let p = PAGE as u64;
+        // Member 1 (2 pages) shares only its second page with member 0's
+        // last page; its first page is elsewhere on the console, so on the
+        // host it can neither overlap member 0's start nor its third page.
+        let ones = vec![member(4 * p, 4 * p, 0), member(2 * p, 2 * p, 1)];
+        let shares = vec![vec![false, true], vec![true, false]];
+        let mut geo = HashMap::new();
+        geo.insert((0, 1), Shared { first: (3 * p, p), mine: (3 * p, 4 * p), theirs: (p, 2 * p) });
+        geo.insert((1, 0), Shared { first: (p, 3 * p), mine: (p, 2 * p), theirs: (3 * p, 4 * p) });
+        let (offsets, _) = place_limited(&ones, &shares, |_, _| p, &geo, 1, true);
+        assert_eq!(offsets, [0, 4 * p]);
+    }
+
+    #[test]
+    fn members_with_nothing_in_common_stay_apart() {
+        let p = PAGE as u64;
+        let ones = vec![member(2 * p, 2 * p, 0), member(p, p, 1)];
+        let shares = vec![vec![false, true], vec![true, false]];
+        let (offsets, _) = place_limited(&ones, &shares, |_, _| 0, &HashMap::new(), 1, true);
+        assert_eq!(offsets, [0, 2 * p]);
     }
 }
 

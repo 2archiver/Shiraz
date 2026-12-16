@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.9.2 — Shiraz 1.9.2: a first try at the blurred Ammu-Nation gun preview
+
+- **Ammu-Nation gun preview (best guess, untested in game).** The gun shows as a dark, blurred
+  shape inside the dimmed menu backdrop. On 1.6 it was only partly blurred, in hard-edged blocks;
+  since 1.8.1 (placed alias-pool layout, the focus fix) it is blurred all over. The placed layout
+  kept each overlap between two pooled textures within the bytes they share on the console, but
+  put the overlap at the lowest free place, not where the console has it: a texture that sits in
+  the middle of a larger one on the console was laid over the larger one's start, over what the
+  title keeps there. The tiled layout of 1.6 kept each console page's place, which fits the
+  partial blur back then. Now an overlap is allowed only where the two share their console bytes
+  (scaled to the PC's sizes), and a texture is first tried where the console puts it beside its
+  partner. The common-byte limit and the focus fix stay; lighting is unchanged. Graphics memory
+  for the pool may grow a little where a texture can't be lined up and gets room of its own (the
+  log's "alias pool: ... laid out" line shows it; 1.9.0 held 1194 MB). `SHIRAZ_ALIAS_CONSOLE_PLACE=0`
+  gives the 1.9.1 layout back. With the launcher's "Sharper focus slow-motion" off (tiled layout)
+  nothing changes. Runtime only, no shader rebuild.
+
 ## 1.9.1 — Shiraz 1.9.1: HUD placement moves only the stats
 
 - **HUD placement no longer nudges other text.** With HUD placement on and the F9 counter showing,
