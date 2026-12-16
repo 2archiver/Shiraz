@@ -92,6 +92,9 @@ impl Opt {
                 "Game Default (TAAU)".to_owned()
             }
             Some(i) => self.def.choices[i].text.to_owned(),
+            // HUD placement has no "default" of its own: nothing chosen yet
+            // is its first-run choice, shown by that choice's name.
+            None if self.def.target == Target::HudPlacement => larp_game::settings::PLACEMENT_DEFAULT_TEXT.to_owned(),
             None if let Some(ours) = self.def.target.layer_default() => format!("default ({ours})"),
             None => match self.title {
                 Some(v) => format!("title ({})", self.number(v)),
@@ -297,7 +300,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             }
             _ => None,
         },
-        Target::FirstPersonFov | Target::RainFix => None,
+        Target::FirstPersonFov | Target::RainFix | Target::HudPlacement => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PanelScale => parse_panel_scale_env(&text),
@@ -357,6 +360,9 @@ fn ours(target: Target, value: Option<f64>) {
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
+        Target::HudPlacement => {
+            larp_gpu::hud_layout::ask_placement(value.unwrap_or(larp_game::settings::PLACEMENT_DEFAULT))
+        }
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }
@@ -387,6 +393,7 @@ fn ours_status(target: Target) -> String {
         | Target::ScreenEffect(_)
         | Target::DrawScale
         | Target::PanelScale
+        | Target::HudPlacement
         | Target::Field { .. }
         | Target::OutputSize { .. } => String::new(),
     }
@@ -812,7 +819,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::PanelScale
-            | Target::RainFix => None,
+            | Target::RainFix
+            | Target::HudPlacement => None,
         }
     }
 }
@@ -853,7 +861,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::PanelScale
-            | Target::RainFix => {}
+            | Target::RainFix
+            | Target::HudPlacement => {}
         }
     }
 }
