@@ -17198,8 +17198,11 @@ impl<'a> Lower<'a> {
             .ok_or("an untracked buffer")?;
         let used = self.used_kind(src);
         let scalar_uint = typed && !d16 && used.is_some_and(|u| {
-            u.kind == ResourceType::Uav
-                && super::by_hash::current_lowering().uint_buffer == Some((u.user_data, u.table_offset_dwords))
+            // Shiraz 1.9.8: the tiled cascades' R32_UINT view of table 0 dword 40 is an SRV
+            // (`by_hash::UINT_CASCADES`, after clancy-larp 8fa21c22f).
+            let l = super::by_hash::current_lowering();
+            let place = Some((u.user_data, u.table_offset_dwords));
+            (u.kind == ResourceType::Uav && l.uint_buffer == place || u.kind == ResourceType::Srv && l.uint_srv == place)
                 && self.table_place(src).is_some_and(|(_, dword)| dword == u.table_offset_dwords)
         });
         // Sixteen bits a channel through a view loaded from a fixed place of

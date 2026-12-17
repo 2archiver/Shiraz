@@ -1037,6 +1037,19 @@ pub(crate) fn ask_early(p: &Arc<Pending>) {
     start(p, REQUESTED);
 }
 
+/// Shiraz 1.9.8: puts `p` among those asked for now, as [`ask_early`] does, whatever
+/// `SHIRAZ_ASK_EARLY` says (the phone's own screen pipeline, [`super::phone`]). Never makes it
+/// on this thread: with no workers it is not made.
+pub(crate) fn ask_soon(p: &Arc<Pending>) {
+    if p.made.get().is_some() || p.queue_state.load(Ordering::Relaxed) >= REQUESTED || !workers() {
+        return;
+    }
+    if !p.early.swap(true, Ordering::Relaxed) {
+        EARLY_ASKS.fetch_add(1, Ordering::Relaxed);
+    }
+    start(p, REQUESTED);
+}
+
 /// Pipelines put among those asked for by [`ask_early`].
 static EARLY_ASKS: AtomicU64 = AtomicU64::new(0);
 

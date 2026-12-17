@@ -930,6 +930,11 @@ struct Pipeline {
     quad: OnceLock<Arc<make::Pending>>,
     /// One of the ray-tracing structure builder's ([`of_builder`]): never made nor run.
     builder: bool,
+    /// Shiraz 1.9.8: what it draws of the phone ([`phone::role_of`]).
+    screen: u8,
+    /// Shiraz 1.9.8: the phone's own screen pipeline made from it ([`phone::screen`]): its
+    /// address, 0 if it has none.
+    phone: OnceLock<usize>,
 }
 const _: () = assert!(offset_of!(Pipeline, packet) == 0x10);
 
@@ -1001,6 +1006,114 @@ pub(crate) fn quad_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     }
     let p = pipeline(this);
     make::ready(p.quad.get_or_init(|| make::shared(make::Pending::quad_of(&p.host))))
+}
+
+/// Shiraz 1.9.8: the phone's screen in a pipeline of its own, Shiraz's own code.
+///
+/// 909d7b7af414d9e0 draws the phone's screen and the TVs' and shop screens' alike; the phone's
+/// is drawn right after the phone's body (68cf7088c42fc83f, PascalVODKA's notes on the
+/// program). A list that sets a screen pipeline right after a body pipeline draws with the
+/// phone's own pipeline in its place ([`screen`]): the same shaders and state, the pixel
+/// container with the phone part (`larp_shader::emit::phone_screen_container`), which is
+/// translated with the phone's own brightness. Every other screen keeps the 1.9.7 cap. Off
+/// with `SHIRAZ_PHONE_SCREEN=0`.
+pub(crate) mod phone {
+    use super::*;
+
+    /// Not a part of the phone.
+    pub(crate) const NONE: u8 = 0;
+    /// The phone's body: a pipeline whose pixel shader is the body's.
+    pub(crate) const BODY: u8 = 1;
+    /// A screen: a pipeline whose pixel shader is the screen program.
+    pub(crate) const SCREEN: u8 = 2;
+
+    const BODY_PIXEL: &str = "68cf7088c42fc83f";
+    const SCREEN_PIXEL: &str = "909d7b7af414d9e0";
+
+    /// Whether the phone's own screen is on: unless `SHIRAZ_PHONE_SCREEN=0`.
+    pub(crate) fn on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = std::env::var("SHIRAZ_PHONE_SCREEN").map_or(true, |v| v.trim() != "0");
+            tracing::info!(on, "phone screen: Shiraz's own brightness for the phone (SHIRAZ_PHONE_SCREEN=0 turns it off; TVs and shop screens keep the 1.9.7 cap)");
+            on
+        })
+    }
+
+    /// What a pipeline of `shaders` draws of the phone.
+    pub(crate) fn role_of(shaders: &[Arc<Shader>]) -> u8 {
+        let Some(pixel) = shaders.iter().find(|s| s.stage == "pixel") else {
+            return NONE;
+        };
+        let role = match pixel.hash.as_str() {
+            BODY_PIXEL => BODY,
+            SCREEN_PIXEL => SCREEN,
+            _ => return NONE,
+        };
+        if on() { role } else { NONE }
+    }
+
+    /// What `this` draws of the phone.
+    pub(crate) fn role(this: This) -> u8 {
+        if this.is_null() { NONE } else { pipeline(this).screen }
+    }
+
+    /// The phone's own screen pipeline in place of the screen pipeline `this`, once made; until
+    /// then it is queued for the workers, never waited for, and `this` draws as in 1.9.7.
+    pub(crate) fn screen(this: This) -> This {
+        let p = pipeline(this);
+        let phone = *p.phone.get_or_init(|| made_from(p));
+        if phone == 0 {
+            return this;
+        }
+        let host = &pipeline(phone as This).host;
+        if make::peek(host).is_some() {
+            static FIRST: std::sync::Once = std::sync::Once::new();
+            FIRST.call_once(|| {
+                let first = p.shaders.first().map_or("", |s| s.hash.as_str());
+                tracing::info!(first_stage = first, "phone screen: drawing the phone with its own screen pipeline");
+            });
+            phone as This
+        } else {
+            make::ask_soon(host);
+            this
+        }
+    }
+
+    /// The phone's own pipeline made from the screen pipeline `p`: kept for the run (a list
+    /// may still hold it after the title releases `p`). 0 if its pixel container is not the
+    /// screen program's.
+    fn made_from(p: &Pipeline) -> usize {
+        let mut shaders = Vec::with_capacity(p.shaders.len());
+        let mut changed = false;
+        for s in &p.shaders {
+            match (s.stage == "pixel").then(|| larp_shader::emit::phone_screen_container(&s.container)).flatten() {
+                Some(container) => {
+                    shaders.push(shader(s.stage, &container));
+                    changed = true;
+                }
+                None => shaders.push(Arc::clone(s)),
+            }
+        }
+        if !changed {
+            tracing::warn!("phone screen: the screen's pixel container is not the program known; the phone keeps the 1.9.7 screen");
+            return 0;
+        }
+        let host = make::shared(make::Pending::new(shaders.clone(), p.host.graphics.clone()));
+        let phone = Box::new(Pipeline {
+            object: Object::new(&FUNCTIONS),
+            packet: [0; 8],
+            host,
+            quad: OnceLock::new(),
+            builder: false,
+            shaders,
+            bound: std::sync::atomic::AtomicBool::new(false),
+            screen: NONE,
+            phone: OnceLock::new(),
+        });
+        tracing::info!(pixel = %phone.shaders.iter().find(|s| s.stage == "pixel").map_or("", |s| s.hash.as_str()), "phone screen: the phone's own screen pipeline queued");
+        Box::into_raw(phone) as usize
+    }
 }
 
 /// Host pipelines queued and not made yet.
@@ -1155,6 +1268,7 @@ fn hand_out(
         make::created(host)
     };
     let quad = OnceLock::new();
+    let screen = phone::role_of(&shaders);
     let pipeline = Box::new(Pipeline {
         object: Object::new(&FUNCTIONS),
         packet: [0; 8],
@@ -1163,6 +1277,8 @@ fn hand_out(
         builder,
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
+        screen,
+        phone: OnceLock::new(),
     });
     object::hand_out(PIPELINE, pipeline, iid, &PIPELINE_IIDS, out)
 }

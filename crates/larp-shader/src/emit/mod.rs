@@ -107,7 +107,8 @@ mod partial_wave_tests;
 #[cfg(test)]
 mod buffer_tests;
 pub(crate) mod by_hash;
-pub use by_hash::{classifier_uint, code_key, rules_for};
+pub use by_hash::{classifier_uint, code_key, rules_for, shadow_uint};
+pub use by_hash::phone::{container as phone_screen_container, has_part as is_phone_screen};
 pub mod sites;
 mod container;
 mod counted;
@@ -681,6 +682,15 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
 /// [`translate`] with the forms of the host's wave size (or those [`lower::with_forced_wave32`]
 /// asks for).
 fn translate_for_host(container: &[u8]) -> Result<HostShader, ShaderError> {
+    // Shiraz 1.9.8: the phone's own screen pipeline ([`by_hash::phone`]).
+    if by_hash::phone::has_part(container) {
+        return by_hash::phone::with(|| translate_plain(container));
+    }
+    translate_plain(container)
+}
+
+/// [`translate_for_host`] of any container.
+fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
     let _zone = larp_tracy::zone!("shader: translate");
     let c = Container::parse(container)?;
     let mut native = translated_program(&c)?;

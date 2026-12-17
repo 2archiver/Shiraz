@@ -543,6 +543,9 @@ fn every_rebound_stride_table_lives_until_the_list_is_released() {
 #[derive(Default)]
 pub(crate) struct State {
     pipeline: usize,
+    /// Shiraz 1.9.8: the last pipeline set was the phone's body's
+    /// (`crate::pipeline::phone`): a screen set next is the phone's.
+    after_phone_body: bool,
     /// View heap, sampler heap.
     heaps: [usize; 2],
     graphics: Vec<Root>,
@@ -4217,6 +4220,7 @@ impl State {
         use crate::host::Reuse;
         let State {
             pipeline,
+            after_phone_body,
             heaps,
             graphics,
             compute,
@@ -4317,6 +4321,7 @@ impl State {
             crate::descriptor::release_dynamic(heap, first, n);
         }
         *pipeline = 0;
+        *after_phone_body = false;
         *heaps = [0; 2];
         graphics.reuse();
         compute.reuse();
@@ -4545,6 +4550,12 @@ impl State {
     }
 
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
+        // Shiraz 1.9.8: the phone's screen, drawn right after its body, with the phone's own
+        // screen pipeline (`crate::pipeline::phone`).
+        use crate::pipeline::phone;
+        let role = phone::role(pipeline);
+        let after_body = std::mem::replace(&mut self.after_phone_body, role == phone::BODY);
+        let pipeline = if role == phone::SCREEN && after_body { phone::screen(pipeline) } else { pipeline };
         self.pipeline = pipeline as usize;
         // A pipeline set puts its own sample mask back on the four pixels of
         // the quad.

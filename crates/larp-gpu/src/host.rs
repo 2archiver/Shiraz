@@ -2755,6 +2755,13 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
                 "host device: AMD card, its workarounds are on"
             );
         }
+        if larp_shader::emit::shadow_uint() {
+            tracing::info!(
+                "shadow tiles: the 30 tiled shadow programs read and write their tile lists as integers on this card (Shiraz 1.9.8, after clancy-larp; LARP_SHADOW_UINT=0 goes back to 1.9.7)"
+            );
+        } else {
+            tracing::info!("shadow tiles: off (LARP_SHADOW_UINT=0), the 1.9.7 tile lists");
+        }
         if let Some(programs) = larp_shader::emit::kills_go_on_elsewhere() {
             tracing::warn!(
                 programs,

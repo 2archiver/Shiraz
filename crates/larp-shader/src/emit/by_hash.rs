@@ -53,6 +53,8 @@ pub(crate) struct Code {
 /// The table.
 pub(crate) const CODE: &[Code] = include!("by_hash/code.rs");
 
+pub mod phone;
+
 /// The replacement of CS_DefragHeap_ComputeRelocations' scan (0xcc..0x5dc), for the two builds
 /// of the program in [`CODE`]: see the comment of the first.
 const DEFRAG_SCAN: &[u32] = include!("by_hash/defrag_scan.rs");
@@ -141,7 +143,16 @@ pub(super) fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
 }
 
 fn code_rules_for(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code> {
+    code_rules_for_phone(len, fnv, phone::on())
+}
+
+/// [`code_rules_for`], with the phone's own screen code ([`phone::RULES`]) in place of the
+/// screen program's 1.9.7 cap when `phone` (a phone screen container, [`phone::PART`]).
+fn code_rules_for_phone(len: usize, fnv: u64, phone: bool) -> impl Iterator<Item = &'static Code> {
+    let own = phone && len == phone::LEN && fnv == phone::FNV;
     code_rules_with(len, fnv, sun_tile_pack)
+        .filter(move |_| !own)
+        .chain(phone::RULES.iter().filter(move |_| own))
         .chain(water_tap_rules(len, fnv, water_taps_enabled))
 }
 
@@ -682,6 +693,9 @@ pub(super) struct Lowering {
     pub rounded_points: bool,
     /// Table view containing a scalar unsigned UAV: user-data index and table dword.
     pub uint_buffer: Option<(u8, u32)>,
+    /// Shiraz 1.9.8: table view of a scalar unsigned SRV read through a typed load: user-data
+    /// index and table dword ([`UINT_CASCADES`]).
+    pub uint_srv: Option<(u8, u32)>,
 }
 
 /// The lowering details of the program in `c`.
@@ -701,8 +715,75 @@ fn lowering_of(h: u64) -> Lowering {
         exchanged_adds: EXCHANGED_ADDS.contains(&h),
         bounded_scalar_reads: BOUNDED_SCALAR_READS.contains(&h),
         rounded_points: ROUNDED_POINT_SAMPLES.contains(&h),
-        uint_buffer: classifier_flags(h, classifier_uint()),
+        uint_buffer: shadow_uint_buffer(h, shadow_uint()).or_else(|| classifier_flags(h, classifier_uint())),
+        uint_srv: (shadow_uint() && UINT_CASCADES.contains(&h)).then_some((4, 40)),
     }
+}
+
+/// Shiraz 1.9.8: the shadow programs that read and write the packed tile list and flags (an
+/// `R32_UINT` buffer) through the typed view of table 0 dword 480 (user data 4): the tile
+/// classifiers, the raster classifiers and the tiled distant-shadow traces. Their typed
+/// accesses there are unsigned integers ([`Lowering::uint_buffer`]), not floats: through a float
+/// handle the view's words are converted as numbers, so the tile list one pass writes is not the
+/// one the next reads (the checkered, flickering shadows of VODKA #916). Until 1.9.7 only the
+/// first three took it, and only on AMD: on an NVIDIA card (the RTX 5060 VODKA tried) three
+/// programs writing integers that the other 27 read as floats lost the tiled shadows. All of
+/// them now read and write the same integers, on every card. Port of ka1qux/clancy-larp
+/// 8fa21c22f (GPL-3.0), after VIne-xmem 0eb13b2 by Tim-van-Oudheusden (after larp PR #669).
+const UINT_TILE_LISTS: &[u64] = &[
+    0x1580e5a72e54fcdf, // CS_ShadowTileSimpleClear
+    0x67353810417f6c19, // CS_CalcRTClassificationListCounts
+    0x4e9b58cc637d9272, // CS_WriteRTClassificationResults
+    0x9991e29feaa26e3e, // CS_ShadowTileClassify
+    0x7b2c3c1db2298f44, // CS_ShadowTileBalanceRTCost
+    0x0c028454b58543f0, // CS_ShadowUnifiedClearRaster
+    0xeae3498e6553afa8, // CS_CalcRasterClassificationListCounts
+    0xb8f3f7979d6bbc50, // CS_WriteRasterClassificationResults
+    0xa1b20bc47e3c9597, // CS_RTDistantShadowTrace32_Tiled
+    0x17829ac71aab4e8d, // CS_RTDistantShadowTraceTemporalUpsample4X32_Tiled
+    0xe8c962358d862e3f, // CS_RTDistantShadowTraceLeakPlug32_Tiled
+    0xafeea48bbb9913ad, // CS_RTDistantShadowTraceLeakPlugTemporalUpsample4X32_Tiled
+];
+
+/// The tiled cascade and misc shadow programs: the tile list of [`UINT_TILE_LISTS`], and an
+/// `R32_UINT` cascade view read through the typed view of table 0 dword 40
+/// ([`Lowering::uint_srv`]). From the same port.
+const UINT_CASCADES: &[u64] = &[
+    0x191ecaed66eea3b1, // CS_ShadowRenderTiledCascades
+    0xab5455fc6abb804f, // CS_ShadowRenderTiledCascadesAlpha
+    0xce79e9eba7ae0348, // CS_ShadowRenderTiledCascadesPPPC
+    0xbe6ce5d849d51127, // CS_ShadowRenderTiledCascadesCB
+    0xd7db57731ada919b, // CS_ShadowRenderTiledCascadesAlphaPPPC
+    0x922e1d0ee1e19a85, // CS_ShadowRenderTiledCascadesAlphaCB
+    0x20b78ee12ecdb57d, // CS_ShadowRenderTiledCascadesCBPPPC
+    0xf133e35efed2a48a, // CS_ShadowRenderTiledCascadesAlphaCBPPPC
+    0x804b342cb4b9d1e9, // CS_ShadowRenderTiledMiscCB
+    0x65de113e23fa4fdd, // CS_ShadowRenderTiledMisc
+    0x31d703207b51549a, // CS_ShadowRenderTiledMiscAlpha
+    0x240cb516c1af0bc3, // CS_ShadowRenderTiledMiscHair
+    0x1d44a723bdebbf27, // CS_ShadowRenderTiledMiscHairAlpha
+    0x56f3bf2d9388e5a7, // CS_ShadowRenderTiledMiscCBPPPC
+    0x466ec41d3f9d24c0, // CS_ShadowRenderTiledMiscPPPC
+    0xb4b0427232707598, // CS_ShadowRenderTiledMiscHairPPPC
+    0xabd7a22106898c66, // CS_ShadowRenderTiledMiscHairAlphaPPPC
+    0xfa0bd10a35bfef3c, // CS_ShadowRenderTiledMiscAlphaPPPC
+];
+
+/// The tile list place of the 30 shadow programs ([`UINT_TILE_LISTS`], [`UINT_CASCADES`]) when
+/// `on`.
+fn shadow_uint_buffer(hash: u64, on: bool) -> Option<(u8, u32)> {
+    (on && (UINT_TILE_LISTS.contains(&hash) || UINT_CASCADES.contains(&hash))).then_some((4, 480))
+}
+
+/// Shiraz 1.9.8: whether the 30 shadow programs read their tile lists as integers
+/// ([`UINT_TILE_LISTS`]): unless `LARP_SHADOW_UINT=0`, which goes back to 1.9.7 (the three
+/// classifiers on AMD only, [`classifier_uint`]). A `LARP_` setting, so the pipeline library
+/// keys on it.
+pub fn shadow_uint() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        super::lighting_override(std::env::var("LARP_SHADOW_UINT").ok().as_deref()).unwrap_or(true)
+    })
 }
 
 /// Whether the classifiers use R32_UINT for packed tile flags. Adapted from
@@ -742,6 +823,24 @@ fn amd_lighting_only_types_the_three_classifier_flag_buffers() {
     }
 }
 
+#[test]
+fn shadow_uint_types_all_thirty_tile_lists_and_the_cascade_view() {
+    assert_eq!(UINT_TILE_LISTS.len(), 12);
+    assert_eq!(UINT_CASCADES.len(), 18);
+    for h in UINT_TILE_LISTS.iter().chain(UINT_CASCADES) {
+        assert_eq!(shadow_uint_buffer(*h, true), Some((4, 480)), "{h:016x}");
+        assert_eq!(shadow_uint_buffer(*h, false), None, "{h:016x}");
+        assert!(!(UINT_TILE_LISTS.contains(h) && UINT_CASCADES.contains(h)), "{h:016x} on both lists");
+    }
+    // the three classifiers of 1.9.7 are among them, so off goes back to exactly 1.9.7
+    for h in [0x9991e29feaa26e3e, 0x67353810417f6c19, 0x4e9b58cc637d9272] {
+        assert!(UINT_TILE_LISTS.contains(&h));
+    }
+    assert_eq!(shadow_uint_buffer(0x9991e29feaa26e3f, true), None);
+    // the phone's screen program is not a shadow program
+    assert_eq!(shadow_uint_buffer(0x909d7b7af414d9e0, true), None);
+}
+
 thread_local! {
     /// The lowering details of the program being emitted on this thread ([`enter_lowering`]).
     static LOWERING: std::cell::Cell<Lowering> =
@@ -757,6 +856,7 @@ thread_local! {
             bounded_scalar_reads: false,
             rounded_points: false,
             uint_buffer: None,
+            uint_srv: None,
         }) };
 }
 
@@ -916,8 +1016,9 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     let h = hash(&c);
     let mut f = Feed(blake3::Hasher::new());
     // Hash the stored code once for both the replacements and their LDS allocation.
+    let phone = c.part(phone::PART).is_some();
     let mut any = super::translated_program(&c)
-        .is_ok_and(|p| feed_code(&mut f, p.code.len(), code_key(&p.code)));
+        .is_ok_and(|p| feed_code(&mut f, p.code.len(), code_key(&p.code), phone));
     // [`TABLE`], by the code's key
     let r = rules(&c);
     if r != Rules::default() {
@@ -949,7 +1050,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, rounded_points, uint_buffer,
+            bounded_scalar_reads, rounded_points, uint_buffer, uint_srv,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -979,6 +1080,12 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         if rounded_points {
             f.u64(10);
         }
+        // (Shiraz 1.9.8, likewise only when on)
+        if let Some((user_data, dword)) = uint_srv {
+            f.u64(11);
+            f.u64(u64::from(user_data));
+            f.u32(dword);
+        }
         any = true;
     }
     if idle_lds_reads_of(h) {
@@ -1002,8 +1109,8 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
 }
 
-fn feed_code(f: &mut Feed, len: usize, fnv: u64) -> bool {
-    let mut any = feed_replacements(f, code_rules_for(len, fnv));
+fn feed_code(f: &mut Feed, len: usize, fnv: u64, phone: bool) -> bool {
+    let mut any = feed_replacements(f, code_rules_for_phone(len, fnv, phone));
     // [`LDS_BYTES`], by the same code
     if let Some(bytes) = lds_rule(len, fnv) {
         f.u64(10);
@@ -1084,6 +1191,8 @@ mod sun_tile_tests;
 
 #[cfg(test)]
 mod phone_screen_tests;
+#[cfg(test)]
+mod phone_own_tests;
 
 #[cfg(test)]
 mod water_fallback_tests {
