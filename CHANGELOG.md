@@ -104,6 +104,18 @@ are translated again once on the first start after the update, as with any trans
   layout costs about 680 MB more than the tiled one and stays. VODKA's 0.5 s geometry unmap
   (7132b81e6) is still left out, as in 1.9.5 (more moving while driving). Clancy-larp's smaller
   heaps (72488345a) and Tequila's alias pool are built on heap and pool code Shiraz does not have.
+- **Frame rate: what was looked at and left out.** 2.0 makes no frame rate claim; its only changes
+  aimed at speed are the quick reads and the faster hair shadow masks above, neither measured. In the 1.9.7 and 1.9.8 logs a frame in the world took about 105 ms (median):
+  about 13 ms the layer preparing it, 30 to 40 ms the card, and 50 to 60 ms processor work the log
+  does not name; even with the card under budget early in 1.9.7 it ran at about 16 fps. Choosing
+  what stays on the card by what each frame uses was looked at and left out: the streamed
+  textures share heaps, Windows takes a priority only per heap or whole resource, and the layer
+  already ranks render targets and buffers above textures. VODKA 0.7.7's and Tequila's processor
+  work (17 commits checked) is built on code Shiraz does not have; none applies, and a rewrite
+  untested on a 1650 risked more than it promised. The new `cpu:` line is the first step: it
+  shows where those 50 to 60 ms go. Turning off "Sharper focus slow-motion" in the launcher frees
+  about 680 MB of card memory, at the cost of the focus blocks the 1.8.1 fix removed.
+- **Untested in game:** everything in 2.0. The Windows checks and the zip build pass.
 
 ## 1.9.8 — Shiraz 1.9.8: brighter phone indoors (Shiraz's own), shadow tile lists read as integers
 
