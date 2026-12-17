@@ -1,28 +1,29 @@
 # Changelog
 
-## 1.9.8 — Shiraz 1.9.8: Shiraz's own phone screen brightness, shadow tile lists read as integers
+## 1.9.8 — Shiraz 1.9.8: brighter phone indoors (Shiraz's own), shadow tile lists read as integers
 
 Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix
 and the 1.9.7 screen cap for TVs and shop screens are as they were. No DLSS 5, nothing
 RTX-only. The 30 tiled shadow programs and the phone's screen are rebuilt once on the first
 start after the update.
 
-- **Phone screen (Shiraz's own).** The 1.9.7 cap only lifts the screen above lux level 64 and
-  still leaves the phone far darker at noon than in the evening. The phone now gets its own
-  copy of the screen program (909d7b7af414d9e0) that scales by max(1/L, k·L^1.25) in place of
-  1/L (k = 2^-7.97): the same as before below about L 12 (night, indoors when dark), and from
-  there up it keeps the phone at about its evening brightness in any light (within 7% over
-  L 12 to 256; at L 256 the factor is 4.1, where the GTX 10 pack's 8 made it blown-out white).
-  Own code, written on the program's words; the GTX 10 pack and hofnim's cap showed which
-  words to change. Only the phone: the copy is used when the screen is drawn right after the
-  phone's body (pixel program 68cf7088c42fc83f); TVs and shop screens keep the 1.9.7 cap. The
-  phone's copy is built in the background the first time the phone shows in a run, so for the
-  first few seconds the phone looks as in 1.9.7. `SHIRAZ_PHONE_SCREEN=0` turns it off. Risks:
-  68cf7088c42fc83f is a general material program, so a screen drawn right after another
-  object of that program (perhaps a TV's frame) would take the phone's brightness too; and if
-  the game draws something else between the phone's body and its screen, the phone stays as
-  in 1.9.7. The log says `phone screen: ...` when it is on, when the copy is queued and the
-  first time the phone is drawn with it. Not tested in game.
+- **Phone screen indoors (Shiraz's own).** The 1.9.7 cap, max(1/L, 1/64), looks right in
+  direct sunlight but does nothing below lux level 64, so in a lit room the phone gets only the
+  game's own 1/L and looks dark. The phone now gets its own copy of the screen program
+  (909d7b7af414d9e0) with max(1/L, 1/64, L^-1/2 / 4): the same as 1.9.7 at night and in dark
+  places (L up to 16) and in sunlight (L 256 and up), and in between it rises smoothly to meet
+  1.9.7, up to twice 1.9.7's brightness at L 64. Own code, written on the program's words;
+  the GTX 10 pack and hofnim's cap showed which words to change. Only the phone: the copy is
+  used when the screen is drawn right after the phone's body (pixel program 68cf7088c42fc83f);
+  TVs and shop screens keep the 1.9.7 cap. The phone's copy is built in the background the
+  first time the phone shows in a run, so for the first few seconds the phone looks as in
+  1.9.7. `SHIRAZ_PHONE_SCREEN=0` turns it off. Risks: 68cf7088c42fc83f is a general material
+  program, so a screen drawn right after another object of that program (perhaps a TV's frame)
+  would take the phone's brightness too; if the game draws something else between the phone's
+  body and its screen, the phone stays as in 1.9.7; and if the sunlight in the 1.9.7
+  screenshot was below L 256, that spot gets up to about 1.3 times brighter. The log says
+  `phone screen: ...` when it is on, when the copy is queued and the first time the phone is
+  drawn with it. Not tested in game.
 - **Shadow flicker.** 27 of the 30 programs that build and read the shadow tile lists (the
   tile and raster classifiers, the tiled cascades and misc shadows, the distant-shadow traces)
   read the packed tile list, an R32_UINT buffer, through float handles, so the words one pass

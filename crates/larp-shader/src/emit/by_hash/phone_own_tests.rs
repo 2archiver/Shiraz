@@ -1,7 +1,7 @@
 //! Shiraz 1.9.8's own phone screen code ([`super::phone`]): it takes the 1.9.7 cap's place
-//! only in a phone screen container, fills the same ranges, and its factor keeps the screen at
-//! about the evening's brightness in any light, never below the game's own 1/L.
-use super::phone::{self, D, FNV, LEN, PART, RULES};
+//! only in a phone screen container, fills the same ranges, and its factor is the 1.9.7 cap's in
+//! the dark and in sunlight and brighter in between, never below it.
+use super::phone::{self, C, FLOOR, FNV, LEN, PART, RULES};
 use super::{apply_code_rules, code_rules_for, code_rules_for_phone};
 use crate::dxbc::{Container, FourCC};
 
@@ -16,16 +16,17 @@ fn the_phone_code_fills_the_caps_ranges_and_only_in_a_phone_container() {
     for r in &own {
         assert!(r.every_host);
         assert_eq!(r.to, r.from + 4 * r.words.len());
-        assert!(RULES.iter().any(|p| std::ptr::eq(p, *r)));
+        assert!(RULES.iter().any(|p| p.from == r.from && p.words == r.words));
     }
-    // The TVs' and shop screens' programs keep hofnim's 1/64 cap.
+    // The TVs' and shop screens' programs keep hofnim's code; the phone's is its own.
     assert!(cap.iter().any(|r| r.words.contains(&0x3C80_0000)));
-    assert!(!own.iter().any(|r| r.words.contains(&0x3C80_0000)));
+    assert!(own.iter().any(|r| r.words.contains(&C)));
+    assert!(!cap.iter().any(|r| r.words.contains(&C)));
     // Outside a phone container, the lookup is the 1.9.7 one.
     let plain: Vec<_> = code_rules_for(LEN, FNV).collect();
     assert_eq!(plain.len(), cap.len());
-    assert!(plain.iter().zip(&cap).all(|(a, b)| std::ptr::eq(*a, *b)));
-    assert!(phone::with(|| code_rules_for(LEN, FNV).zip(&own).all(|(a, b)| std::ptr::eq(a, *b))));
+    assert!(plain.iter().zip(&cap).all(|(a, b)| a.from == b.from && a.words == b.words));
+    assert!(phone::with(|| code_rules_for(LEN, FNV).zip(&own).all(|(a, b)| a.from == b.from && a.words == b.words)));
     // Another program is not touched in a phone container.
     assert!(phone::with(|| code_rules_for(LEN, FNV ^ 1).next().is_none()));
 
@@ -48,49 +49,48 @@ fn sop2(w: u32) -> (u32, u32, u32, u32) {
 
 #[test]
 fn the_new_words_are_the_scalar_operations_they_say() {
-    // GFX10 SOP2: s_lshr_b32 32, s_mul_i32 38 (the table's s_lshl_b32 30 and s_mul_i32 38
-    // agree), s6 = 6, inline constants 2 = 0x82 and 5 = 0x85.
-    assert_eq!(sop2(0x9006_8206), (32, 6, 0x82, 6));
-    assert_eq!(sop2(0x9306_8506), (38, 6, 0x85, 6));
+    // GFX10 SOP2: s_lshr_b32 32 (the table's s_lshl_b32 is 30), s_sub_u32 1, s_max_u32 9,
+    // s6 = 6, s7 = 7, inline constant 1 = 0x81, a literal 0xff.
+    assert_eq!(sop2(0x9006_8106), (32, 6, 0x81, 6));
     assert_eq!(sop2(0x8F59_8160).0, 30);
-    assert_eq!(sop2(0x9302_594A).0, 38);
-    assert_eq!(sop2(0x8086_FF06), (1, 6, 0xff, 6));
+    assert_eq!(sop2(0x8086_06FF), (1, 6, 0x06, 0xff)); // s6 = lit - s6
+    assert_eq!(sop2(0x8086_FF06), (1, 6, 0xff, 6)); // hofnim's: s6 = s6 - lit
+    assert_eq!(sop2(0x8486_FF06), (9, 6, 0xff, 6));
+    assert_eq!(sop2(0x8486_0706), (9, 6, 0x07, 6));
 }
 
 /// The factor the code leaves in s6 for a lux level `l`.
 fn factor(l: f32) -> f32 {
-    let b = l.to_bits();
-    let (v, borrow) = ((b >> 2).wrapping_mul(5)).overflowing_sub(D);
-    let s6 = if borrow { 0 } else { v };
-    f32::from_bits(s6.max((1.0 / l).to_bits()))
+    let s6 = C.wrapping_sub(l.to_bits() >> 1);
+    f32::from_bits(s6.max(FLOOR).max((1.0 / l).to_bits()))
 }
 
 #[test]
-fn the_screen_keeps_the_evenings_brightness_and_never_drops_below_the_games() {
-    let k = 2f32.powf(31.75 - D as f32 / (1u32 << 23) as f32);
-    // The evening (L 10.7) and anything darker: the game's own 1/L.
-    for l in [0.001f32, 0.5, 1.0, 4.0, 8.0, 10.7] {
-        assert_eq!(factor(l), 1.0 / l, "L {l}");
+fn the_screen_is_the_caps_in_the_dark_and_in_sunlight_and_brighter_between() {
+    // The 1.9.7 cap: max(1/L, 1/64).
+    let cap = |l: f32| (1.0 / l).max(1.0 / 64.0);
+    // Dark places, evenings, nights (L up to 16) and sunlight (L 256 on): as in 1.9.7.
+    for l in [0.001f32, 0.5, 1.0, 4.0, 8.0, 10.7, 16.0, 256.0, 300.0, 1000.0, 1e6] {
+        assert_eq!(factor(l), cap(l), "L {l}");
     }
     let mut l = 0.01f32;
-    while l <= 256.0 {
+    let mut last = 0.0f32;
+    while l <= 4096.0 {
         let f = factor(l);
-        assert!(f >= 1.0 / l, "L {l}");
-        // Within 8% of k L^1.25 wherever that is above 1/L.
-        let want = k * l.powf(1.25);
-        if want > 1.1 / l {
-            assert!((f / want - 1.0).abs() < 0.08, "L {l}: {f} for {want}");
+        // Never below the 1.9.7 cap, and never more than twice it.
+        assert!(f >= cap(l) && f <= 2.0 * cap(l), "L {l}: {f}");
+        // Within 9% of L^-1/2 / 4 where that is above the cap.
+        let want = 0.25 * l.powf(-0.5);
+        if want > 1.01 * cap(l) {
+            assert!((f / want - 1.0).abs() < 0.09, "L {l}: {f} for {want}");
         }
+        // The screen (factor x L) never gets darker as the place gets brighter.
+        assert!(f * l >= last * 0.999, "L {l}");
+        last = f * l;
         l *= 1.03;
     }
-    // At noon (L 256) 4.125: the evening's brightness on screen, half the pack's 8.
-    assert_eq!(factor(256.0), 4.125);
-    // On screen (factor x L x exposure, exposure about 37.8 L^-2.2): about the evening's 0.2
-    // from L 12 to L 256.
-    let shown = |l: f32| factor(l) * l * 37.8 * l.powf(-2.2);
-    for l in [16.0f32, 32.0, 64.0, 128.0, 256.0] {
-        assert!((0.15..0.3).contains(&shown(l)), "L {l}: {}", shown(l));
-    }
+    // A lit room (L 64): twice 1.9.7's.
+    assert_eq!(factor(64.0) * 64.0, 2.0);
 }
 
 /// A container of two parts, as the title's.

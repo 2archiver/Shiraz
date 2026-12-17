@@ -12,16 +12,18 @@
 //!
 //! The phone's pipeline is a pipeline of its own (`larp-gpu`, the screen drawn right after the
 //! phone's body): its pixel container carries one more part, [`PART`], and a container with it
-//! is translated with [`RULES`] in place of the 1.9.7 cap ([`with`]). The factor there is
-//! max(1/L, k L^1.25) in place of 1/L: k L^1.25 times L times the exposure (about c L^-2.2)
-//! changes by L^0.05 only, so the screen keeps about the brightness it has in the evening in
-//! any light (within about 20% between L 10.7 and L 256). k is set so that at L = 256 the
-//! factor is 4.1, the evening's brightness (the original pack's 8, twice that, was blown-out
-//! white: PascalVODKA #19): k L^1.25 passes 1/L at L about 12, so evenings and nights keep the
-//! game's own 1/L. L^1.25 is taken on the bits, as the ports before it: (b / 4) * 5 less
-//! [`D`], 0 if that borrows (exact at powers of two, within 6% between them). The lux values
-//! are positive, so the unsigned maximum of their bits is that of the numbers. The same
-//! registers and ranges as the 1.9.7 cap: no register more is used.
+//! is translated with [`RULES`] in place of the 1.9.7 cap ([`with`]).
+//!
+//! The 1.9.7 cap's factor is max(1/L, 1/64): the game's own 1/L up to L = 64, then up to 4
+//! times that at L = 256. In direct sunlight that looks right (the user's screenshot of 1.9.7),
+//! but between L = 16 and 64 (a lit room) the phone gets nothing more than 1/L and looks dark.
+//! The phone's factor is max(1/L, 1/64, L^-1/2 / 4): the same as 1.9.7 up to L = 16 and from
+//! L = 256 on (sunlight), and between them it rises smoothly to meet it, so a lit room gets the
+//! phone up to twice as bright as in 1.9.7 (at L = 64: 2 times 1/L, where 1.9.7 has 1 time).
+//! L^-1/2 / 4 is taken on the bits: [`C`] less half the bits of L (exact at powers of four,
+//! within 9% between them). The lux values are positive, so the unsigned maximum of their bits
+//! is that of the numbers. The same registers and ranges as the 1.9.7 cap: no register more is
+//! used.
 
 use super::Code;
 use crate::dxbc::{Container, FourCC};
@@ -35,13 +37,14 @@ const VERSION: u32 = 1;
 pub(super) const LEN: usize = 7040;
 pub(super) const FNV: u64 = 0x9d88_3fda_e7bb_eed0;
 
-/// What is taken off 5 b / 4 for k L^1.25: 2^23 (31.75 - log2 k), k = 2^-7.97.
-pub(super) const D: u32 = 0x13DC_0000;
+/// L^-1/2 / 4 in bits is this less half the bits of L: 2^23 (127 - 2 + 127 / 2).
+pub(super) const C: u32 = 0x5E40_0000;
+/// 1/64, the 1.9.7 cap's floor, kept from L = 256 on.
+pub(super) const FLOOR: u32 = 0x3C80_0000;
 
-const S_LSHR_S6_2: u32 = 0x9006_8206; // s_lshr_b32 s6, s6, 2
-const S_MUL_S6_5: u32 = 0x9306_8506; // s_mul_i32 s6, s6, 5
-const S_SUB_S6_LIT: u32 = 0x8086_FF06; // s_sub_u32 s6, s6, lit
-const S_CSELECT_0: u32 = 0x8506_0680; // s_cselect_b32 s6, 0, s6: 0 if the sub borrowed
+const S_LSHR_S6_1: u32 = 0x9006_8106; // s_lshr_b32 s6, s6, 1
+const S_SUBREV_S6_LIT: u32 = 0x8086_06FF; // s_sub_u32 s6, lit, s6
+const S_MAX_S6_LIT: u32 = 0x8486_FF06; // s_max_u32 s6, s6, lit
 const S_MAX_S6_S7: u32 = 0x8486_0706; // s_max_u32 s6, s6, s7: never below 1/L
 const S_WAITCNT: u32 = 0xBF8C_C07F; // s_waitcnt lgkmcnt(0)
 const LOAD: [u32; 2] = [0xF424_019C, 0xFA00_0000]; // s_buffer_load_dwordx2 s[6:7], s[56:59], 0x0
@@ -59,11 +62,11 @@ pub(super) const RULES: &[Code] = &[
             LOAD[1],
             0x7E38_0284, // v_mov_b32 v28, 4 (the title's)
             S_WAITCNT,
-            S_LSHR_S6_2,
-            S_MUL_S6_5,
-            S_SUB_S6_LIT,
-            D,
-            S_CSELECT_0,
+            S_LSHR_S6_1,
+            S_SUBREV_S6_LIT,
+            C,
+            S_MAX_S6_LIT,
+            FLOOR,
             S_MAX_S6_S7,
             0x0E20_2606, // v_mul_legacy_f32 v16, s6, v19
             0x0E22_2806, // v_mul_legacy_f32 v17, s6, v20
@@ -86,11 +89,11 @@ pub(super) const RULES: &[Code] = &[
         every_host: true,
         words: &[
             S_WAITCNT,
-            S_LSHR_S6_2,
-            S_MUL_S6_5,
-            S_SUB_S6_LIT,
-            D,
-            S_CSELECT_0,
+            S_LSHR_S6_1,
+            S_SUBREV_S6_LIT,
+            C,
+            S_MAX_S6_LIT,
+            FLOOR,
             S_MAX_S6_S7,
             0x0E26_2606, // v_mul_legacy_f32 v19, s6, v19
             0x0E28_2806, // v_mul_legacy_f32 v20, s6, v20
