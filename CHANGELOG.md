@@ -81,8 +81,9 @@ are translated again once on the first start after the update, as with any trans
   rain it was given, so the next rainy log shows which kind of rain the game chose.
 - **Rain in missions and cutscenes.** The rain fix used to stand aside whenever a story mission
   or cutscene owned the weather, so a rainy weather type there wetted the roads with no rain
-  falling, which is what the 1.9.7 and 1.9.8 logs show: the fix was on all session and never
-  drove rain once. Missions and cutscenes now keep the rainy presets too, as KetcappDev's
+  falling. That is the likely reason for wet roads with no rain in the 1.9.7 and 1.9.8 logs:
+  the fix was on all session and never drove rain once (the logs don't record missions, so
+  this is inferred). Missions and cutscenes now keep the rainy presets too, as KetcappDev's
   original Universal Rain Fix (MIT) does at all times, while the falling rain amount stays the
   game's own there (it reads the patched weather at the camera, as it does indoors). A new log
   line, `rain fix: rainy presets given, the game drives the falling rain`, shows when this
