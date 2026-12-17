@@ -54,6 +54,38 @@ fn rainy_base(kind: u32) -> Option<usize> {
     })
 }
 
+/// The weather kind's name for the log (Shiraz 2.0), for the kinds [`rainy_base`] knows.
+fn kind_name(kind: u32) -> &'static str {
+    match kind {
+        0x54A6_9840 => "rain",
+        0x7D71_0BF6 => "heavyrain",
+        0xE726_79D5 => "shower",
+        0x031E_5073 => "showers",
+        0xE7CB_5783 => "heavyshower",
+        0x995C_7F44 => "drizzle",
+        0x7C1C_4A13 => "thunderstorm",
+        0x6515_D1FA => "tropicalstorm",
+        0x320D_0951 => "hurricane",
+        0xB677_829F => "thunder",
+        0x606D_FA69 => "thunderlightning",
+        _ => "other",
+    }
+}
+
+/// The patched weather types for the log (Shiraz 2.0): each as its index, its
+/// kind and the base type whose rainy preset it was given, e.g. `76 shower->12`.
+fn patched_kinds(patches: &[Option<Patch>; 2]) -> String {
+    patches
+        .iter()
+        .flatten()
+        .map(|p| match rainy_base(p.kind) {
+            Some(base) => format!("{} {}->{base}", p.index, kind_name(p.kind)),
+            None => format!("{} {:#010x}", p.index, p.kind),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn sanitize_interp(interp: f32) -> f32 {
     if interp.is_finite() {
         interp.clamp(0.0, 1.0)
@@ -692,12 +724,14 @@ pub(crate) unsafe fn tick() {
         if compact != state.logged_active {
             state.logged_active = compact;
             if let Some((prev, next, patched, intensity)) = active_key {
+                let kinds = patched_kinds(&state.patches);
                 tracing::info!(
                     prev,
                     next,
                     patched,
                     intensity,
-                    "rain fix: driving falling rain"
+                    kinds = %kinds,
+                    "rain fix: driving falling rain (intensity 0 to 1; kinds: the weather type, its kind and the base type whose rain it was given)"
                 );
             } else {
                 let reason = if !enabled {
@@ -764,6 +798,17 @@ pub(crate) fn install(hash: &str, base: usize, size: usize, weather_hooked: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn patched_kinds_name_the_type_its_kind_and_base() {
+        let p = |index, kind| Some(Patch { index, kind, original: 0, replacement: 0 });
+        assert_eq!(patched_kinds(&[None, None]), "");
+        assert_eq!(patched_kinds(&[p(76, 0xE726_79D5), None]), "76 shower->12");
+        assert_eq!(
+            patched_kinds(&[p(67, 0x995C_7F44), p(79, 0x1234_5678)]),
+            "67 drizzle->7, 79 0x12345678"
+        );
+    }
 
     #[test]
     fn interp_and_missing_next_type_preserve_rain() {

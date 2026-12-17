@@ -75,6 +75,10 @@ are translated again once on the first start after the update, as with any trans
 - **Rain fix on by default.** VODKA 0.7.4's rain fix (restores free-roam rain) is now on for
   new installs, and turned on once for settings saved by an older Shiraz. Turned off after that,
   it stays off. The fix itself is unchanged; no upstream has a better rain for a card with RT off.
+  In every saved log where it drove rain, the rain it set was 0.2 on the game's 0 to 1 scale, a
+  light shower, the game's own value for the rainy preset it borrows. The `rain fix: driving
+  falling rain` line now also names each patched weather type, its kind and the base type whose
+  rain it was given, so the next rainy log shows which kind of rain the game chose.
 - **New upstreams checked.** Tequila, larp-more-better, Dagorhir and DarlingLucia (UPSTREAMS.md).
   Dagorhir's own changes are AGPL-3.0, so nothing was taken from it. DarlingLucia's RT-off indoor
   specular clamp changes indoor lighting, so it was left out.
