@@ -58,6 +58,9 @@ are translated again once on the first start after the update, as with any trans
   corrupt tree geometry, so F10 now applies it at the next start. Its default is still the
   game's own. Port of recompdev/tequila ae01ee13f (nerofrizzy, GPL-3.0), after larp-more-better
   (GPL-3.0-or-later).
+- **Rain fix on by default.** VODKA 0.7.4's rain fix (restores free-roam rain) is now on for
+  new installs, and turned on once for settings saved by an older Shiraz. Turned off after that,
+  it stays off. The fix itself is unchanged; no upstream has a better rain for a card with RT off.
 - **New upstreams checked.** Tequila, larp-more-better, Dagorhir and DarlingLucia (UPSTREAMS.md).
   Dagorhir's own changes are AGPL-3.0, so nothing was taken from it. DarlingLucia's RT-off indoor
   specular clamp changes indoor lighting, so it was left out.
