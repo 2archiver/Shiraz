@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.9.9 — Shiraz 1.9.9: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, backlit hair no longer glows
+## 1.9.9 — Shiraz 1.9.9: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, backlit hair no longer glows, faster hair shadows on NVIDIA
 
 Lighting (apart from backlit hair), the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
 the 1.9.8 shadow tile lists and the 1.9.7 screen cap for TVs and shop screens are as they were.
-No DLSS 5, nothing RTX-only. The phone's screen program is rebuilt once on the first start after
-the update.
+No DLSS 5, nothing RTX-only. The shader translator changed (hair shadow masks below), so shaders
+are translated again once on the first start after the update, as with any translator change.
 
 - **Reads that need no disk skip the disk queue (Shiraz's own).** One more streaming worker,
   `dstorage quick`, takes only the game's reads that need no disk: those from memory, and those
@@ -45,6 +45,22 @@ the update.
   (GPL-3.0), from larp-frontier's `hair.rs` by CuddlyBlanket (GPL-3.0-or-later), whole and
   unchanged. On by default; `LARP_HAIR_TILE_SHADOWS=off` leaves the title as it is. Not tested in
   game. Other lighting is unchanged.
+- **Hair shadow masks faster on NVIDIA (port).** The three shadow-mask programs (hair only, the
+  normal one and the ray-traced one) run as two 32-lane waves on NVIDIA. Their per-wave early-outs
+  were exchanged across both waves, which made the translated program spill registers badly in hair
+  close-ups (VODKA PR #1850 measured 65.9 ms down to about 1.1 ms on an RTX 3080 Ti). Inside the
+  shadow-sampling body those checks now run per 32-lane wave; the tile reductions after it stay
+  exact. Port of recompdev/tequila 7d92bfe38 (recompdev, GPL-3.0), itself a port of
+  skuza-oss/vodka PR #1850 (motixo, 60fd1f4, not merged in VODKA, GPL-3.0), whole.
+  `LARP_LOCAL_WAVE_BODY=0` turns it off. Neither Tequila nor VODKA measured whether the shadows
+  look exactly the same; not tested on a GTX 1650.
+- **Tree tessellation takes effect at the next start (port).** Changing it while playing can
+  corrupt tree geometry, so F10 now applies it at the next start. Its default is still the
+  game's own. Port of recompdev/tequila ae01ee13f (nerofrizzy, GPL-3.0), after larp-more-better
+  (GPL-3.0-or-later).
+- **New upstreams checked.** Tequila, larp-more-better, Dagorhir and DarlingLucia (UPSTREAMS.md).
+  Dagorhir's own changes are AGPL-3.0, so nothing was taken from it. DarlingLucia's RT-off indoor
+  specular clamp changes indoor lighting, so it was left out.
 - **Not in this version.** Late in the 1.9.8 session the card was 1.9 GB over its budget at 7 to
   8 fps; that is not changed here. VODKA's 0.5 s geometry unmap (7132b81e6) is still left out, as
   in 1.9.5 (more moving while driving).
