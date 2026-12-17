@@ -1366,6 +1366,9 @@ pub(crate) fn describe(count: u32, groups: *const u8, read: &Read, recorded: &st
 pub(crate) enum Wait {
     /// Between the no-RT ambient stand-in's passes (`crate::ambient_rdna1`).
     AmbientUav,
+    /// After the distant-window emissive cull: its visibility list and draw
+    /// arguments are seen by later work on this queue (LarpCity #142).
+    WindowVisibility,
     /// Before a copy on the card (`crate::list` `copy_owned`, the texture
     /// and buffer copies of memory the GPU owns).
     CopyBefore,
@@ -1379,6 +1382,13 @@ pub(crate) enum Wait {
 }
 
 impl Wait {
+    /// After `CS_DistanceWindowEmissivesCulling` (`a1f6cdf8874960a9`): orders
+    /// its compute writes before later work on this queue. From LarpCity
+    /// v1.4-rc.2 e06dad522 (#142, GPL-3.0).
+    pub(crate) fn after_compute(hash: &str) -> Option<Self> {
+        (hash == "a1f6cdf8874960a9").then_some(Self::WindowVisibility)
+    }
+
     /// The global barrier it is: from the accesses that may have written
     /// what follows reads, to the access that follows.
     /// - After the clamp: its compute writes before; the fetch after.
@@ -1398,6 +1408,10 @@ impl Wait {
                 sync: [SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING],
                 access: [ACCESS_UNORDERED_ACCESS, ACCESS_UNORDERED_ACCESS],
             },
+            Wait::WindowVisibility => Global {
+                sync: [SYNC_COMPUTE_SHADING, SYNC_ALL],
+                access: [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON],
+            },
             Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
             Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
             Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
@@ -1410,6 +1424,7 @@ impl Wait {
     fn name(self) -> &'static str {
         match self {
             Wait::AmbientUav => "between the ambient stand-in's passes",
+            Wait::WindowVisibility => "after the window visibility dispatch",
             Wait::CopyBefore => "before a copy on the card",
             Wait::CopyBetween => "between the copies through a list buffer",
             Wait::CopyAfter => "after a copy on the card",
@@ -1421,6 +1436,7 @@ impl Wait {
     fn site(self) -> usize {
         match self {
             Wait::AmbientUav => stats::SITE_CLAMP_AFTER,
+            Wait::WindowVisibility => stats::SITE_WINDOW_VISIBILITY,
             Wait::CopyBefore => stats::SITE_COPY_BEFORE,
             Wait::CopyBetween => stats::SITE_COPY_BETWEEN,
             Wait::CopyAfter => stats::SITE_COPY_AFTER,
@@ -3078,7 +3094,8 @@ pub(crate) mod stats {
     pub(crate) const TWINS_IN: usize = 31;
     pub(crate) const TWINS_OUT: usize = 32;
     pub(crate) const TWINS_NOT: usize = 33;
-    const COUNTERS: usize = 34;
+    pub(crate) const SITE_WINDOW_VISIBILITY: usize = 34;
+    const COUNTERS: usize = 35;
 
     static COUNT: [AtomicU64; COUNTERS] = [const { AtomicU64::new(0) }; COUNTERS];
     /// All entries by their four values, and buffer entries by object.
@@ -4602,5 +4619,12 @@ mod zero_tests {
         assert_eq!(rtv_kind(D3D12_RESOURCE_DIMENSION_TEXTURE2D, true), Some(RtvKind::Texture2DArray));
         assert_eq!(rtv_kind(D3D12_RESOURCE_DIMENSION_TEXTURE3D, true), Some(RtvKind::Texture3D));
         assert_eq!(rtv_kind(D3D12_RESOURCE_DIMENSION_BUFFER, false), None);
+    }
+    #[test]
+    fn window_visibility_orders_its_writes_for_later_consumers() {
+        let order = Wait::after_compute("a1f6cdf8874960a9").unwrap().global();
+        assert_eq!(order.sync, [SYNC_COMPUTE_SHADING, SYNC_ALL]);
+        assert_eq!(order.access, [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON]);
+        assert!(Wait::after_compute("577248728544d74b").is_none());
     }
 }
