@@ -11,7 +11,6 @@
 //! Resolution order for every import: an implementation in [`modules`],
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
-pub mod achievements;
 pub mod firstperson;
 mod host;
 pub mod impulse;

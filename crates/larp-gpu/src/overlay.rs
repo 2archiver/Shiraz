@@ -186,32 +186,6 @@ pub(crate) fn hide_top() {
     take_away(Place::Top);
 }
 
-/// Shows `panel` in the middle of the top as a short notice, unless a panel
-/// already shows there (the shaders' progress, which wins). The number to
-/// take it away with, or `None` when it was not shown.
-pub fn show_notice(panel: Panel) -> Option<u64> {
-    let slot = &SLOTS[Place::Top as usize];
-    let mut held = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.shown.load(Ordering::Acquire) {
-        return None;
-    }
-    let number = NUMBER.fetch_add(1, Ordering::Relaxed) + 1;
-    *held = Some((number, panel));
-    drop(held);
-    mark_shown(Place::Top);
-    Some(number)
-}
-
-/// Takes away the notice [`show_notice`] numbered `number`, if it is still
-/// the panel at the top (another may have taken its place).
-pub fn hide_notice(number: u64) {
-    let slot = &SLOTS[Place::Top as usize];
-    let held = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
-    if held.as_ref().is_some_and(|(shown, _)| *shown == number) {
-        take_away(Place::Top);
-    }
-}
-
 /// Whether a panel is to be drawn.
 pub(crate) fn shown() -> bool {
     SHOWN.load(Ordering::Acquire)

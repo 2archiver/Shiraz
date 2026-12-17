@@ -116,9 +116,6 @@ pub fn run(
         inner: &resolver,
         dlls: &dlls,
     };
-    // Shiraz 1.9.5: achievements (from Darner): the title's progress
-    // updates are read on their way to its HTTP library.
-    let with_dlls = larp_hle::achievements::capture::ReadUpdates { inner: &with_dlls };
     let show = |name: &str, report: BindReport| {
         println!(
             "bound          {name}: {} hle, {} host, {} title, {} missing",
@@ -586,7 +583,6 @@ impl LateDlls {
                     inner: &old,
                     dlls: &new,
                 };
-                let resolver = larp_hle::achievements::capture::ReadUpdates { inner: &resolver };
                 for (name, dll) in &new {
                     println!(
                         "title dll      {name} at {:#x} (loaded by the title)",

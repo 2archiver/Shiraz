@@ -1,22 +1,10 @@
 # Changelog
 
-## 1.9.5 — Shiraz 1.9.5: achievements from Darner, card heaps from VODKA 0.7.7, a LarpCity culling fix
+## 1.9.5 — Shiraz 1.9.5: card heaps from VODKA 0.7.7 and a LarpCity culling fix
 
 Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change and the 1.9.4 VRAM
 trim are as they were. No DLSS 5, nothing RTX-only.
 
-- **Achievements.** The game's achievement updates are read as it sends them, and progress is
-  kept in `%LOCALAPPDATA%\Shiraz\Achievements\progress.txt` (Shiraz's own folder, apart from
-  VODKA's). An unlock shows a short text notice at the top of the screen for five seconds, unless
-  the shader progress banner is up. F10 has a new Achievements page next to Controls with the 54
-  achievements, their gamerscore and your progress; the four secret ones are marked as secret. The log says "achievements: progress" and "achievements: unlocked". Ported from Darner
-  v2026.12.16.03 (git.gtahub.st/TrustNo1/Darner, cbc2566, GPL-3.0-or-later); its reader of the
-  title's updates comes from Meritline by SumoNoir (MIT, notice in `third-party/meritline`).
-  No pictures or sounds are used.
-- **Left out from Darner:** the startup screen (it picks between Darner's multiple save profiles,
-  which Shiraz does not have, and uses Darner's own tones and portrait pictures), its Xbox and
-  PlayStation themes, the achievements entries in the pause menu and the full-screen page (they
-  patch the title's menus in memory), Export/Import controls and the F4 frame counter key.
 - **Card heaps for small cards.** Streamed geometry chunks get heaps of their own instead of
   holding the frame's buffer heaps, buffer heaps on cards under 10 GiB are 32 MiB, and the paged
   budget can shrink back past its target even while it refuses to grow. Ported from VODKA 0.7.7
@@ -26,6 +14,10 @@ trim are as they were. No DLSS 5, nothing RTX-only.
   finishes its writes before later work reads its list of lit windows, so that list is never read
   half written. From LarpCity v1.4-rc.2 (larpcity/larp e06dad522, #142,
   GPL-3.0-or-later).
+- **Nothing from Darner v2026.12.16.03.** Its achievements were left out: a full, accurate port
+  needs its pause-menu entries and full-screen page, which patch the title's menus in memory. Its
+  startup screen (it picks between Darner's save profiles, which Shiraz does not have), Xbox and
+  PlayStation themes, Export/Import controls and F4 frame counter key were left out too.
 - **Checked and already in Shiraz:** LarpCity #141 (texture creation waits), #162 (zero card
   budget), #132 (Wave32 split counters), #6576 (culling passes never skipped) and #139 (upload
   staging kept out of card memory). **Left out:** VODKA 0.7.7's RDNA work, CPU-side DirectStorage
