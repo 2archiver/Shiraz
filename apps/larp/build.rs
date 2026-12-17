@@ -58,6 +58,7 @@ fn main() {
     }
     replacements();
     build_id();
+    shiraz_version();
     runtimes();
 }
 
@@ -156,6 +157,33 @@ fn build_id() {
     println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
     let id = std::env::var("VODKA_BUILD_ID").ok().filter(|v| !v.is_empty());
     println!("cargo:rustc-env=VODKA_BUILD_ID={}", id.as_deref().unwrap_or("dev"));
+}
+
+/// Embeds the Shiraz release version as `SHIRAZ_VERSION`, read from the
+/// launcher's `Cargo.toml` (the one place a release bumps it), so the game's
+/// log says which Shiraz it is. `dev` when that file or its version line is
+/// missing.
+fn shiraz_version() {
+    let toml = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launcher/src-tauri/Cargo.toml");
+    println!("cargo:rerun-if-changed={}", toml.display());
+    let version = std::fs::read_to_string(&toml).ok().and_then(|text| package_version(&text));
+    println!("cargo:rustc-env=SHIRAZ_VERSION={}", version.as_deref().unwrap_or("dev"));
+}
+
+/// The `version = "..."` of a `Cargo.toml`'s `[package]` table.
+fn package_version(toml: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in toml.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+        } else if in_package {
+            if let Some(rest) = line.strip_prefix("version") {
+                let value = rest.trim_start().strip_prefix('=')?.trim();
+                return Some(value.trim_matches('"').to_string()).filter(|v| !v.is_empty());
+            }
+        }
+    }
+    None
 }
 
 /// A replacement's stage names and dxc's target profiles.

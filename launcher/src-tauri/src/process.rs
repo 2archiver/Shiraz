@@ -1501,8 +1501,9 @@ impl Runner {
         output.message(format!("Starting {}", kind.label()));
         thread::spawn(move || {
             output.note(format!(
-                "{} • {}",
+                "{} • Shiraz {} • {}",
                 kind.label(),
+                env!("CARGO_PKG_VERSION"),
                 config.paths.larp_exe.display()
             ));
             let result = runner.run(first, &config, &root, nvidia, &mut output);

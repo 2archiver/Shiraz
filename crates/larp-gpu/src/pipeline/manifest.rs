@@ -235,6 +235,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_LIGHTING_PROF",
     "LARP_P11_SPLIT",
     "LARP_RT_PHASE_BOOST",
+    // Shiraz 1.9.7: card memory priorities (`crate::residency_priority`):
+    // which memory the system evicts first, nothing a shader follows from.
+    "LARP_RESIDENCY_PRIORITY",
+    "LARP_RESIDENCY_TUNE",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];

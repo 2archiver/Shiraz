@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.9.7 — Shiraz 1.9.7: brighter phone screen in daylight, card memory priorities, version in every log
+
+Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change and the 1.9.5 face
+fix are as they were. No DLSS 5, nothing RTX-only. One shader (the phone screen's) is rebuilt
+once on the first start after the update.
+
+- **Phone screen in daylight.** The program that draws the phone's screen (909d7b7af414d9e0,
+  which also draws the game's other glowing screens, like TVs and shop screens) scales the
+  screen by 1 over the scene's lux level, and the lighting scales it back, so on screen it
+  follows the exposure alone: readable in the evening, far too dark at noon. The screen now
+  takes max(1/L, min(L/4096, 1/64)) in place of 1/L: never darker than before, the same in the
+  evening and at night, and up to four times brighter in full daylight. Port of PascalVODKA's
+  fix as shipped in its 0.9.0 (CheatoOfficial/pascalvodka ab32ddd21, hofnim's PR #36, on
+  Ausbloke's 29a22dc9e port of cicicitroen's GTX 10 pack v1.2; GPL-3.0), words unchanged, with
+  a test that the three edits fill their ranges. It touches those screens' brightness in
+  daylight only; the rest of the lighting is unchanged. Not tested on a GTX 1650, and one
+  PascalVODKA tester on 0.9.0 still showed a dim phone in daylight, so it may help only partly.
+  The pack's first version (L^1.5/512) made phones blown-out white, so it is not used.
+- **Card memory priorities.** When the card's memory runs short (the GTX 1650 runs about 2 GB
+  over its 3.3 GB budget), Windows decides what to move out to the PC's memory. Shiraz now tells
+  it what matters: render targets, depth surfaces and the card heaps of placed buffers high,
+  buffers shaders write a step above normal, streamed and read-only textures left at normal, and
+  upload and read-back memory low, so cold textures go first and the frame's own surfaces stay.
+  Ported from vodka-rdna (VGLALALA/vodka-rdna bdfbcd7a9, GPL-3.0), which took it from the jaxe
+  fork (GPL-3.0-or-later); that commit's AMD-only copy packing and its pager and RAM changes are
+  left out (Shiraz already keeps the small map and phone categories whole, from Darner).
+  `LARP_RESIDENCY_PRIORITY=0` turns it off. Whether it cuts the driving pauses is not measured.
+- **Version in every log.** The game's log now starts with the Shiraz version (`Shiraz 1.9.7`)
+  before the build line, and the launcher's Play line names it too.
+- **High Contrast Shaders.** Still not fixed: no upstream has a fix and neither 1.9.5 log shows
+  what the game asks for when the setting is on, so there is nothing yet to port or change. A
+  log and a screenshot taken with it on would help.
+- **Left out:** vodka-rdna's BCPack strips (bd9c39f99) do not fit Shiraz's BCPack layout;
+  clancy's whole-buffer inflate (73a4017ae) is already in Shiraz (libdeflate); clancy's streaming
+  pressure dwell (e9d38e5f3) is not indicated by the 1.9.5 logs.
+
 ## 1.9.6 — Shiraz 1.9.6: sun shadow tile flicker fix from LarpCity
 
 Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change and the 1.9.5 face

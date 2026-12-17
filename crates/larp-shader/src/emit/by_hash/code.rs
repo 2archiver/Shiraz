@@ -1702,6 +1702,81 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
             0x041D_0506,
         ],
     },
+    // The phone's screen (and the other emissive screens drawn by the same program: TVs,
+    // shop screens). Ported from PascalVODKA (CheatoOfficial/pascalvodka, GPL-3.0): first in
+    // cicicitroen's GTX 10 pack v1.2, carried into PascalVODKA by Ausbloke (29a22dc9e), then
+    // capped by hofnim (PascalVODKA PR #36, ab32ddd21, shipped in PascalVODKA 0.9.0). The words
+    // below are hofnim's, unchanged.
+    //
+    // 909d7b7af414d9e0 (PS_DeferredTextured) writes the screen's emissive as its colour times
+    // 1/L, the lux buffer's second dword; L (ComputeLuxCompressionInfoSmooth, up to 256) rises
+    // with the scene's brightness, and the lighting multiplies the emissive back by L. On
+    // screen that leaves the colour times the exposure alone: readable in the evening, about a
+    // thousand times darker at noon. The replacement takes max(1/L, min(L/4096, 1/64)) in place
+    // of 1/L, in both of the program's ways to the emissive (0x1638 and 0x172c/0x176c): never
+    // below 1/L, so evenings and nights are unchanged; at L = 256 it gives 1/64 where the game
+    // gives 1/256, four times brighter. L/4096 is taken on the bits (exponent less 12, 0 if that
+    // borrows); the lux values are positive, so the unsigned min and max of their bits are those
+    // of the numbers. (PascalVODKA's comment calls 0x3C800000 1/32; it is 1/64.) For lack of
+    // room the channels lose their `v_min_f32 .., 65000`: the `v_med3_f32 .., 0, 65408` after it
+    // still clamps them. The original pack's L^1.5/512 made the screen blown-out white
+    // (PascalVODKA #19, #39), so it is not used.
+    Code {
+        len: 7040,
+        fnv: 0x9d88_3fda_e7bb_eed0,
+        from: 0x1638,
+        to: 0x166c,
+        every_host: true,
+        words: &[
+            0xF424_019C, // s_buffer_load_dwordx2 s[6:7], s[56:59], 0x0: L, 1/L
+            0xFA00_0000,
+            0x7E38_0284, // v_mov_b32 v28, 4 (the title's)
+            0xBF8C_C07F, // s_waitcnt lgkmcnt(0)
+            0x8086_FF06, // s_sub_u32 s6, s6, lit: L / 2^12
+            0x0600_0000, //   12 << 23
+            0x8506_0680, // s_cselect_b32 s6, 0, s6
+            0x8386_FF06, // s_min_u32 s6, s6, lit: the cap
+            0x3C80_0000, //   1/64
+            0x8486_0706, // s_max_u32 s6, s6, s7
+            0x0E20_2606, // v_mul_legacy_f32 v16, s6, v19
+            0x0E22_2806, // v_mul_legacy_f32 v17, s6, v20
+            0x0E24_2C06, // v_mul_legacy_f32 v18, s6, v22
+        ],
+    },
+    // The same program, its other way (the emissive with the normal packed beside it): the
+    // load (s4 in the title's) into s[6:7]...
+    Code {
+        len: 7040,
+        fnv: 0x9d88_3fda_e7bb_eed0,
+        from: 0x172c,
+        to: 0x1734,
+        every_host: true,
+        words: &[
+            0xF424_019C, // 172c s_buffer_load_dwordx2 s[6:7], s[56:59], 0x0: L, 1/L
+            0xFA00_0000, // 1730
+        ],
+    },
+    // ...and the factor where it is used.
+    Code {
+        len: 7040,
+        fnv: 0x9d88_3fda_e7bb_eed0,
+        from: 0x176c,
+        to: 0x1798,
+        every_host: true,
+        words: &[
+            0xBF8C_C07F, // s_waitcnt lgkmcnt(0)
+            0x8086_FF06, // s_sub_u32 s6, s6, lit: L / 2^12
+            0x0600_0000,
+            0x8506_0680, // s_cselect_b32 s6, 0, s6
+            0x8386_FF06, // s_min_u32 s6, s6, lit: the cap
+            0x3C80_0000,
+            0x8486_0706, // s_max_u32 s6, s6, s7
+            0x0E26_2606, // v_mul_legacy_f32 v19, s6, v19
+            0x0E28_2806, // v_mul_legacy_f32 v20, s6, v20
+            0x0E2C_2C06, // v_mul_legacy_f32 v22, s6, v22
+            0x0E40_3B1B, // v_mul_legacy_f32 v32, v27, v29
+        ],
+    },
     // geektechniquestudios (larpcity/larp #2998), via rinsrevenge (VODKA #404).
     // CS_GenerateRayCoords (022eb4531da1421b), the atmospheric fog's classifier (issue #271,
     // larp #2998): rectangular patches of the previous frame's sky while panning past a bright

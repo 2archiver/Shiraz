@@ -1083,6 +1083,9 @@ mod reflection_tests;
 mod sun_tile_tests;
 
 #[cfg(test)]
+mod phone_screen_tests;
+
+#[cfg(test)]
 mod water_fallback_tests {
     use super::*;
     use crate::{ResourceType, RootType, UsedResource};

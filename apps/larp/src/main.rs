@@ -274,6 +274,8 @@ fn main() -> Result<()> {
         target_feature = "cmpxchg16b",
     ))]
     std::hint::black_box("VODKA-CPU:x86-64-v3;");
+    // Shiraz: the release version first, so every log says which Shiraz it is.
+    tracing::info!("Shiraz {}", env!("SHIRAZ_VERSION"));
     // Logs the whole marker so link-time optimisation cannot drop its text.
     tracing::info!(build = std::hint::black_box(BUILD_ID), "vodka build");
     larp_tracy::thread_name("larp-main");
