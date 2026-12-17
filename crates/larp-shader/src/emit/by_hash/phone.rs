@@ -1,4 +1,4 @@
-//! Shiraz 1.9.8: the phone's own screen brightness, Shiraz's own code.
+//! Shiraz 1.9.8 and 1.9.9: the phone's own screen brightness, Shiraz's own code.
 //!
 //! 909d7b7af414d9e0 (PS_DeferredTextured) draws the phone's screen and the other emissive
 //! screens (TVs, shop screens). It writes the screen's emissive as its colour times 1/L, the
@@ -16,14 +16,16 @@
 //!
 //! The 1.9.7 cap's factor is max(1/L, 1/64): the game's own 1/L up to L = 64, then up to 4
 //! times that at L = 256. In direct sunlight that looks right (the user's screenshot of 1.9.7),
-//! but between L = 16 and 64 (a lit room) the phone gets nothing more than 1/L and looks dark.
-//! The phone's factor is max(1/L, 1/64, L^-1/2 / 4): the same as 1.9.7 up to L = 16 and from
-//! L = 256 on (sunlight), and between them it rises smoothly to meet it, so a lit room gets the
-//! phone up to twice as bright as in 1.9.7 (at L = 64: 2 times 1/L, where 1.9.7 has 1 time).
-//! L^-1/2 / 4 is taken on the bits: [`C`] less half the bits of L (exact at powers of four,
-//! within 9% between them). The lux values are positive, so the unsigned maximum of their bits
-//! is that of the numbers. The same registers and ranges as the 1.9.7 cap: no register more is
-//! used.
+//! but in a lit room or a shop (a petrol station on 1.9.8, which still drew the 1.9.7 screen
+//! there) the phone gets nothing more than 1/L and looks dark.
+//!
+//! 1.9.9's factor is K max(L^-1/2 / (4 K), 1/L), that is max(L^-1/2 / 4, K/L): never below
+//! K = 2.83 times the game's own (1.5 stops brighter than 1.9.7 in the dark and in rooms), and
+//! from L = 128 on it rises as L^-1/2 / 4 to the 1.9.7 cap's 4 times at L = 256 (sunlight, the
+//! same as 1.9.7 there). L^-1/2 / 4 is taken on the bits: [`C`] less half the bits of L (exact
+//! at powers of four, within 9% between them); times K is [`LIFT`] added to the bits. The lux
+//! values are positive, so the unsigned maximum of their bits is that of the numbers. The same
+//! registers and ranges as the 1.9.7 cap: no register more is used.
 
 use super::Code;
 use crate::dxbc::{Container, FourCC};
@@ -31,21 +33,25 @@ use crate::native::HwStage;
 
 /// The part a phone screen container carries: its data, one dword, the version of [`RULES`].
 pub const PART: FourCC = FourCC(*b"SHPH");
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The screen program's code as stored ([`super::code_key`]).
 pub(super) const LEN: usize = 7040;
 pub(super) const FNV: u64 = 0x9d88_3fda_e7bb_eed0;
 
-/// L^-1/2 / 4 in bits is this less half the bits of L: 2^23 (127 - 2 + 127 / 2).
-pub(super) const C: u32 = 0x5E40_0000;
-/// 1/64, the 1.9.7 cap's floor, kept from L = 256 on.
-pub(super) const FLOOR: u32 = 0x3C80_0000;
+/// L^-1/2 / 4 in bits is 0x5E40_0000 (2^23 (127 - 2 + 127 / 2)) less half the bits of L; this
+/// is that divided by [`K`]'s factor, so that adding [`LIFT`] back gives it again.
+pub(super) const C: u32 = 0x5E40_0000 - LIFT;
+/// Shiraz 1.9.9: added to the bits of the factor, about 2^1.5 = 2.83 times (2.67 to 3 times,
+/// as the bits fall), so the phone is never below 2.83 times the game's own 1/L.
+pub(super) const LIFT: u32 = 0x00C0_0000;
+/// The least the phone screen gets, in times the game's own (1/L): [`LIFT`]'s 2^1.5.
+pub(super) const K: f32 = 2.828_427;
 
 const S_LSHR_S6_1: u32 = 0x9006_8106; // s_lshr_b32 s6, s6, 1
 const S_SUBREV_S6_LIT: u32 = 0x8086_06FF; // s_sub_u32 s6, lit, s6
-const S_MAX_S6_LIT: u32 = 0x8486_FF06; // s_max_u32 s6, s6, lit
 const S_MAX_S6_S7: u32 = 0x8486_0706; // s_max_u32 s6, s6, s7: never below 1/L
+const S_ADD_S6_LIT: u32 = 0x8006_FF06; // s_add_u32 s6, s6, lit: times about 2.83
 const S_WAITCNT: u32 = 0xBF8C_C07F; // s_waitcnt lgkmcnt(0)
 const LOAD: [u32; 2] = [0xF424_019C, 0xFA00_0000]; // s_buffer_load_dwordx2 s[6:7], s[56:59], 0x0
 
@@ -65,9 +71,9 @@ pub(super) const RULES: &[Code] = &[
             S_LSHR_S6_1,
             S_SUBREV_S6_LIT,
             C,
-            S_MAX_S6_LIT,
-            FLOOR,
             S_MAX_S6_S7,
+            S_ADD_S6_LIT,
+            LIFT,
             0x0E20_2606, // v_mul_legacy_f32 v16, s6, v19
             0x0E22_2806, // v_mul_legacy_f32 v17, s6, v20
             0x0E24_2C06, // v_mul_legacy_f32 v18, s6, v22
@@ -92,9 +98,9 @@ pub(super) const RULES: &[Code] = &[
             S_LSHR_S6_1,
             S_SUBREV_S6_LIT,
             C,
-            S_MAX_S6_LIT,
-            FLOOR,
             S_MAX_S6_S7,
+            S_ADD_S6_LIT,
+            LIFT,
             0x0E26_2606, // v_mul_legacy_f32 v19, s6, v19
             0x0E28_2806, // v_mul_legacy_f32 v20, s6, v20
             0x0E2C_2C06, // v_mul_legacy_f32 v22, s6, v22

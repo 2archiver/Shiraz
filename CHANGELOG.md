@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.9.9 — Shiraz 1.9.9: phone's own screen from the first open, brighter in dim places, phone timing in the log
+
+Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
+the 1.9.8 shadow tile lists and the 1.9.7 screen cap for TVs and shop screens are as they were.
+No DLSS 5, nothing RTX-only. The phone's screen program is rebuilt once on the first start after
+the update.
+
+- **Phone's own screen from the first open.** In 1.9.8 the phone's own screen pipeline was only
+  started the first time the phone opened in a run, and until it was made the phone drew with the
+  1.9.7 screen. In the 1.9.8 log it first drew 20 minutes into the run, so the dark phone in the
+  petrol station was still the 1.9.7 screen. It is now started as soon as the game creates the
+  screen pipeline, at load, so the phone's first open already uses it.
+- **Phone brighter in dim places, sunlight unchanged (Shiraz's own).** The phone's factor is now
+  max(L^-1/2 / 4, 2.83/L): about 2.83 times the game's own brightness (1.5 stops) at night, in
+  rooms and in shops (lux level L up to 128), rising to 4 times at L 256 (direct sunlight), the
+  same as 1.9.7 there. Same registers and code ranges as 1.9.8: the 1/64 floor is dropped (L
+  never passes 256) and an add on the factor's bits takes its place. Only the phone; TVs and shop
+  screens keep the 1.9.7 cap. `SHIRAZ_PHONE_SCREEN=0` turns it off. Not tested in game; night
+  is the place to check that it is not too bright.
+- **Phone timing in the log.** `phone: up` when the phone comes up (its body drawn after 3 s
+  without it), `phone: screen drawn` when its screen is first drawn (and whether with the phone's
+  own pipeline), and `phone: still up` 5 s and 15 s in, each with the game's streaming reads
+  waiting and how long the oldest has waited. The phone's light level (L) is not logged: it lives
+  only in a card buffer, and reading it back would need a new card-to-memory copy.
+- **Not in this version.** Faster phone opening itself: the 1.9.8 log points to disk read waits
+  (5 to 20 s, 1,300 to 4,600 reads waiting mid-session) and, late in the session, 7 to 8 fps with
+  the card 1.9 GB over its budget; the new lines will show which one a slow phone waits on. VODKA's
+  0.5 s geometry unmap (7132b81e6) is still left out, as in 1.9.5 (more moving while driving).
+
 ## 1.9.8 — Shiraz 1.9.8: brighter phone indoors (Shiraz's own), shadow tile lists read as integers
 
 Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix

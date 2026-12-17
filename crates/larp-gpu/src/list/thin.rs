@@ -643,6 +643,7 @@ fn stream_pressure() -> Pressure {
 /// initialize the device here. Keep the timestamp so queue age keeps advancing.
 /// Returns the same feature switch for the reader's urgent boost.
 pub fn update_dstorage_pressure(waiting: usize, oldest: Option<std::time::Instant>, urgent: bool) -> bool {
+    crate::pipeline::phone::reads(waiting, oldest);
     let enabled = stream_enabled();
     if enabled {
         let bus = stream();

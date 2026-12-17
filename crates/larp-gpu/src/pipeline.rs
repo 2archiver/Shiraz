@@ -1053,6 +1053,77 @@ pub(crate) mod phone {
         if on() { role } else { NONE }
     }
 
+    /// Shiraz 1.9.9: the game's streaming reads waiting now, and since when the oldest of them
+    /// (milliseconds from [`clock`]), for the phone's open lines ([`seen`]).
+    static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static OLDEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+    /// Milliseconds since the first call.
+    fn clock() -> u64 {
+        static START: OnceLock<std::time::Instant> = OnceLock::new();
+        u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The game's streaming reads now (`dstorage`): how many wait, and the oldest one's start.
+    pub(crate) fn reads(waiting: usize, oldest: Option<std::time::Instant>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let now = clock();
+        let oldest = oldest.map_or(u64::MAX, |at| now.saturating_sub(u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)));
+        READS.store(waiting, Relaxed);
+        OLDEST.store(oldest, Relaxed);
+    }
+
+    /// When the phone's body was last set (milliseconds from [`clock`], 0 never), when the
+    /// phone last came up, and the lines still to write for that open (bits: screen, 5 s, 15 s).
+    static BODY_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static OPEN_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static OPEN_LINES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    static OPENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    /// The phone's body unseen this long: the next one is the phone coming up again.
+    const GAP_MS: u64 = 3000;
+    const LINE_SCREEN: u8 = 1;
+    const LINE_5S: u8 = 2;
+    const LINE_15S: u8 = 4;
+
+    /// Shiraz 1.9.9: a phone open's lines, for timing the phone. The phone comes up when its
+    /// body is set after 3 s without it; one line then (the game's streaming reads waiting),
+    /// one when its screen is first set after the body (whether with the phone's own screen
+    /// pipeline), and one each 5 s and 15 s in while it is up, so a slow phone shows what the
+    /// game waited on. `own` is whether the screen draws with the phone's own pipeline.
+    pub(crate) fn seen(role: u8, own: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if role == NONE {
+            return;
+        }
+        let now = clock().max(1);
+        let waits = || {
+            let oldest = OLDEST.load(Relaxed);
+            (READS.load(Relaxed), if oldest == u64::MAX { 0 } else { now.saturating_sub(oldest) })
+        };
+        if role == BODY {
+            let last = BODY_AT.swap(now, Relaxed);
+            if last == 0 || now.saturating_sub(last) >= GAP_MS {
+                OPEN_AT.store(now, Relaxed);
+                OPEN_LINES.store(LINE_SCREEN | LINE_5S | LINE_15S, Relaxed);
+                let n = OPENS.fetch_add(1, Relaxed) + 1;
+                let (reads_waiting, oldest_read_ms) = waits();
+                tracing::info!(open = n, reads_waiting, oldest_read_ms, "phone: up");
+                return;
+            }
+            let up = now.saturating_sub(OPEN_AT.load(Relaxed));
+            for (bit, at) in [(LINE_5S, 5000), (LINE_15S, 15000)] {
+                if up >= at && OPEN_LINES.fetch_and(!bit, Relaxed) & bit != 0 {
+                    let (reads_waiting, oldest_read_ms) = waits();
+                    tracing::info!(open = OPENS.load(Relaxed), up_ms = up, reads_waiting, oldest_read_ms, "phone: still up");
+                }
+            }
+        } else if role == SCREEN && OPEN_LINES.fetch_and(!LINE_SCREEN, Relaxed) & LINE_SCREEN != 0 {
+            let after_ms = now.saturating_sub(OPEN_AT.load(Relaxed));
+            let (reads_waiting, oldest_read_ms) = waits();
+            tracing::info!(open = OPENS.load(Relaxed), after_ms, own, reads_waiting, oldest_read_ms, "phone: screen drawn");
+        }
+    }
+
     /// What `this` draws of the phone.
     pub(crate) fn role(this: This) -> u8 {
         if this.is_null() { NONE } else { pipeline(this).screen }
@@ -1077,6 +1148,16 @@ pub(crate) mod phone {
         } else {
             make::ask_soon(host);
             this
+        }
+    }
+
+    /// Shiraz 1.9.9: the phone's own pipeline for the screen pipeline `p` is made as soon as
+    /// the title creates `p`, not on the first phone open, so the first open already draws
+    /// with it (1.9.8 made it on the first open, which drew the 1.9.7 screen instead).
+    pub(crate) fn prepare(p: &Pipeline) {
+        let phone = *p.phone.get_or_init(|| made_from(p));
+        if phone != 0 {
+            make::ask_soon(&pipeline(phone as This).host);
         }
     }
 
@@ -1280,6 +1361,9 @@ fn hand_out(
         screen,
         phone: OnceLock::new(),
     });
+    if screen == phone::SCREEN {
+        phone::prepare(&pipeline);
+    }
     object::hand_out(PIPELINE, pipeline, iid, &PIPELINE_IIDS, out)
 }
 

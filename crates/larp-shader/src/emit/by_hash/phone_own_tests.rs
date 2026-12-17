@@ -1,7 +1,7 @@
-//! Shiraz 1.9.8's own phone screen code ([`super::phone`]): it takes the 1.9.7 cap's place
-//! only in a phone screen container, fills the same ranges, and its factor is the 1.9.7 cap's in
-//! the dark and in sunlight and brighter in between, never below it.
-use super::phone::{self, C, FLOOR, FNV, LEN, PART, RULES};
+//! Shiraz's own phone screen code ([`super::phone`]): it takes the 1.9.7 cap's place only in a
+//! phone screen container, fills the same ranges, and its factor (1.9.9) is about 2.83 times the
+//! game's own in the dark and in rooms and the 1.9.7 cap's in sunlight, never below it.
+use super::phone::{self, C, FNV, K, LEN, LIFT, PART, RULES};
 use super::{apply_code_rules, code_rules_for, code_rules_for_phone};
 use crate::dxbc::{Container, FourCC};
 
@@ -20,8 +20,9 @@ fn the_phone_code_fills_the_caps_ranges_and_only_in_a_phone_container() {
     }
     // The TVs' and shop screens' programs keep hofnim's code; the phone's is its own.
     assert!(cap.iter().any(|r| r.words.contains(&0x3C80_0000)));
-    assert!(own.iter().any(|r| r.words.contains(&C)));
+    assert!(own.iter().any(|r| r.words.contains(&C) && r.words.contains(&LIFT)));
     assert!(!cap.iter().any(|r| r.words.contains(&C)));
+    assert!(!own.iter().any(|r| r.words.contains(&0x3C80_0000)));
     // Outside a phone container, the lookup is the 1.9.7 one.
     let plain: Vec<_> = code_rules_for(LEN, FNV).collect();
     assert_eq!(plain.len(), cap.len());
@@ -57,40 +58,43 @@ fn the_new_words_are_the_scalar_operations_they_say() {
     assert_eq!(sop2(0x8086_FF06), (1, 6, 0xff, 6)); // hofnim's: s6 = s6 - lit
     assert_eq!(sop2(0x8486_FF06), (9, 6, 0xff, 6));
     assert_eq!(sop2(0x8486_0706), (9, 6, 0x07, 6));
+    assert_eq!(sop2(0x8006_FF06), (0, 6, 0xff, 6)); // s_add_u32 s6, s6, lit
 }
 
 /// The factor the code leaves in s6 for a lux level `l`.
 fn factor(l: f32) -> f32 {
     let s6 = C.wrapping_sub(l.to_bits() >> 1);
-    f32::from_bits(s6.max(FLOOR).max((1.0 / l).to_bits()))
+    f32::from_bits(s6.max((1.0 / l).to_bits()).wrapping_add(LIFT))
 }
 
 #[test]
-fn the_screen_is_the_caps_in_the_dark_and_in_sunlight_and_brighter_between() {
+fn the_phone_is_lifted_in_the_dark_and_in_rooms_and_the_caps_in_sunlight() {
     // The 1.9.7 cap: max(1/L, 1/64).
     let cap = |l: f32| (1.0 / l).max(1.0 / 64.0);
-    // Dark places, evenings, nights (L up to 16) and sunlight (L 256 on): as in 1.9.7.
-    for l in [0.001f32, 0.5, 1.0, 4.0, 8.0, 10.7, 16.0, 256.0, 300.0, 1000.0, 1e6] {
-        assert_eq!(factor(l), cap(l), "L {l}");
+    // Sunlight (L 256): as 1.9.7, 4 times the game's own.
+    assert_eq!(factor(256.0), cap(256.0));
+    assert_eq!(factor(256.0) * 256.0, 4.0);
+    // Dark places, evenings, rooms, shops: 2.67 to 3 times the game's own.
+    for l in [0.001f32, 0.5, 1.0, 4.0, 8.0, 10.7, 16.0, 30.0, 64.0, 100.0] {
+        let b = factor(l) * l;
+        assert!((2.66..=3.0).contains(&b), "L {l}: {b}");
+        assert!((b / K - 1.0).abs() < 0.07, "L {l}: {b}");
     }
+    // L is at most 256 (ComputeLuxCompressionInfoSmooth).
     let mut l = 0.01f32;
     let mut last = 0.0f32;
-    while l <= 4096.0 {
+    while l <= 256.0 {
         let f = factor(l);
-        // Never below the 1.9.7 cap, and never more than twice it.
-        assert!(f >= cap(l) && f <= 2.0 * cap(l), "L {l}: {f}");
-        // Within 9% of L^-1/2 / 4 where that is above the cap.
-        let want = 0.25 * l.powf(-0.5);
-        if want > 1.01 * cap(l) {
-            assert!((f / want - 1.0).abs() < 0.09, "L {l}: {f} for {want}");
-        }
-        // The screen (factor x L) never gets darker as the place gets brighter.
-        assert!(f * l >= last * 0.999, "L {l}");
+        // Never below the 1.9.7 cap, never more than 3 times it.
+        assert!(f >= cap(l) && f <= 3.0 * cap(l), "L {l}: {f}");
+        // Within 9% of the larger of L^-1/2 / 4 and K/L.
+        let want = (0.25 * l.powf(-0.5)).max(K / l);
+        assert!((f / want - 1.0).abs() < 0.09, "L {l}: {f} for {want}");
+        // The screen (factor x L) never gets much darker as the place gets brighter.
+        assert!(f * l >= last * 0.93, "L {l}");
         last = f * l;
         l *= 1.03;
     }
-    // A lit room (L 64): twice 1.9.7's.
-    assert_eq!(factor(64.0) * 64.0, 2.0);
 }
 
 /// A container of two parts, as the title's.

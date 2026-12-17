@@ -4555,7 +4555,11 @@ impl State {
         use crate::pipeline::phone;
         let role = phone::role(pipeline);
         let after_body = std::mem::replace(&mut self.after_phone_body, role == phone::BODY);
-        let pipeline = if role == phone::SCREEN && after_body { phone::screen(pipeline) } else { pipeline };
+        let screen = role == phone::SCREEN && after_body;
+        let pipeline = if screen { phone::screen(pipeline) } else { pipeline };
+        if role == phone::BODY || screen {
+            phone::seen(role, screen && phone::role(pipeline) == phone::NONE);
+        }
         self.pipeline = pipeline as usize;
         // A pipeline set puts its own sample mask back on the four pixels of
         // the quad.
