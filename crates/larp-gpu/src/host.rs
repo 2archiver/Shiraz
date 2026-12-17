@@ -2391,6 +2391,9 @@ fn select_device(usage: HostUse) -> Result<SelectedDevice, DeviceFailure> {
                 // the game runs (`crate::bgidle`, `LARP_D3D_BG_IDLE`).
                 if matches!(usage, HostUse::Gameplay) {
                     crate::bgidle::start();
+                    // Shiraz 2.0: the busiest threads in the log every 30 s
+                    // (`crate::cputhreads`, `SHIRAZ_CPU_THREADS`).
+                    crate::cputhreads::start();
                 }
                 tried.push(format!("{name}: usable{}", if integrated { " (integrated)" } else { "" }));
                 Some(((device, adapter, desc), integrated))

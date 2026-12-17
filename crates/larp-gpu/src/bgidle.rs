@@ -160,7 +160,7 @@ fn lower(handle: HANDLE, pass: &mut Pass) {
 }
 
 /// A thread's description, empty when it has none.
-fn name(handle: HANDLE) -> String {
+pub(crate) fn name(handle: HANDLE) -> String {
     let mut text: *mut u16 = std::ptr::null_mut();
     // SAFETY: an open handle; the text is freed below.
     if unsafe { GetThreadDescription(handle, &mut text) } < 0 || text.is_null() {
@@ -179,7 +179,7 @@ fn name(handle: HANDLE) -> String {
 }
 
 /// The process's thread ids now.
-fn thread_ids() -> Vec<u32> {
+pub(crate) fn thread_ids() -> Vec<u32> {
     // SAFETY: a plain snapshot, closed below.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
     if snapshot == INVALID_HANDLE_VALUE {

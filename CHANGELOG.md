@@ -88,6 +88,13 @@ are translated again once on the first start after the update, as with any trans
   game's own there (it reads the patched weather at the camera, as it does indoors). A new log
   line, `rain fix: rainy presets given, the game drives the falling rain`, shows when this
   happens. Turning the rain fix off undoes it as before.
+- **Where the processor time goes, in the log.** In the 1.9.7 and 1.9.8 logs a frame in the
+  world took about 105 ms: about 13 ms of it this layer preparing the frame and 30 to 40 ms the
+  card. The other 50 to 60 ms is processor work the frame line does not name. Every 30 s a new
+  `cpu:` line now names the busiest threads over those 30 s, each as a share of one processor
+  core, and the same summed by thread name, so the next log shows whether one thread holds every
+  frame up or all 12 are busy. It only reads the threads' times; nothing changes.
+  `SHIRAZ_CPU_THREADS=0` leaves it out.
 - **New upstreams checked.** Tequila, larp-more-better, Dagorhir and DarlingLucia (UPSTREAMS.md).
   Dagorhir's own changes are AGPL-3.0, so nothing was taken from it. DarlingLucia's RT-off indoor
   specular clamp changes indoor lighting, so it was left out.
