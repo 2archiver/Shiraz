@@ -1,6 +1,6 @@
 # Shiraz
 
-**Shiraz is a PC runner for the Xbox Series version of GTA VI, built for the laptops the other builds leave behind:** a GTX 1650 with 4 GB and no ray tracing, a game kept on a hard disk, and 32 GB of RAM.
+**Shiraz is a PC runner for the Xbox Series version of the game, built for the laptops the other builds leave behind:** a GTX 1650 with 4 GB and no ray tracing, a game kept on a hard disk, and 32 GB of RAM.
 
 Every default, fix and port in Shiraz is chosen for that kind of machine. Shiraz began as a fork of [VODKA](https://github.com/skuza-oss/vodka) and still runs on VODKA's engine. Since then it has grown its own lighting path for cards without ray tracing, its own streaming and memory work for hard disks and 4 GB cards, its own phone screen fix, its own folders and update channel, and fixes ported whole from more than a dozen other builds, each weighed against real GTX 1650 logs before it goes in.
 
