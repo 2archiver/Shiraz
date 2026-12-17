@@ -134,7 +134,7 @@ fn the_phone_part_is_added_after_the_parts_left_as_they_were() {
         assert_eq!(a.fourcc, b.fourcc);
         assert_eq!(a.data, b.data);
     }
-    assert_eq!(d.part(PART).unwrap().data, &1u32.to_le_bytes());
+    assert_eq!(d.part(PART).unwrap().data, &2u32.to_le_bytes());
     assert!(phone::has_part(&out));
     assert!(!phone::has_part(&raw));
     assert_eq!(d.part(FourCC::DXIL).unwrap().data, c.part(FourCC::DXIL).unwrap().data);

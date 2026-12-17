@@ -46,6 +46,7 @@ pub(super) const C: u32 = 0x5E40_0000 - LIFT;
 /// as the bits fall), so the phone is never below 2.83 times the game's own 1/L.
 pub(super) const LIFT: u32 = 0x00C0_0000;
 /// The least the phone screen gets, in times the game's own (1/L): [`LIFT`]'s 2^1.5.
+#[cfg(test)]
 pub(super) const K: f32 = 2.828_427;
 
 const S_LSHR_S6_1: u32 = 0x9006_8106; // s_lshr_b32 s6, s6, 1

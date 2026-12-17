@@ -1154,7 +1154,7 @@ pub(crate) mod phone {
     /// Shiraz 1.9.9: the phone's own pipeline for the screen pipeline `p` is made as soon as
     /// the title creates `p`, not on the first phone open, so the first open already draws
     /// with it (1.9.8 made it on the first open, which drew the 1.9.7 screen instead).
-    pub(crate) fn prepare(p: &Pipeline) {
+    pub(super) fn prepare(p: &Pipeline) {
         let phone = *p.phone.get_or_init(|| made_from(p));
         if phone != 0 {
             make::ask_soon(&pipeline(phone as This).host);
