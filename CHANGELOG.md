@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.9.6 — Shiraz 1.9.6: sun shadow tile flicker fix from LarpCity
+
+Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change and the 1.9.5 face
+fix are as they were. No DLSS 5, nothing RTX-only. The two sun shadow tile shaders below are
+rebuilt once on the first start after the update.
+
+- **Sun shadow tiles.** The pass that counts the screen's 16x16 tiles for each sun shadow class
+  counted them with wave operations, which could report far fewer tiles than were set (120
+  against 1386 in one capture), so the next pass wrote the tile lists over each other and the sun
+  showed in some tiles as flickering squares. The count now adds to group-shared counters, as the
+  console does, and both passes read the tile list as the 32-bit unsigned view it is, not as four
+  floats. Port of LarpCity's fix (larpcity/larp eab552ed5, #6164 for #4602, lysergia25 and
+  Michael Caxias, GPL-3.0-or-later) through PascalVODKA (CheatoOfficial/pascalvodka 0668df24e,
+  Ausbloke, GPL-3.0), with its `shadow_tile_count` test. It does not touch lighting. Whether it
+  is also the flicker under cars is not known yet.
+- **Rain.** The 1.9.5 log shows the rain fix working: the weather was a light rain preset at 20
+  percent strength, so little rain falls. No upstream has a rain fix past what Shiraz already has
+  (the rain fix and VODKA's falling rain particle fix); VODKA issue #3258 (rain barely visible) is
+  still open there. Nothing changed.
+- **Left out:** shadow draws that wait for their pipeline (vodka-rdna 35afbfb3a, clancy
+  88df44808, funk ae014fd99): the 1.9.5 log shows no pipelines being made while driving, and the
+  wait costs a hitch when one is. PascalVODKA's dimmer rt-miss local lights (9672a1371) change
+  lighting. VODKA's local-shadow and RT shadow work (#3392, #2460, #1614) is RT-only or unmerged.
+
 ## 1.9.5 — Shiraz 1.9.5: character faces fixed, 1.9.4's VRAM trim taken out, card heaps from VODKA 0.7.7
 
 Lighting, the focus fix (placed alias layout) and the 1.9.2 gun preview change are as they were.
