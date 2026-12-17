@@ -25,11 +25,12 @@ The GTX 1650 has no DXR. Below DXR tier 1.1, Shiraz turns on its own lighting pa
 
 ### The phone screen
 
-The game draws the phone, TVs and shop screens with one program that follows the scene's exposure, so the phone was hard to read in daylight. Shiraz gives the phone its own brightness: brighter in daylight (PascalVODKA's screen cap, 1.9.7) and brighter in lit rooms (Shiraz's own, 1.9.8). TVs and shop screens keep their own look. `SHIRAZ_PHONE_SCREEN=0` turns Shiraz's part off.
+The game draws the phone, TVs and shop screens with one program that follows the scene's exposure, so the phone was hard to read in daylight. Shiraz gives the phone its own brightness: brighter in daylight (PascalVODKA's screen cap, 1.9.7) and brighter in lit rooms, shops and at night (Shiraz's own, 1.9.8 and 2.0). Since 2.0 the phone's own screen is ready from the first open, not built while you wait. TVs and shop screens keep their own look. `SHIRAZ_PHONE_SCREEN=0` turns Shiraz's part off.
 
 ### Made for a hard disk and a 4 GB card
 
 - **Hard disk streaming** (1.9): Shiraz checks whether the game's drive is a hard disk and, if so, adds up to four more read workers so more reads are in flight. On an SSD they stay parked.
+- **Reads that need no disk skip the queue** (2.0): a texture already held in memory or in Shiraz's cache no longer waits behind hard disk reads.
 - **More streaming room on 4 GB cards**: half the card's budget goes to the game's streaming instead of a third, and the map, phone and menus keep their full streaming memory (from Darner).
 - **No pointless texture moves** (1.8.2): Shiraz stops shuffling textures between card heaps when it frees nothing.
 - **Card memory priorities** (1.9.7) tell Windows which of Shiraz's memory to keep on the card.
@@ -41,6 +42,9 @@ The game draws the phone, TVs and shop screens with one program that follows the
 - **Focus slow-motion blocks** (1.8.1), with a launcher toggle since 1.9 if you'd rather save the card memory the fix costs.
 - **Shadow flicker**: the sun shadow tile fix from LarpCity (1.9.6), and shadow tile lists read as integers from clancy-larp (1.9.8). Since 1.9.8 the flicker hasn't been seen on the test laptop.
 - **Character faces** (1.9.5, VODKA PR #2810).
+- **Hair that changes colour as the light moves** (2.0): backlit hair goes to the sun's raster hair shadows instead of glowing through (from funk-larp and larp-frontier), and hair shadow masks run per wave on NVIDIA (VODKA PR #1850 via Tequila).
+- **Roads and ground at a distance** (2.0): the game's anisotropic filtering is raised to at least 16x (from clancy-larp, after VIctory Bogdy).
+- **Rain** (2.0): VODKA's free-roam rain fix is on by default.
 - **HUD placement** beside the F9 counter (1.9.0, QuickWick1's VODKA PR #3337), off by default.
 - **The Shiraz version at the top of every log** (1.9.7), so any log can be matched to its build.
 
@@ -107,6 +111,11 @@ Starting points, not measured results:
 | `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
 | `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |
 | `LARP_HARD_DISK_READS` | on | `0` turns off the extra read workers on a hard disk. |
+| `SHIRAZ_QUICK_READS` | on | `0` sends reads that need no disk through the normal queue, as before 2.0. |
+| `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
+| `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
+| `LARP_ANISOTROPY` | `16` | Least anisotropic filtering for the game's samplers (`2` to `16`); `title` keeps the game's own. |
+| Rain Fix (launcher) | on | VODKA's free-roam rain fix; on by default since 2.0. |
 | `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between card heaps as 1.8.1 did. |
 | `SHIRAZ_QUICK_START` (Advanced → Quick Start) | 30 s | How long the loading screen waits for shaders (`5` to `3600`). |
 | `SHIRAZ_LATE_PIPELINE_WAIT_MS` | 1000 | How long a draw in the world waits for a new pipeline (`0` waits however long). |
@@ -147,9 +156,9 @@ Code ported into Shiraz, each named with its commit in the changelog:
 
 - **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble.
 - **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures.
-- **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers.
+- **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy).
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
-- **funk-larp** (funkyraptorzz) and **larp-frontier** (CuddlyBlanket): the hair shadow tile fix.
+- **funk-larp** (funkyraptorzz) and **larp-frontier** (CuddlyBlanket): the hair shadow tile fix, the weather fix guard.
 - **Tequila** (recompdev; nerofrizzy), **larp-more-better** and **VODKA PR #1850** (motixo): hair shadow masks, tree tessellation.
 - **VODKA PR #3337** (QuickWick1): HUD placement.
 - **AURA** and **Larp-Fall**: the ideas behind the no-RT lighting path.

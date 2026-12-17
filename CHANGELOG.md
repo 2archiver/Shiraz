@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.9.9 — Shiraz 1.9.9: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, backlit hair no longer glows, faster hair shadows on NVIDIA
+## 2.0.0 — Shiraz 2.0: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, steadier hair, sharper roads at a distance, rain on by default
 
-Lighting (apart from backlit hair), the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
+Rolls 1.9.9 into one bigger update. Lighting (apart from backlit
+hair), the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
 the 1.9.8 shadow tile lists and the 1.9.7 screen cap for TVs and shop screens are as they were.
 No DLSS 5, nothing RTX-only. The shader translator changed (hair shadow masks below), so shaders
 are translated again once on the first start after the update, as with any translator change.
@@ -58,6 +59,19 @@ are translated again once on the first start after the update, as with any trans
   corrupt tree geometry, so F10 now applies it at the next start. Its default is still the
   game's own. Port of recompdev/tequila ae01ee13f (nerofrizzy, GPL-3.0), after larp-more-better
   (GPL-3.0-or-later).
+- **Roads and ground sharper at a grazing angle (port).** The game makes its anisotropic samplers
+  2x to 8x, so roads, pavements and walls seen at a low angle blur a short way off. A sampler the
+  game made anisotropic that filters plainly (not a comparison, minimum or maximum one) now
+  filters with at least 16x. `LARP_ANISOTROPY` sets the floor (2 to 16); `title` or `0` keeps the
+  game's own. Shaders and pipelines are not changed. Port of ka1qux/clancy-larp 305adda7f
+  (GPL-3.0), after VIctory Bogdy v2.4.0's anisotropy floor (ByBogdy). Not tested on a GTX 1650;
+  on NVIDIA cards 16x usually costs little, but this card is short of memory, so `LARP_ANISOTROPY=8`
+  is the step back if frame rate drops.
+- **Weather fix guard (port).** With the weather fix on, its overtime hook no longer calls the
+  game's handoff through a null pointer when that hook is missing. Port of
+  funkyraptorzz/funk-larp 76ff15e4a (GPL-3.0). The weather fix stays off by default.
+- **README.** Rewritten to describe Shiraz as its own build, with VODKA and every other source
+  credited as before.
 - **Rain fix on by default.** VODKA 0.7.4's rain fix (restores free-roam rain) is now on for
   new installs, and turned on once for settings saved by an older Shiraz. Turned off after that,
   it stays off. The fix itself is unchanged; no upstream has a better rain for a card with RT off.
@@ -65,8 +79,11 @@ are translated again once on the first start after the update, as with any trans
   Dagorhir's own changes are AGPL-3.0, so nothing was taken from it. DarlingLucia's RT-off indoor
   specular clamp changes indoor lighting, so it was left out.
 - **Not in this version.** Late in the 1.9.8 session the card was 1.9 GB over its budget at 7 to
-  8 fps; that is not changed here. VODKA's 0.5 s geometry unmap (7132b81e6) is still left out, as
-  in 1.9.5 (more moving while driving).
+  8 fps, and 211 of 332 hitches were waits on the card; no upstream change found for 2.0 frees
+  that memory on this card without undoing something kept on purpose. The focus fix's placed
+  layout costs about 680 MB more than the tiled one and stays. VODKA's 0.5 s geometry unmap
+  (7132b81e6) is still left out, as in 1.9.5 (more moving while driving). Clancy-larp's smaller
+  heaps (72488345a) and Tequila's alias pool are built on heap and pool code Shiraz does not have.
 
 ## 1.9.8 — Shiraz 1.9.8: brighter phone indoors (Shiraz's own), shadow tile lists read as integers
 
