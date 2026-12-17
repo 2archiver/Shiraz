@@ -158,7 +158,7 @@ Code ported into Shiraz, each named with its commit in the changelog:
 - **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures.
 - **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy).
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
-- **funk-larp** (funkyraptorzz) and **larp-frontier** (CuddlyBlanket): the hair shadow tile fix, the weather fix guard.
+- **funk-larp** (funkyraptorzz): the hair shadow tile fix, from **larp-frontier** (CuddlyBlanket), and the weather fix guard.
 - **Tequila** (recompdev; nerofrizzy), **larp-more-better** and **VODKA PR #1850** (motixo): hair shadow masks, tree tessellation.
 - **VODKA PR #3337** (QuickWick1): HUD placement.
 - **AURA** and **Larp-Fall**: the ideas behind the no-RT lighting path.
