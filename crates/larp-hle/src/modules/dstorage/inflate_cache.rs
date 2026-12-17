@@ -179,6 +179,34 @@ impl Entry<'_> {
 /// File reads are stable for the life of the open, read-only, FILE_SHARE_READ
 /// handle. A new open always receives a fresh generation, even at the same
 /// path and object address. Memory sources can be overwritten between reads.
+/// Shiraz 1.9.9: whether a zlib read from a file is held decoded now, so
+/// the quick worker can serve it without the disk. Never serves or marks
+/// the entry; [`serve`] still decides when the read runs.
+pub(super) fn holds(request: &Request) -> bool {
+    let limit = budget();
+    let size = request.destination_size;
+    if request.options != ZLIB
+        || request.source_size == 0
+        || request.source.is_null()
+        || size < 4096
+        || size as usize > limit.min(MAX_RECORD_BYTES)
+    {
+        return false;
+    }
+    // SAFETY: as in `serve_with_limit`; the request is still queued, so its
+    // file is held open.
+    let file = unsafe { &*request.source.cast::<super::Instance<super::File>>() };
+    let key = Key {
+        source: Source::File {
+            generation: file.state.generation,
+            offset: request.offset,
+            bytes: request.source_size,
+        },
+        size,
+    };
+    shard(&key).lock().unwrap_or_else(|e| e.into_inner()).data.contains_key(&key)
+}
+
 pub(super) fn serve(request: &Request) -> Option<Result<Entry<'_>, HRESULT>> {
     serve_with_limit(request, budget())
 }

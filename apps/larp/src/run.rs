@@ -329,6 +329,10 @@ pub fn run(
     crate::hooks::rain_height_range(&hash, image.base());
     crate::weather::install(&hash, image.base());
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
+    // Shiraz 1.9.9: hair in the sun's hair tile shadows at the title's own rt_local_shadows, so
+    // hair lit from behind or beside no longer glows (funk-larp 495dc1036, from larp-frontier;
+    // LARP_HAIR_TILE_SHADOWS=off leaves it out): a byte-checked title patch.
+    crate::hair::install(image.base(), image.info().size_of_image as usize);
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::mip_counts(&hash, image.base());
     #[cfg(feature = "diagnostics")]

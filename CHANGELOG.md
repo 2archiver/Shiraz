@@ -1,17 +1,29 @@
 # Changelog
 
-## 1.9.9 — Shiraz 1.9.9: phone's own screen from the first open, brighter in dim places, phone timing in the log
+## 1.9.9 — Shiraz 1.9.9: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, backlit hair no longer glows
 
-Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
+Lighting (apart from backlit hair), the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
 the 1.9.8 shadow tile lists and the 1.9.7 screen cap for TVs and shop screens are as they were.
 No DLSS 5, nothing RTX-only. The phone's screen program is rebuilt once on the first start after
 the update.
 
+- **Reads that need no disk skip the disk queue (Shiraz's own).** One more streaming worker,
+  `dstorage quick`, takes only the game's reads that need no disk: those from memory, and those
+  whose decoded result is already held (the zlib working set in RAM, or the store of decoded
+  textures in Shiraz's cache folder). It takes the earliest such read of any queue ahead of the
+  reads before it in its queue; status entries are still written only once every earlier read has
+  finished. In the 1.9.8 log, 1,300 to 4,600 reads waited at once mid-session and the oldest
+  waited 5 to 20 s, all behind hard-disk reads, so a texture already held (the phone's included,
+  if it was read before) waited as long as one on the disk. The `streaming reads` line now says
+  how many reads the quick worker took (`quick=`). `SHIRAZ_QUICK_READS=0` leaves it out. Whether
+  it makes the phone itself faster depends on whether the phone's reads are among those held; the
+  phone lines below show it.
 - **Phone's own screen from the first open.** In 1.9.8 the phone's own screen pipeline was only
   started the first time the phone opened in a run, and until it was made the phone drew with the
   1.9.7 screen. In the 1.9.8 log it first drew 20 minutes into the run, so the dark phone in the
   petrol station was still the 1.9.7 screen. It is now started as soon as the game creates the
-  screen pipeline, at load, so the phone's first open already uses it.
+  screen pipeline, at load, so the phone's first open already uses it. The 1.9.8 log also shows
+  that first make took 36 s in the driver with 0.9 GB of RAM free, on the phone's first open.
 - **Phone brighter in dim places, sunlight unchanged (Shiraz's own).** The phone's factor is now
   max(L^-1/2 / 4, 2.83/L): about 2.83 times the game's own brightness (1.5 stops) at night, in
   rooms and in shops (lux level L up to 128), rising to 4 times at L 256 (direct sunlight), the
@@ -24,10 +36,18 @@ the update.
   own pipeline), and `phone: still up` 5 s and 15 s in, each with the game's streaming reads
   waiting and how long the oldest has waited. The phone's light level (L) is not logged: it lives
   only in a card buffer, and reading it back would need a new card-to-memory copy.
-- **Not in this version.** Faster phone opening itself: the 1.9.8 log points to disk read waits
-  (5 to 20 s, 1,300 to 4,600 reads waiting mid-session) and, late in the session, 7 to 8 fps with
-  the card 1.9 GB over its budget; the new lines will show which one a slow phone waits on. VODKA's
-  0.5 s geometry unmap (7132b81e6) is still left out, as in 1.9.5 (more moving while driving).
+- **Backlit hair no longer glows (port).** At the game's own "Ray-traced local shadows" Low the
+  title never puts a strand-hair box in the sun's tiled shadow list, so the hair's tiles go through
+  the alpha program and hair lit from behind or beside glows through its whole volume, which reads
+  as hair changing colour as the light moves. A 15-byte title patch, its 35 bytes checked first,
+  sets the hair's bit so its tiles go to the four hair shadow programs, which are raster shadow
+  programs the card already runs (no ray tracing). Port of funkyraptorzz/funk-larp 495dc1036
+  (GPL-3.0), from larp-frontier's `hair.rs` by CuddlyBlanket (GPL-3.0-or-later), whole and
+  unchanged. On by default; `LARP_HAIR_TILE_SHADOWS=off` leaves the title as it is. Not tested in
+  game. Other lighting is unchanged.
+- **Not in this version.** Late in the 1.9.8 session the card was 1.9 GB over its budget at 7 to
+  8 fps; that is not changed here. VODKA's 0.5 s geometry unmap (7132b81e6) is still left out, as
+  in 1.9.5 (more moving while driving).
 
 ## 1.9.8 — Shiraz 1.9.8: brighter phone indoors (Shiraz's own), shadow tile lists read as integers
 

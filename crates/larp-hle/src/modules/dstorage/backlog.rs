@@ -46,12 +46,16 @@ pub(super) fn read(bytes: u64) {
     let mb = BYTES.swap(0, Relaxed) as f64 / 1_048_576.0;
     let most_waiting = MOST_WAITING.swap(0, Relaxed);
     let longest_wait_ms = LONGEST_WAIT_MS.swap(0, Relaxed);
+    // Shiraz 1.9.9: of those, the reads the quick worker took ahead of the
+    // disk (memory sources and results already held).
+    let quick = super::QUICK_STARTS.swap(0, Relaxed);
     tracing::info!(
         seconds = now.saturating_sub(said) / 1000,
         reads,
         mb = format!("{mb:.0}"),
         most_waiting,
         longest_wait_ms,
+        quick,
         "streaming reads: the title's reads in the last stretch, the most waiting at once and the longest a read waited for a worker"
     );
 }

@@ -722,6 +722,18 @@ pub(crate) fn wanted<'a>(request: &Request, file: Option<&'a FileId>) -> Option<
     })
 }
 
+/// Shiraz 1.9.9: whether the store holds a request's result now (an index
+/// lookup only, no read), so the quick worker can take it.
+pub(crate) fn holds(request: &Request, file: Option<&FileId>) -> bool {
+    if request.options & BCPACK == 0 || request.options & MEMORY_SOURCE != 0 {
+        return false;
+    }
+    let (Some(store), Some(file)) = (STORE.get(), file) else {
+        return false;
+    };
+    store.state.load(Acquire) == READY && store.lookup(&Key::of(file, request)).is_some()
+}
+
 /// Per-thread reader handle for cache hits.
 struct Reader {
     open: Option<(PathBuf, std::fs::File)>,

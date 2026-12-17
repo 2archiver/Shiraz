@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{CStr, c_char, c_void};
 use std::os::windows::fs::FileExt;
 use std::os::windows::io::FromRawHandle;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -504,6 +504,9 @@ struct Lane {
     /// address ([`Request::address_destination`]).
     running: BTreeMap<u64, Option<(usize, usize)>>,
     failures: BTreeMap<u64, HRESULT>,
+    /// Shiraz 1.9.9: the first waiting read the quick worker has not
+    /// looked at ([`Lanes::start_quick`]); each read is looked at once.
+    quick_from: u64,
 }
 
 // SAFETY: requests point into title memory and our own objects, which stay
@@ -675,6 +678,10 @@ fn scheduler() -> Option<&'static Scheduler> {
             }
         };
         let helpers = burst + disk;
+        // Shiraz 1.9.9: one more worker for reads that need no disk
+        // ([`Lanes::start_quick`]); `SHIRAZ_QUICK_READS=0` leaves it out.
+        let quick = !std::env::var("SHIRAZ_QUICK_READS").is_ok_and(|v| v.trim() == "0");
+        let readers = workers + helpers + usize::from(quick);
         let mut slot = 0;
         let (started, burst_started) = spawn_workers(workers, helpers, |i, helper| {
             // The last `disk` helpers take reads only on a hard disk (`disk`).
@@ -686,17 +693,25 @@ fn scheduler() -> Option<&'static Scheduler> {
             } else {
                 format!("dstorage {i}")
             };
-            let reader = (slot, workers + helpers);
+            let reader = (slot, readers);
             let started = std::thread::Builder::new()
                 .name(name)
                 .spawn(move || {
                     READER_SLOT.set(reader);
-                    work(scheduler, helper, on_disk, reader.0);
+                    work(scheduler, helper, on_disk, false, reader.0);
                 })
                 .is_ok();
             slot += usize::from(started);
             started
         })?;
+        let quick_started = quick
+            && std::thread::Builder::new()
+                .name("dstorage quick".into())
+                .spawn(move || {
+                    READER_SLOT.set((slot, readers));
+                    work(scheduler, true, false, true, slot);
+                })
+                .is_ok();
         {
             let mut lanes = scheduler.lock();
             lanes.primary_workers = started;
@@ -707,6 +722,7 @@ fn scheduler() -> Option<&'static Scheduler> {
             requested = workers,
             burst = burst_started,
             hard_disk_helpers = disk,
+            quick = quick_started,
             "dstorage: workers"
         );
         #[cfg(feature = "diagnostics")]
@@ -799,7 +815,7 @@ fn set_worker_priority(priority: i32, burst: bool) -> bool {
 }
 
 /// Run the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, reader: usize) {
+fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, quick: bool, reader: usize) {
     crate::modules::placement::bind_background_ecores(true);
     static PRIORITY: OnceLock<(i32, bool)> = OnceLock::new();
     let (primary, auto) = *PRIORITY.get_or_init(|| {
@@ -809,18 +825,21 @@ fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, reader: usize
             asked.is_none(),
         )
     });
-    let base = if burst {
+    // The quick worker's reads are short and the frame may wait on them.
+    let base = if quick {
+        THREAD_PRIORITY_NORMAL
+    } else if burst {
         THREAD_PRIORITY_BELOW_NORMAL
     } else {
         primary
     };
-    let adaptive = auto && (burst || reader < 2);
+    let adaptive = auto && !quick && (burst || reader < 2);
     let allow_above_normal = crate::modules::placement::effective_frame_threads() > 16;
     let mut current = base;
     let _ = set_worker_priority(base, burst);
     let mut lanes = scheduler.lock();
     loop {
-        let mut job = match lanes.start_on(burst, on_disk, &scheduler.work) {
+        let mut job = match lanes.start_on(burst, on_disk, quick, &scheduler.work) {
             Some(job) => job,
             None => {
                 if current != base {
@@ -835,7 +854,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, reader: usize
                     }
                     // Avoid spinning when the OS rejects demotion; retry on the
                     // next wake/job while keeping `current` accurate.
-                    if let Some(next) = lanes.start_on(burst, on_disk, &scheduler.work) {
+                    if let Some(next) = lanes.start_on(burst, on_disk, quick, &scheduler.work) {
                         next
                     } else {
                         lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
@@ -894,7 +913,10 @@ fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, reader: usize
 impl Lanes {
     /// A hard-disk helper ([`disk_workers_for`]) takes reads as a burst
     /// helper does, and only on a hard disk.
-    fn start_on(&mut self, burst: bool, on_disk: bool, work: &Condvar) -> Option<Job> {
+    fn start_on(&mut self, burst: bool, on_disk: bool, quick: bool, work: &Condvar) -> Option<Job> {
+        if quick {
+            return self.start_quick(quick_read);
+        }
         if on_disk && !disk::on_hard_disk() {
             return None;
         }
@@ -934,6 +956,63 @@ impl Lanes {
     #[cfg(test)]
     fn start(&mut self) -> Option<Job> {
         self.start_for(false, &Condvar::new())
+    }
+
+    /// Shiraz 1.9.9: the quick worker's start. Every other worker can be
+    /// waiting on the hard disk for seconds, and a read that needs no disk
+    /// (a memory source, or a result held decoded in RAM or in the store)
+    /// waited behind them (1.9.8 log: 1,300 to 4,600 reads waiting, the
+    /// oldest 5 to 20 s, while the phone opened). This takes the earliest
+    /// such read of any queue, ahead of the reads before it in its queue.
+    /// A queue's status entries are still written only once every read
+    /// before them has finished ([`Lane::flush`]), and the reads of one
+    /// queue already finish in any order (several workers run them).
+    /// Looks at each waiting read once, and at most `QUICK_LOOK` reads of
+    /// a queue per start, so the lock is held briefly.
+    fn start_quick(&mut self, quick: impl Fn(&Request) -> bool) -> Option<Job> {
+        const QUICK_LOOK: usize = 64;
+        let clock = self.clock;
+        let staged = self.staged;
+        let staging = self.staging;
+        let fits = |bytes: u64| staged == 0 || staged.saturating_add(bytes) <= staging;
+        let mut waiting = 0;
+        let mut best: Option<((u64, usize, u64, u64), u64, usize)> = None;
+        for (&id, lane) in self.lanes.iter_mut() {
+            waiting += lane.reads.len();
+            let from = lane.reads.partition_point(|r| r.0 < lane.quick_from);
+            for (i, (seq, request, ..)) in lane.reads.iter().enumerate().skip(from).take(QUICK_LOOK) {
+                if quick(&request.request) {
+                    if fits(staging_bytes(request)) {
+                        let key = (clock[lane.class], lane.class, lane.clock, *seq);
+                        if best.is_none_or(|(k, ..)| key < k) {
+                            best = Some((key, id, i));
+                        }
+                    }
+                    break;
+                }
+                lane.quick_from = seq + 1;
+            }
+        }
+        let (_, id, i) = best?;
+        let lane = self.lanes.get_mut(&id)?;
+        let class = lane.class;
+        let (seq, request, submitted, into) = lane.reads.remove(i)?;
+        lane.quick_from = lane.quick_from.max(seq + 1);
+        let staging = staging_bytes(&request);
+        lane.running.insert(seq, request.address_destination());
+        self.staged += staging;
+        QUICK_STARTS.fetch_add(1, Ordering::Relaxed);
+        let (_, stream_yield) = self.publish_pressure();
+        Some(Job {
+            lane: id,
+            seq,
+            burst: true,
+            request,
+            into,
+            staging,
+            queued: submitted.stamp,
+            boost: ReadBoost::for_read(true, waiting, class, submitted.at.elapsed(), stream_yield),
+        })
     }
 
     /// Starts the next read of the class with the least virtual time, from
@@ -1134,6 +1213,7 @@ impl Lane {
             statuses: VecDeque::new(),
             running: BTreeMap::new(),
             failures: BTreeMap::new(),
+            quick_from: 0,
         }
     }
 
@@ -1177,6 +1257,19 @@ fn staging_bytes(request: &Request) -> u64 {
     } else {
         u64::from(request.source_size)
     }
+}
+
+/// Reads the quick worker started ([`Lanes::start_quick`]), said in the
+/// streaming reads line.
+static QUICK_STARTS: AtomicU64 = AtomicU64::new(0);
+
+/// A read that needs no disk: its source is memory, or its decoded result
+/// is held now (the zlib working set, or the store). Cheap checks only:
+/// called with the scheduler's lock held.
+fn quick_read(request: &Request) -> bool {
+    request.options & MEMORY_SOURCE != 0
+        || inflate_cache::holds(request)
+        || store::holds(request, file_id(request))
 }
 
 /// Notifies `larp_gpu::mips` that an unrun read's transient mip buffer failed
@@ -2302,6 +2395,45 @@ mod queue_tests {
             .unsubmitted.lock().unwrap().commands
             .push(Command::Read(QueuedRequest::new(test_req(source_size, ZLIB)), None));
         lanes.submit(id);
+    }
+
+    #[test]
+    fn the_quick_worker_takes_reads_needing_no_disk_ahead_of_their_queue() {
+        // A read of 8192 bytes stands in for one held in memory.
+        let quick = |r: &Request| r.source_size == 8192;
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 16));
+        lanes.lanes.insert(2, Lane::new(0, 16));
+        push_read(&mut lanes, 1, 4096);
+        push_read(&mut lanes, 1, 8192);
+        push_read(&mut lanes, 1, 4096);
+        push_read(&mut lanes, 2, 4096);
+        let job = lanes.start_quick(quick).expect("the held read starts");
+        assert_eq!((job.lane, job.seq), (1, 1));
+        assert!(job.burst, "never counted as a busy primary");
+        let left: Vec<u64> = lanes.lanes[&1].reads.iter().map(|r| r.0).collect();
+        assert_eq!(left, [0, 2], "the queue keeps the others in order");
+        // Each read is looked at once: nothing else is quick.
+        assert!(lanes.start_quick(quick).is_none());
+        assert_eq!(lanes.lanes[&1].quick_from, 3);
+        assert_eq!(lanes.lanes[&2].quick_from, 4);
+        // The status order holds: the running quick read stays in `running`
+        // and the first ordinary start is still the queue's front.
+        let first = lanes.start().expect("an ordinary read");
+        assert_eq!((first.lane, first.seq), (1, 0));
+        let busy = lanes.busy_primaries;
+        lanes.finish(&job, Ok(()));
+        assert_eq!(lanes.busy_primaries, busy);
+        lanes.finish(&first, Ok(()));
+        // A later held read is found; the earliest of two queues goes first.
+        push_read(&mut lanes, 2, 8192);
+        push_read(&mut lanes, 1, 8192);
+        let a = lanes.start_quick(quick).expect("held read");
+        let b = lanes.start_quick(quick).expect("held read");
+        assert_eq!([a.seq, b.seq], [4, 5]);
+        assert!(lanes.start_quick(quick).is_none());
+        lanes.finish(&a, Ok(()));
+        lanes.finish(&b, Ok(()));
     }
 
     #[test]
