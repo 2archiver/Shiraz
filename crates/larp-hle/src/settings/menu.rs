@@ -62,7 +62,9 @@ const EFFECT_ROWS: usize = 2;
 
 const PAGES: [Page; 2] = [Page::Picture, Page::Untested];
 const CONTROLS_PAGE: usize = 2;
-const PAGE_COUNT: usize = 3;
+/// Shiraz 1.9.5: the title's achievements, from Darner (read only).
+const ACHIEVEMENTS_PAGE: usize = 3;
+const PAGE_COUNT: usize = 4;
 
 const AIM_SENS_STEPS: &[f32] = &[
     0.0004, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0018, 0.0022, 0.0026, 0.0030, 0.0040, 0.0050,
@@ -617,10 +619,43 @@ fn act_on_controls(s: &mut State, act: u32) {
     }
 }
 
+/// The Achievements page: a list to read, nothing to change.
+fn act_on_achievements(s: &mut State, act: u32) {
+    let count = crate::achievements::COUNT;
+    let at = s.menu.cursor[ACHIEVEMENTS_PAGE].min(count - 1);
+    s.menu.note = None;
+    s.menu.edit = None;
+    if act & UP != 0 {
+        s.menu.cursor[ACHIEVEMENTS_PAGE] = (at + count - 1) % count;
+    } else if act & DOWN != 0 {
+        s.menu.cursor[ACHIEVEMENTS_PAGE] = (at + 1) % count;
+    } else if act & (LEFT | PREV_PAGE) != 0 {
+        s.menu.page = (ACHIEVEMENTS_PAGE + PAGE_COUNT - 1) % PAGE_COUNT;
+        return;
+    } else if act & (RIGHT | NEXT_PAGE) != 0 {
+        s.menu.page = (ACHIEVEMENTS_PAGE + 1) % PAGE_COUNT;
+        return;
+    } else if act & BACK != 0 {
+        close(s);
+        return;
+    }
+    let at = s.menu.cursor[ACHIEVEMENTS_PAGE];
+    let top = &mut s.menu.top[ACHIEVEMENTS_PAGE];
+    if at < *top {
+        *top = at;
+    } else if at >= *top + VISIBLE {
+        *top = at + 1 - VISIBLE;
+    }
+}
+
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     if page == CONTROLS_PAGE {
         act_on_controls(s, act);
+        return;
+    }
+    if page == ACHIEVEMENTS_PAGE {
+        act_on_achievements(s, act);
         return;
     }
     let list = on_page(s, page);
@@ -770,8 +805,8 @@ fn when_text(when: When) -> (&'static str, Tone) {
 
 fn title_bar(page: usize) -> Row {
     let mut title = vec![span(1, "Settings", Tone::Heading)];
-    let mut column = 42;
-    for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
+    let mut column = 28;
+    for (i, name) in ["Picture", "Untested", "Controls", "Achievements"].iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         let text = if i == page {
             format!("[{name}]")
@@ -962,12 +997,86 @@ fn show_controls(s: &State) {
     overlay::show(Panel { columns: COLUMNS, rows });
 }
 
+fn show_achievements(s: &State) {
+    use crate::achievements::{COUNT, LIST, date, snapshot};
+    let progress = snapshot();
+    let at = s.menu.cursor[ACHIEVEMENTS_PAGE].min(COUNT - 1);
+    let top = s.menu.top[ACHIEVEMENTS_PAGE];
+    let mut rows = Vec::new();
+    rows.push(title_bar(ACHIEVEMENTS_PAGE));
+    rows.push(row(
+        Band::Plain,
+        vec![
+            span(1, "Kept by Shiraz from what the game reports while it runs.", Tone::Dim),
+            span(WHEN_AT + 6, format!("{}/{}", at + 1, COUNT), Tone::Dim),
+        ],
+    ));
+    rows.push(rule());
+    for slot in 0..VISIBLE {
+        let id = top + slot;
+        let (Some(info), Some(entry)) = (LIST.get(id), progress.items.get(id)) else {
+            rows.push(row(Band::Plain, Vec::new()));
+            continue;
+        };
+        let selected = id == at;
+        let name: String = info.name.chars().take((VALUE_AT - LABEL_AT - 1) as usize).collect();
+        let (state, tone) = match entry.pct {
+            100 => ("unlocked".to_owned(), Tone::Now),
+            0 => ("locked".to_owned(), Tone::Dim),
+            pct => (format!("{pct}%"), Tone::Value),
+        };
+        rows.push(row(
+            if selected { Band::Selected } else { Band::Plain },
+            vec![
+                span(LABEL_AT, name, if selected { Tone::Heading } else { Tone::Text }),
+                span(VALUE_AT, state, tone),
+                span(WHEN_AT, format!("{} G", info.score), Tone::Dim),
+            ],
+        ));
+    }
+    rows.push(rule());
+    let info = &LIST[at];
+    let entry = progress.items[at];
+    let about_text = if info.secret {
+        format!("{} (secret)", info.about)
+    } else {
+        info.about.to_owned()
+    };
+    let mut about = wrap(&about_text, (COLUMNS - 2) as usize);
+    about.resize(ABOUT_ROWS, String::new());
+    for line in about.into_iter().take(ABOUT_ROWS) {
+        rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
+    }
+    let effect_text = if entry.unlocked_at != 0 {
+        format!("Unlocked on {}.", date(entry.unlocked_at))
+    } else {
+        "Unlocks from before Shiraz 1.9.5 are not known to it.".to_owned()
+    };
+    let mut effect = wrap(&effect_text, (COLUMNS - 2) as usize);
+    effect.resize(EFFECT_ROWS, String::new());
+    for line in effect.into_iter().take(EFFECT_ROWS) {
+        rows.push(row(Band::Plain, vec![span(1, line, Tone::Now)]));
+    }
+    let (count, score) = progress.unlocked();
+    rows.push(row(
+        Band::Plain,
+        vec![span(1, format!("{count} of {COUNT} unlocked, {score} of 1000 G"), Tone::Later)],
+    ));
+    rows.push(rule());
+    rows.push(row(Band::Plain, vec![span(1, "Up/Down move  Left/Right tab  Esc close  F10 hide", Tone::Dim)]));
+    overlay::show(Panel { columns: COLUMNS, rows });
+}
+
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
     let page = s.menu.page;
     let mut previous = s.menu.slider.take();
     if page == CONTROLS_PAGE {
         show_controls(s);
+        return;
+    }
+    if page == ACHIEVEMENTS_PAGE {
+        show_achievements(s);
         return;
     }
     let list = on_page(s, page);
@@ -1125,6 +1234,26 @@ mod tests {
         assert_eq!(control_choice_text(ControlRow::AutoPadLayout, 0), "off");
         assert_eq!(control_choice_text(ControlRow::AutoPadLayout, 1), "on");
         assert!(!mnk::CONTROLS.iter().any(|m| m.key == "AutoPadLayout"));
+    }
+
+    #[test]
+    fn achievements_page_moves_wraps_and_changes_tabs() {
+        let mut s = open_menu();
+        s.menu.page = ACHIEVEMENTS_PAGE;
+        act_on(&mut s, UP);
+        assert_eq!(s.menu.cursor[ACHIEVEMENTS_PAGE], crate::achievements::COUNT - 1);
+        assert_eq!(s.menu.top[ACHIEVEMENTS_PAGE], crate::achievements::COUNT - VISIBLE);
+        act_on(&mut s, DOWN);
+        assert_eq!(s.menu.cursor[ACHIEVEMENTS_PAGE], 0);
+        assert_eq!(s.menu.top[ACHIEVEMENTS_PAGE], 0);
+        act_on(&mut s, RIGHT);
+        assert_eq!(s.menu.page, 0);
+        s.menu.page = ACHIEVEMENTS_PAGE;
+        act_on(&mut s, LEFT);
+        assert_eq!(s.menu.page, CONTROLS_PAGE);
+        let Row { spans, .. } = title_bar(ACHIEVEMENTS_PAGE);
+        let last = spans.last().expect("tabs");
+        assert!(last.column as usize + last.text.len() <= COLUMNS as usize);
     }
 
     #[test]
