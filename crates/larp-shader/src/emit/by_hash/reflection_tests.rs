@@ -84,11 +84,11 @@ fn reflection_rules_match_only_the_stored_code_and_key_their_lds() {
             expected.u32(bytes);
         }
         let mut actual = Feed(blake3::Hasher::new());
-        assert!(feed_code(&mut actual, len, fnv));
+        assert!(feed_code(&mut actual, len, fnv, false));
         assert_eq!(actual.0.finalize(), expected.0.finalize());
         for (n, hash) in [(len + 4, fnv), (len, fnv ^ 1)] {
             let mut empty = Feed(blake3::Hasher::new());
-            assert!(!feed_code(&mut empty, n, hash));
+            assert!(!feed_code(&mut empty, n, hash, false));
             assert_eq!(empty.0.finalize(), blake3::hash(&[]));
         }
         let mut unrelated = vec![0; len];
@@ -627,7 +627,7 @@ fn water_taps_are_keyed_only_for_the_resolve() {
         assert_eq!(digest(n, key, true), digest(n, key, false));
     }
     let mut actual = Feed(blake3::Hasher::new());
-    assert!(feed_code(&mut actual, len, WATER));
+    assert!(feed_code(&mut actual, len, WATER, false));
     let on = std::env::var("LARP_WATER_TAPS").ok().as_deref() == Some("1");
     assert_eq!(actual.0.finalize(), digest(len, WATER, on));
 }

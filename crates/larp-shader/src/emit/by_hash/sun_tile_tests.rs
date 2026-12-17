@@ -71,7 +71,7 @@ fn both_edits_are_keyed_in_order_without_lds_or_unrelated_changes() {
         if enabled { 2 } else { 0 }
     );
     let mut active = Feed(blake3::Hasher::new());
-    assert_eq!(feed_code(&mut active, LEN, FNV), enabled);
+    assert_eq!(feed_code(&mut active, LEN, FNV, false), enabled);
     let want = if enabled {
         expected.finalize()
     } else {
