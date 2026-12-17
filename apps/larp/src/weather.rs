@@ -744,8 +744,13 @@ extern "system" fn hook_update_overtime(allow_complete: u8) -> u8 {
                 && get::<i32>(t.g(g.force_type_idx)) >= 0
                 && get::<i32>(t.g(g.over_type_idx)) == -1
             {
-                let handoff: extern "system" fn(i32, u8) =
-                    std::mem::transmute(ORIG_HANDOFF_TO_DYNAMIC.load(Ordering::Acquire));
+                // A handoff not hooked (yet) is left alone rather than called
+                // through a null pointer (funkyraptorzz/funk-larp 76ff15e4a, GPL-3.0).
+                let handoff = ORIG_HANDOFF_TO_DYNAMIC.load(Ordering::Acquire);
+                if handoff == 0 {
+                    return done;
+                }
+                let handoff: extern "system" fn(i32, u8) = std::mem::transmute(handoff);
                 handoff(over_before, 1);
                 if get::<i32>(t.g(g.force_type_idx)) >= 0 && get::<i32>(t.g(g.over_type_idx)) == -1 {
                     t.clear_forced_weather();

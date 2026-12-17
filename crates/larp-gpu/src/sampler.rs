@@ -55,7 +55,7 @@ impl Fields {
             // Tequila 94e3ef8: leave LARP_MIP_BIAS to the shared host policy.
             MipLODBias: self.bias,
             MaxAnisotropy: if aniso {
-                self.anisotropy.clamp(1, 16)
+                raised_anisotropy(reduction, self.anisotropy.clamp(1, 16), anisotropy_floor())
             } else {
                 1
             },
@@ -70,6 +70,34 @@ impl Fields {
             },
         }
     }
+}
+
+/// The anisotropy of a sampler the title made anisotropic: at least `floor`
+/// (0: the title's own) where it filters plainly (`reduction` 0), not where
+/// it compares or takes a minimum or maximum. The game makes its anisotropic
+/// samplers 2x to 8x, so ground, roads and walls seen at a grazing angle blur
+/// close by. Port of ka1qux/clancy-larp 305adda7f (GPL-3.0), after VIctory
+/// Bogdy v2.4.0's anisotropy floor (`BOGDY_ANISOTROPY`, by ByBogdy).
+fn raised_anisotropy(reduction: u32, anisotropy: u32, floor: u32) -> u32 {
+    if reduction != 0 || floor == 0 { anisotropy } else { anisotropy.max(floor).min(16) }
+}
+
+/// `LARP_ANISOTROPY`: the least anisotropy of the samplers the title makes
+/// anisotropic, 2 to 16 (an `x` after the number is taken); unset, 16;
+/// `title`, `off` or `0` (or any other text), the title's own. Read once.
+fn anisotropy_floor() -> u32 {
+    static FLOOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *FLOOR.get_or_init(|| {
+        let floor = anisotropy_asked(std::env::var("LARP_ANISOTROPY").ok().as_deref());
+        tracing::info!(floor, "samplers: the title's anisotropic samplers filter with at least this (0: the title's own; LARP_ANISOTROPY)");
+        floor
+    })
+}
+
+/// The least anisotropy `text` asks for (0: the title's own); unset, 16.
+fn anisotropy_asked(text: Option<&str>) -> u32 {
+    let Some(text) = text else { return 16 };
+    text.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok().filter(|n| (2..=16).contains(n)).unwrap_or(0)
 }
 
 /// The console's sampler description (27 words): flags, magnification,
@@ -96,7 +124,24 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
 
 #[cfg(test)]
 mod tests {
-    use super::console;
+    use super::{anisotropy_asked, console, raised_anisotropy};
+
+    #[test]
+    fn the_title_s_plain_anisotropic_samplers_filter_with_at_least_the_floor() {
+        assert_eq!(anisotropy_asked(None), 16);
+        assert_eq!(anisotropy_asked(Some("8x")), 8);
+        assert_eq!(anisotropy_asked(Some(" 4 ")), 4);
+        for off in ["title", "off", "0", "1", "17", ""] {
+            assert_eq!(anisotropy_asked(Some(off)), 0, "{off}");
+        }
+        assert_eq!(raised_anisotropy(0, 2, 16), 16);
+        assert_eq!(raised_anisotropy(0, 16, 8), 16);
+        assert_eq!(raised_anisotropy(0, 4, 0), 4);
+        // Comparison (1), minimum (2) and maximum (3) keep the title's.
+        for reduction in 1..=3 {
+            assert_eq!(raised_anisotropy(reduction, 2, 16), 2);
+        }
+    }
 
     #[test]
     fn console_passes_title_bias_to_the_shared_policy_unchanged() {

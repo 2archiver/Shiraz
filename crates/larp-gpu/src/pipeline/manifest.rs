@@ -239,6 +239,9 @@ const RUNTIME_ONLY: &[&str] = &[
     // which memory the system evicts first, nothing a shader follows from.
     "LARP_RESIDENCY_PRIORITY",
     "LARP_RESIDENCY_TUNE",
+    // Shiraz 2.0: the least anisotropy of the title's sampler descriptors
+    // (`crate::sampler`, from clancy-larp): no pipeline holds them.
+    "LARP_ANISOTROPY",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];
