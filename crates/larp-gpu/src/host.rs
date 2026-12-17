@@ -2389,11 +2389,8 @@ fn select_device(usage: HostUse) -> Result<SelectedDevice, DeviceFailure> {
             Ok((device, integrated)) => {
                 // The runtime's background compile threads at idle priority while
                 // the game runs (`crate::bgidle`, `LARP_D3D_BG_IDLE`).
-                // Idle title texture copies let go when the card is short
-                // (`crate::vramtrim`, `SHIRAZ_VRAM_TRIM`).
                 if matches!(usage, HostUse::Gameplay) {
                     crate::bgidle::start();
-                    crate::vramtrim::start();
                 }
                 tried.push(format!("{name}: usable{}", if integrated { " (integrated)" } else { "" }));
                 Some(((device, adapter, desc), integrated))

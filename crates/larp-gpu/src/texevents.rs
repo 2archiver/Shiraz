@@ -3908,18 +3908,6 @@ fn lock_written(resource: crate::object::This, mode: u8, flagged: bool, wrote: b
     feed(address, vec![t], Fill::Unmap, &LOCK_COUNTS, 0);
 }
 
-/// Whether a host copy of `resource` made now would be filled whole from
-/// title memory ([`object_made`]): the host never wrote it, and an event of
-/// the title's said its memory complete. The VRAM trim lets a copy go only
-/// then (`crate::resource::trim_let_go`).
-pub(crate) fn refillable(resource: crate::object::This) -> bool {
-    if crate::texture::host_wrote(resource as usize) {
-        return false;
-    }
-    let Some((memory, _)) = crate::resource::texture_memory(resource) else { return false };
-    with_objects(|o| o.filled.get(&(memory as u64)).is_some_and(|p| p.told))
-}
-
 /// The host copy `host` of texture `resource`, whose contents come from the
 /// title's events, was just made (`crate::resource` `hosted`, under its
 /// lock): it is filled whole from the texture's memory, which holds what

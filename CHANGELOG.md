@@ -1,10 +1,23 @@
 # Changelog
 
-## 1.9.5 — Shiraz 1.9.5: card heaps from VODKA 0.7.7 and a LarpCity culling fix
+## 1.9.5 — Shiraz 1.9.5: character faces fixed, 1.9.4's VRAM trim taken out, card heaps from VODKA 0.7.7
 
-Lighting, the focus fix (placed alias layout), the 1.9.2 gun preview change and the 1.9.4 VRAM
-trim are as they were. No DLSS 5, nothing RTX-only.
+Lighting, the focus fix (placed alias layout) and the 1.9.2 gun preview change are as they were.
+No DLSS 5, nothing RTX-only.
 
+- **Character faces and skin.** One of the title's character skin pipelines (vertex
+  be95f8efecafdd27, pixel 90a13582d5123d22) needs 66 root-signature DWORDs with its promoted
+  bindings, two past the 64 a pipeline may have. Shiraz then rebuilt both of its stages without
+  promotions, and that is the path VODKA issue #2674 ties to pale, washed-out faces, necks and
+  skin on peds. Now the pipeline gives up its stages' promotions one at a time (vertex first,
+  then pixel, then both) and stops at the first layout that fits, so the face's pixel stage
+  keeps its own bindings. Ported from VODKA 0.7.7 (skuza-oss/vodka b487da39f, PR #2810,
+  GPL-3.0), the pipeline part only; the same commit's AMD, Wave32 and water work left out.
+  Shiraz's NVIDIA-only sun-tile guard is unchanged.
+- **The 1.9.4 VRAM trim is gone.** A 1.9.4 log showed it let go of no texture copies in a whole
+  session while the card sat 1 to 49 percent over its budget, yet it walked every title texture
+  under the texture table's lock up to four times a second and put a lock on every texture use.
+  Textures are back on 1.9.3's lock-free path and `SHIRAZ_VRAM_TRIM` no longer does anything.
 - **Card heaps for small cards.** Streamed geometry chunks get heaps of their own instead of
   holding the frame's buffer heaps, buffer heaps on cards under 10 GiB are 32 MiB, and the paged
   budget can shrink back past its target even while it refuses to grow. Ported from VODKA 0.7.7
