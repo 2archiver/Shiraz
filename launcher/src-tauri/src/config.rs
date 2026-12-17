@@ -154,7 +154,8 @@ pub struct LaunchOptions {
     pub vsync: bool,
     pub async_compute: bool,
     pub weather_fix: bool,
-    /// Restore missing rainfall during free roam (VODKA 0.7.4).
+    /// Restore missing rainfall during free roam (VODKA 0.7.4). On by
+    /// default since Shiraz 2.0 ([`SHIRAZ_DEFAULTS`] 3).
     pub rain_fix: bool,
     pub gpu_crash_diagnostics: bool,
     #[serde(flatten, with = "ds_input")]
@@ -237,7 +238,7 @@ impl Default for LaunchOptions {
             vsync: false,
             async_compute: true,
             weather_fix: false,
-            rain_fix: false,
+            rain_fix: true,
             gpu_crash_diagnostics: false,
             ds_input: PlayStationInput::Auto,
             ds_triggers: true,
@@ -324,7 +325,8 @@ pub struct Config {
 /// after that, it stays off.
 /// 1 (1.5): quick start, 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
 /// 2 (1.6): the galaxy eyes fix (`clamp_hdr`).
-pub const SHIRAZ_DEFAULTS: u32 = 2;
+/// 3 (2.0): the rain fix (`rain_fix`), so free roam rains as it should.
+pub const SHIRAZ_DEFAULTS: u32 = 3;
 
 /// Spare RAM is on by default with 24 GB or more: it keeps about 2 GB more
 /// in memory, which a 16 GB PC running the game cannot spare.
@@ -455,6 +457,9 @@ impl Config {
                 }
                 if config.shiraz_defaults < 2 {
                     config.launch.clamp_hdr = true;
+                }
+                if config.shiraz_defaults < 3 {
+                    config.launch.rain_fix = true;
                 }
                 if config.shiraz_defaults < SHIRAZ_DEFAULTS {
                     config.shiraz_defaults = SHIRAZ_DEFAULTS;
@@ -853,6 +858,21 @@ mod tests {
         let loaded = Config::load(dir.path()).unwrap();
         assert_eq!(loaded.language, "de");
         assert_eq!(loaded.launch.console, "series-x");
+    }
+
+    #[test]
+    fn rain_fix_turns_on_once_for_older_configs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-config.json");
+        // A 1.9 config (defaults 2) with the rain fix off gets it on once.
+        fs::write(&path, r#"{"shirazDefaults": 2, "launch": {"rainFix": false}}"#).unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert!(loaded.launch.rain_fix);
+        assert_eq!(loaded.shiraz_defaults, SHIRAZ_DEFAULTS);
+        // Turned off after that, it stays off.
+        fs::write(&path, format!(r#"{{"shirazDefaults": {SHIRAZ_DEFAULTS}, "launch": {{"rainFix": false}}}}"#)).unwrap();
+        assert!(!Config::load(dir.path()).unwrap().launch.rain_fix);
+        assert!(LaunchOptions::default().rain_fix);
     }
 
     #[test]
