@@ -460,8 +460,9 @@ struct State {
     patches: [Option<Patch>; 2],
     // Original and last written bits, so even a nonstandard override round-trips exactly.
     fx: Option<(u32, u32)>,
-    // Last logged engagement state: Some((prev, next, patched_count)) when active, None when idle.
-    logged_active: Option<(i32, i32, u8)>,
+    // Last logged engagement state: Some((prev, next, patched_count, drives_fx)) when
+    // active, None when idle.
+    logged_active: Option<(i32, i32, u8, bool)>,
     // Root pointers (`WEATHER_TYPES_PTR`, `atmos_preset_mgr_ptr`) for `mapped_cache` invalidation.
     last_roots: (usize, usize),
     mapped_cache: MappedCache,
@@ -475,6 +476,22 @@ impl State {
     }
 
     fn update(&mut self, types: Option<Types>, blend: Option<Blend>, fx: &AtomicU32) {
+        self.update_with(types, blend, fx, true);
+    }
+
+    /// Shiraz 2.0: `drive_fx` false (a story mission or cutscene owns the
+    /// weather) still gives the blended rainy types their rainy presets, as
+    /// KetcappDev's original fix does at all times, but leaves the falling
+    /// rain override to the game, which then samples the patched weather at
+    /// the camera. Before 2.0 missions and cutscenes got neither, so a wet
+    /// weather type there wetted the roads with no rain falling.
+    fn update_with(
+        &mut self,
+        types: Option<Types>,
+        blend: Option<Blend>,
+        fx: &AtomicU32,
+        drive_fx: bool,
+    ) {
         let Some(types) = types else {
             // A transient invalid table or count drops our FX override but keeps
             // remembered preset patches so disabling later can still restore them
@@ -550,6 +567,10 @@ impl State {
             self.release_fx(fx);
             return;
         };
+        if !drive_fx {
+            self.release_fx(fx);
+            return;
+        }
         let now = fx.load(Ordering::Relaxed);
         let owned = self.fx.filter(|&(_, mine)| mine == now);
         if owned.is_none() {
@@ -708,23 +729,27 @@ pub(crate) unsafe fn tick() {
             &mut state.mapped_cache,
         );
         let mission = site.mission_or_cutscene_with(&mut state.mapped_cache);
-        let blend = (enabled && !mission).then(|| site.active_blend());
+        // Shiraz 2.0: missions and cutscenes keep the rainy presets too; only
+        // the falling rain override stays the game's there.
+        let blend = enabled.then(|| site.active_blend());
         let fx = AtomicU32::from_ptr((base + RAIN_FX_OVERRIDE) as *mut u32);
-        state.update(types, blend, fx);
-        let active_key = state.fx.map(|(_, mine)| {
-            let b = blend.unwrap_or(Blend {
-                prev: -1,
-                next: -1,
-                interp: 0.0,
-            });
-            let patched = state.patches.iter().flatten().count() as u8;
-            (b.prev, b.next, patched, f32::from_bits(mine))
+        state.update_with(types, blend, fx, !mission);
+        let patched = state.patches.iter().flatten().count() as u8;
+        let b = blend.unwrap_or(Blend {
+            prev: -1,
+            next: -1,
+            interp: 0.0,
         });
-        let compact = active_key.map(|(p, n, c, _)| (p, n, c));
+        let active_key = match state.fx {
+            Some((_, mine)) => Some((b.prev, b.next, patched, Some(f32::from_bits(mine)))),
+            None if patched != 0 => Some((b.prev, b.next, patched, None)),
+            None => None,
+        };
+        let compact = active_key.map(|(p, n, c, i)| (p, n, c, i.is_some()));
         if compact != state.logged_active {
             state.logged_active = compact;
-            if let Some((prev, next, patched, intensity)) = active_key {
-                let kinds = patched_kinds(&state.patches);
+            let kinds = patched_kinds(&state.patches);
+            if let Some((prev, next, patched, Some(intensity))) = active_key {
                 tracing::info!(
                     prev,
                     next,
@@ -732,6 +757,15 @@ pub(crate) unsafe fn tick() {
                     intensity,
                     kinds = %kinds,
                     "rain fix: driving falling rain (intensity 0 to 1; kinds: the weather type, its kind and the base type whose rain it was given)"
+                );
+            } else if let Some((prev, next, patched, None)) = active_key {
+                tracing::info!(
+                    prev,
+                    next,
+                    patched,
+                    mission,
+                    kinds = %kinds,
+                    "rain fix: rainy presets given, the game drives the falling rain (a mission or cutscene owns the weather, or the game set its own rain)"
                 );
             } else {
                 let reason = if !enabled {
@@ -1070,6 +1104,31 @@ mod tests {
         assert_eq!(state.patches, [None; 2]);
         assert_eq!(world.intensity(), 1.0);
         state.update(Some(types), Some(DRY), &world.fx);
+        assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn missions_and_cutscenes_keep_rainy_presets_but_leave_falling_rain_to_the_game() {
+        let world = World::new();
+        let types = world.init();
+        let mut state = State::default();
+        // A mission or cutscene owns the weather: the wet type still gets its
+        // rainy preset, and the override stays the game's (-1: sample at camera).
+        state.update_with(Some(types), Some(WET), &world.fx, false);
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(world.intensity(), -1.0);
+        assert!(state.fx.is_none());
+        // Back in free roam the fix drives the falling rain as before.
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(types.preset(17), types.preset(8));
+        assert_eq!(world.intensity(), 0.75);
+        // Entering a mission mid-rain hands the override back unchanged.
+        state.update_with(Some(types), Some(WET), &world.fx, false);
+        assert_eq!(world.intensity(), -1.0);
+        assert_eq!(types.preset(17), types.preset(8));
+        // Dry weather or turning the fix off restores the preset.
+        state.update_with(Some(types), Some(DRY), &world.fx, false);
+        assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
         assert_eq!(world.intensity(), -1.0);
     }
 

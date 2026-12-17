@@ -44,7 +44,7 @@ The game draws the phone, TVs and shop screens with one program that follows the
 - **Character faces** (1.9.5, VODKA PR #2810).
 - **Hair that changes colour as the light moves** (2.0): backlit hair goes to the sun's raster hair shadows instead of glowing through (from funk-larp and larp-frontier), and hair shadow masks run per wave on NVIDIA (VODKA PR #1850 via Tequila).
 - **Roads and ground at a distance** (2.0): the game's anisotropic filtering is raised to at least 16x (from clancy-larp, after VIctory Bogdy).
-- **Rain** (2.0): VODKA's free-roam rain fix is on by default.
+- **Rain** (2.0): VODKA's free-roam rain fix is on by default, and in story missions and cutscenes rainy weather now rains too instead of only wetting the roads.
 - **HUD placement** beside the F9 counter (1.9.0, QuickWick1's VODKA PR #3337), off by default.
 - **The Shiraz version at the top of every log** (1.9.7), so any log can be matched to its build.
 

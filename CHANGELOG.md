@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 — Shiraz 2.0: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, steadier hair, sharper roads at a distance, rain on by default
+## 2.0.0 — Shiraz 2.0: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, steadier hair, sharper roads at a distance, rain on by default and in missions
 
 Rolls 1.9.9 into one bigger update. Lighting (apart from backlit
 hair), the focus fix (placed alias layout), the 1.9.2 gun preview change, the 1.9.5 face fix,
@@ -79,6 +79,14 @@ are translated again once on the first start after the update, as with any trans
   light shower, the game's own value for the rainy preset it borrows. The `rain fix: driving
   falling rain` line now also names each patched weather type, its kind and the base type whose
   rain it was given, so the next rainy log shows which kind of rain the game chose.
+- **Rain in missions and cutscenes.** The rain fix used to stand aside whenever a story mission
+  or cutscene owned the weather, so a rainy weather type there wetted the roads with no rain
+  falling, which is what the 1.9.7 and 1.9.8 logs show: the fix was on all session and never
+  drove rain once. Missions and cutscenes now keep the rainy presets too, as KetcappDev's
+  original Universal Rain Fix (MIT) does at all times, while the falling rain amount stays the
+  game's own there (it reads the patched weather at the camera, as it does indoors). A new log
+  line, `rain fix: rainy presets given, the game drives the falling rain`, shows when this
+  happens. Turning the rain fix off undoes it as before.
 - **New upstreams checked.** Tequila, larp-more-better, Dagorhir and DarlingLucia (UPSTREAMS.md).
   Dagorhir's own changes are AGPL-3.0, so nothing was taken from it. DarlingLucia's RT-off indoor
   specular clamp changes indoor lighting, so it was left out.
