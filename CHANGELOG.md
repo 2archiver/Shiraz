@@ -26,6 +26,11 @@
   already reads for this build) once per present and logs how many seconds of game time passed
   in 30 real seconds, with the largest step seen. It changes nothing in the game.
   `SHIRAZ_GAME_SPEED_LOG=0` leaves it out.
+- **The weather fix stops fighting a mission's own weather (funk-larp d5f31518a, GPL-3.0).** In free
+  roam the weather fix lets go of weather a script forced and left behind. When a script that is
+  still running sets the same weather again within a minute of that release, the fix now backs off
+  instead of undoing it every 30 seconds, and a save's grace period is cleared once it has been
+  used. Same switch as the weather fix (`LARP_WEATHER_FIX`).
 
 ## 2.2.0 — Shiraz 2.2: XeSS mode changes let go of the old memory, close hard drive reads read in one go, a wait before the exposure sums, a little more light and shape indoors
 
