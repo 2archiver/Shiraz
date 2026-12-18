@@ -113,6 +113,7 @@ Starting points, not measured results:
 | `LARP_HARD_DISK_READS` | on | `0` turns off the extra read workers on a hard disk. |
 | `SHIRAZ_QUICK_READS` | on | `0` sends reads that need no disk through the normal queue, as before 2.0. |
 | `SHIRAZ_CPU_THREADS` | on | Every 30 s the log names the busiest threads; `0` leaves the line out. |
+| `SHIRAZ_ALIAS_SYNC` | on | A texture the game takes into use from the shared alias pool waits for the work before it (a likely cause of shadow flicker); `0` turns it off. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
 | `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering for the game's samplers (`2` to `16`); `title` keeps the game's own. |

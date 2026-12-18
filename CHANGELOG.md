@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (next bigger update)
+
+- **Shadow flicker: alias pool textures wait their turn (Shiraz's own, found by Dagorhir).**
+  The game reuses one block of card memory (the alias pool, 1.2 GB on a 4 GB card) for many
+  textures that are never needed at the same time, and takes a texture into use with an entry
+  that waits for nothing before it. Since 1.0 Shiraz has made those it fills with zeros (about
+  88% of them in the 1.9.8 log) wait for all the work before them, but the rest (depth textures,
+  which is what shadow maps are, and targets drawn or cleared right away: about 15,600 of the
+  first 131,072 in the 1.9.8 log) still waited for nothing. One of them could be drawn into while
+  a pass still read the texture whose memory it took, which can show as shadows that flicker.
+  They now wait too. dagorhir-larpiest/dagorhir 03af73832 found the gap and widens both sides of
+  the entry; Shiraz only makes the side that takes memory into use wait, in its own code, so no
+  AGPL code is taken. Whether this is the flicker you see is not confirmed: the log can't show a
+  race. It may cost a little card time per frame (about a dozen more waits a frame at 9 fps).
+  `SHIRAZ_ALIAS_SYNC=0` turns it off.
+
 ## 2.0.0 — Shiraz 2.0: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, steadier hair, sharper roads at a distance, rain on by default and in missions
 
 Rolls 1.9.9 into one bigger update. Lighting (apart from backlit

@@ -1189,7 +1189,8 @@ impl Read {
     }
 
     fn push_texture(&mut self, at: usize, resource: *mut core::ffi::c_void, r: &TextureRecord, depth_unordered: bool) {
-        let [before, after] = [0, 1].map(|i| side(r.layout[i], r.access[i], r.sync[i], depth_unordered));
+        let [mut before, after] = [0, 1].map(|i| side(r.layout[i], r.access[i], r.sync[i], depth_unordered));
+        before.2 = activation_sync(r.layout[0], before.2, alias_sync());
         #[cfg(feature = "diagnostics")]
         if r.sub[1] != 0 || r.sub[0] != ALL_SUBRESOURCES {
             self.ranged_named.push(r.resource);
@@ -1244,6 +1245,9 @@ impl Read {
             }
             for texture in &mut self.textures {
                 *texture = sanitize_compute_texture(texture);
+                // (the compute rules leave an undefined side with no wait: an alias
+                // pool texture taken into use gets [`activation_sync`]'s back)
+                texture.sync[0] = activation_sync(texture.layout[0], texture.sync[0], alias_sync());
             }
         }
     }
@@ -2093,6 +2097,33 @@ const LAYOUT_DIRECT_UNORDERED_ACCESS: u32 = 20;
 
 /// Whether pooled textures the title discards for its shaders are given
 /// zeros ([`zero_textures`]): on unless SHIRAZ_ZERO_DISCARDED=0.
+/// Shiraz 2.1: the SyncBefore of a texture entry out of the undefined
+/// layout, which is how the title takes an alias pool texture into use. The
+/// title gives such an entry SyncBefore NONE, which waits for nothing before
+/// it, while the texture whose memory it takes may still be drawn or read by
+/// earlier work, in another list of the same submission or in this one: what
+/// the newcomer writes (the title's draws, or the zeros this layer gives a
+/// discarded texture) can land under a pass that still reads the old one.
+/// With `on`, such an entry waits for all the work before it (SyncBefore
+/// ALL, still with no access: the enhanced barriers take NO_ACCESS with any
+/// sync; it is NONE that needs NO_ACCESS). Only the entry that takes memory
+/// into use waits: the one that lets it go keeps its scope. Found by
+/// dagorhir-larpiest/dagorhir 03af73832, which widens both sides; this is
+/// Shiraz's own narrower take on it. `SHIRAZ_ALIAS_SYNC=0` turns it off.
+fn activation_sync(layout_before: u32, sync_before: u32, on: bool) -> u32 {
+    if on && layout_before == LAYOUT_UNDEFINED && sync_before == SYNC_NONE { SYNC_ALL } else { sync_before }
+}
+
+fn alias_sync() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::perf_flags::env_bool(
+            &ON,
+            "SHIRAZ_ALIAS_SYNC",
+            "alias pool: a texture the title takes into use waits for the work before it, so it isn't drawn into while \
+             a pass still reads what shared its memory",
+        )
+}
+
 fn zero_discarded() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
@@ -4172,6 +4203,18 @@ mod zero_tests {
     /// Zeros wait for the memory's last use where the title's entry waits
     /// for nothing; a wait the title states stays as it is.
 
+
+    /// A texture taken into use out of the undefined layout with no wait
+    /// waits for all the work before it; a wait the title states, and any
+    /// other entry, stays as it is; off leaves everything as the title has it.
+    #[test]
+    fn a_texture_taken_into_use_waits_for_the_work_before_it() {
+        assert_eq!(activation_sync(LAYOUT_UNDEFINED, SYNC_NONE, true), SYNC_ALL);
+        assert_eq!(activation_sync(LAYOUT_UNDEFINED, SYNC_NONE, false), SYNC_NONE);
+        assert_eq!(activation_sync(LAYOUT_UNDEFINED, SYNC_COPY, true), SYNC_COPY);
+        assert_eq!(activation_sync(LAYOUT_GENERIC_READ, SYNC_NONE, true), SYNC_NONE);
+        assert_eq!(activation_sync(LAYOUT_RENDER_TARGET, SYNC_RENDER_TARGET, true), SYNC_RENDER_TARGET);
+    }
 
     /// The boxes of a subresource cover each row of each slice once, none
     /// taking more than the buffer of zeros holds.
