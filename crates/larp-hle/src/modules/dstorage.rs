@@ -41,6 +41,7 @@ mod inflate_cache;
 mod scratch;
 mod backlog;
 mod disk;
+mod order;
 mod stats;
 mod store;
 
@@ -483,6 +484,8 @@ struct Lanes {
     burst_threshold: Option<usize>,
     /// Threads currently waiting on `Scheduler::finished` (`queue` full / `close_lane`).
     finished_waiters: usize,
+    /// Shiraz 2.1: where the last read that needed the disk started ([`order`]).
+    head: order::Place,
 }
 
 /// A queue's requests in the scheduler.
@@ -658,6 +661,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 busy_primaries: 0,
                 burst_threshold: None,
                 finished_waiters: 0,
+                head: None,
             }),
             work: Condvar::new(),
             finished: Condvar::new(),
@@ -1082,7 +1086,21 @@ impl Lanes {
         };
         let lane = self.lanes.get_mut(&id)?;
         let class = lane.class;
-        let (seq, request, submitted, into) = lane.reads.pop_front()?;
+        let at = if disk::on_hard_disk() && order::on() {
+            let front_age = lane.reads.front().map_or(Duration::ZERO, |r| r.2.at.elapsed());
+            let places = lane.reads.iter().map(|(_, r, ..)| place(&r.request));
+            let reads = &lane.reads;
+            order::pick(places, front_age, self.head, |i| fits(staging_bytes(&reads[i].1)))
+        } else {
+            0
+        };
+        let (seq, request, submitted, into) = lane.reads.remove(at)?;
+        if at != 0 {
+            DISK_ORDERED.fetch_add(1, Ordering::Relaxed);
+        }
+        if let Some(place) = place(&request.request) {
+            self.head = Some(place);
+        }
         if lane.bypasses >= MAX_HOL_BYPASS {
             stats::capped_start();
         }
@@ -1262,6 +1280,15 @@ fn staging_bytes(request: &Request) -> u64 {
 /// Reads the quick worker started ([`Lanes::start_quick`]), said in the
 /// streaming reads line.
 static QUICK_STARTS: AtomicU64 = AtomicU64::new(0);
+/// Shiraz 2.1: reads started ahead of their queue's front in disk order
+/// ([`order`]), said in the streaming reads line.
+static DISK_ORDERED: AtomicU64 = AtomicU64::new(0);
+
+/// Where a read starts on disk ([`order`]): its file object and offset, or
+/// `None` for a memory source.
+fn place(request: &Request) -> order::Place {
+    request.file_source().map(|file| (file as usize, request.offset))
+}
 
 /// A read that needs no disk: its source is memory, or its decoded result
 /// is held now (the zlib working set, or the store). Cheap checks only:
@@ -2246,6 +2273,7 @@ mod queue_tests {
             busy_primaries: 0,
             burst_threshold: Some(4),
             finished_waiters: 0,
+            head: None,
         }
     }
 

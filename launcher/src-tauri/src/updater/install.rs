@@ -606,9 +606,26 @@ fn mark_kept(dir: &Path) {
 /// with [`KEEP_MARKER`] (a failed update's only copy) is kept. Player files
 /// are never under these names.
 pub(super) fn cleanup_leftovers(root: &Path, min_age: std::time::Duration) -> usize {
-    const PREFIXES: [&str; 4] = [".shiraz-restore-", ".shiraz-undo-", ".vodka-restore-", ".vodka-undo-"];
-    let Ok(entries) = fs::read_dir(root) else { return 0 };
     let mut removed = 0;
+    for path in leftover_folders(root) {
+        let old_enough = fs::symlink_metadata(&path)
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.elapsed().ok())
+            .is_some_and(|age| age >= min_age);
+        if old_enough && fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Earlier updates' leftover backup folders in `root`, without those
+/// marked with [`KEEP_MARKER`] (Shiraz 2.1: also listed on the storage page).
+pub(crate) fn leftover_folders(root: &Path) -> Vec<std::path::PathBuf> {
+    const PREFIXES: [&str; 4] = [".shiraz-restore-", ".shiraz-undo-", ".vodka-restore-", ".vodka-undo-"];
+    let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
+    let mut found = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
@@ -622,17 +639,9 @@ pub(super) fn cleanup_leftovers(root: &Path, min_age: std::time::Duration) -> us
         if path.join(KEEP_MARKER).exists() {
             continue;
         }
-        let old_enough = entry
-            .metadata()
-            .ok()
-            .and_then(|meta| meta.modified().ok())
-            .and_then(|time| time.elapsed().ok())
-            .is_some_and(|age| age >= min_age);
-        if old_enough && fs::remove_dir_all(&path).is_ok() {
-            removed += 1;
-        }
+        found.push(path);
     }
-    removed
+    found
 }
 
 #[cfg(test)]

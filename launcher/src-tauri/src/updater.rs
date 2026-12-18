@@ -19,6 +19,7 @@ use crate::{config::Config, process};
 mod history;
 mod install;
 pub use history::previous_releases;
+pub(crate) use install::leftover_folders;
 
 pub const REPO: &str = "2archiver/Shiraz";
 

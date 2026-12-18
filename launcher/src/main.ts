@@ -2432,7 +2432,9 @@ function drawSettingsTabContent(): void {
             </div>
           </div>` : ''}
         </div>
-      </div>`)
+      </div>
+      ${renderStorageSection()}`)
+    if (!storageUsage) void refreshStorage()
     updateChrome()
     return
   }
@@ -4157,6 +4159,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'previous-versions':
       await showPreviousVersions()
       break
+    case 'storage-clear':
+      await confirmStorageClear(triggerBtn?.dataset.storage ?? '')
+      break
     case 'check-update':
       await checkForUpdates(true)
       break
@@ -4291,6 +4296,116 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     updateChecking = false
     drawUpdateUi()
   }
+}
+
+// Shiraz 2.1: the storage page (Settings > Game). Sizes of Shiraz's own
+// folders only; clearing one always asks first, and never runs while Shiraz
+// is running. Saves, settings and the game itself are never listed.
+type StorageUsage = { id: string, path: string, bytes: number, files: number }
+let storageUsage: StorageUsage[] | undefined
+let storageLoading = false
+const storagePlaces: Record<string, { label: string, description: string, detail: string }> = {
+  shaders: {
+    label: 'Shader cache',
+    description: 'Compiled shaders.',
+    detail: 'The next start rebuilds every shader, which can take an hour.',
+  },
+  dstorage: {
+    label: 'Streaming cache',
+    description: 'Game data kept decoded so places load faster.',
+    detail: 'Places load slower until the cache fills again as you play.',
+  },
+  logs: {
+    label: 'Logs',
+    description: 'Logs from the game and the launcher.',
+    detail: 'Logs you might still want to share are deleted too.',
+  },
+  leftovers: {
+    label: 'Old version files',
+    description: 'Files earlier Shiraz updates left behind.',
+    detail: 'Your saves and settings are not touched.',
+  },
+}
+
+function renderStorageRow(usage: StorageUsage): string {
+  const place = storagePlaces[usage.id]
+  if (!place) return ''
+  const size = usage.files ? formatBytes(usage.bytes) : t('Empty')
+  return `
+    <div class="setting-row">
+      <div class="setting-info">
+        <span class="setting-label">${tx(place.label)}</span>
+        <p class="setting-desc">${tx(place.description)} <bdi dir="ltr">${esc(size)}</bdi></p>
+      </div>
+      <div class="setting-control-cell">
+        <button type="button" class="btn sm" data-action="storage-clear" data-storage="${esc(usage.id)}"${usage.files ? '' : ' disabled'}>${tx('Clear')}</button>
+      </div>
+    </div>`
+}
+
+function renderStorageSection(): string {
+  const rows = storageUsage
+    ? storageUsage.map(renderStorageRow).join('')
+    : `<div class="setting-row"><p class="setting-desc">${tx('Checking…')}</p></div>`
+  return `
+    <div class="adv-section">
+      <h3 class="adv-section-title">${tx('Storage')}</h3>
+      <div class="flat-rows" id="storage-rows">${rows}</div>
+    </div>`
+}
+
+async function refreshStorage(): Promise<void> {
+  if (storageLoading) return
+  storageLoading = true
+  try {
+    storageUsage = await invoke<StorageUsage[]>('storage_usage', { config })
+  } catch (error) {
+    storageUsage = []
+    setNotice(error, true)
+  } finally {
+    storageLoading = false
+  }
+  const host = el('storage-rows')
+  if (host) replaceContent(host, (storageUsage ?? []).map(renderStorageRow).join(''))
+}
+
+async function confirmStorageClear(id: string): Promise<void> {
+  const place = storagePlaces[id]
+  const usage = storageUsage?.find(u => u.id === id)
+  if (!place || !usage || document.querySelector('dialog.version-picker')) return
+  if (updateInstalling || isBusyProcess()) {
+    setNotice(t('Stop Shiraz before clearing files.'), true)
+    return
+  }
+  const dialog = document.createElement('dialog')
+  dialog.className = 'version-picker'
+  dialog.setAttribute('aria-labelledby', 'storage-title')
+  dialog.innerHTML = `
+    <h2 id="storage-title">${tx('Clear {0}?', t(place.label))}</h2>
+    <p>${tx('This deletes {0} and cannot be undone.', formatBytes(usage.bytes))} ${tx(place.detail)}</p>
+    <div class="version-actions">
+      <button class="btn" type="button" autofocus>${tx('Cancel')}</button>
+      <button class="btn primary" type="button">${tx('Clear')}</button>
+    </div>`
+  const [cancel, next] = dialog.querySelectorAll('button')
+  cancel.onclick = () => dialog.close()
+  dialog.onclose = () => dialog.remove()
+  next.onclick = async event => {
+    // A double-click on Clear must not approve the deletion.
+    if (!dialog.open || event.detail > 1) return
+    dialog.close()
+    try {
+      const after = await invoke<StorageUsage>('storage_clear', { config, id })
+      storageUsage = storageUsage?.map(u => (u.id === id ? after : u))
+      const host = el('storage-rows')
+      if (host && storageUsage) replaceContent(host, storageUsage.map(renderStorageRow).join(''))
+      setNotice(t('Cleared {0}.', t(place.label)))
+    } catch (error) {
+      setNotice(error, true)
+    }
+  }
+  app.append(dialog)
+  dialog.showModal()
 }
 
 // Fetch only on request. Keep the selected tag local to this dialog, separate

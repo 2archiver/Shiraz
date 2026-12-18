@@ -49,6 +49,9 @@ pub(super) fn read(bytes: u64) {
     // Shiraz 1.9.9: of those, the reads the quick worker took ahead of the
     // disk (memory sources and results already held).
     let quick = super::QUICK_STARTS.swap(0, Relaxed);
+    // Shiraz 2.1: of those, the reads started ahead of their queue's front
+    // in disk order on a hard disk.
+    let disk_ordered = super::DISK_ORDERED.swap(0, Relaxed);
     tracing::info!(
         seconds = now.saturating_sub(said) / 1000,
         reads,
@@ -56,6 +59,7 @@ pub(super) fn read(bytes: u64) {
         most_waiting,
         longest_wait_ms,
         quick,
+        disk_ordered,
         "streaming reads: the title's reads in the last stretch, the most waiting at once and the longest a read waited for a worker"
     );
 }

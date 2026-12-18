@@ -36,6 +36,24 @@
   it, which shows whether the threads were busy or held up (for example by the card swapping
   memory while it's over budget). Nothing about how lists are made changes. `LARP_THIN_TRACE_MS=0`
   turns the lines off; another number sets the threshold in ms.
+- **Hard drive: reads are taken in the order they sit on the disk (Shiraz's own).**
+  On a hard drive every jump of the read head costs several ms, and the 2.0 log had up to 1,188
+  reads waiting at once, some for 33 s. Each of the title's queues was read strictly first in,
+  first out, so the head jumped back and forth across the files. Now, on a hard drive only, the
+  reader looks at the first 64 reads of a queue and takes the one that comes next on the disk
+  after the last read (file, then place in the file), going round to the start when it reaches
+  the end, the way a lift serves floors. A read from memory goes first (reads already in the
+  cache on C: are still taken out of order by the quick reader, as in 1.9.9). The oldest read is never passed once it has waited 1.5 s, and the game's
+  own priority classes and the order its results are reported in stay the same. The log's
+  streaming line counts the reads taken out of order (`disk_ordered`). Whether it shortens the
+  waits on your drive is untested in game. `SHIRAZ_DISK_ORDER=0` turns it off.
+- **Settings: a Storage page (Shiraz's own).**
+  Settings > Game now shows how much space Shiraz's own folders take: the shader cache, the
+  disk read cache on C:, the logs and the backup folders an update leaves next to the game
+  (old version files). Each has a Clear button, and every clear asks you to confirm first and
+  says it can't be undone. Clearing the shader cache means the shaders build again on the next
+  start. Nothing is cleared while the game runs, and a folder with VODKA in its path is never
+  touched, so VODKA's own files stay separate.
 
 ## 2.0.0 — Shiraz 2.0: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, steadier hair, sharper roads at a distance, rain on by default and in missions
 

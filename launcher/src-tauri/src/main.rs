@@ -10,6 +10,7 @@ mod process;
 mod runtimes;
 mod save_import;
 mod settings;
+mod storage;
 mod updater;
 
 use std::{
@@ -599,6 +600,36 @@ fn open_cache_rejects_missing_or_relative_paths_without_creating_them() {
     assert!(open_cache(PathBuf::from(".")).is_err());
 }
 
+/// Shiraz 2.1: the storage page's folders and how much each uses.
+#[tauri::command]
+async fn storage_usage(state: State<'_, Launcher>, config: Config) -> Reply<Vec<storage::Usage>> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || {
+        let launcher_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
+        let roots = storage::Roots { cache_dir: &config.paths.cache_dir, base: &base, launcher_dir: launcher_dir.as_deref() };
+        storage::usage(&roots)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// Shiraz 2.1: clears one of the storage page's folders, after the player
+/// confirmed it in the launcher. Never while Shiraz is running or another
+/// operation (an update, a runtime install) is under way.
+#[tauri::command]
+fn storage_clear(state: State<'_, Launcher>, config: Config, id: String) -> Reply<storage::Usage> {
+    let (_operation, _settings) = begin_operation(&state, "Another launcher operation is in progress")?;
+    if state.runner.busy() {
+        return Err("Stop Shiraz before clearing files.".into());
+    }
+    let launcher_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
+    let roots = storage::Roots { cache_dir: &config.paths.cache_dir, base: &state.base, launcher_dir: launcher_dir.as_deref() };
+    if id != "logs" && id != "leftovers" {
+        reply(validate_path("cacheDir", &config.paths.cache_dir))?;
+    }
+    reply(storage::clear(&id, &roots))
+}
+
 /// Shiraz: opens an existing folder in File Explorer, as it is, with no
 /// folder picker (the runtime folders, the data folder with the saves).
 #[tauri::command]
@@ -708,6 +739,8 @@ fn main() {
             install_update,
             open_logs,
             open_cache,
+            storage_usage,
+            storage_clear,
             list_mods,
             check_mods_dir,
             toggle_mod,

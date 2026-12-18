@@ -117,6 +117,7 @@ Starting points, not measured results:
 | `SHIRAZ_FG_RESET_KEPT` | on | At a camera cut, frame generation shows the game's own picture instead of an in-between one that may still hold the old shot; `0` turns it off. |
 | `SHIRAZ_PHOTO_LAYOUT` | on | Phone camera photos are read at the copy's real row spacing (from clancy-larp); `0` turns it off. |
 | `LARP_THIN_TRACE_MS` | 200 | A wait this long (ms) for the command-list threads writes its timeline to the log; `0` turns it off. |
+| `SHIRAZ_DISK_ORDER` | on | On a hard drive, reads are taken in the order they sit on the disk (oldest never waits past 1.5 s); `0` turns it off. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
 | `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering for the game's samplers (`2` to `16`); `title` keeps the game's own. |
