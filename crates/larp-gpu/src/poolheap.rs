@@ -176,6 +176,16 @@ impl ResetViews {
         }
     }
 
+    /// Keys of a replaced placement's object let go of after its layout
+    /// went (Shiraz): cleared at the next reset pass, after the same grace.
+    fn add_late(&mut self, keys: Vec<u64>, frame: u64) {
+        if keys.is_empty() {
+            return;
+        }
+        self.keys.extend(keys);
+        self.after = self.after.max(frame.saturating_add(3));
+    }
+
     fn take(&mut self, frame: u64, (started, finished): (u64, u64)) -> Option<HashSet<u64>> {
         if self.keys.is_empty() || frame < self.after || started != finished {
             return None;
@@ -244,19 +254,62 @@ pub(crate) fn gone(object: usize, address: usize) {
     s.members.remove(&address);
     let matches = |l: &Layout| l.placement == placement && l.places.contains_key(&address);
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !s.layouts.iter().any(matches) || !*ON.get_or_init(|| crate::enabled_by_default("LARP_ALIAS_LET_GO")) {
+    // Shiraz: a member of a placement the title has since replaced. Its
+    // layout went when the new one was made, so where the title lets go of
+    // its old objects after the new pool's first host copy, their views
+    // were never cleared: a title slot the title does not write again kept
+    // its host copy, and that copy its whole heap (about 1 GB a mode change
+    // of the upscaler, seen as the AliasPool count climbing to 4 GB).
+    let replaced = superseded_member(placement, crate::regions::pool_placements(), late_views_on());
+    if !(s.layouts.iter().any(matches) || replaced) || !*ON.get_or_init(|| crate::enabled_by_default("LARP_ALIAS_LET_GO")) {
         return;
     }
     // Resource::drop calls us just before descriptor::forget invalidates
     // the object's views. Never take the view table lock under STATE.
     drop(g);
     let keys = crate::descriptor::pool_view_keys(object);
-    if !keys.is_empty()
-        && let Some(s) = state().as_mut()
-        && let Some(layout) = s.layouts.iter_mut().find(|l| matches(l))
-    {
-        layout.released.extend(keys);
+    if keys.is_empty() {
+        return;
     }
+    let mut g = state();
+    let Some(s) = g.as_mut() else { return };
+    if let Some(layout) = s.layouts.iter_mut().find(|l| matches(l)) {
+        layout.released.extend(keys);
+    } else if replaced {
+        LATE_VIEWS.fetch_add(keys.len() as u64, Relaxed);
+        s.reset.add_late(keys, crate::frame::current());
+        RESET_AFTER.store(s.reset.after, Release);
+    }
+}
+
+/// `SHIRAZ_ALIAS_LATE_VIEWS=0` leaves the views of objects let go after
+/// their placement was replaced as they were (2.1 and before).
+fn late_views_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = late_views_asked(std::env::var("SHIRAZ_ALIAS_LATE_VIEWS").ok().as_deref());
+        tracing::info!(on, "alias pool: views of objects the title lets go of after a frame reset are cleared too (SHIRAZ_ALIAS_LATE_VIEWS=0 turns this off)");
+        on
+    })
+}
+
+fn late_views_asked(value: Option<&str>) -> bool {
+    value.map(str::trim) != Some("0")
+}
+
+/// Whether a member of `placement` let go of when the pool is at
+/// `current` belongs to a placement the title has replaced.
+fn superseded_member(placement: u64, current: u64, on: bool) -> bool {
+    on && placement < current
+}
+
+/// Views of replaced placements' objects sent to be cleared by [`gone`]
+/// after their layout had gone (Shiraz).
+static LATE_VIEWS: AtomicU64 = AtomicU64::new(0);
+
+/// [`LATE_VIEWS`] so far.
+pub(crate) fn late_views() -> u64 {
+    LATE_VIEWS.load(Relaxed)
 }
 
 /// Where the host copy of the texture at `address`, of host description
@@ -1623,6 +1676,26 @@ mod reset_tests {
         reset.add(&mut active, 3, 12);
         assert!(reset.take(14, (60, 60)).is_none());
         assert_eq!(reset.take(15, (60, 60)), Some(HashSet::from([11, 22])));
+    }
+
+    /// Shiraz: views of an object of a replaced placement, let go of after
+    /// its layout went, are cleared at the next pass like the rest.
+    #[test]
+    fn late_views_of_a_replaced_placement_are_cleared_after_the_grace() {
+        let mut reset = ResetViews::default();
+        reset.add_late(Vec::new(), 10);
+        assert_eq!(reset.after, 0);
+        reset.add_late(vec![7, 8], 20);
+        assert!(reset.take(22, (5, 5)).is_none());
+        reset.add(&mut layout(1, 9), 2, 21);
+        assert!(reset.take(23, (5, 5)).is_none());
+        assert_eq!(reset.take(24, (5, 5)), Some(HashSet::from([7, 8, 9])));
+        assert!(super::superseded_member(1, 2, true));
+        assert!(!super::superseded_member(2, 2, true));
+        assert!(!super::superseded_member(1, 2, false));
+        assert!(super::late_views_asked(None));
+        assert!(super::late_views_asked(Some("1")));
+        assert!(!super::late_views_asked(Some(" 0")));
     }
 }
 
