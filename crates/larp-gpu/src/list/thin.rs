@@ -1141,15 +1141,43 @@ fn wake_workers(wake_count: usize) {
 
 /// Optional per-submission wall times. Worker activity can overlap every
 /// interval. This cannot by itself attribute time to the GPU or driver.
+///
+/// Shiraz: on by default at [`TRACE_DEFAULT_MS`], so that a log names where
+/// a long wait for the list threads went (each chunk's wall time against its
+/// thread's CPU cycles: a chunk that took long with few cycles was held up,
+/// not working). Only a submission that waits that long is said, so a
+/// session writes a few hundred lines at most. `LARP_THIN_TRACE_MS=0` turns
+/// it off; any other number sets the threshold.
 fn trace_us() -> u64 {
     static US: OnceLock<u64> = OnceLock::new();
     *US.get_or_init(|| {
-        std::env::var("LARP_THIN_TRACE_MS")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-            .unwrap_or(0)
-            .saturating_mul(1_000)
+        let ms = trace_ms(std::env::var("LARP_THIN_TRACE_MS").ok().as_deref());
+        tracing::info!(ms, "deferred lists: a submission that waits this long for the list threads is traced (LARP_THIN_TRACE_MS, 0 off)");
+        ms.saturating_mul(1_000)
     })
+}
+
+/// The threshold of a wait for the list threads that is traced, in ms, when
+/// `LARP_THIN_TRACE_MS` is unset (Shiraz).
+const TRACE_DEFAULT_MS: u64 = 200;
+
+/// The threshold `LARP_THIN_TRACE_MS` asks for: a number as it is, `off` 0,
+/// unset or anything else [`TRACE_DEFAULT_MS`].
+fn trace_ms(raw: Option<&str>) -> u64 {
+    match raw.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("off") => 0,
+        v => v.and_then(|v| v.parse::<u64>().ok()).unwrap_or(TRACE_DEFAULT_MS),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_trace_is_on_by_default_and_a_zero_turns_it_off() {
+    assert_eq!(trace_ms(None), TRACE_DEFAULT_MS);
+    assert_eq!(trace_ms(Some("0")), 0);
+    assert_eq!(trace_ms(Some(" 50 ")), 50);
+    assert_eq!(trace_ms(Some("off")), 0);
+    assert_eq!(trace_ms(Some("x")), TRACE_DEFAULT_MS);
 }
 
 

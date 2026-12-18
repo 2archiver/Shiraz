@@ -2142,6 +2142,14 @@ pub(crate) fn present(
     p.anew = false;
     p.earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
+    // A reset (a camera cut, a frame before that was not generated, the
+    // title's own reset): the generator was told to start over and may
+    // leave the generated pictures as they were, holding an older frame,
+    // which would flash. The title's own is shown, now.
+    if kept_at_reset(reset, reset_shows_kept()) {
+        p.show(host, Shown::Kept);
+        return true;
+    }
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
     GENERATED_ALL.fetch_add(u64::from(each), Relaxed);
     // The first generated frame now; the others and the title's own at
@@ -2687,6 +2695,38 @@ fn streamline_frame(
 
 /// The swap chain's buffers are about to be made again: nothing of ours
 /// waits to be shown, and no list of ours that names a buffer still runs.
+/// Whether a frame the generator was told to start over at (`reset`) shows
+/// the title's own picture in place of the generated ones, with the switch
+/// on (`on`, [`reset_shows_kept`]).
+///
+/// Ported from ka1qux/clancy-larp 553853386 (GPL-3.0), "Frame generation: a
+/// reset frame shows the title's own picture"; Shiraz has no AMD swap chain
+/// path, so the check for it is left out.
+fn kept_at_reset(reset: bool, on: bool) -> bool {
+    reset && on
+}
+
+/// `SHIRAZ_FG_RESET_KEPT` (on unless `0`): the layer's own frame generation
+/// (FSR's and DittoSR's) shows the title's picture at a reset
+/// ([`kept_at_reset`]). Read once.
+fn reset_shows_kept() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::perf_flags::env_bool(
+        &ON,
+        "SHIRAZ_FG_RESET_KEPT",
+        "frame generation: a reset frame (a camera cut) shows the title's own picture, not an older generated one",
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn a_reset_shows_the_titles_picture_unless_switched_off() {
+    assert!(kept_at_reset(true, true));
+    assert!(!kept_at_reset(false, true));
+    assert!(!kept_at_reset(true, false));
+    assert!(!kept_at_reset(false, false));
+}
+
 pub(crate) fn before_resize() {
     if crate::streamline::active() && SL_EACH.load(Relaxed) != 0 {
         // Off for the resize (DLSS-G presents on a thread of its own while

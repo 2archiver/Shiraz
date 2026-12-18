@@ -114,6 +114,9 @@ Starting points, not measured results:
 | `SHIRAZ_QUICK_READS` | on | `0` sends reads that need no disk through the normal queue, as before 2.0. |
 | `SHIRAZ_CPU_THREADS` | on | Every 30 s the log names the busiest threads; `0` leaves the line out. |
 | `SHIRAZ_ALIAS_SYNC` | on | A texture the game takes into use from the shared alias pool waits for the work before it (a likely cause of shadow flicker); `0` turns it off. |
+| `SHIRAZ_FG_RESET_KEPT` | on | At a camera cut, frame generation shows the game's own picture instead of an in-between one that may still hold the old shot; `0` turns it off. |
+| `SHIRAZ_PHOTO_LAYOUT` | on | Phone camera photos are read at the copy's real row spacing (from clancy-larp); `0` turns it off. |
+| `LARP_THIN_TRACE_MS` | 200 | A wait this long (ms) for the command-list threads writes its timeline to the log; `0` turns it off. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
 | `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering for the game's samplers (`2` to `16`); `title` keeps the game's own. |

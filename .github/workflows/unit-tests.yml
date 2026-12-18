@@ -1,0 +1,43 @@
+name: Unit tests (Windows, on demand)
+
+# Shiraz: the Windows checks only build. This runs chosen unit tests of the
+# crates that need Windows (larp-gpu, larp-game and the vodka binary), by
+# name, so a change's own tests run before a release. Runs by hand, and on
+# work branches (claude/...) with the filters below.
+on:
+  push:
+    branches: ['claude/**']
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      filters:
+        description: 'Test name filters, separated by spaces (empty: all, slow and may hit tests that need a card)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the chosen tests
+        env:
+          # On a push: the tests of the work in the next update.
+          FILTERS: ${{ github.event_name == 'push' && 'a_texture_taken_into_use_waits_for_the_work_before_it a_reset_shows_the_titles_picture_unless_switched_off the_trace_is_on_by_default_and_a_zero_turns_it_off a_layout_takes_the_block_pitch_only_for_padded_rows no_pitch_for_an_address_that_is_no_item_block photo_layout_sites_call_the_layout_initializer photo_calls_are_placed_all_or_none a_photo_layout' || inputs.filters }}
+        run: |
+          $filters = @()
+          if ($env:FILTERS) { $filters = $env:FILTERS -split '\s+' | Where-Object { $_ } }
+          cargo test --locked -p larp-game -p larp-gpu --lib -- @filters
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p larp --bin vodka -- @filters
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

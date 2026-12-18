@@ -425,6 +425,14 @@ pub struct CopyBack {
     /// `tex_water_query_readback_step_q` (state 3): a query target's address,
     /// read right after.
     pub query_read: CallSite,
+    /// The three calls of `tex_linear_layout_init_q(layout, &item->desc)`
+    /// (`calls.linear_layout_init`) of the phone camera's photo readers: the
+    /// image export, the full JPEG (`GA411`) and the cropped JPEG (`GA811`).
+    /// Each passes the readback item's description (`rdx` = item + 8), then
+    /// reads the item's texels from its source (+0x18) at the offsets the
+    /// layout's vt+0x10 gives, rows at the layout's row pitch.
+    /// (From ka1qux/clancy-larp a9637821e, GPL-3.0.)
+    pub linear_layout_inits: [CallSite; 3],
     pub calls: CopyBackCalls,
     pub globals: CopyBackGlobals,
     /// The read points the check judges: `tex_water_region_map_sample_q(query,
@@ -497,6 +505,11 @@ pub struct CopyBackCalls {
     pub cmdlist_begin: usize,
     /// `j_j_xmem_free_any_allocator_0(memory)`.
     pub free: usize,
+    /// `tex_linear_layout_init_q(layout, desc)`: a plain layout of the
+    /// description's level 0, rows `width * bytes per element` apart with no
+    /// padding (+0x08 and +0x18 the row pitch, +0x0C and +0x1C the slice
+    /// pitch, +0x20 the rows).
+    pub linear_layout_init: usize,
 }
 
 /// Title globals and offsets the copy-back replacements read.
@@ -1756,6 +1769,11 @@ const HOOKS: &[Hooks] = &[Hooks {
         // push rsi, rdi, rbx; sub rsp, 30h.
         query_item_create: Function { rva: 0x292_60E0, entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30], rip_relative: &[] },
         query_read: CallSite { rva: 0x149_1356, bytes: [0xE8, 0xE5, 0x15, 0xB4, 0x03] },
+        linear_layout_inits: [
+            CallSite { rva: 0x249_ABBA, bytes: [0xE8, 0x61, 0xF6, 0xAD, 0xFF] },
+            CallSite { rva: 0x249_C28C, bytes: [0xE8, 0x8F, 0xDF, 0xAD, 0xFF] },
+            CallSite { rva: 0x249_C75B, bytes: [0xE8, 0xC0, 0xDA, 0xAD, 0xFF] },
+        ],
         calls: CopyBackCalls {
             bits_per_element: 0x4D9_F3C0,
             thread_id: 0x63F0,
@@ -1768,6 +1786,7 @@ const HOOKS: &[Hooks] = &[Hooks {
             gpu_address: 0x4EC_C8F0,
             cmdlist_begin: 0x18_8430,
             free: 0x4D9_C130,
+            linear_layout_init: 0x1F7_A220,
         },
         globals: CopyBackGlobals {
             region_map_layout: 0x7EC_8940,
@@ -2324,6 +2343,22 @@ pub fn hooks(blake3_hex: &str) -> Option<&'static Hooks> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The photo readers' three calls are direct calls of the one layout
+    /// initializer the table names.
+    #[test]
+    fn photo_layout_sites_call_the_layout_initializer() {
+        let c = hooks("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93")
+            .and_then(|h| h.copy_back)
+            .expect("the build's copies back");
+        assert_eq!(c.calls.linear_layout_init, 0x1F7_A220);
+        assert_eq!(c.linear_layout_inits.map(|s| s.rva), [0x249_ABBA, 0x249_C28C, 0x249_C75B]);
+        for site in c.linear_layout_inits {
+            assert_eq!(site.bytes[0], 0xE8, "a call rel32");
+            let rel = i32::from_le_bytes(site.bytes[1..].try_into().unwrap()) as isize;
+            assert_eq!((site.rva + 5).checked_add_signed(rel), Some(c.calls.linear_layout_init));
+        }
+    }
 
     #[test]
     fn weather_hook_table_is_consistent() {

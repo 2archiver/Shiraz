@@ -15,6 +15,27 @@
   AGPL code is taken. Whether this is the flicker you see is not confirmed: the log can't show a
   race. It may cost a little card time per frame (about a dozen more waits a frame at 9 fps).
   `SHIRAZ_ALIAS_SYNC=0` turns it off.
+- **Frame generation: no flash of the old picture at a camera cut (from clancy-larp).**
+  At a cut (a cutscene's camera change, the first frame after a pause or a frame that wasn't
+  generated) DittoSR and FSR frame generation are told to start over, but the in-between picture
+  they leave can still be the one from before the cut, and it was shown, a one-frame flash of the
+  old shot. Now the game's own picture is shown at that frame and generation goes on from the next.
+  One generated frame fewer at each cut. Ported from ka1qux/clancy-larp 553853386 (GPL-3.0).
+  `SHIRAZ_FG_RESET_KEPT=0` turns it off.
+- **Phone camera photos read at the right row spacing (from clancy-larp).**
+  The phone camera's photo readers (the image export and the full and cropped JPEGs the gallery
+  keeps) read each row of the picture as if rows were packed tight, but the copy Shiraz makes has
+  rows 256-byte aligned, so at most widths every row after the first was read from the wrong place
+  (a skewed or garbled photo). The three calls now get the copy's real row spacing. Ported whole
+  from ka1qux/clancy-larp a9637821e (GPL-3.0); same game build and the same copy-back code, so the
+  addresses are its. Untested in game. `SHIRAZ_PHOTO_LAYOUT=0` turns it off.
+- **Stutter: the log now says where a long wait for the command-list threads went.**
+  In the 2.0 log about 140 of the 496 hitches were the game waiting 200 to 400 ms for Shiraz's
+  command-list threads, and the log couldn't say why. Each such wait (200 ms or more) now writes
+  the list's timeline: how long each piece took against how much the processor actually worked on
+  it, which shows whether the threads were busy or held up (for example by the card swapping
+  memory while it's over budget). Nothing about how lists are made changes. `LARP_THIN_TRACE_MS=0`
+  turns the lines off; another number sets the threshold in ms.
 
 ## 2.0.0 — Shiraz 2.0: phone reads ahead of the disk queue, phone's own screen from the first open, brighter in dim places, steadier hair, sharper roads at a distance, rain on by default and in missions
 
