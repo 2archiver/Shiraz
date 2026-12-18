@@ -109,6 +109,8 @@ Starting points, not measured results:
 | `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
 | `SHIRAZ_INDOOR_LIGHT` | 1.08 | Multiplies that strength (a little more light indoors); `1` is the 2.1 look. |
 | `SHIRAZ_GI_BOUND` | 2.5 | How far the game's own probe light may go over the indoor light estimate; `4` is the 2.1 bound. |
+| `SHIRAZ_AMBIENT_DETAIL` | 1 | A little more shape in the indoor light estimate; `0` is the 2.1 look. |
+| `SHIRAZ_ALIAS_LATE_VIEWS` | on | `0` stops clearing the views of render targets let go of after a mode change (2.1 behaviour). |
 | `LARP_CLAMP_HDR` (launcher toggle) | on | The galaxy clamp for eyes and glass. |
 | `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
 | `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |

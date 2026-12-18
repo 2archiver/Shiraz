@@ -178,6 +178,22 @@ fn indoor_light() -> f32 {
     *SET.get_or_init(|| parse_indoor(std::env::var("SHIRAZ_INDOOR_LIGHT").ok().as_deref()))
 }
 
+/// Shiraz 2.2: a little more shape in the RT-off ambient light (`SHIRAZ_AMBIENT_DETAIL`, 1 unless
+/// set; `0` is the 2.1 look, values between blend). Only the resolve pass reads it, as a root
+/// constant, so the game's pipeline cache is untouched. The overall level stays the same: the
+/// directional part averages out over a surface's sides, and the pull toward the screen's mean
+/// only moves light between places, not in or out.
+fn ambient_detail() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| parse_detail(std::env::var("SHIRAZ_AMBIENT_DETAIL").ok().as_deref()))
+}
+
+fn parse_detail(raw: Option<&str>) -> f32 {
+    raw.and_then(|r| r.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(1.0, |v| v.clamp(0.0, 1.0))
+}
+
 fn parse_indoor(raw: Option<&str>) -> f32 {
     raw.and_then(|r| r.trim().parse::<f32>().ok())
         .filter(|v| v.is_finite() && *v > 0.0)
@@ -231,7 +247,7 @@ fn shade() -> [f32; 2] {
 
 const SOURCE: &str = r#"
 // Depth SRV is VOLATILE: keep/mean/air/reflect do not bind a depth SRV.
-#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
+#define RS "RootConstants(num32BitConstants=15, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
@@ -241,7 +257,7 @@ cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
     float follow; float most; float air; float jump;
-    float fresh; float dt;
+    float fresh; float dt; float detail;
 };
 Texture2D<float> depth : register(t0);
 RWStructuredBuffer<float4> cells : register(u1);
@@ -546,9 +562,13 @@ void raise(uint3 at : SV_DispatchThreadID) {
         sum += w;
     }
     float3 all = float3(sr.w, sg.w, sb.w) / sum;
-    found = all + 1.15 * float3(dot(sr.xyz, n), dot(sg.xyz, n), dot(sb.xyz, n)) / sum;
+    // Shiraz 2.2 (SHIRAZ_AMBIENT_DETAIL): a little more of the light's direction (1.15 -> 1.3)
+    // and a little less pull toward the whole screen's mean (0.22 -> 0.16), so walls, faces and
+    // corners keep more of their own shape. detail = 0 is AURA's and Shiraz 2.1's exactly.
+    float lean = lerp(1.15, 1.30, detail);
+    found = all + lean * float3(dot(sr.xyz, n), dot(sg.xyz, n), dot(sb.xyz, n)) / sum;
     found = clamp(found, 0.25 * all, 2.2 * all);
-    found = lerp(found, cells[CELLS].rgb, 0.22) * level * open;
+    found = lerp(found, cells[CELLS].rgb, lerp(0.22, 0.16, detail)) * level * open;
     found = scrub3(found);
     // Soft shadow fill so shadowed architectural undersides (bridges, awnings, canopies) stay readable.
     found = max(found, float3(0.028, 0.030, 0.033) * open);
@@ -673,7 +693,7 @@ fn pack_constants(
     dt_ms: f32,
     air_mult: f32,
     reflect_mult: f32,
-) -> [u32; 14] {
+) -> [u32; 15] {
     let safe_dt = if dt_ms > 0.0 && dt_ms.is_finite() { dt_ms } else { 33.0 };
     let follow = if role == Role::Radiance { 1.0 - (-safe_dt / 250.0).exp() } else { 0.04 };
     // Shiraz 2.2: the bound on the title's own probe light over the estimate is
@@ -698,6 +718,7 @@ fn pack_constants(
         3.0f32.to_bits(),
         0.5f32.to_bits(),
         (safe_dt / 1000.0).to_bits(),
+        ambient_detail().to_bits(),
     ]
 }
 
@@ -785,7 +806,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     // views belong to that heap and buffers are kept alive by `list.keep`.
     unsafe {
         l.SetComputeRootSignature(&pass.root);
-        l.SetComputeRoot32BitConstants(0, 14, words.as_ptr().cast(), 0);
+        l.SetComputeRoot32BitConstants(0, 15, words.as_ptr().cast(), 0);
         if let Some(depth) = views.depth {
             l.SetComputeRootDescriptorTable(1, depth);
         }
@@ -850,6 +871,21 @@ mod tests {
         assert_eq!(f32::from_bits(words[9]), gi_bound());
         let words = pack_constants(Role::Reflect, 0.92, 0.0, 1.0, 0.6, 1280, 720, 33.0, 1.5, 1.5);
         assert_eq!(f32::from_bits(words[9]), 1.5);
+    }
+
+    #[test]
+    fn ambient_detail_is_on_unless_set_to_zero() {
+        assert_eq!(parse_detail(None), 1.0);
+        assert_eq!(parse_detail(Some("0")), 0.0);
+        assert_eq!(parse_detail(Some(" 0.5 ")), 0.5);
+        assert_eq!(parse_detail(Some("3")), 1.0);
+        assert_eq!(parse_detail(Some("-1")), 0.0);
+        assert_eq!(parse_detail(Some("x")), 1.0);
+        let words = pack_constants(Role::Resolve, 0.92, 0.0, 1.0, 0.6, 1280, 720, 33.0, 1.5, 1.5);
+        assert_eq!(words.len(), 15);
+        assert_eq!(f32::from_bits(words[14]), ambient_detail());
+        assert!(SOURCE.contains("num32BitConstants=15"));
+        assert!(SOURCE.contains("float fresh; float dt; float detail;"));
     }
 
     #[test]

@@ -1,12 +1,25 @@
 # Changelog
 
-## 2.2.0 — Shiraz 2.2: close hard drive reads read in one go, a wait before the exposure sums, a little more light indoors, less sky light on people by windows
+## 2.2.0 — Shiraz 2.2: XeSS mode changes let go of the old memory, close hard drive reads read in one go, a wait before the exposure sums, a little more light and shape indoors
 
 Batches the fixes asked for after the 2.1 log. Nothing here has been played on a GTX 1650 yet; each
 game change can be turned off with the switch named under it. The 1.6.x lighting, the phone and TV
 screens, the focus fix and the 1.9.8 shadow and phone changes are as they were, apart from the two
 lighting changes below, which each have a step back. No DLSS, nothing RTX-only.
 
+- **Changing the upscaler mode no longer piles up card memory (Shiraz's own).** In a 2.1 session
+  with XeSS, each change of upscaler mode in game (balanced, performance, ultra performance, or
+  back to TAAU) makes the game lay its render targets out again in a new block of card memory
+  (825 MB to 1.1 GB). The old block should go once nothing uses it, but it often stayed: the
+  layer's alias pool memory went from 1.0 GB to 4.1 GB over five changes, the card was asked for
+  8.7 GB against 3.3 GB it has, and presents fell to 2 or 3 a second without coming back, which is
+  also why the processor went idle (it waited on the card). The cause found in the log and code:
+  textures the game let go of after the new layout was made were no longer matched to any layout,
+  so their descriptor slots were never cleared, and one such slot keeps the whole old block alive.
+  Those slots are now cleared three frames later, like the others after a frame reset. The
+  `alias pool: cleared stale object views` line is now in the normal log, with `late` counting
+  these. Not yet played: whether this is all that kept the memory is confirmed only by a log of
+  mode changes on 2.2. `SHIRAZ_ALIAS_LATE_VIEWS=0` turns it off.
 - **Close hard drive reads read in one go (Shiraz's own).** In the 2.1 log reads still waited 5 to
   22 s for about eight minutes after a save was loaded, with 1,000 to 4,000 waiting at once, and
   that is the likely reason a mission's people or props come up late (inferred: the log has no
@@ -42,6 +55,12 @@ lighting changes below, which each have a step back. No DLSS, nothing RTX-only.
   like Lucia's. A brighter room also means the game's exposure lifts it less, so a window seen from
   inside may look less blown out (inferred). `SHIRAZ_INDOOR_LIGHT=1` is the 2.1 look; it is a
   separate switch so the pipeline cache is kept.
+- **A little more shape in the RT-off light (Shiraz's own).** The indoor light estimate now keeps
+  a little more of the direction its light comes from (1.15 to 1.3) and pulls a little less toward
+  the average of the whole screen (0.22 to 0.16), so walls, corners and faces keep more of their
+  own light and shade instead of all sitting at one level. The overall brightness stays about the
+  same; no new pass, no extra card time. `SHIRAZ_AMBIENT_DETAIL=0` is the 2.1 look (values between
+  0 and 1 blend); it is a root constant, so the pipeline cache is kept.
 - **Stall trace names the slowest command.** The trace written for a wait of 200 ms or more for
   the list threads (on by default since 2.0.1) now also names the single command that took
   longest in that recording and how long (`slowest_call`, `slowest_call_us`). In the 2.1 log
@@ -49,9 +68,7 @@ lighting changes below, which each have a step back. No DLSS, nothing RTX-only.
   so this is what the next fix needs. Each command is timed with the processor's cycle counter,
   only in recordings that are traced.
 - **Not in this update.** A lift for characters alone in shade: the light estimate has no way to
-  tell a character from a wall, so the indoor step above is what lifts faces. Better lighting with
-  RT off beyond these tuning steps would mean a new lighting pass of Shiraz's own, which needs
-  card time the GTX 1650 is already short of; not started.
+  tell a character from a wall, so the indoor step above is what lifts faces.
 
 ## 2.1.0 — Shiraz 2.1: hard drive reads in disk order, a Storage page, a wait that may stop shadow flicker
 
