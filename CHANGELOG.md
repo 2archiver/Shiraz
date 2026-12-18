@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.0 (in progress, not released)
+
+- **LT and RT sensitivity and a trigger deadzone in F10 → Controls (Shiraz's own).** In the
+  chapter 3 vault training the triggers felt blown out on a PowerA Xbox pad. Shiraz passed each
+  trigger to the game exactly as the pad read it, with no way to soften it. Three new rows: LT
+  sensitivity and RT sensitivity (25% to 150%; under 100% a light press does less, 50% turns a
+  half press into a quarter, a full press stays full) and Trigger deadzone (0% to 40%: the
+  trigger reads as released until pressed that far, and the rest of the travel still reaches
+  full). They apply right away and are kept in bindings.ini (`LTSensitivity`, `RTSensitivity`,
+  `TriggerDeadzone`); Reset controls to defaults puts them back to 100%, 100% and 0%, which is
+  exactly 2.2. They change controller triggers only, not mouse buttons bound to LT or RT.
+
 ## 2.2.0 — Shiraz 2.2: XeSS mode changes let go of the old memory, close hard drive reads read in one go, a wait before the exposure sums, a little more light and shape indoors
 
 Batches the fixes asked for after the 2.1 log. Nothing here has been played on a GTX 1650 yet; each

@@ -867,6 +867,27 @@ impl AutoHid {
     }
 }
 
+/// Shiraz 2.3: the triggers as F10 > Controls sets them (sensitivity and deadzone), on
+/// the pads joined, just before the game reads them. At the defaults nothing changes.
+fn with_trigger_feel(mut pad: PadState, feel: mnk::TriggerFeel) -> PadState {
+    pad.left_trigger = mnk::shape_trigger(pad.left_trigger, feel.left, feel.deadzone);
+    pad.right_trigger = mnk::shape_trigger(pad.right_trigger, feel.right, feel.deadzone);
+    pad
+}
+
+#[test]
+fn trigger_feel_shapes_only_the_triggers_and_leaves_defaults_alone() {
+    let pad = PadState { buttons: A, left_trigger: 0.5, right_trigger: 0.3, left_x: 0.4, ..Default::default() };
+    assert_eq!(with_trigger_feel(pad, mnk::TriggerFeel::default()), pad);
+    let soft = with_trigger_feel(pad, mnk::TriggerFeel { left: 50.0, right: 100.0, deadzone: 0.0 });
+    assert!((soft.left_trigger - 0.25).abs() < 1e-6);
+    assert_eq!(soft.right_trigger, 0.3);
+    assert_eq!((soft.buttons, soft.left_x), (A, 0.4));
+    let dead = with_trigger_feel(pad, mnk::TriggerFeel { left: 100.0, right: 100.0, deadzone: 40.0 });
+    assert_eq!(dead.right_trigger, 0.0);
+    assert!((dead.left_trigger - 1.0 / 6.0).abs() < 1e-6);
+}
+
 fn joined_input(mode: playstation::Mode, pads: &[Option<PadState>; PADS], hid: Option<PadState>) -> PadState {
     let physical = merged(pads);
     match (mode, hid) {
@@ -1805,7 +1826,7 @@ impl Hub {
         stats::host_pads(&pads, now());
         #[cfg(feature = "diagnostics")]
         let keys = record_keys(keys);
-        let host_pad = joined_input(mode, &pads, hid_ps_pad);
+        let host_pad = with_trigger_feel(joined_input(mode, &pads, hid_ps_pad), mnk::trigger_feel());
         let back = if host_pad.buttons & B != 0 {
             menu_back(&pads, host_ids, hid, physical_zero, script_b)
         } else {

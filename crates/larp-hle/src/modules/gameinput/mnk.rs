@@ -572,6 +572,8 @@ struct Bindings {
     bound_pad: u32,
     axes: [Vec<u8>; AXES.len()],
     sensitivity: f32,
+    /// Shiraz 2.3: the pad triggers' feel (F10 > Controls).
+    triggers: TriggerFeel,
     /// Optional auto-sprint keys, independent of the direct A binding.
     sprint: Vec<u8>,
     sprint_mode: SprintMode,
@@ -966,6 +968,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         bound_pad: 0,
         axes: Default::default(),
         sensitivity: 0.045,
+        triggers: TriggerFeel::default(),
         sprint: Vec::new(),
         sprint_mode: SprintMode::default(),
         aim: AimSettings::default(),
@@ -1004,6 +1007,17 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         if out.eq_ignore_ascii_case("Sensitivity") {
             b.sensitivity =
                 input.trim().parse::<f32>().ok().filter(|s| s.is_finite() && *s > 0.0).ok_or_else(err)?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("LTSensitivity") || out.eq_ignore_ascii_case("RTSensitivity") {
+            let pct = input.trim().parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(err)?;
+            let pct = pct.clamp(TRIGGER_SENS_MIN, TRIGGER_SENS_MAX);
+            if out.eq_ignore_ascii_case("LTSensitivity") { b.triggers.left = pct } else { b.triggers.right = pct }
+            continue;
+        }
+        if out.eq_ignore_ascii_case("TriggerDeadzone") {
+            let pct = input.trim().parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(err)?;
+            b.triggers.deadzone = pct.clamp(0.0, TRIGGER_DEADZONE_MAX);
             continue;
         }
         if out.eq_ignore_ascii_case("AimSensitivity") || out.eq_ignore_ascii_case("MouseSensitivity") {
@@ -1694,6 +1708,61 @@ pub(crate) fn stick_sensitivity() -> f32 {
 pub(crate) fn set_stick_sensitivity(sens: f32) -> Result<PathBuf, String> {
     let clamped = if sens.is_finite() { sens } else { 0.135 }.clamp(0.02, 0.50);
     mutate_key("Sensitivity", &[], &format!("{clamped:.3}"))
+}
+
+/// Shiraz 2.3: how the pad's triggers feel to the game, in percent. Sensitivity 100 and
+/// deadzone 0 pass the trigger through exactly as the pad reports it (2.2 and before).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TriggerFeel {
+    pub(crate) left: f32,
+    pub(crate) right: f32,
+    pub(crate) deadzone: f32,
+}
+
+impl Default for TriggerFeel {
+    fn default() -> Self {
+        Self { left: 100.0, right: 100.0, deadzone: 0.0 }
+    }
+}
+
+pub(crate) const TRIGGER_SENS_MIN: f32 = 25.0;
+pub(crate) const TRIGGER_SENS_MAX: f32 = 150.0;
+pub(crate) const TRIGGER_DEADZONE_MAX: f32 = 40.0;
+
+/// One trigger reading (0 to 1) as the game gets it. Below the deadzone it reads as
+/// released; the rest of the travel is stretched back over 0 to 1 and bent by the
+/// sensitivity: under 100 a half press gives less than half (50 gives a quarter), so a
+/// trigger that jumps to full with a light touch takes more travel; over 100 the reverse.
+/// A full press stays full either way.
+pub(crate) fn shape_trigger(value: f32, sensitivity: f32, deadzone: f32) -> f32 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let value = value.clamp(0.0, 1.0);
+    let sensitivity = sensitivity.clamp(TRIGGER_SENS_MIN, TRIGGER_SENS_MAX);
+    let deadzone = deadzone.clamp(0.0, TRIGGER_DEADZONE_MAX) / 100.0;
+    if sensitivity == 100.0 && deadzone == 0.0 {
+        return value;
+    }
+    if value <= deadzone {
+        return 0.0;
+    }
+    let travel = ((value - deadzone) / (1.0 - deadzone)).clamp(0.0, 1.0);
+    travel.powf(100.0 / sensitivity)
+}
+
+pub(crate) fn trigger_feel() -> TriggerFeel {
+    load_bindings().map_or_else(TriggerFeel::default, |b| b.triggers)
+}
+
+pub(crate) fn set_trigger_sensitivity(right: bool, pct: f32) -> Result<PathBuf, String> {
+    let clamped = if pct.is_finite() { pct } else { 100.0 }.clamp(TRIGGER_SENS_MIN, TRIGGER_SENS_MAX);
+    mutate_key(if right { "RTSensitivity" } else { "LTSensitivity" }, &[], &format!("{clamped:.0}"))
+}
+
+pub(crate) fn set_trigger_deadzone(pct: f32) -> Result<PathBuf, String> {
+    let clamped = if pct.is_finite() { pct } else { 0.0 }.clamp(0.0, TRIGGER_DEADZONE_MAX);
+    mutate_key("TriggerDeadzone", &[], &format!("{clamped:.0}"))
 }
 
 pub(crate) fn invert_y() -> bool {
@@ -2966,6 +3035,24 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn triggers_pass_through_at_the_defaults_and_bend_when_set() {
+        for v in [0.0, 0.1, 0.37, 0.5, 0.99, 1.0] {
+            assert_eq!(shape_trigger(v, 100.0, 0.0), v);
+        }
+        assert!((shape_trigger(0.5, 50.0, 0.0) - 0.25).abs() < 1e-6);
+        assert_eq!(shape_trigger(1.0, 25.0, 40.0), 1.0);
+        assert_eq!(shape_trigger(0.2, 100.0, 20.0), 0.0);
+        assert!((shape_trigger(0.6, 100.0, 20.0) - 0.5).abs() < 1e-6);
+        assert!(shape_trigger(0.5, 150.0, 0.0) > 0.5);
+        assert_eq!(shape_trigger(f32::NAN, 50.0, 0.0), 0.0);
+        assert_eq!(shape_trigger(1.7, 100.0, 0.0), 1.0);
+        let (b, ..) = decode_bindings("LTSensitivity = 50\nRTSensitivity = 900\nTriggerDeadzone = 10\n").unwrap();
+        assert_eq!(b.triggers, TriggerFeel { left: 50.0, right: TRIGGER_SENS_MAX, deadzone: 10.0 });
+        let (b, ..) = decode_bindings("Sensitivity = 0.1\n").unwrap();
+        assert_eq!(b.triggers, TriggerFeel::default());
+    }
 
     #[test]
     fn old_single_key_lists_keep_the_rest_of_the_map_active() {

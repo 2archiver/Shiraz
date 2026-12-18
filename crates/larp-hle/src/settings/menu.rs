@@ -71,10 +71,18 @@ const AIM_SENS_STEPS: &[f32] = &[
 
 const STICK_SENS_STEPS: &[f32] = &[0.045, 0.075, 0.100, 0.135, 0.175, 0.220, 0.280, 0.350];
 
+/// Shiraz 2.3: pad trigger sensitivity in percent (100 is the pad as it reports) and the
+/// trigger deadzone in percent of its travel (0 is none).
+const TRIGGER_SENS_STEPS: &[f32] = &[25.0, 35.0, 50.0, 65.0, 80.0, 90.0, 100.0, 115.0, 130.0, 150.0];
+const TRIGGER_DEADZONE_STEPS: &[f32] = &[0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0];
+
 #[derive(Clone, Copy, Debug)]
 enum ControlRow {
     AimSensitivity,
     StickSensitivity,
+    LtSensitivity,
+    RtSensitivity,
+    TriggerDeadzone,
     InvertY,
     SprintMode,
     KeyboardDriving,
@@ -91,6 +99,9 @@ fn control_rows() -> Vec<ControlRow> {
     let mut rows = vec![
         ControlRow::AimSensitivity,
         ControlRow::StickSensitivity,
+        ControlRow::LtSensitivity,
+        ControlRow::RtSensitivity,
+        ControlRow::TriggerDeadzone,
         ControlRow::InvertY,
         ControlRow::SprintMode,
         ControlRow::KeyboardDriving,
@@ -399,6 +410,8 @@ fn control_choice_count(row: ControlRow) -> usize {
     match row {
         ControlRow::AimSensitivity => AIM_SENS_STEPS.len(),
         ControlRow::StickSensitivity => STICK_SENS_STEPS.len(),
+        ControlRow::LtSensitivity | ControlRow::RtSensitivity => TRIGGER_SENS_STEPS.len(),
+        ControlRow::TriggerDeadzone => TRIGGER_DEADZONE_STEPS.len(),
         ControlRow::InvertY
         | ControlRow::KeyboardDriving
         | ControlRow::NativeActions
@@ -415,6 +428,9 @@ fn control_current_idx(row: ControlRow) -> usize {
     match row {
         ControlRow::AimSensitivity => nearest_idx(AIM_SENS_STEPS, mnk::aim_sensitivity()),
         ControlRow::StickSensitivity => nearest_idx(STICK_SENS_STEPS, mnk::stick_sensitivity()),
+        ControlRow::LtSensitivity => nearest_idx(TRIGGER_SENS_STEPS, mnk::trigger_feel().left),
+        ControlRow::RtSensitivity => nearest_idx(TRIGGER_SENS_STEPS, mnk::trigger_feel().right),
+        ControlRow::TriggerDeadzone => nearest_idx(TRIGGER_DEADZONE_STEPS, mnk::trigger_feel().deadzone),
         ControlRow::InvertY => usize::from(mnk::invert_y()),
         ControlRow::SprintMode => mnk::SprintMode::ALL
             .iter()
@@ -444,6 +460,12 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
         }
         ControlRow::StickSensitivity => {
             format!("{:.3}", STICK_SENS_STEPS[idx.min(STICK_SENS_STEPS.len() - 1)])
+        }
+        ControlRow::LtSensitivity | ControlRow::RtSensitivity => {
+            format!("{:.0}%", TRIGGER_SENS_STEPS[idx.min(TRIGGER_SENS_STEPS.len() - 1)])
+        }
+        ControlRow::TriggerDeadzone => {
+            format!("{:.0}%", TRIGGER_DEADZONE_STEPS[idx.min(TRIGGER_DEADZONE_STEPS.len() - 1)])
         }
         ControlRow::InvertY
         | ControlRow::KeyboardDriving
@@ -489,6 +511,17 @@ fn apply_control_choice(s: &mut State, row: ControlRow, idx: usize) {
         ControlRow::StickSensitivity => {
             let v = STICK_SENS_STEPS[idx.min(STICK_SENS_STEPS.len() - 1)];
             mnk::set_stick_sensitivity(v).map(|p| format!("Sensitivity -> {v:.3} ({})", file_label(&p)))
+        }
+        ControlRow::LtSensitivity | ControlRow::RtSensitivity => {
+            let right = matches!(row, ControlRow::RtSensitivity);
+            let v = TRIGGER_SENS_STEPS[idx.min(TRIGGER_SENS_STEPS.len() - 1)];
+            mnk::set_trigger_sensitivity(right, v).map(|p| {
+                format!("{}Sensitivity -> {v:.0}% ({})", if right { "RT" } else { "LT" }, file_label(&p))
+            })
+        }
+        ControlRow::TriggerDeadzone => {
+            let v = TRIGGER_DEADZONE_STEPS[idx.min(TRIGGER_DEADZONE_STEPS.len() - 1)];
+            mnk::set_trigger_deadzone(v).map(|p| format!("TriggerDeadzone -> {v:.0}% ({})", file_label(&p)))
         }
         ControlRow::InvertY => {
             let on = idx != 0;
@@ -798,6 +831,24 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             format!("{:.3}", mnk::stick_sensitivity()),
             "now",
             "Mouse-to-right-stick speed (used on weapon wheel and Alt RightStickMouse).",
+        ),
+        ControlRow::LtSensitivity => (
+            "LT sensitivity",
+            format!("{:.0}%", mnk::trigger_feel().left),
+            "now",
+            "Pad left trigger. Under 100% light presses do less (50%: half press gives a quarter). 100% = as the pad reads.",
+        ),
+        ControlRow::RtSensitivity => (
+            "RT sensitivity",
+            format!("{:.0}%", mnk::trigger_feel().right),
+            "now",
+            "Pad right trigger. Under 100% light presses do less (50%: half press gives a quarter). 100% = as the pad reads.",
+        ),
+        ControlRow::TriggerDeadzone => (
+            "Trigger deadzone",
+            format!("{:.0}%", mnk::trigger_feel().deadzone),
+            "now",
+            "Both triggers read as released until pressed this far; the rest of the travel still reaches full.",
         ),
         ControlRow::InvertY => (
             "Invert Y",

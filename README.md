@@ -20,6 +20,7 @@ The GTX 1650 has no DXR. Below DXR tier 1.1, Shiraz turns on its own lighting pa
 - **The galaxy clamp** (`LARP_CLAMP_HDR`, from clancy-larp) for eyes and glass, on by default.
 - **Discarded textures start as zeros**, as on the console (`SHIRAZ_ZERO_DISCARDED`, from LarpCity).
 - **A brightness slider** in F10 → Picture, off by default, for rooms that look too dark.
+- **Pad trigger feel** in F10 → Controls: LT sensitivity, RT sensitivity and a trigger deadzone, for pads whose triggers go to full with a light touch. 100% and 0% are the pad as it reads.
 
 `SHIRAZ_NO_RT_DEFAULTS=0` turns the automatic ones off, and any variable you set yourself wins.
 
