@@ -33,6 +33,8 @@ PascalVODKA on 2026-12-17 (later): its phone screen cap (ab32ddd21, hofnim's PR 
 0.9.0) ported in Shiraz 1.9.7; its issue #39 still shows a dim phone in daylight on 0.9.0.
 PascalVODKA checked again for Shiraz 1.9.9 (a8431428b): its ambient resolve fix (4b45fe807) is
 for its own ambient stand-in, not the one Shiraz uses; its FSR native size fix (da2d8a675) left out.
+Checked again 2026-12-18 at d06bf9bde: its follow-up (689f0498c) is the same stand-in, and Shiraz's own
+ambient pass logs no failed lookups in the 2.0 log.
 New forks show up on activity.wtf and portwatch-vi.xyz.
 
 Dropped at the Shiraz author's request, 2026-12-16 (the project looks abandoned): MiniXS
