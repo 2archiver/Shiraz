@@ -609,13 +609,24 @@ pub(crate) fn dispatch(
     } else {
         std::ptr::null_mut()
     };
+    // FSR sharpens its own picture (RCAS at the layer's strength); XeSS has
+    // no sharpening, so its picture goes through the same pass DLSS's does,
+    // at the same strength, written into our scratch first
+    // (`SHIRAZ_XESS_SHARPEN=0`: the 2.2 picture, unsharpened).
+    let hdr = ctx.flags & FFX_HDR != 0;
+    let sharpen_src =
+        if sharpen_on() { crate::sharpen::prepare_dlss_target(output.as_raw(), hdr) } else { None };
+    let target = sharpen_src.as_ref().map_or(output.as_raw(), |(r, _, _)| {
+        list.keep(r);
+        r.as_raw()
+    });
     let params = ExecuteParams {
         color: color.as_raw(),
         velocity: vectors.as_raw(),
         depth: depth.as_raw(),
         exposure_scale: exposure_texture,
         responsive_mask: std::ptr::null_mut(),
-        output: output.as_raw(),
+        output: target,
         jitter,
         exposure: 1.0,
         reset_history: u32::from(d.reset || !s.evaluated),
@@ -644,7 +655,21 @@ pub(crate) fn dispatch(
     }
     runtime.state.lock().unwrap_or_else(|e| e.into_inner()).evaluated = true;
     EVALUATED.fetch_add(1, Relaxed);
+    if let Some((src, strength, mode)) = sharpen_src {
+        crate::sharpen::record_from(list, state, &src, output.as_raw(), hdr, strength, mode);
+    }
     Ok(())
+}
+
+/// Whether XeSS's picture is sharpened like FSR's (`SHIRAZ_XESS_SHARPEN`,
+/// on unless `0` or `off`).
+fn sharpen_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| sharpen_flag(std::env::var("SHIRAZ_XESS_SHARPEN").ok().as_deref()))
+}
+
+fn sharpen_flag(value: Option<&str>) -> bool {
+    !value.map(str::trim).is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("off"))
 }
 
 /// The XeSS part of the upscaler's report line (diagnostics builds).
@@ -674,6 +699,16 @@ mod tests {
         assert_eq!(preset(1.0 / 0.58).0, 102); // balanced
         assert_eq!(preset(2.0).0, 102); // performance, 1/2
         assert_eq!(preset(3.0).0, 100); // ultra performance, 1/3
+    }
+
+    #[test]
+    fn xess_is_sharpened_unless_switched_off() {
+        assert!(sharpen_flag(None));
+        assert!(sharpen_flag(Some("1")));
+        assert!(sharpen_flag(Some("")));
+        assert!(!sharpen_flag(Some("0")));
+        assert!(!sharpen_flag(Some(" off ")));
+        assert!(!sharpen_flag(Some("OFF")));
     }
 
     #[test]

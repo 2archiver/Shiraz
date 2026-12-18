@@ -11,6 +11,13 @@
   full). They apply right away and are kept in bindings.ini (`LTSensitivity`, `RTSensitivity`,
   `TriggerDeadzone`); Reset controls to defaults puts them back to 100%, 100% and 0%, which is
   exactly 2.2. They change controller triggers only, not mouse buttons bound to LT or RT.
+- **XeSS's picture is sharpened like FSR's (Shiraz's own).** XeSS looked flatter than FSR with
+  frame generation. Of everything that differs between the two paths in the code, the plain one
+  is sharpening: FSR runs its own RCAS at the layer's sharpening strength (0.2 by default), while
+  XeSS has no sharpening and its picture went to the screen as it came out. XeSS now writes into a
+  scratch texture and the same HDR-safe RCAS pass that runs on DLSS's picture sharpens it into the
+  game's output, at the same strength FSR gets; Sharpening 0 in the settings still turns it off.
+  The inputs, exposure and frame generation are unchanged. `SHIRAZ_XESS_SHARPEN=0` is 2.2.
 
 ## 2.2.0 — Shiraz 2.2: XeSS mode changes let go of the old memory, close hard drive reads read in one go, a wait before the exposure sums, a little more light and shape indoors
 
