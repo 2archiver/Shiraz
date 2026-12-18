@@ -1,6 +1,11 @@
 # Changelog
 
-## 2.3.0 (in progress, not released)
+## 2.3.0 — Shiraz 2.3: LT and RT sensitivity in F10, XeSS sharpened like FSR, a game speed line in the log, the weather fix stops fighting missions
+
+Batches the asks after the 2.2 log. Nothing here has been played on a GTX 1650 yet; each change can
+be turned off with the switch named under it. The 1.6.x lighting, the phone and TV screens, the
+focus fix, the 1.9.8 shadow and phone changes and the 2.2 changes are as they were. No DLSS,
+nothing RTX-only.
 
 - **LT and RT sensitivity and a trigger deadzone in F10 → Controls (Shiraz's own).** In the
   chapter 3 vault training the triggers felt blown out on a PowerA Xbox pad. Shiraz passed each
