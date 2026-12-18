@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (next bigger update)
+## 2.1.0 — Shiraz 2.1: hard drive reads in disk order, a Storage page, a wait that may stop shadow flicker
+
+Rolls the 2.0.1 fixes into one bigger update. Lighting, the phone screen look, the focus fix and
+the 2.0 changes are as they were. Nothing here has been played on a GTX 1650 yet; each game change
+can be turned off with the switch named under it. Darner's v2026.12.17.01 was not looked at in code:
+its source could not be reached from the build machine, so nothing from it is in this update.
 
 - **Shadow flicker: alias pool textures wait their turn (Shiraz's own, found by Dagorhir).**
   The game reuses one block of card memory (the alias pool, 1.2 GB on a 4 GB card) for many
