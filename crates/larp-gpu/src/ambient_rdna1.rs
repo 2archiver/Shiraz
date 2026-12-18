@@ -160,6 +160,36 @@ fn reflect() -> f32 {
     })
 }
 
+/// Shiraz 2.2: how far the title's own screen probe light may go over the estimate, as a
+/// multiple of it (`SHIRAZ_GI_BOUND`, 2.5 when unset; 4 is AURA's and Shiraz 2.1's). With the
+/// forced misses below DXR 1.1 every probe ray that leaves the screen takes the sky's light, so
+/// a probe by a window can hold the sky indoors, bluish white, up to this bound. Not measured:
+/// the bound is lowered to cut that, and outdoor shade can come out a little darker with it.
+fn gi_bound() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| parse_bound(std::env::var("SHIRAZ_GI_BOUND").ok().as_deref()))
+}
+
+/// Shiraz 2.2: a little more indoor light. The estimate's strength (`LARP_RDNA1_AMBIENT`, 0.85
+/// below DXR 1.1) is multiplied by `SHIRAZ_INDOOR_LIGHT` (1.08 unless set, about 0.92; `1` is the
+/// 2.1 look). A `SHIRAZ_` switch, so changing it leaves the pipeline cache as it is.
+fn indoor_light() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| parse_indoor(std::env::var("SHIRAZ_INDOOR_LIGHT").ok().as_deref()))
+}
+
+fn parse_indoor(raw: Option<&str>) -> f32 {
+    raw.and_then(|r| r.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map_or(1.08, |v| v.clamp(0.5, 1.5))
+}
+
+fn parse_bound(raw: Option<&str>) -> f32 {
+    raw.and_then(|r| r.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v >= 1.0)
+        .map_or(2.5, |v| v.min(16.0))
+}
+
 /// Clock-based settling so walking from bright outdoors into a dark room snaps
 /// immediately (`jump = 3.0`) and adapts smoothly regardless of FPS (250 ms tau).
 fn frame_ms(role: Role) -> f32 {
@@ -646,7 +676,13 @@ fn pack_constants(
 ) -> [u32; 14] {
     let safe_dt = if dt_ms > 0.0 && dt_ms.is_finite() { dt_ms } else { 33.0 };
     let follow = if role == Role::Radiance { 1.0 - (-safe_dt / 250.0).exp() } else { 0.04 };
-    let most = if role == Role::Reflect { reflect_mult } else { 4.0 };
+    // Shiraz 2.2: the bound on the title's own probe light over the estimate is
+    // `SHIRAZ_GI_BOUND` (2.5 unless set; AURA's 4.0 before).
+    let most = match role {
+        Role::Reflect => reflect_mult,
+        Role::Resolve => gi_bound(),
+        _ => 4.0,
+    };
     [
         level.to_bits(),
         constant.to_bits(),
@@ -687,7 +723,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     let Some(pass) = pass() else { return false };
     let (level, mut constant) = match set() {
         Set::Off => return false,
-        Set::Estimate(level) => (level, 0.0f32),
+        Set::Estimate(level) => (level * indoor_light(), 0.0f32),
         Set::Constant(level) => (0.0, level),
     };
     let kept = KEPT.load(Ordering::Relaxed);
@@ -720,6 +756,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 kept,
                 air = air(),
                 reflect = reflect(),
+                bound = gi_bound(),
                 "RDNA1 dynamic GI active"
             );
         }
@@ -789,6 +826,31 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indoor_light_is_eight_percent_more_unless_set() {
+        assert_eq!(parse_indoor(None), 1.08);
+        assert_eq!(parse_indoor(Some("1")), 1.0);
+        assert_eq!(parse_indoor(Some("0")), 1.08);
+        assert_eq!(parse_indoor(Some("9")), 1.5);
+        assert_eq!(parse_indoor(Some("0.1")), 0.5);
+        assert_eq!(parse_indoor(Some("x")), 1.08);
+    }
+
+    #[test]
+    fn the_probe_bound_is_two_and_a_half_unless_set() {
+        assert_eq!(parse_bound(None), 2.5);
+        assert_eq!(parse_bound(Some("4")), 4.0);
+        assert_eq!(parse_bound(Some(" 3.5 ")), 3.5);
+        assert_eq!(parse_bound(Some("0.5")), 2.5);
+        assert_eq!(parse_bound(Some("nan")), 2.5);
+        assert_eq!(parse_bound(Some("x")), 2.5);
+        assert_eq!(parse_bound(Some("100")), 16.0);
+        let words = pack_constants(Role::Resolve, 0.92, 0.0, 1.0, 0.6, 1280, 720, 33.0, 1.5, 1.5);
+        assert_eq!(f32::from_bits(words[9]), gi_bound());
+        let words = pack_constants(Role::Reflect, 0.92, 0.0, 1.0, 0.6, 1280, 720, 33.0, 1.5, 1.5);
+        assert_eq!(f32::from_bits(words[9]), 1.5);
+    }
 
     #[test]
     fn parse_ambient_modes() {

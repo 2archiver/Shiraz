@@ -15,7 +15,7 @@ Every default, fix and port in Shiraz is chosen for that kind of machine. Shiraz
 The GTX 1650 has no DXR. Below DXR tier 1.1, Shiraz turns on its own lighting path by itself, and the lighting has stayed the same since Shiraz 1.6:
 
 - **Ray-traced programs still run**, with every ray missing, so the passes that read them get sane values instead of black or white screens, dark rooms and "galaxy" eyes (ideas and code from AURA and Larp-Fall).
-- **An indoor light estimate** (`LARP_RDNA1_AMBIENT`, 0.85) stands in for the light ray tracing would have added, so interiors aren't near black.
+- **An indoor light estimate** (`LARP_RDNA1_AMBIENT`, 0.85, times `SHIRAZ_INDOOR_LIGHT`, 1.08) stands in for the light ray tracing would have added, so interiors aren't near black.
 - **A reflection cap** for missed rays, so shiny surfaces don't pick up garbage.
 - **The galaxy clamp** (`LARP_CLAMP_HDR`, from clancy-larp) for eyes and glass, on by default.
 - **Discarded textures start as zeros**, as on the console (`SHIRAZ_ZERO_DISCARDED`, from LarpCity).
@@ -107,6 +107,8 @@ Starting points, not measured results:
 | `SHIRAZ_NO_RT_DEFAULTS` | on below DXR 1.1 | `0` turns off Shiraz's lighting defaults for cards without ray tracing. |
 | `LARP_SOFT_RT`, `LARP_SOFT_RT_MISS` | `1` below DXR 1.1 | Run ray-traced programs with every ray missing. |
 | `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
+| `SHIRAZ_INDOOR_LIGHT` | 1.08 | Multiplies that strength (a little more light indoors); `1` is the 2.1 look. |
+| `SHIRAZ_GI_BOUND` | 2.5 | How far the game's own probe light may go over the indoor light estimate; `4` is the 2.1 bound. |
 | `LARP_CLAMP_HDR` (launcher toggle) | on | The galaxy clamp for eyes and glass. |
 | `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
 | `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |
@@ -118,6 +120,8 @@ Starting points, not measured results:
 | `SHIRAZ_PHOTO_LAYOUT` | on | Phone camera photos are read at the copy's real row spacing (from clancy-larp); `0` turns it off. |
 | `LARP_THIN_TRACE_MS` | 200 | A wait this long (ms) for the command-list threads writes its timeline to the log; `0` turns it off. |
 | `SHIRAZ_DISK_ORDER` | on | On a hard drive, reads are taken in the order they sit on the disk (oldest never waits past 1.5 s); `0` turns it off. |
+| `SHIRAZ_READ_MERGE` | on | On a hard drive, waiting reads close together in one file are read from the disk in one go; `0` reads each alone. |
+| `LARP_EXPOSURE_WAIT` | on | A wait before the game's exposure sums, against a white picture; `0` turns it off. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
 | `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering for the game's samplers (`2` to `16`); `title` keeps the game's own. |

@@ -1583,9 +1583,11 @@ impl Recording {
             }
             // (A global table is read under [`reading`], at each draw.)
             let start = tracing.then(trace::Start::now);
-            let (calls, closed) = translate(back, &chunk, &self.abandoned);
+            let mut slowest = Slowest::default();
+            let (calls, closed) =
+                translate_timed(back, &chunk, &self.abandoned, tracing.then_some(&mut slowest));
             if let Some(start) = start {
-                timing = Some(start.finish(calls, closed, worker));
+                timing = Some(start.finish(calls, closed, worker, slowest));
             }
             prev = Some((chunk, closed));
         }
@@ -2226,6 +2228,8 @@ macro_rules! plain {
         #[allow(clippy::upper_case_acronyms, non_camel_case_types)]
         #[repr(u64)]
         enum Plain { $($op),* , END }
+        /// Shiraz 2.2: their names, in order, for the stall trace.
+        const PLAIN_NAMES: &[&str] = &[$(stringify!($op)),*];
         $(extern "system" fn $name(this: This $(, $a: $t)*) {
             let f = front(this);
             $(Word::retain($a, f);)*
@@ -2312,6 +2316,40 @@ const CLEAR_DSV: u64 = after(15);
 const COPY_TEXTURE: u64 = after(16);
 const TABLE: u64 = after(17);
 const ROOT_VIEW: u64 = after(18);
+/// Shiraz 2.2: a command's name for the stall trace (its number where it has none here).
+pub(super) fn op_name(op: u64) -> std::borrow::Cow<'static, str> {
+    if let Some(name) = usize::try_from(op).ok().and_then(|i| PLAIN_NAMES.get(i)) {
+        return (*name).into();
+    }
+    const NAMED: [&str; 19] = [
+        "RESET", "CLOSE", "UPLOAD", "BARRIER", "BARRIER_GROUPS", "VIEWPORTS", "SCISSORS",
+        "BLEND_FACTOR", "HEAPS", "COMPUTE_CONSTANTS", "GRAPHICS_CONSTANTS", "INDEX_BUFFER",
+        "VERTEX_BUFFERS", "TARGETS", "CLEAR_RTV", "CLEAR_DSV", "COPY_TEXTURE", "TABLE", "ROOT_VIEW",
+    ];
+    match op.checked_sub(after(0)).and_then(|i| NAMED.get(i as usize)) {
+        Some(name) => (*name).into(),
+        None => format!("op{op}").into(),
+    }
+}
+
+/// Shiraz 2.2: the slowest command of a chunk translated with timing, in clock ticks of
+/// [`trace::ticks`], and all the chunk's ticks, so the trace can turn it into time.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) struct Slowest {
+    pub(super) op: u64,
+    pub(super) ticks: u64,
+    pub(super) total: u64,
+}
+
+impl Slowest {
+    fn note(&mut self, op: u64, ticks: u64) {
+        if ticks > self.ticks {
+            self.op = op;
+            self.ticks = ticks;
+        }
+    }
+}
+
 // after(19) .. after(21): UAV clears and discards, recorded where the list has them (not in this line:
 // its list table leaves those methods unimplemented, so they are not written down).
 
@@ -2721,7 +2759,15 @@ fn at_slice<T>(w: &[u64], from: usize, count: usize) -> &[T] {
 /// one closed it. A recording let go of passes its calls over (all but
 /// its reset and close, and the upload blocks it took).
 fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) {
+    translate_timed(list, stream, abandoned, None)
+}
+
+/// [`translate`], and with `slowest` given, the command that took longest (Shiraz 2.2: the
+/// stall trace names it). Each command is timed from its start to the next one's.
+fn translate_timed(list: This, stream: &[u64], abandoned: &AtomicBool, mut slowest: Option<&mut Slowest>) -> (u64, bool) {
     let (mut calls, mut closed) = (0u64, false);
+    let first = slowest.is_some().then(trace::ticks);
+    let mut open: Option<(u64, u64)> = None;
     let mut counts = ChunkCounts::default();
     let mut skip = abandoned.load(Acquire);
     // Helper re-borrows `back` freshly per opcode so cold `super::*` calls
@@ -2731,6 +2777,13 @@ fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) 
         unsafe { super::recording(list) }
     };
     for (op, w) in commands(stream) {
+        if let Some(s) = slowest.as_deref_mut() {
+            let now = trace::ticks();
+            if let Some((was, at)) = open {
+                s.note(was, now.wrapping_sub(at));
+            }
+            open = Some((op, now));
+        }
         calls += 1;
         if calls % 64 == 0 {
             skip = abandoned.load(Acquire);
@@ -3003,6 +3056,13 @@ fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) 
                 let _ = run_plain(op, list, w);
             }
         }
+    }
+    if let (Some(s), Some(first)) = (slowest, first) {
+        let now = trace::ticks();
+        if let Some((was, at)) = open {
+            s.note(was, now.wrapping_sub(at));
+        }
+        s.total = now.wrapping_sub(first);
     }
     (calls, closed)
 }

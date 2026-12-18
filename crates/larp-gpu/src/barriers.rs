@@ -1675,6 +1675,60 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
     record(&list.list7, &[global], &[]);
 }
 
+/// The title's compute program that sums the auto-exposure histograms: 15 groups adding
+/// with atomics into two 1024-byte buffers (256 bins each).
+pub(crate) const EXPOSURE_SUMS: &str = "214cae4f6e1ef745";
+
+/// The program dispatched right before [`EXPOSURE_SUMS`] (one group), which writes the same
+/// two buffers: by its size and views, the one that clears the bins the other adds into.
+/// Named for the record; the wait is by [`EXPOSURE_SUMS`] alone.
+#[allow(dead_code)]
+pub(crate) const EXPOSURE_CLEARS: &str = "d511f57ab09c0a90";
+
+/// The wait ahead of a dispatch of [`EXPOSURE_SUMS`]: compute work that stores through
+/// unordered access is done before compute work that reads or stores through it starts.
+pub(crate) const EXPOSURE_WAIT: Global = Global {
+    sync: [SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING],
+    access: [ACCESS_UNORDERED_ACCESS, ACCESS_UNORDERED_ACCESS],
+};
+
+/// `LARP_EXPOSURE_WAIT` as asked: `1` on, `0` off, unset: on (Shiraz).
+fn exposure_wait_asked() -> Option<bool> {
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| larp_core::switch::word("LARP_EXPOSURE_WAIT", &["0", "1"]).map(|w| w == "1"))
+}
+
+/// Whether a dispatch of the compute program `hash` gets [`EXPOSURE_WAIT`] ahead of it:
+/// [`EXPOSURE_SUMS`] only, on every card unless `LARP_EXPOSURE_WAIT=0` (`asked`).
+fn exposure_waits(asked: Option<bool>, hash: &str) -> bool {
+    asked.unwrap_or(true) && hash.eq_ignore_ascii_case(EXPOSURE_SUMS)
+}
+
+/// Ahead of a dispatch of the compute program `hash` on `list`: [`EXPOSURE_WAIT`] where
+/// [`exposure_waits`] says so, nothing otherwise.
+///
+/// The title dispatches [`EXPOSURE_CLEARS`] and then [`EXPOSURE_SUMS`] on the same two
+/// histogram buffers with no barrier and no pipeline sync between them, so the layer
+/// records none either and the card may run the two side by side: the sums then add into
+/// bins that are still being cleared, and the exposure the game takes from them runs away,
+/// a picture turned white. Found by emil-011 on an Intel Arc B580 (VODKA #1156: 429 of 969
+/// sampled frames white before, 0 of 768 after); funk-larp deb34860f records the wait on
+/// Intel cards only. Shiraz records it on every card: whether an NVIDIA card overlaps the
+/// two was not measured, and one compute barrier a frame costs next to nothing.
+pub(crate) fn exposure_wait(list: &HostList, hash: &str) {
+    if !exposure_waits(exposure_wait_asked(), hash) {
+        return;
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| tracing::info!("exposure: waiting for the histogram clear before its sums (LARP_EXPOSURE_WAIT=0 turns it off)"));
+    #[cfg(feature = "diagnostics")]
+    list.note_op(|| format!("wait (ours, before the exposure histograms' sums): global {}", EXPOSURE_WAIT.text()));
+    list.note_gpu_barrier_work();
+    list.bump_indirect_epoch();
+    let global = if list.compute { sanitize_compute_global(&EXPOSURE_WAIT) } else { EXPOSURE_WAIT };
+    record(&list.list7, &[global], &[]);
+}
+
 /// Sanitizes an enhanced-barrier `D3D12_BARRIER_SYNC` mask for a
 /// `D3D12_COMMAND_LIST_TYPE_COMPUTE` command list (`LARP_ASYNC_COMPUTE=1`).
 fn compute_sync(sync: u32) -> u32 {
@@ -3324,6 +3378,32 @@ pub(crate) mod stats {
 
 #[cfg(test)]
 mod tests {
+
+    /// The wait is ahead of the one program, on by default, off with `LARP_EXPOSURE_WAIT=0`.
+    #[test]
+    fn exposure_wait_is_for_the_histogram_sums_alone() {
+        assert!(exposure_waits(None, EXPOSURE_SUMS));
+        assert!(exposure_waits(None, "214CAE4F6E1EF745"));
+        assert!(exposure_waits(Some(true), EXPOSURE_SUMS));
+        assert!(!exposure_waits(Some(false), EXPOSURE_SUMS));
+        for hash in [EXPOSURE_CLEARS, "6318f669e4f17d65", "", "214cae4f6e1ef74", "214cae4f6e1ef7450"] {
+            for asked in [None, Some(true), Some(false)] {
+                assert!(!exposure_waits(asked, hash), "{hash:?} {asked:?}");
+            }
+        }
+    }
+
+    /// A compute stage, unordered access barrier: one D3D12 takes as a global barrier,
+    /// that orders no indirect arguments.
+    #[test]
+    fn exposure_wait_is_a_compute_unordered_access_barrier() {
+        assert_eq!(EXPOSURE_WAIT.sync, [SYNC_COMPUTE_SHADING; 2]);
+        assert_eq!(EXPOSURE_WAIT.access, [ACCESS_UNORDERED_ACCESS; 2]);
+        assert!(EXPOSURE_WAIT.global_takes());
+        assert!(EXPOSURE_WAIT.known());
+        assert!(!EXPOSURE_WAIT.orders_indirect());
+        assert_ne!(EXPOSURE_WAIT, FULL);
+    }
     use super::*;
 
     fn transition(mip: u32, slice: u32) -> Texture {

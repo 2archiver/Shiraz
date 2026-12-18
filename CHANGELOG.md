@@ -1,5 +1,58 @@
 # Changelog
 
+## 2.2.0 — Shiraz 2.2: close hard drive reads read in one go, a wait before the exposure sums, a little more light indoors, less sky light on people by windows
+
+Batches the fixes asked for after the 2.1 log. Nothing here has been played on a GTX 1650 yet; each
+game change can be turned off with the switch named under it. The 1.6.x lighting, the phone and TV
+screens, the focus fix and the 1.9.8 shadow and phone changes are as they were, apart from the two
+lighting changes below, which each have a step back. No DLSS, nothing RTX-only.
+
+- **Close hard drive reads read in one go (Shiraz's own).** In the 2.1 log reads still waited 5 to
+  22 s for about eight minutes after a save was loaded, with 1,000 to 4,000 waiting at once, and
+  that is the likely reason a mission's people or props come up late (inferred: the log has no
+  mission state). Disk order already starts reads in the order they sit on the disk, but each was
+  still its own trip to the disk. Now, on a hard drive, when a read starts and other waiting reads
+  of the same file begin close after it (gaps of at most 128 KB, at most 1 MB from its start), the
+  whole stretch is read once into Windows' file cache first, and those reads then copy from memory.
+  What each read returns is unchanged. The `streaming reads` line now says how many stretches were
+  read (`merged_spans`), how many reads they covered (`merged_reads`) and how many MB
+  (`merged_mb`). `SHIRAZ_READ_MERGE=0` reads each one alone. Shiraz can't see the game's mission
+  state, so it can't put a stuck mission right by itself; this only makes the data arrive sooner.
+- **A wait before the exposure sums (port).** The game clears its two exposure histograms and then
+  adds the picture's brightness into them in a second pass, with nothing between the two saying
+  the second must wait for the first. A card may run them side by side, the sums land in bins that
+  are being cleared, and the exposure the game takes from them runs away: the picture goes white.
+  emil-011 found the pair on an Intel Arc B580 (VODKA #1156: 429 of 969 frames white before, 0 of
+  768 after); funkyraptorzz/funk-larp deb34860f (gamingwithhomie, GPL-3.0) records one compute wait ahead of the
+  sums on Intel cards. Shiraz takes that code, adapted to its own barrier code, and records the
+  wait on every card. Whether an NVIDIA card overlaps the two was not measured, so whether this is
+  the half second of white when stepping into the sun is a guess. One small wait a frame. The log
+  says `exposure: waiting for the histogram clear` once when it first runs. `LARP_EXPOSURE_WAIT=0`
+  turns it off.
+- **Less sky light on people and things by windows (Shiraz's own).** With no ray tracing every ray
+  the game's light probes send off the screen misses and takes the sky's light, so a probe by a
+  window can hold bright, bluish sky light indoors. The indoor light estimate let the game's own
+  probe light go up to 4 times its own estimate; that bound is now 2.5. This is aimed at the
+  glaring white M7 leader by the window (High Contrast Shaders was off), but it is not confirmed
+  as the cause. Outdoor shade may come out a little darker with it. `SHIRAZ_GI_BOUND=4` is the
+  2.1 bound; the `RDNA1 dynamic GI active` line now shows it (`bound`).
+- **A little more light indoors.** The indoor light estimate's strength is multiplied by 1.08
+  (0.85 becomes about 0.92), about 8% more of the light it adds. It mostly shows indoors and in
+  shade, where the game's own light is missing without ray tracing; that includes faces in shade,
+  like Lucia's. A brighter room also means the game's exposure lifts it less, so a window seen from
+  inside may look less blown out (inferred). `SHIRAZ_INDOOR_LIGHT=1` is the 2.1 look; it is a
+  separate switch so the pipeline cache is kept.
+- **Stall trace names the slowest command.** The trace written for a wait of 200 ms or more for
+  the list threads (on by default since 2.0.1) now also names the single command that took
+  longest in that recording and how long (`slowest_call`, `slowest_call_us`). In the 2.1 log
+  every stall was one chunk of about 80 commands keeping a core busy, with no disk or card wait,
+  so this is what the next fix needs. Each command is timed with the processor's cycle counter,
+  only in recordings that are traced.
+- **Not in this update.** A lift for characters alone in shade: the light estimate has no way to
+  tell a character from a wall, so the indoor step above is what lifts faces. Better lighting with
+  RT off beyond these tuning steps would mean a new lighting pass of Shiraz's own, which needs
+  card time the GTX 1650 is already short of; not started.
+
 ## 2.1.0 — Shiraz 2.1: hard drive reads in disk order, a Storage page, a wait that may stop shadow flicker
 
 Rolls the 2.0.1 fixes into one bigger update. Lighting, the phone screen look, the focus fix and

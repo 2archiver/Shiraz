@@ -1,7 +1,7 @@
 //! Optional LARP_THIN_TRACE_MS diagnostics. Only the last recording to finish
 //! is summarized. Its lifetime can begin well before the submission.
 
-use super::{Recording, held};
+use super::{Recording, Slowest, held};
 use smallvec::SmallVec;
 use std::fmt;
 use std::sync::Arc;
@@ -31,6 +31,29 @@ fn thread_cycles() -> Option<u64> {
     None
 }
 
+/// A cheap clock for timing single commands (Shiraz 2.2): the processor's time stamp counter,
+/// turned into time against the chunk's own duration ([`Start::finish`]).
+#[cfg(target_arch = "x86_64")]
+pub(super) fn ticks() -> u64 {
+    // SAFETY: RDTSC has no preconditions on x86-64.
+    unsafe { std::arch::x86_64::_rdtsc() }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub(super) fn ticks() -> u64 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+/// The slowest command's share of `duration`: its ticks over all the chunk's.
+fn share(duration: Duration, s: Slowest) -> Option<(u64, Duration)> {
+    if s.total == 0 || s.ticks == 0 {
+        return None;
+    }
+    let part = (s.ticks.min(s.total) as f64) / (s.total as f64);
+    Some((s.op, duration.mul_f64(part)))
+}
+
 pub(super) struct Start {
     at: Instant,
     cycles: Option<u64>,
@@ -42,10 +65,11 @@ impl Start {
         Self { at: Instant::now(), cycles }
     }
 
-    pub(super) fn finish(self, calls: u64, closed: bool, worker: bool) -> Chunk {
+    pub(super) fn finish(self, calls: u64, closed: bool, worker: bool, slowest: Slowest) -> Chunk {
         let duration = self.at.elapsed();
         let cycles = self.cycles.and_then(|before| thread_cycles()?.checked_sub(before));
-        Chunk { start: self.at, duration, calls, closed, worker, tid: crate::host::thread_id(), cycles }
+        let slowest = share(duration, slowest);
+        Chunk { start: self.at, duration, calls, closed, worker, tid: crate::host::thread_id(), cycles, slowest }
     }
 }
 
@@ -58,6 +82,8 @@ pub(super) struct Chunk {
     worker: bool,
     tid: u32,
     cycles: Option<u64>,
+    /// The command that took longest in it and about how long (Shiraz 2.2).
+    slowest: Option<(u64, Duration)>,
 }
 
 #[derive(Clone, Default)]
@@ -68,6 +94,8 @@ pub(super) struct RecordingTrace {
     queue_us: u64,
     translate_us: u64,
     longest_chunk_us: u64,
+    /// The slowest single command of the recording so far (Shiraz 2.2).
+    slowest: Option<(u64, Duration)>,
     // Inline in the optional Arc. Overwrite the oldest entry so CLOSE and
     // the tail of a long recording are always available.
     history: SmallVec<[Chunk; CAPACITY]>,
@@ -94,6 +122,11 @@ impl RecordingTrace {
         let us = sample.duration.as_micros() as u64;
         self.translate_us += us;
         self.longest_chunk_us = self.longest_chunk_us.max(us);
+        if let Some((op, d)) = sample.slowest
+            && self.slowest.is_none_or(|(_, was)| d > was)
+        {
+            self.slowest = Some((op, d));
+        }
         if self.history.len() < CAPACITY {
             self.history.push(sample);
         } else {
@@ -162,6 +195,8 @@ impl RecordingTrace {
             longest_chunk_us = self.longest_chunk_us,
             handoffs = self.handoffs,
             chunks = self.overflow + self.history.len(),
+            slowest_call = %self.slowest.map_or_else(|| "-".into(), |(op, _)| super::op_name(op)),
+            slowest_call_us = self.slowest.map_or(0, |(_, d)| d.as_micros() as u64),
             "deferred lists: lifetime of the last recording to finish in this batch"
         );
         tracing::info!(
@@ -231,7 +266,7 @@ mod tests {
     }
 
     fn sample(start: Instant, duration: Duration, closed: bool) -> Chunk {
-        Chunk { start, duration, calls: 7, closed, worker: true, tid: 23, cycles: Some(50) }
+        Chunk { start, duration, calls: 7, closed, worker: true, tid: 23, cycles: Some(50), slowest: None }
     }
 
     #[test]
@@ -254,6 +289,24 @@ mod tests {
         let rows: Vec<_> = snapshot.chunks().map(|c| (c.calls, c.worker, c.closed)).collect();
         assert_eq!(rows, [(1, true, false), (1, false, true)]);
         assert!(snapshot.finished.is_some());
+    }
+
+    #[test]
+    fn the_slowest_call_is_kept_across_chunks_and_named() {
+        let base = Instant::now();
+        let mut t = RecordingTrace::default();
+        t.chunk(Chunk { slowest: Some((super::super::after(3), us(40))), ..sample(base, us(100), false) });
+        t.chunk(Chunk { slowest: Some((0, us(90))), ..sample(base + us(100), us(120), false) });
+        t.chunk(Chunk { slowest: Some((super::super::after(1), us(10))), ..sample(base + us(220), us(30), true) });
+        assert_eq!(t.slowest, Some((0, us(90))));
+        assert_eq!(super::super::op_name(super::super::after(3)), "BARRIER");
+        assert_eq!(super::super::op_name(super::super::after(18)), "ROOT_VIEW");
+        assert_eq!(super::super::op_name(0), "TOPOLOGY");
+        assert_eq!(super::super::op_name(super::super::after(40)), format!("op{}", super::super::after(40)));
+        let s = Slowest { op: 5, ticks: 250, total: 1000 };
+        assert_eq!(share(us(400), s), Some((5, us(100))));
+        assert_eq!(share(us(400), Slowest::default()), None);
+        assert!(ticks() > 0 || cfg!(not(target_arch = "x86_64")));
     }
 
     #[test]

@@ -91,6 +91,8 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_THIN_LARGEST_FIRST",
     "LARP_THIN_STREAM_YIELD",
     "LARP_THIN_TRACE_MS",
+    // Shiraz 2.2: a barrier ahead of one dispatch, no pipeline change.
+    "LARP_EXPOSURE_WAIT",
     "LARP_PSO_BIND_TRACE_US",
     "LARP_PSO_PREBIND",
     "LARP_BG_ECORES",

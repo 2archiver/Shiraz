@@ -52,6 +52,11 @@ pub(super) fn read(bytes: u64) {
     // Shiraz 2.1: of those, the reads started ahead of their queue's front
     // in disk order on a hard disk.
     let disk_ordered = super::DISK_ORDERED.swap(0, Relaxed);
+    // Shiraz 2.2: spans read in one go on a hard disk, the waiting reads
+    // they held besides their first, and their megabytes.
+    let merged_spans = super::merge::SPANS.swap(0, Relaxed);
+    let merged_reads = super::merge::HELD.swap(0, Relaxed);
+    let merged_mb = super::merge::BYTES.swap(0, Relaxed) as f64 / 1_048_576.0;
     tracing::info!(
         seconds = now.saturating_sub(said) / 1000,
         reads,
@@ -60,6 +65,9 @@ pub(super) fn read(bytes: u64) {
         longest_wait_ms,
         quick,
         disk_ordered,
+        merged_spans,
+        merged_reads,
+        merged_mb = format!("{merged_mb:.0}"),
         "streaming reads: the title's reads in the last stretch, the most waiting at once and the longest a read waited for a worker"
     );
 }

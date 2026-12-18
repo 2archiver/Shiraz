@@ -42,6 +42,7 @@ mod scratch;
 mod backlog;
 mod disk;
 mod order;
+mod merge;
 mod stats;
 mod store;
 
@@ -486,6 +487,8 @@ struct Lanes {
     finished_waiters: usize,
     /// Shiraz 2.1: where the last read that needed the disk started ([`order`]).
     head: order::Place,
+    /// Shiraz 2.2: spans being read in one go ([`merge`]); reads inside them wait.
+    spans: Vec<merge::Range>,
 }
 
 /// A queue's requests in the scheduler.
@@ -536,6 +539,9 @@ struct Job {
     staging: u64,
     queued: Stamp,
     boost: ReadBoost,
+    /// Shiraz 2.2: the span read first in one go ([`merge`]), and how many
+    /// waiting reads besides this one it holds.
+    span: Option<(merge::Range, u32)>,
 }
 
 // SAFETY: as for `Lane`.
@@ -662,6 +668,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 burst_threshold: None,
                 finished_waiters: 0,
                 head: None,
+                spans: Vec::new(),
             }),
             work: Condvar::new(),
             finished: Condvar::new(),
@@ -876,6 +883,12 @@ fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, quick: bool, 
             current = priority;
         }
         stats::started(job.queued);
+        if let Some(((_, start, end), held)) = job.span
+            && let Some(file) = job.request.request.file_source()
+        {
+            // SAFETY: the queued request holds its file until `release_file` below.
+            merge::read_ahead(unsafe { &*file }.state.reader(), start, end, held);
+        }
         let result = execute(&job.request, job.into.as_ref());
         // Only the shared-core starvation escape ends here. On larger hosts
         // both leading primaries keep their boost through staging and landing.
@@ -1016,6 +1029,7 @@ impl Lanes {
             staging,
             queued: submitted.stamp,
             boost: ReadBoost::for_read(true, waiting, class, submitted.at.elapsed(), stream_yield),
+            span: None,
         })
     }
 
@@ -1090,11 +1104,25 @@ impl Lanes {
             let front_age = lane.reads.front().map_or(Duration::ZERO, |r| r.2.at.elapsed());
             let places = lane.reads.iter().map(|(_, r, ..)| place(&r.request));
             let reads = &lane.reads;
-            order::pick(places, front_age, self.head, |i| fits(staging_bytes(&reads[i].1)))
+            let spans = &self.spans;
+            order::pick(places, front_age, self.head, |i| {
+                fits(staging_bytes(&reads[i].1)) && !merge::inside(spans, place(&reads[i].1.request))
+            })
         } else {
             0
         };
         let (seq, request, submitted, into) = lane.reads.remove(at)?;
+        let span = if disk::on_hard_disk() && order::on() && merge::on() {
+            range(&request.request).and_then(|first| {
+                let others = lane.reads.iter().take(order::WINDOW).map(|(_, r, ..)| range(&r.request));
+                merge::span(first, others).map(|(end, held)| ((first.0, first.1, end), held))
+            })
+        } else {
+            None
+        };
+        if let Some((span, _)) = span {
+            self.spans.push(span);
+        }
         if at != 0 {
             DISK_ORDERED.fetch_add(1, Ordering::Relaxed);
         }
@@ -1123,6 +1151,7 @@ impl Lanes {
             staging,
             queued: submitted.stamp,
             boost: ReadBoost::for_read(burst, waiting, class, submitted.at.elapsed(), stream_yield),
+            span,
         })
     }
 
@@ -1135,6 +1164,11 @@ impl Lanes {
             self.busy_primaries -= 1;
         }
         self.staged -= job.staging;
+        if let Some((span, _)) = job.span
+            && let Some(at) = self.spans.iter().position(|&s| s == span)
+        {
+            self.spans.swap_remove(at);
+        }
         if let Some(lane) = self.lanes.get_mut(&job.lane) {
             lane.running.remove(&job.seq);
             if let Err(hr) = result {
@@ -1288,6 +1322,12 @@ static DISK_ORDERED: AtomicU64 = AtomicU64::new(0);
 /// `None` for a memory source.
 fn place(request: &Request) -> order::Place {
     request.file_source().map(|file| (file as usize, request.offset))
+}
+
+/// Where a read lies on disk ([`merge`]): `None` for one that needs no disk.
+fn range(request: &Request) -> Option<merge::Range> {
+    let start = request.offset;
+    request.file_source().map(|file| (file as usize, start, start.saturating_add(u64::from(request.source_size))))
 }
 
 /// A read that needs no disk: its source is memory, or its decoded result
@@ -2274,6 +2314,7 @@ mod queue_tests {
             burst_threshold: Some(4),
             finished_waiters: 0,
             head: None,
+            spans: Vec::new(),
         }
     }
 
