@@ -1725,15 +1725,24 @@ impl Default for TriggerFeel {
     }
 }
 
-pub(crate) const TRIGGER_SENS_MIN: f32 = 25.0;
+pub(crate) const TRIGGER_SENS_MIN: f32 = 10.0;
 pub(crate) const TRIGGER_SENS_MAX: f32 = 150.0;
 pub(crate) const TRIGGER_DEADZONE_MAX: f32 = 40.0;
 
+/// How far into the trigger's travel (after the deadzone) a sensitivity under 100 keeps
+/// its slow, even response; the last part ramps up so a full press still reads full.
+pub(crate) const TRIGGER_SLOW_TRAVEL: f32 = 0.8;
+
 /// One trigger reading (0 to 1) as the game gets it. Below the deadzone it reads as
-/// released; the rest of the travel is stretched back over 0 to 1 and bent by the
-/// sensitivity: under 100 a half press gives less than half (50 gives a quarter), so a
-/// trigger that jumps to full with a light touch takes more travel; over 100 the reverse.
-/// A full press stays full either way.
+/// released; the rest of the travel is stretched back over 0 to 1. Under 100 the
+/// sensitivity is an even slow-down over the first 80% of the travel (25 gives a quarter
+/// of the travel everywhere there, so each bit of squeeze moves the game's value four
+/// times less) and the last 20% ramps up to full, so a full press stays full. Over 100
+/// the trigger reaches full before the end of its travel. 100 is the trigger as read.
+///
+/// Shiraz 2.3 bent the travel with a power curve instead (x^(100/s)); that made the
+/// light end finer but the middle steeper than the trigger itself, so 25% still left
+/// the chapter 3 vault drill "barely doable".
 pub(crate) fn shape_trigger(value: f32, sensitivity: f32, deadzone: f32) -> f32 {
     if !value.is_finite() {
         return 0.0;
@@ -1748,7 +1757,17 @@ pub(crate) fn shape_trigger(value: f32, sensitivity: f32, deadzone: f32) -> f32 
         return 0.0;
     }
     let travel = ((value - deadzone) / (1.0 - deadzone)).clamp(0.0, 1.0);
-    travel.powf(100.0 / sensitivity)
+    let gain = sensitivity / 100.0;
+    if gain >= 1.0 {
+        return (travel * gain).min(1.0);
+    }
+    let knee = TRIGGER_SLOW_TRAVEL;
+    if travel <= knee {
+        travel * gain
+    } else {
+        let at_knee = knee * gain;
+        (at_knee + (1.0 - at_knee) * (travel - knee) / (1.0 - knee)).min(1.0)
+    }
 }
 
 pub(crate) fn trigger_feel() -> TriggerFeel {
@@ -3048,6 +3067,24 @@ mod tests {
         assert!(shape_trigger(0.5, 150.0, 0.0) > 0.5);
         assert_eq!(shape_trigger(f32::NAN, 50.0, 0.0), 0.0);
         assert_eq!(shape_trigger(1.7, 100.0, 0.0), 1.0);
+        // Under 100 the first 80% of the travel is evenly slower: at 25% each 10% of
+        // squeeze moves the game's value 2.5%, at 10% only 1%; a full press is still full.
+        for s in [10.0, 25.0, 50.0] {
+            let step = shape_trigger(0.4, s, 0.0) - shape_trigger(0.3, s, 0.0);
+            assert!((step - 0.1 * s / 100.0).abs() < 1e-6, "{s}: {step}");
+            assert!((shape_trigger(0.8, s, 0.0) - 0.8 * s / 100.0).abs() < 1e-6);
+            assert_eq!(shape_trigger(1.0, s, 0.0), 1.0);
+            let mut last = 0.0;
+            for i in 0..=100 {
+                let v = shape_trigger(i as f32 / 100.0, s, 0.0);
+                assert!(v >= last && v <= 1.0);
+                last = v;
+            }
+        }
+        assert!((shape_trigger(0.9, 25.0, 0.0) - 0.6).abs() < 1e-6);
+        assert_eq!(shape_trigger(0.8, 150.0, 0.0), 1.0);
+        let (b, ..) = decode_bindings("LTSensitivity = 1\n").unwrap();
+        assert_eq!(b.triggers.left, TRIGGER_SENS_MIN);
         let (b, ..) = decode_bindings("LTSensitivity = 50\nRTSensitivity = 900\nTriggerDeadzone = 10\n").unwrap();
         assert_eq!(b.triggers, TriggerFeel { left: 50.0, right: TRIGGER_SENS_MAX, deadzone: 10.0 });
         let (b, ..) = decode_bindings("Sensitivity = 0.1\n").unwrap();

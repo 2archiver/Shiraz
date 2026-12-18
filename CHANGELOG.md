@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (next bigger update)
+
+- **Trigger sensitivity is an even slow-down now, and goes down to 10% (Shiraz's own).** After
+  2.3, 25% still left the chapter 3 vault drill "barely doable". 2.3 bent the trigger with a
+  power curve: it softened the lightest presses but made the middle of the press steeper than
+  the trigger itself (at 25%, a press that gives the game a quarter moved 1.4 times faster than
+  with no setting). Now a setting under 100% slows the first 80% of the press evenly (25% gives
+  a quarter as much everywhere there, 10% a tenth) and the last 20% ramps up so a full press
+  still reads full. The rows go down to 10%. 100% is still the trigger exactly as the pad reads
+  it; a saved 25% keeps its number but now feels evenly slower instead of curved.
+
 ## 2.3.0 — Shiraz 2.3: LT and RT sensitivity in F10, XeSS sharpened like FSR, a game speed line in the log, the weather fix stops fighting missions
 
 Batches the asks after the 2.2 log. Nothing here has been played on a GTX 1650 yet; each change can

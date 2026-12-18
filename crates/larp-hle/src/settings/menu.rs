@@ -73,7 +73,7 @@ const STICK_SENS_STEPS: &[f32] = &[0.045, 0.075, 0.100, 0.135, 0.175, 0.220, 0.2
 
 /// Shiraz 2.3: pad trigger sensitivity in percent (100 is the pad as it reports) and the
 /// trigger deadzone in percent of its travel (0 is none).
-const TRIGGER_SENS_STEPS: &[f32] = &[25.0, 35.0, 50.0, 65.0, 80.0, 90.0, 100.0, 115.0, 130.0, 150.0];
+const TRIGGER_SENS_STEPS: &[f32] = &[10.0, 15.0, 20.0, 25.0, 35.0, 50.0, 65.0, 80.0, 90.0, 100.0, 115.0, 130.0, 150.0];
 const TRIGGER_DEADZONE_STEPS: &[f32] = &[0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0];
 
 #[derive(Clone, Copy, Debug)]
@@ -836,13 +836,13 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             "LT sensitivity",
             format!("{:.0}%", mnk::trigger_feel().left),
             "now",
-            "Pad left trigger. Under 100% light presses do less (50%: half press gives a quarter). 100% = as the pad reads.",
+            "Pad left trigger. Under 100% the first 80% of the press is evenly slower (25%: a quarter as much), then ramps to full. 100% = as the pad reads.",
         ),
         ControlRow::RtSensitivity => (
             "RT sensitivity",
             format!("{:.0}%", mnk::trigger_feel().right),
             "now",
-            "Pad right trigger. Under 100% light presses do less (50%: half press gives a quarter). 100% = as the pad reads.",
+            "Pad right trigger. Under 100% the first 80% of the press is evenly slower (25%: a quarter as much), then ramps to full. 100% = as the pad reads.",
         ),
         ControlRow::TriggerDeadzone => (
             "Trigger deadzone",
