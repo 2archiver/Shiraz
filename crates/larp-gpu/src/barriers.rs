@@ -1695,7 +1695,16 @@ pub(crate) const EXPOSURE_WAIT: Global = Global {
 /// `LARP_EXPOSURE_WAIT` as asked: `1` on, `0` off, unset: on (Shiraz).
 fn exposure_wait_asked() -> Option<bool> {
     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    *ASKED.get_or_init(|| larp_core::switch::word("LARP_EXPOSURE_WAIT", &["0", "1"]).map(|w| w == "1"))
+    *ASKED.get_or_init(|| exposure_wait_word(std::env::var("LARP_EXPOSURE_WAIT").ok().as_deref()))
+}
+
+/// `0` or `1` (spaces ignored) as asked; anything else is not asking.
+fn exposure_wait_word(value: Option<&str>) -> Option<bool> {
+    match value.map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether a dispatch of the compute program `hash` gets [`EXPOSURE_WAIT`] ahead of it:
@@ -3386,6 +3395,10 @@ mod tests {
         assert!(exposure_waits(None, "214CAE4F6E1EF745"));
         assert!(exposure_waits(Some(true), EXPOSURE_SUMS));
         assert!(!exposure_waits(Some(false), EXPOSURE_SUMS));
+        assert_eq!(exposure_wait_word(Some(" 0 ")), Some(false));
+        assert_eq!(exposure_wait_word(Some("1")), Some(true));
+        assert_eq!(exposure_wait_word(Some("yes")), None);
+        assert_eq!(exposure_wait_word(None), None);
         for hash in [EXPOSURE_CLEARS, "6318f669e4f17d65", "", "214cae4f6e1ef74", "214cae4f6e1ef7450"] {
             for asked in [None, Some(true), Some(false)] {
                 assert!(!exposure_waits(asked, hash), "{hash:?} {asked:?}");
