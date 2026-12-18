@@ -18,6 +18,14 @@
   scratch texture and the same HDR-safe RCAS pass that runs on DLSS's picture sharpens it into the
   game's output, at the same strength FSR gets; Sharpening 0 in the settings still turns it off.
   The inputs, exposure and frame generation are unchanged. `SHIRAZ_XESS_SHARPEN=0` is 2.2.
+- **A "game speed" line in the log every 30 seconds (Shiraz's own, read only).** With XeSS the game
+  felt about 5% slow. Nothing in Shiraz holds the game's clock back (XeLL waited about 0.1 ms a
+  present in the 2.2 log), but the game steps its world by a frame step it caps: when a frame
+  takes longer than that cap, the world falls behind real time, and the 2.2 log ran at about 7
+  to 11 frames a second in the city. Shiraz now reads that step (the global the weather fix
+  already reads for this build) once per present and logs how many seconds of game time passed
+  in 30 real seconds, with the largest step seen. It changes nothing in the game.
+  `SHIRAZ_GAME_SPEED_LOG=0` leaves it out.
 
 ## 2.2.0 — Shiraz 2.2: XeSS mode changes let go of the old memory, close hard drive reads read in one go, a wait before the exposure sums, a little more light and shape indoors
 

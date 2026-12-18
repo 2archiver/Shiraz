@@ -113,6 +113,7 @@ Starting points, not measured results:
 | `SHIRAZ_AMBIENT_DETAIL` | 1 | A little more shape in the indoor light estimate; `0` is the 2.1 look. |
 | `SHIRAZ_ALIAS_LATE_VIEWS` | on | `0` stops clearing the views of render targets let go of after a mode change (2.1 behaviour). |
 | `SHIRAZ_XESS_SHARPEN` | on | `0` leaves XeSS's picture unsharpened (2.2); on, it gets the same RCAS strength FSR uses. |
+| `SHIRAZ_GAME_SPEED_LOG` | on | `0` drops the log's 30-second "game speed" line (game time against real time; read only). |
 | `LARP_CLAMP_HDR` (launcher toggle) | on | The galaxy clamp for eyes and glass. |
 | `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
 | `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |

@@ -328,6 +328,11 @@ pub fn run(
     crate::hooks::aim_vignette(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::weather::install(&hash, image.base());
+    // Shiraz 2.3: the game's frame step, read at each present for a "game speed" log line
+    // (read only; SHIRAZ_GAME_SPEED_LOG=0 off), at the offset this build's weather table names.
+    if let Some(w) = larp_game::hooks::hooks(&hash).and_then(|h| h.weather) {
+        larp_gpu::gamespeed::watch(image.base() + w.globals.frame_dt);
+    }
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     // Shiraz 1.9.9: hair in the sun's hair tile shadows at the title's own rt_local_shadows, so
     // hair lit from behind or beside no longer glows (funk-larp 495dc1036, from larp-frontier;
