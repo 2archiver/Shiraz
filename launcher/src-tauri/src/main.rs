@@ -3,6 +3,8 @@
 mod bindings;
 mod config;
 mod cpu;
+#[cfg(windows)]
+mod dll_search;
 mod hardware;
 mod mods;
 mod pcsetup;
@@ -682,6 +684,9 @@ fn webview_guidance_only_appears_when_runtime_detection_fails() {
 }
 
 fn main() {
+    // Before any DLL load: never pick up game mod proxies beside the launcher.
+    #[cfg(windows)]
+    dll_search::restrict();
     std::hint::black_box(BUILD_ID);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
