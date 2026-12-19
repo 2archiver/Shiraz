@@ -2109,8 +2109,6 @@ impl State {
     /// reads slots others may have taken (logged once).
     pub(crate) fn tables_done(&mut self) {
         self.memo.clear();
-        self.indirect_args_pin = None;
-        self.indirect_count_pin = None;
         self.input_vertex = None;
         self.input_index = None;
         self.input_copies.clear();
