@@ -84,14 +84,16 @@ const SUN_TILE_PACK: &[Code] = &[
     },
 ];
 
-// Only the matching program's feed_code digest depends on this experiment.
+// Only the matching program's feed_code digest depends on this switch. Shiraz 2.4: on unless
+// `LARP_SUN_TILE_PACK=0`, as VODKA 0.8.0 made it (skuza-oss/vodka 599d6c41e, GPL-3.0): the
+// black squares in sunlight.
 fn sun_tile_pack() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| sun_tile_requested(std::env::var("LARP_SUN_TILE_PACK").ok().as_deref()))
 }
 
 fn sun_tile_requested(value: Option<&str>) -> bool {
-    value == Some("1")
+    value != Some("0")
 }
 
 // Private A/B for CS_TemporalResolve2_Water, adapted from PoolBoyVI's VODKA #1285.
@@ -685,6 +687,19 @@ fn local_wave_body() -> bool {
     })
 }
 
+/// Programs whose samples of the console's 2D array dimension read a cube array: the code works
+/// out a face (`v_cubeid`) and adds 8 times the slice, and the title binds a cube array view
+/// (`lower`, `array_kind`). As a 2D array such a read gets nothing: the host gives a program
+/// an empty view where the bound one has another shape, so distant streetlamps lost their light.
+/// What each reads: with the entries. Shiraz 2.4: ported whole from skuza-oss/vodka 599d6c41e
+/// (v0.8.0, GPL-3.0), found by PandaChanMan. `LARP_CUBE_ARRAYS=0` turns it off.
+const CUBE_ARRAYS: &[(u64, usize)] = include!("by_hash/cube_arrays.rs");
+
+fn cube_arrays_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_CUBE_ARRAYS").ok().as_deref().map(str::trim) != Some("0"))
+}
+
 /// The lowering details switched on for one program. The default switches nothing on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Lowering {
@@ -710,6 +725,8 @@ pub(super) struct Lowering {
     pub rounded_points: bool,
     /// [`LOCAL_WAVE_BODY`]: byte-offset range `[from, to)` kept wave-local on Wave32 hosts.
     pub local_wave_body: Option<(usize, usize)>,
+    /// [`CUBE_ARRAYS`]: the byte offset of the program's cube array sample.
+    pub cube_array_sample: Option<usize>,
     /// Table view containing a scalar unsigned UAV: user-data index and table dword.
     pub uint_buffer: Option<(u8, u32)>,
     /// Shiraz 1.9.8: table view of a scalar unsigned SRV read through a typed load: user-data
@@ -735,6 +752,7 @@ fn lowering_of(h: u64) -> Lowering {
         bounded_scalar_reads: BOUNDED_SCALAR_READS.contains(&h),
         rounded_points: ROUNDED_POINT_SAMPLES.contains(&h),
         local_wave_body: LOCAL_WAVE_BODY.iter().find(|e| e.0 == h && local_wave_body()).map(|e| (e.1, e.2)),
+        cube_array_sample: CUBE_ARRAYS.iter().find(|e| e.0 == h && cube_arrays_on()).map(|e| e.1),
         uint_buffer: shadow_uint_buffer(h, shadow_uint()).or_else(|| classifier_flags(h, classifier_uint())),
         uint_srv: (shadow_uint() && UINT_CASCADES.contains(&h)).then_some((4, 40)),
     }
@@ -876,6 +894,7 @@ thread_local! {
             bounded_scalar_reads: false,
             rounded_points: false,
             local_wave_body: None,
+            cube_array_sample: None,
             uint_buffer: None,
             uint_srv: None,
         }) };
@@ -1071,7 +1090,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, rounded_points, local_wave_body, uint_buffer, uint_srv,
+            bounded_scalar_reads, rounded_points, local_wave_body, cube_array_sample, uint_buffer, uint_srv,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1112,6 +1131,12 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
             f.u64(13);
             f.usize(from);
             f.usize(to);
+        }
+        // (Shiraz 2.4, likewise only when on; VODKA 599d6c41e digests this as 13, which
+        // Shiraz already gives the local wave body, so it takes 14 here)
+        if let Some(offset) = cube_array_sample {
+            f.u64(14);
+            f.usize(offset);
         }
         any = true;
     }
@@ -1344,8 +1369,18 @@ mod loops_open_tests {
     }
 
     #[test]
+    fn cube_array_programs_reach_the_lowering() {
+        assert_eq!(CUBE_ARRAYS.len(), 6);
+        for &(h, offset) in CUBE_ARRAYS {
+            assert_eq!(lowering_of(h).cube_array_sample, cube_arrays_on().then_some(offset));
+        }
+        assert_eq!(lowering_of(0).cube_array_sample, None);
+    }
+
+    #[test]
     fn tables_name_each_program_once() {
-        let tables: [(&str, Vec<u64>); 16] = [
+        let tables: [(&str, Vec<u64>); 17] = [
+            ("CUBE_ARRAYS", CUBE_ARRAYS.iter().map(|e| e.0).collect()),
             ("TABLE", TABLE.iter().map(|e| e.0).collect()),
             ("WHOLE", WHOLE.iter().map(|e| e.0).collect()),
             ("PROFILES", PROFILES.iter().map(|e| e.0).collect()),

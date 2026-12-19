@@ -129,6 +129,8 @@ Starting points, not measured results:
 | `SHIRAZ_READ_MERGE` | on | On a hard drive, waiting reads close together in one file are read from the disk in one go; `0` reads each alone. |
 | `LARP_EXPOSURE_WAIT` | on | A wait before the game's exposure sums, against a white picture; `0` turns it off. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
+| `LARP_CUBE_ARRAYS` | on | `0` reads distant streetlamp light profiles as 2D arrays again, as before 2.4. |
+| `LARP_SUN_TILE_PACK` | on | `0` leaves the sun shadow tile packing as before 2.4. |
 | `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering for the game's samplers (`2` to `16`); `title` keeps the game's own. |
 | Rain Fix (launcher) | on | VODKA's free-roam rain fix; on by default since 2.0. |

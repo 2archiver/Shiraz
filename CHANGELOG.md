@@ -17,6 +17,20 @@
   have (placed texture eviction on long drives, the F10 frame generation status, two indirect
   argument pins). The big 0.8.0 processor and streaming passes do not fit Shiraz's own changes
   to the same code.
+- **Light from distant streetlamps (VODKA 0.8.0, skuza-oss/vodka 599d6c41e, GPL-3.0, found by
+  PandaChanMan).** Six point and capsule light programs (on surfaces, in mist and under water)
+  read each lamp's light profile from a cube array, which the console names like a 2D array. The
+  translator took it as a 2D array, the PC driver gave those programs an empty view, and lamps
+  far off lost their light at night. Those six samples now read the cube array. The sun tile
+  default below comes from the same commit; its underwater volume change is left out.
+  **Shaders rebuild once** on the first start after the update, as with any translator change;
+  quick start stays on, so you get into the world while it runs. Untested in game.
+  `LARP_CUBE_ARRAYS=0` turns it off.
+- **Black squares in sunlight (VODKA 0.8.0, from nerofrizzy/Whiskey v0.1.1 by @frizzynero,
+  GPL-3.0).** The sun tile packing fix in the sun shadow's depth program was opt-in in Shiraz, as
+  in VODKA before 0.8.0. VODKA 0.8.0 turned it on for everyone, and so does Shiraz now. It is
+  separate from the 1.9.8 shadow tile change, which stays as it was. Part of the same one-time
+  shader rebuild. Untested in game. `LARP_SUN_TILE_PACK=0` turns it off.
 - **Falling rain in missions and cutscenes (Shiraz's own).** The rain fix gave missions their
   rainy presets from 2.0 on but left the falling rain to the game there, expecting the game to
   pick it up from those presets. It did not: in the 2.3 logs nearly every rainy stretch was in a
