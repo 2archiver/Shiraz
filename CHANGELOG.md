@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (next bigger update)
+
+- **Twelve fixes from VODKA 0.8.0 (skuza-oss/vodka, GPL-3.0), each ported whole as VODKA made it,
+  with its original author and message kept in the history.** Streaming: a texture whose read
+  ends complete is repaired if it was left incomplete (#4020), a failed zlib read is retried
+  past the Windows file cache (from Tequila), plain files read straight into the mip buffers
+  and mip zero detiled once per slice (both from larp-more-better). Correctness: unused
+  descriptor ranges kept across bundle refills (#4007), comparison samplers told apart for the
+  mip bias (#4160), barriers flushed before indirect clamps, the swap chain made on the game's
+  own window, map navigation back to the keyboard on a key press. Processor time: table fill
+  checks inlined, refresh scratch lists reused and shadow ranges hashed without SipHash
+  (#4270), and the offline pipeline workers recover when the PC's memory is tight.
+  Left out: VODKA's new launcher, themes and F9/F10 overlays (Shiraz keeps its own), anything
+  for RTX, DLSS, ray tracing or AMD, and three fixes that need other 0.8.0 code Shiraz does not
+  have (placed texture eviction on long drives, the F10 frame generation status, two indirect
+  argument pins). The big 0.8.0 processor and streaming passes do not fit Shiraz's own changes
+  to the same code.
+- **A "weather now" line in the log (Shiraz's own, read only).** Each time the weather changes,
+  the log names the weather type the game is on, its kind, how much rain its preset carries,
+  whether a mission owns it and what the falling rain is set to. A log from a grey, wet sky with
+  no rain falling then shows what the game was told.
+
 ## 2.3.0 — Shiraz 2.3: LT and RT sensitivity in F10, XeSS sharpened like FSR, a game speed line in the log, the weather fix stops fighting missions
 
 Batches the asks after the 2.2 log. Nothing here has been played on a GTX 1650 yet; each change can

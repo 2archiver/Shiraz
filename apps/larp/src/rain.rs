@@ -463,6 +463,8 @@ struct State {
     // Last logged engagement state: Some((prev, next, patched_count, drives_fx)) when
     // active, None when idle.
     logged_active: Option<(i32, i32, u8, bool)>,
+    // Shiraz 2.4: the last weather blend and mission flag logged by "weather now".
+    logged_weather: Option<(i32, i32, bool)>,
     // Root pointers (`WEATHER_TYPES_PTR`, `atmos_preset_mgr_ptr`) for `mapped_cache` invalidation.
     last_roots: (usize, usize),
     mapped_cache: MappedCache,
@@ -607,6 +609,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     patches: [None; 2],
     fx: None,
     logged_active: None,
+    logged_weather: None,
     last_roots: (0, 0),
     mapped_cache: MappedCache::new(),
 });
@@ -733,6 +736,35 @@ pub(crate) unsafe fn tick() {
         // the falling rain override stays the game's there.
         let blend = enabled.then(|| site.active_blend());
         let fx = AtomicU32::from_ptr((base + RAIN_FX_OVERRIDE) as *mut u32);
+        // Shiraz 2.4: which weather the game is on, each time it changes, so a log taken
+        // when the sky is grey and wet but no rain falls says what the game thought it was.
+        let now = site.active_blend();
+        if state.logged_weather != Some((now.prev, now.next, mission)) {
+            state.logged_weather = Some((now.prev, now.next, mission));
+            if let Some(types) = types {
+                let mut cache = std::mem::take(&mut state.mapped_cache);
+                let mut describe = |index: i32| -> String {
+                    let Ok(i) = usize::try_from(index) else { return "none".to_owned() };
+                    let kind = types.kind(i, &mut cache).unwrap_or(0);
+                    let rain = types.preset(i).and_then(|p| preset_rain_with(p, &mut cache));
+                    format!(
+                        "{i} {kind:#010x} {} rain {}",
+                        kind_name(kind),
+                        rain.map_or("?".to_owned(), |r| format!("{r:.2}"))
+                    )
+                };
+                let (prev, next) = (describe(now.prev), describe(now.next));
+                state.mapped_cache = cache;
+                tracing::info!(
+                    prev = %prev,
+                    next = %next,
+                    interp = sanitize_interp(now.interp),
+                    mission,
+                    falling_rain = f32::from_bits(fx.load(Ordering::Relaxed)),
+                    "rain fix: weather now (type index, kind, preset rain; falling_rain below 0 is the game's own)"
+                );
+            }
+        }
         state.update_with(types, blend, fx, !mission);
         let patched = state.patches.iter().flatten().count() as u8;
         let b = blend.unwrap_or(Blend {
