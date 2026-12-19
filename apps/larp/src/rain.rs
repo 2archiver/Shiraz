@@ -615,6 +615,17 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 static ORIG_UPDATE_DYNAMIC: AtomicUsize = AtomicUsize::new(0);
 
+/// Whether falling rain is driven while a mission or cutscene owns the weather
+/// (`SHIRAZ_RAIN_IN_MISSIONS`, on unless `0` or `off`).
+fn rain_in_missions() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| switch_on(std::env::var("SHIRAZ_RAIN_IN_MISSIONS").ok().as_deref()))
+}
+
+fn switch_on(value: Option<&str>) -> bool {
+    !value.map(str::trim).is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("off"))
+}
+
 fn supported(hash: &str) -> Option<Weather> {
     if hash != IMAGE {
         return None;
@@ -765,7 +776,12 @@ pub(crate) unsafe fn tick() {
                 );
             }
         }
-        state.update_with(types, blend, fx, !mission);
+        // Shiraz 2.4: falling rain is driven in missions and cutscenes too. 2.0 to 2.3 left it
+        // to the game there, expecting it to sample the rainy presets at the camera; in the 2.3
+        // logs nearly every rainy stretch was in a mission and the roads got wet with no rain
+        // falling. Only the game's inactive negative value is ever taken over, so a mission
+        // that sets its own falling rain keeps it (`SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3).
+        state.update_with(types, blend, fx, !mission || rain_in_missions());
         let patched = state.patches.iter().flatten().count() as u8;
         let b = blend.unwrap_or(Blend {
             prev: -1,
@@ -1124,6 +1140,14 @@ mod tests {
         world.wet[6].store(f32::NAN.to_bits(), Ordering::Relaxed);
         state.update(Some(types), Some(WET), &world.fx);
         assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn rain_in_missions_is_on_unless_switched_off() {
+        assert!(switch_on(None));
+        assert!(switch_on(Some("1")));
+        assert!(!switch_on(Some("0")));
+        assert!(!switch_on(Some(" Off ")));
     }
 
     #[test]

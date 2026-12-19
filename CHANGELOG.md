@@ -17,6 +17,14 @@
   have (placed texture eviction on long drives, the F10 frame generation status, two indirect
   argument pins). The big 0.8.0 processor and streaming passes do not fit Shiraz's own changes
   to the same code.
+- **Falling rain in missions and cutscenes (Shiraz's own).** The rain fix gave missions their
+  rainy presets from 2.0 on but left the falling rain to the game there, expecting the game to
+  pick it up from those presets. It did not: in the 2.3 logs nearly every rainy stretch was in a
+  mission, and the roads got wet under a grey sky with no rain falling. Falling rain is now set
+  from the rainy presets in missions too. The fix only takes over the game's own "no falling
+  rain" value, so a mission that sets its own rain keeps it. Untested in game: the rain may
+  still not show if something else hides it, and the new weather line below will say what the
+  game was told. `SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3.
 - **A "weather now" line in the log (Shiraz's own, read only).** Each time the weather changes,
   the log names the weather type the game is on, its kind, how much rain its preset carries,
   whether a mission owns it and what the falling rain is set to. A log from a grey, wet sky with
