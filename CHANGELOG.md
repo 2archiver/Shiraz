@@ -17,6 +17,20 @@
   have (placed texture eviction on long drives, the F10 frame generation status, two indirect
   argument pins). The big 0.8.0 processor and streaming passes do not fit Shiraz's own changes
   to the same code.
+- **Steadier card memory on 4 GB cards (VODKA 0.8.0, skuza-oss/vodka a9d7e41, GPL-3.0).** On a
+  card with under 10 GB of budget, a GTX 1650 included, streamed geometry now maps its memory in
+  2 MB chunks from 8 MB heaps of its own instead of 4 MB chunks inside the frame's 64 MB buffer
+  heaps, where a few chunks held for a while kept those heaps from ever emptying. Taken whole;
+  VODKA's 0.5 s unmap from the same work stays out, as before. `LARP_GEOMETRY_CHUNK_MB=4` is the
+  old size. Untested in game.
+- **Less processor time on texture layouts (VODKA 0.8.0, skuza-oss/vodka a389ba2, adapted there
+  from joshdude/PengVIn, GPL-3.0-or-later).** The layout of each texture shape is worked out once
+  and kept in a small bounded cache instead of again for every streamed texture.
+- **The launcher ignores mod DLLs beside it (VODKA 0.8.1, skuza-oss/vodka 1b58668 and b6eba2c,
+  GPL-3.0).** A `winmm.dll`, `dxgi.dll`, `d3d12.dll` or `version.dll` left in the Shiraz folder
+  by a language patch, mod host or unlocker was loaded into the launcher and could crash it.
+  The launcher now loads Windows DLLs from System32 only. The game itself keeps the normal
+  search, so its mods still load.
 - **Light from distant streetlamps (VODKA 0.8.0, skuza-oss/vodka 599d6c41e, GPL-3.0, found by
   PandaChanMan).** Six point and capsule light programs (on surfaces, in mist and under water)
   read each lamp's light profile from a cube array, which the console names like a 2D array. The

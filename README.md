@@ -129,6 +129,7 @@ Starting points, not measured results:
 | `SHIRAZ_READ_MERGE` | on | On a hard drive, waiting reads close together in one file are read from the disk in one go; `0` reads each alone. |
 | `LARP_EXPOSURE_WAIT` | on | A wait before the game's exposure sums, against a white picture; `0` turns it off. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow as the game draws it at RT Low. |
+| `LARP_GEOMETRY_CHUNK_MB` | 2 on cards under 10 GB, else 4 | `1`, `2` or `4`: the MB of each streamed geometry chunk (`4` is as before 2.4). |
 | `LARP_CUBE_ARRAYS` | on | `0` reads distant streetlamp light profiles as 2D arrays again, as before 2.4. |
 | `LARP_SUN_TILE_PACK` | on | `0` leaves the sun shadow tile packing as before 2.4. |
 | `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow masks' checks across both waves, as before 2.0. |
