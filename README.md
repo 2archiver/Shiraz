@@ -6,6 +6,8 @@ Every default, fix and port in Shiraz is chosen for that kind of machine. Shiraz
 
 > **Status:** Shiraz is played and tested on one machine, a GTX 1650 4 GB laptop with an i7-10750H, 32 GB of RAM and the game on a hard disk. The [changelog](CHANGELOG.md) says for each change whether it has been seen working in the game or only built and tested on GitHub's Windows runner. AMD, Intel and RTX cards are untested with Shiraz. Report what you see, good or bad.
 
+**Discord:** the [Shiraz Discord](https://discord.gg/NAdKw7r7Dm) is the place for questions, logs and reports.
+
 **This repository and its release zip contain no game files, game code, game assets, saves or caches.** Supply your own copy of the game. Shiraz is independent of the game's developer and publisher.
 
 ## What Shiraz does differently
