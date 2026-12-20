@@ -465,6 +465,10 @@ struct State {
     logged_active: Option<(i32, i32, u8, bool)>,
     // Shiraz 2.4: the last weather blend and mission flag logged by "weather now".
     logged_weather: Option<(i32, i32, bool)>,
+    // Shiraz 2.4: the game's own falling rain value (bits) while the weather wants rain but the
+    // game holds it at a value of its own, which the fix never takes over; and the last one logged.
+    game_held: Option<u32>,
+    logged_game_held: Option<u32>,
     // Root pointers (`WEATHER_TYPES_PTR`, `atmos_preset_mgr_ptr`) for `mapped_cache` invalidation.
     last_roots: (usize, usize),
     mapped_cache: MappedCache,
@@ -494,6 +498,7 @@ impl State {
         fx: &AtomicU32,
         drive_fx: bool,
     ) {
+        self.game_held = None;
         let Some(types) = types else {
             // A transient invalid table or count drops our FX override but keeps
             // remembered preset patches so disabling later can still restore them
@@ -580,6 +585,7 @@ impl State {
             let current = f32::from_bits(now);
             // Acquire only from the game's finite negative inactive sentinel (e.g. -1.0).
             if !(current.is_finite() && current < 0.0) {
+                self.game_held = Some(now);
                 return;
             }
         }
@@ -610,6 +616,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     fx: None,
     logged_active: None,
     logged_weather: None,
+    game_held: None,
+    logged_game_held: None,
     last_roots: (0, 0),
     mapped_cache: MappedCache::new(),
 });
@@ -782,6 +790,19 @@ pub(crate) unsafe fn tick() {
         // falling. Only the game's inactive negative value is ever taken over, so a mission
         // that sets its own falling rain keeps it (`SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3).
         state.update_with(types, blend, fx, !mission || rain_in_missions());
+        // Shiraz 2.4: say when rainy weather meets a falling rain value the game set itself
+        // (a script's own rain, or none), which the fix leaves alone, so a log of wet roads
+        // with no drops shows whether this is why.
+        if state.game_held != state.logged_game_held {
+            state.logged_game_held = state.game_held;
+            if let Some(bits) = state.game_held {
+                tracing::info!(
+                    falling_rain = f32::from_bits(bits),
+                    mission,
+                    "rain fix: the weather is rainy but the game holds the falling rain at its own value, left as it is"
+                );
+            }
+        }
         let patched = state.patches.iter().flatten().count() as u8;
         let b = blend.unwrap_or(Blend {
             prev: -1,
@@ -1186,6 +1207,26 @@ mod tests {
         state.update_with(Some(types), Some(DRY), &world.fx, false);
         assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
         assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn rainy_weather_held_by_the_game_is_noted_and_left_alone() {
+        let world = World::new();
+        let types = world.init();
+        let mut state = State::default();
+        // The game holds falling rain at a value of its own (0, no drops): left alone, noted.
+        world.fx.store(0.0f32.to_bits(), Ordering::Relaxed);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(world.intensity(), 0.0);
+        assert_eq!(state.game_held, Some(0.0f32.to_bits()));
+        // Dry weather wants no rain, so nothing is noted.
+        state.update(Some(types), Some(DRY), &world.fx);
+        assert_eq!(state.game_held, None);
+        // Back to the game's inactive -1: the fix drives it and notes nothing.
+        world.fx.store((-1.0f32).to_bits(), Ordering::Relaxed);
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(world.intensity(), 0.75);
+        assert_eq!(state.game_held, None);
     }
 
     #[test]

@@ -56,7 +56,9 @@
 - **A "weather now" line in the log (Shiraz's own, read only).** Each time the weather changes,
   the log names the weather type the game is on, its kind, how much rain its preset carries,
   whether a mission owns it and what the falling rain is set to. A log from a grey, wet sky with
-  no rain falling then shows what the game was told.
+  no rain falling then shows what the game was told. A second line says when the weather is rainy
+  but the game holds the falling rain at a value of its own (the fix never overrides one), the one
+  case the fix leaves alone on purpose.
 
 ## 2.3.0 — Shiraz 2.3: LT and RT sensitivity in F10, XeSS sharpened like FSR, a game speed line in the log, the weather fix stops fighting missions
 
