@@ -42,8 +42,14 @@ New forks show up on activity.wtf and portwatch-vi.xyz.
 Dropped at the Shiraz author's request, 2026-12-16 (the project looks abandoned): MiniXS
 (Androtim/minixs) and its successor ReXS. Code Shiraz already took from MiniXS keeps its credit in the CHANGELOG.
 
-Dropped at the Shiraz author's request, 2026-12-19: VIctory Bogdy (ByBogdy/victory-bogdy). The anisotropy
-floor Shiraz took through clancy-larp keeps its credit in the README and CHANGELOG.
+VIctory Bogdy (ByBogdy) was dropped at the Shiraz author's request on 2026-12-19 and added back on 2026-12-21 at
+its Radicle engine repository, rad:zAcnoYcDAjaT2pVwiEwrtdHZ2DRk on iris.radicle.network (GPL-3.0, its LICENSE and
+NOTICE.md). It is an AMD Radeon build (`victory-amd.exe`) published as one squashed commit per engine version.
+Engine V2.7.0 (2318db03), checked for Shiraz 2.5: its own changelog says NVIDIA and Intel are unchanged, and its
+wave 4 robustness fixes (mip bias sanitising, swap chain resize give-up, resume watchdog, DirectStorage panic,
+SDL idle back-off) and wave 5 defaults are switched on for Radeon cards only; its low-end hardware notes say the
+NVIDIA path was not touched. Nothing taken. The anisotropy floor Shiraz took through clancy-larp keeps its credit
+in the README and CHANGELOG.
 
 ## Rules when porting
 
