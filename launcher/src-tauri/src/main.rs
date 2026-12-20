@@ -437,6 +437,7 @@ async fn install_update(
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
+    ("discord", "https://discord.gg/NAdKw7r7Dm"),
     ("kofi", "https://ko-fi.com/2archiver"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),

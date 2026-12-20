@@ -1179,4 +1179,7 @@ export default {
   "Cleared {0}.": "Wyczyszczono: {0}.",
   "Rain strength": "Siła deszczu",
   "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "Wzmacnia padający deszcz, gdy poprawka deszczu go włącza. 100% to ilość z gry.",
+  "Join the Shiraz Discord": "Dołącz do Discorda Shiraz",
+  "Join Discord": "Dołącz do Discorda",
+  "Shiraz community": "Społeczność Shiraz",
 } satisfies Record<string, string>

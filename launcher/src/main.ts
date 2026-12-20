@@ -5009,6 +5009,10 @@ function mountShell(): void {
           </nav>
           <div class="rail-footer">
             <div class="rail-links">
+              <button type="button" class="rail-link discord" data-action="open-link" data-link="discord" title="${tx('Join the Shiraz Discord')}">
+                <span class="rail-link-icon">${icons.chat}</span>
+                <span class="rail-link-text"><strong>${tx('Join Discord')}</strong><small>${tx('Shiraz community')}</small></span>
+              </button>
               <button type="button" class="rail-link kofi" data-action="open-link" data-link="kofi" title="${tx('Support Shiraz on Ko-fi')}">
                 <span class="rail-link-icon">${icons.kofi}</span>
                 <span class="rail-link-text"><strong>${tx('Support Shiraz')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>

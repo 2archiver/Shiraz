@@ -1423,4 +1423,7 @@ export default {
   "Cleared {0}.": "已清除{0}。",
   "Rain strength": "降雨強度",
   "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "降雨修正讓天空下雨時，加大落下的雨量。100% 為遊戲本身的雨量。",
+  "Join the Shiraz Discord": "加入 Shiraz Discord",
+  "Join Discord": "加入 Discord",
+  "Shiraz community": "Shiraz 社群",
 } satisfies Record<string, string>

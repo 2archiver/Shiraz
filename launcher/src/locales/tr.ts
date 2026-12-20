@@ -1179,4 +1179,7 @@ export default {
   "Cleared {0}.": "{0} temizlendi.",
   "Rain strength": "Yağmur şiddeti",
   "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "Yağmur düzeltmesi yağmur yağdırdığında düşen yağmuru güçlendirir. %100 oyunun kendi miktarıdır.",
+  "Join the Shiraz Discord": "Shiraz Discord'una katıl",
+  "Join Discord": "Discord'a katıl",
+  "Shiraz community": "Shiraz topluluğu",
 } satisfies Record<string, string>
