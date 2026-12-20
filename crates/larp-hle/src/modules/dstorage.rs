@@ -40,6 +40,7 @@ use windows_sys::Win32::System::Threading::{
 mod inflate_cache;
 mod scratch;
 mod backlog;
+mod lowram;
 mod disk;
 mod order;
 mod merge;
@@ -915,6 +916,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, on_disk: bool, quick: bool, 
         }
         stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
         backlog::read(u64::from(job.request.destination_size));
+        lowram::check();
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish` publishes status completion (larp #5461).
         job.request.release_file();
@@ -2111,7 +2113,9 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
 /// actual prefix read on error, never the size of the allocated buffer.
 #[inline]
 fn read_exact_at(file: &std::fs::File, out: &mut [u8], offset: u64) -> Result<(), (usize, HRESULT)> {
-    read_exact_with(out, offset, |buf, at| file.seek_read(buf, at), inflate_cache::release_decoded)
+    read_exact_with(out, offset, |buf, at| file.seek_read(buf, at), || {
+        inflate_cache::release_decoded();
+    })
 }
 
 // Recovery and regression cases adapted from Elijah-J, vodka PR #2619.

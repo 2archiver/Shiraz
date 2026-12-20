@@ -23,21 +23,21 @@ use larp_loader::callhook::{self, Regs};
 
 const BUILD_1_0_2_1: &str = "b99f876b74d4a77f";
 
-const UI_FRONTEND_ACTIVE: usize = 0x0984_8c01;
-const USER_PAUSE: usize = 0x0abb_e2e0;
-const MENU_PAUSE: usize = 0x0abb_e2e1;
-const SYS_PAUSE: usize = 0x0744_6278;
-const LOCAL_PLAYER: usize = 0x0ab5_6e38;
+pub(crate) const UI_FRONTEND_ACTIVE: usize = 0x0984_8c01;
+pub(crate) const USER_PAUSE: usize = 0x0abb_e2e0;
+pub(crate) const MENU_PAUSE: usize = 0x0abb_e2e1;
+pub(crate) const SYS_PAUSE: usize = 0x0744_6278;
+pub(crate) const LOCAL_PLAYER: usize = 0x0ab5_6e38;
 
 /// Follow camera's call to its auto-center update (`0x1407c5ee1: call 0x140b69900`).
 const AUTO_CENTER_CALL_SITE: usize = 0x007c_5ee1;
 const AUTO_CENTER_UPDATE: usize = 0x00b6_9900;
 
 /// `camInterface` camera director globals (`0x145715680`, `0x144e747b0`, `0x1450ea1c0`):
-const CAM_GAMEPLAY_DIRECTOR: usize = 0x099f_ece8;
+pub(crate) const CAM_GAMEPLAY_DIRECTOR: usize = 0x099f_ece8;
 const CAM_CINEMATIC_DIRECTOR: usize = 0x098c_1470;
 const CAM_CINEMATIC_ALT_DIRECTOR: usize = 0x098c_1478;
-const CAM_DOMINANT_DIRECTOR: usize = 0x098c_14e8;
+pub(crate) const CAM_DOMINANT_DIRECTOR: usize = 0x098c_14e8;
 /// `camBaseDirector::m_RenderState` (`0=rendering, 1=in, 2=out, 3=not rendering`).
 const CAM_DIR_RENDER_STATE_OFF: u64 = 0x258;
 const CAM_DIR_PAUSED_OFF: u64 = 0x25e;
@@ -206,7 +206,7 @@ thread_local! {
     static AC_CALLS: RefCell<Vec<(u64, u64, f32, f32)>> = const { RefCell::new(Vec::new()) };
 }
 
-fn ptr_ok(at: u64) -> bool {
+pub(crate) fn ptr_ok(at: u64) -> bool {
     at >= 0x1_0000 && (at >> 47) == 0 && (at & 3) == 0
 }
 

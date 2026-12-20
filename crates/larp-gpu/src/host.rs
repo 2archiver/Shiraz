@@ -16123,6 +16123,7 @@ impl Meter {
         crate::overlay::perf::frame();
         crate::cardzones::frame();
         crate::gamespeed::frame();
+        crate::screentimes::present();
         let elapsed = self.since.elapsed();
         if elapsed < std::time::Duration::from_secs(1) {
             return;

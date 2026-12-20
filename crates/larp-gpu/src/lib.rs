@@ -127,6 +127,7 @@ pub mod shader_replace;
 pub mod sharpen;
 pub mod exposure;
 pub mod gamespeed;
+pub mod screentimes;
 mod memory;
 mod shadow;
 mod safecopy;

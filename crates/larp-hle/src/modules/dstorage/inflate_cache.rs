@@ -98,16 +98,27 @@ static CACHE: OnceLock<[Mutex<Shard>; SHARDS]> = OnceLock::new();
 
 /// Give back disposable decoded blocks under resource pressure. In-flight
 /// copies own their Arcs. Drop each shard outside its lock, before the next.
+/// Returns the bytes the cache held (Shiraz 2.6: said by the low RAM guard).
 #[cold]
-pub(super) fn release_decoded() {
+pub(super) fn release_decoded() -> usize {
+    let mut freed = 0;
     if let Some(shards) = CACHE.get() {
         for shard in shards {
             let mut guard = shard.lock().unwrap_or_else(|e| e.into_inner());
             let old = std::mem::take(&mut *guard);
             drop(guard);
+            freed += old.used;
             drop(old);
         }
     }
+    freed
+}
+
+/// Shiraz 2.6: the bytes the cache holds now.
+pub(super) fn held() -> usize {
+    CACHE.get().map_or(0, |shards| {
+        shards.iter().map(|s| s.lock().unwrap_or_else(|e| e.into_inner()).used).sum()
+    })
 }
 
 fn shard(key: &Key) -> &'static Mutex<Shard> {

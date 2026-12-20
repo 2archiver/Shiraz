@@ -299,6 +299,8 @@ pub fn run(
     larp_hle::mouselook::install_for(&hash, image.base());
     larp_hle::vehicle::install_for(&hash, image.base());
     larp_hle::native_actions::install_for(&hash, image.base());
+    // Shiraz 2.6: which screen is up, and how long, for the log (reads only).
+    larp_hle::screentimes::install_for(&hash, image.base());
     // Xbox impulse triggers (from Darner): the title's trigger levels, and the
     // vehicle feedback read on the title's script update (build 1.0.2.1).
     if larp_hle::impulse::car_feedback() {

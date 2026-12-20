@@ -1073,6 +1073,15 @@ pub(crate) mod phone {
         OLDEST.store(oldest, Relaxed);
     }
 
+    /// Shiraz 2.6: the game's streaming reads waiting now and how long the oldest has
+    /// waited, in milliseconds, as last told ([`reads`]); for the screen times line.
+    pub(crate) fn waiting_now() -> (usize, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let now = clock();
+        let oldest = OLDEST.load(Relaxed);
+        (READS.load(Relaxed), if oldest == u64::MAX { 0 } else { now.saturating_sub(oldest) })
+    }
+
     /// When the phone's body was last set (milliseconds from [`clock`], 0 never), when the
     /// phone last came up, and the lines still to write for that open (bits: screen, 5 s, 15 s).
     static BODY_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

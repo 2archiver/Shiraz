@@ -5,6 +5,23 @@
 - **Discord in the launcher.** A "Join Discord" button for the Shiraz Discord sits above the Ko-fi
   one, in the same style and with the chat icon the launcher already had for VODKA's community
   link. Translated in all twelve languages.
+- **Screen times in the log (Shiraz's own).** A line each time the screen changes between the
+  world, a scripted camera (cutscenes, scripted shots, the car's cinematic view), the pause menu,
+  the map, a system pause and loading: how long the screen before lasted, how many frames the game
+  showed in it and the longest wait between two, and the streaming reads waiting on the disk at
+  the change. A cutscene that cuts to the gameplay camera for a moment and back gets its own line
+  with how long it cut away. In the 2.5 log the map, menus and cutscenes had no timings at all,
+  so the next log can show what slows them. Reads the game's own globals 20 times a second and
+  changes nothing; the map is told apart from the pause menu only with mouse aiming on. Waypoint
+  routes still have no timing. `SHIRAZ_SCREEN_TIMES=0` turns it off.
+- **Low RAM guard (Shiraz's own).** In the 2.5 log the PC's free RAM fell to 262 MB once, and for
+  the next two minutes frames waited about 0.35 s on the graphics card every few seconds. When free
+  RAM drops under 1.5 GB, Shiraz now gives back its own cache of unpacked game data (up to 1 GB),
+  which it can unpack again from the disk, at most once every 30 seconds, with a line in the log.
+  It is a small part of a jump like that one: most of it was the game's own memory.
+  `SHIRAZ_LOW_RAM_GUARD=0` turns it off.
+
+The shader translator is the same as in 2.5, so the shader cache is kept.
 
 ## 2.5.0 — Shiraz 2.5: rain strength, two more VODKA 0.8.0 fixes
 
