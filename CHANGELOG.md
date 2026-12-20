@@ -13,6 +13,17 @@
 - **Rain fix log wording.** With rain driven in missions, a shower ending while a mission ran was
   logged as released for the mission. It now says the weather went dry, and names whether a
   mission was on.
+- **Two more VODKA 0.8.0 fixes (skuza-oss/vodka, GPL-3.0), ported whole with their authors.** The
+  trail map pass asks for 65,536 thread groups at any size, one over the D3D12 limit, and the two
+  diffusion in-scattering passes can pass it at high render resolutions: all three now run in
+  parts like VODKA's other oversized passes (#4224 by Vukolak, CoverRat and mirjomi). Streamed
+  textures track finished mip levels with a small per-slice mask (fantastic-candy's #2764), less
+  bookkeeping while driving. Neither changes a shader, so the shader cache is kept.
+- **Not taken: larp-more-better's #67/#88 particle fix (GPL-3.0-or-later, also in Tequila
+  57a9b9cdd).** Its particle rules come with a translator pass that reshapes every compute
+  program the game has, sun and local shadow programs included, so it cannot be taken whole
+  without touching lighting and shadows. larp-more-better credits it for stretched geometry, and
+  nothing yet shows the rain uses those programs.
 
 ## 2.4.0 — Shiraz 2.4: falling rain in missions, distant streetlamps, VODKA 0.8.0 and 0.8.1 fixes, steadier card memory on 4 GB cards
 
