@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (next bigger update)
+
+- **Discord in the launcher.** A "Join Discord" button for the Shiraz Discord sits above the Ko-fi
+  one, in the same style and with the chat icon the launcher already had for VODKA's community
+  link. Translated in all twelve languages.
+
 ## 2.5.0 — Shiraz 2.5: rain strength, two more VODKA 0.8.0 fixes
 
 Builds on 2.4, which played well on a GTX 1650 with ray tracing off. The 2.4 lighting and shadows,
