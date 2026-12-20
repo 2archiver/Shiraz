@@ -8,7 +8,7 @@
   default) is 2.4, 300% gives a shower 0.6, 500% full rain; heavier weather stops at full rain.
   It changes live and only acts where the rain fix drives the falling rain, so wet roads, the sky
   and a mission's own rain are as they were. `SHIRAZ_RAIN_STRENGTH=300` sets it from the
-  environment. Untested in game: if drops still do not show at 500%, the falling rain itself is
+  environment. If drops still do not show at 500%, the falling rain itself is
   not drawn on the GTX 1650, which the log cannot show.
 - **Rain fix log wording.** With rain driven in missions, a shower ending while a mission ran was
   logged as released for the mission. It now says the weather went dry, and names whether a
