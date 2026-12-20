@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (next bigger update)
+## 2.4.0 — Shiraz 2.4: falling rain in missions, distant streetlamps, VODKA 0.8.0 and 0.8.1 fixes, steadier card memory on 4 GB cards
+
+Batches the asks after the 2.3 logs. Nothing here has been played on a GTX 1650 yet; each change can
+be turned off with the switch named under it. The 1.6.x lighting, the phone and TV screens, the
+focus fix, the 1.9.8 shadow and phone changes, the 2.2 and 2.3 changes and the High Contrast
+Shaders colours are as they were. **Shaders rebuild once** on the first start (quick start stays
+on). No DLSS, nothing RTX-only.
 
 - **Twelve fixes from VODKA 0.8.0 (skuza-oss/vodka, GPL-3.0), each ported whole as VODKA made it,
   with its original author and message kept in the history.** Streaming: a texture whose read
