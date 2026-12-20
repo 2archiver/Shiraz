@@ -469,6 +469,9 @@ struct State {
     // game holds it at a value of its own, which the fix never takes over; and the last one logged.
     game_held: Option<u32>,
     logged_game_held: Option<u32>,
+    // Shiraz 2.5: the F10 rain strength in force (`larp_hle::settings::rain_strength`); 0
+    // before the first tick means 100%.
+    strength: f32,
     // Root pointers (`WEATHER_TYPES_PTR`, `atmos_preset_mgr_ptr`) for `mapped_cache` invalidation.
     last_roots: (usize, usize),
     mapped_cache: MappedCache,
@@ -590,7 +593,8 @@ impl State {
             }
         }
         let original = owned.map_or(now, |(saved, _)| saved);
-        let mine = plan.intensity.to_bits();
+        // Shiraz 2.5: the F10 rain strength (100% by default, as 2.4), capped at full rain.
+        let mine = (plan.intensity * self.strength.max(1.0)).min(1.0).to_bits();
         if self.fx == Some((original, mine)) && now == mine {
             return;
         }
@@ -618,6 +622,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     logged_weather: None,
     game_held: None,
     logged_game_held: None,
+    strength: 1.0,
     last_roots: (0, 0),
     mapped_cache: MappedCache::new(),
 });
@@ -789,6 +794,7 @@ pub(crate) unsafe fn tick() {
         // logs nearly every rainy stretch was in a mission and the roads got wet with no rain
         // falling. Only the game's inactive negative value is ever taken over, so a mission
         // that sets its own falling rain keeps it (`SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3).
+        state.strength = larp_hle::settings::rain_strength().unwrap_or(1.0);
         state.update_with(types, blend, fx, !mission || rain_in_missions());
         // Shiraz 2.4: say when rainy weather meets a falling rain value the game set itself
         // (a script's own rain, or none), which the fix leaves alone, so a log of wet roads
@@ -824,6 +830,7 @@ pub(crate) unsafe fn tick() {
                     next,
                     patched,
                     intensity,
+                    strength = state.strength,
                     kinds = %kinds,
                     "rain fix: driving falling rain (intensity 0 to 1; kinds: the weather type, its kind and the base type whose rain it was given)"
                 );
@@ -837,14 +844,16 @@ pub(crate) unsafe fn tick() {
                     "rain fix: rainy presets given, the game drives the falling rain (a mission or cutscene owns the weather, or the game set its own rain)"
                 );
             } else {
+                // Shiraz 2.5: with falling rain driven in missions (the default since 2.4), a
+                // release while one is on is the weather going dry, as anywhere else.
                 let reason = if !enabled {
                     "disabled"
-                } else if mission {
+                } else if mission && !rain_in_missions() {
                     "mission_or_cutscene"
                 } else {
                     "dry_or_external"
                 };
-                tracing::info!(reason, "rain fix: released");
+                tracing::info!(reason, mission, "rain fix: released");
             }
         }
     }
@@ -1206,6 +1215,29 @@ mod tests {
         // Dry weather or turning the fix off restores the preset.
         state.update_with(Some(types), Some(DRY), &world.fx, false);
         assert_eq!(types.preset(17), Some(world.dry.as_ptr() as usize));
+        assert_eq!(world.intensity(), -1.0);
+    }
+
+    #[test]
+    fn rain_strength_raises_falling_rain_capped_at_full_and_follows_changes() {
+        let world = World::new();
+        let types = world.init();
+        let mut state = State::default();
+        // Default (0 before the first tick, or 1): the weather's own amount, as 2.4.
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(world.intensity(), 0.75);
+        // A stronger setting takes effect on the next update, capped at full rain.
+        state.strength = 1.2;
+        state.update(Some(types), Some(WET), &world.fx);
+        assert!((world.intensity() - 0.9).abs() < 1e-6);
+        state.strength = 5.0;
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(world.intensity(), 1.0);
+        // Back to 100%, and dry weather still hands the game's own value back.
+        state.strength = 1.0;
+        state.update(Some(types), Some(WET), &world.fx);
+        assert_eq!(world.intensity(), 0.75);
+        state.update(Some(types), Some(DRY), &world.fx);
         assert_eq!(world.intensity(), -1.0);
     }
 

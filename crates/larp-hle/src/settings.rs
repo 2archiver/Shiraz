@@ -163,6 +163,16 @@ pub fn rain_fix() -> Option<bool> {
     }
 }
 
+// Shiraz 2.5: the rain strength's f32 bits; 0 for default (100%, as 2.4).
+static RAIN_STRENGTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How many times the weather's own rain amount the rain fix sets falling rain to; None
+/// for the default (as 2.4). Read on the weather thread at each update.
+pub fn rain_strength() -> Option<f32> {
+    let bits = RAIN_STRENGTH.load(Ordering::Relaxed);
+    (bits != 0).then(|| f32::from_bits(bits))
+}
+
 /// Called once during startup, after the weather update hook is ready.
 pub fn set_rain_hook_available() {
     RAIN_HOOK.store(true, Ordering::Relaxed);
@@ -193,6 +203,19 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
         .iter()
         .position(|c| (c.value - n).abs() < 1e-4)
         .map(Some)
+}
+
+/// Shiraz 2.5: SHIRAZ_RAIN_STRENGTH takes a percentage (300 or 300%) or a factor (3), from
+/// 100% to 500%; only one of the F10 row's own values is taken, as the row has no others.
+fn parse_rain_strength_env(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let (number, percent) = match t.strip_suffix('%') {
+        Some(n) => (n.trim(), true),
+        None => (t, false),
+    };
+    let n = number.parse::<f64>().ok()?;
+    let v = if percent || n > 5.0 { n / 100.0 } else { n };
+    [1.0, 1.5, 2.0, 3.0, 5.0].into_iter().find(|c| (c - v).abs() < 1e-6)
 }
 
 /// LARP_PANEL_SCALE accepts either a percentage (120 or 120%) or the
@@ -301,6 +324,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             _ => None,
         },
         Target::FirstPersonFov | Target::RainFix | Target::HudPlacement => None,
+        // `300`, `300%` or `3`, from 100% to 500%.
+        Target::RainStrength => parse_rain_strength_env(&text),
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PanelScale => parse_panel_scale_env(&text),
@@ -359,6 +384,10 @@ fn ours(target: Target, value: Option<f64>) {
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
+        Target::RainStrength => RAIN_STRENGTH.store(
+            value.filter(|v| v.is_finite() && *v > 1.0).map_or(0, |v| (v as f32).to_bits()),
+            Ordering::Relaxed,
+        ),
         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
         Target::HudPlacement => {
             larp_gpu::hud_layout::ask_placement(value.unwrap_or(larp_game::settings::PLACEMENT_DEFAULT))
@@ -374,7 +403,7 @@ fn ours_status(target: Target) -> String {
         Target::RainFix if !RAIN_HOOK.load(Ordering::Relaxed) => {
             "Rain Fix unavailable. Requires the weather hook for build 1.0.2.1.".into()
         }
-        Target::RainFix => String::new(),
+        Target::RainFix | Target::RainStrength => String::new(),
         Target::Reflex => larp_gpu::reflex::status(),
         Target::FrameWarp | Target::FrameWarpReach => larp_gpu::framewarp::status(),
         Target::FrameGeneration => larp_gpu::dlssfg::status(),
@@ -820,6 +849,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TrafficDensity
             | Target::PanelScale
             | Target::RainFix
+            | Target::RainStrength
             | Target::HudPlacement => None,
         }
     }
@@ -862,6 +892,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TrafficDensity
             | Target::PanelScale
             | Target::RainFix
+            | Target::RainStrength
             | Target::HudPlacement => {}
         }
     }
@@ -1328,6 +1359,26 @@ mod tests {
         let haze = opts.iter_mut().find(|o| o.def.key == "heat_haze").unwrap();
         haze.env = None;
         assert_eq!(haze.written(), None);
+    }
+
+    #[test]
+    fn rain_strength_env_takes_a_row_value_as_percent_or_factor() {
+        for (text, v) in [("300", 3.0), ("300%", 3.0), (" 150 % ", 1.5), ("3", 3.0), ("1", 1.0), ("500%", 5.0)] {
+            assert_eq!(parse_rain_strength_env(text), Some(v), "{text}");
+        }
+        for text in ["", "0", "50%", "250", "600", "abc", "nan"] {
+            assert_eq!(parse_rain_strength_env(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn rain_strength_reads_none_at_its_default() {
+        ours(Target::RainStrength, None);
+        assert_eq!(rain_strength(), None);
+        ours(Target::RainStrength, Some(3.0));
+        assert_eq!(rain_strength(), Some(3.0));
+        ours(Target::RainStrength, Some(1.0));
+        assert_eq!(rain_strength(), None);
     }
 
     #[test]
