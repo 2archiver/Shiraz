@@ -1177,4 +1177,6 @@ export default {
   "Clear {0}?": "مسح {0}؟",
   "This deletes {0} and cannot be undone.": "سيؤدي هذا إلى حذف {0} ولا يمكن التراجع عنه.",
   "Cleared {0}.": "تم مسح {0}.",
+  "Rain strength": "شدة المطر",
+  "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "يزيد كثافة المطر المتساقط عندما يُسقط إصلاح المطر المطر. 100% هي الكمية الأصلية في اللعبة.",
 } satisfies Record<string, string>

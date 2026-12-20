@@ -735,7 +735,7 @@ export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPac
 /** Friendly player-facing description overrides for common settings.ini fields. */
 export const friendlyDescriptions: Record<string, string> = {
   rain_fix: 'Auto follows the launcher toggle. On or Off overrides it and is saved by F10.',
-  rain_strength: 'Raises falling rain when the Rain Fix makes it rain. 100% is as 2.4; 300% makes a light shower show.',
+  rain_strength: "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.",
   display_mode: 'Press Alt+Enter to switch between windowed and borderless.',
   hdr: 'Turn on HDR in Windows first. Restart the game to apply.',
   resolution: 'Higher resolutions look sharper and use more video memory.',

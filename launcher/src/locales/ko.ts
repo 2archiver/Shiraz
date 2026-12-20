@@ -1392,4 +1392,6 @@ export default {
   "Clear {0}?": "{0}을(를) 비울까요?",
   "This deletes {0} and cannot be undone.": "{0}이(가) 삭제되며 되돌릴 수 없습니다.",
   "Cleared {0}.": "{0}을(를) 비웠습니다.",
+  "Rain strength": "비 강도",
+  "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "비 효과 수정이 비를 내릴 때 떨어지는 비를 더 강하게 합니다. 100%는 게임 기본값입니다.",
 } satisfies Record<string, string>

@@ -1421,4 +1421,6 @@ export default {
   "Clear {0}?": "清除{0}？",
   "This deletes {0} and cannot be undone.": "這會刪除 {0}，且無法復原。",
   "Cleared {0}.": "已清除{0}。",
+  "Rain strength": "降雨強度",
+  "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "降雨修正讓天空下雨時，加大落下的雨量。100% 為遊戲本身的雨量。",
 } satisfies Record<string, string>

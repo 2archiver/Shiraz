@@ -1177,4 +1177,6 @@ export default {
   "Clear {0}?": "{0} temizlensin mi?",
   "This deletes {0} and cannot be undone.": "Bu işlem {0} siler ve geri alınamaz.",
   "Cleared {0}.": "{0} temizlendi.",
+  "Rain strength": "Yağmur şiddeti",
+  "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "Yağmur düzeltmesi yağmur yağdırdığında düşen yağmuru güçlendirir. %100 oyunun kendi miktarıdır.",
 } satisfies Record<string, string>

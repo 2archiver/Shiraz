@@ -1177,4 +1177,6 @@ export default {
   "Clear {0}?": "Wyczyścić: {0}?",
   "This deletes {0} and cannot be undone.": "To usunie {0} i nie można tego cofnąć.",
   "Cleared {0}.": "Wyczyszczono: {0}.",
+  "Rain strength": "Siła deszczu",
+  "Makes falling rain heavier when the Rain Fix makes it rain. 100% is the game's own amount.": "Wzmacnia padający deszcz, gdy poprawka deszczu go włącza. 100% to ilość z gry.",
 } satisfies Record<string, string>
