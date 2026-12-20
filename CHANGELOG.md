@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (next bigger update)
+## 2.5.0 — Shiraz 2.5: rain strength, two more VODKA 0.8.0 fixes
+
+Builds on 2.4, which played well on a GTX 1650 with ray tracing off. The 2.4 lighting and shadows,
+the phone and TV screens, the focus fix and the High Contrast Shaders colours are as they were.
+The shader translator is the same as in 2.4, so **the shader cache is kept** and nothing rebuilds.
+No DLSS, nothing RTX-only.
 
 - **Rain strength in F10 → Untested and the launcher's Untested list (Shiraz's own).** In the 2.4 log the only rain
   was a shower, and the rain fix gave it the game's own shower amount, 0.2 of full rain, with no
@@ -8,7 +13,7 @@
   default) is 2.4, 300% gives a shower 0.6, 500% full rain; heavier weather stops at full rain.
   It changes live and only acts where the rain fix drives the falling rain, so wet roads, the sky
   and a mission's own rain are as they were. `SHIRAZ_RAIN_STRENGTH=300` sets it from the
-  environment. If drops still do not show at 500%, the falling rain itself is
+  environment. Not tried in game yet: if drops still do not show at 500%, the falling rain itself is
   not drawn on the GTX 1650, which the log cannot show.
 - **Rain fix log wording.** With rain driven in missions, a shower ending while a mission ran was
   logged as released for the mission. It now says the weather went dry, and names whether a
@@ -25,8 +30,13 @@
 
 ## 2.4.0 — Shiraz 2.4: falling rain in missions, distant streetlamps, VODKA 0.8.0 and 0.8.1 fixes, steadier card memory on 4 GB cards
 
-Batches the asks after the 2.3 logs. Nothing here has been played on a GTX 1650 yet; each change can
-be turned off with the switch named under it. The 1.6.x lighting, the phone and TV screens, the
+**Played on a GTX 1650 laptop with ray tracing off (2026-12-21).** Largely playable and good: into
+the world in under 3 minutes, an office interior loaded almost instantly, and the lighting with
+ray tracing off looked fantastic. The 2.4 log has no errors or crashes, and 56 short hitches over
+about 2 hours 15 minutes. Falling rain still does not show as drops in the air: rain showed on the
+phone screen and on wet roads only (see the rain entry below).
+
+Batches the asks after the 2.3 logs. Each change can be turned off with the switch named under it. The 1.6.x lighting, the phone and TV screens, the
 focus fix, the 1.9.8 shadow and phone changes, the 2.2 and 2.3 changes and the High Contrast
 Shaders colours are as they were. **Shaders rebuild once** on the first start (quick start stays
 on). No DLSS, nothing RTX-only.
@@ -51,7 +61,7 @@ on). No DLSS, nothing RTX-only.
   2 MB chunks from 8 MB heaps of its own instead of 4 MB chunks inside the frame's 64 MB buffer
   heaps, where a few chunks held for a while kept those heaps from ever emptying. Taken whole;
   VODKA's 0.5 s unmap from the same work stays out, as before. `LARP_GEOMETRY_CHUNK_MB=4` is the
-  old size. Untested in game.
+  old size. Played in the 2.4 session above; not measured on its own.
 - **Less processor time on texture layouts (VODKA 0.8.0, skuza-oss/vodka a389ba2, adapted there
   from joshdude/PengVIn, GPL-3.0-or-later).** The layout of each texture shape is worked out once
   and kept in a small bounded cache instead of again for every streamed texture.
@@ -67,21 +77,22 @@ on). No DLSS, nothing RTX-only.
   far off lost their light at night. Those six samples now read the cube array. The sun tile
   default below comes from the same commit; its underwater volume change is left out.
   **Shaders rebuild once** on the first start after the update, as with any translator change;
-  quick start stays on, so you get into the world while it runs. Untested in game.
-  `LARP_CUBE_ARRAYS=0` turns it off.
+  quick start stays on, so you get into the world while it runs. Played in the 2.4 session above;
+  distant lamps were not checked on their own. `LARP_CUBE_ARRAYS=0` turns it off.
 - **Black squares in sunlight (VODKA 0.8.0, from nerofrizzy/Whiskey v0.1.1 by @frizzynero,
   GPL-3.0).** The sun tile packing fix in the sun shadow's depth program was opt-in in Shiraz, as
   in VODKA before 0.8.0. VODKA 0.8.0 turned it on for everyone, and so does Shiraz now. It is
   separate from the 1.9.8 shadow tile change, which stays as it was. Part of the same one-time
-  shader rebuild. Untested in game. `LARP_SUN_TILE_PACK=0` turns it off.
+  shader rebuild. Played in the 2.4 session above; not checked on its own. `LARP_SUN_TILE_PACK=0`
+  turns it off.
 - **Falling rain in missions and cutscenes (Shiraz's own).** The rain fix gave missions their
   rainy presets from 2.0 on but left the falling rain to the game there, expecting the game to
   pick it up from those presets. It did not: in the 2.3 logs nearly every rainy stretch was in a
   mission, and the roads got wet under a grey sky with no rain falling. Falling rain is now set
   from the rainy presets in missions too. The fix only takes over the game's own "no falling
-  rain" value, so a mission that sets its own rain keeps it. Untested in game: the rain may
-  still not show if something else hides it, and the new weather line below will say what the
-  game was told. `SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3.
+  rain" value, so a mission that sets its own rain keeps it. In the 2.4 log the fix did
+  set falling rain in a mission, but only a light shower (the game's own 0.2) came up, and no drops
+  showed in the air: rain showed on the phone screen and wet roads only. Not fixed yet. `SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3.
 - **A "weather now" line in the log (Shiraz's own, read only).** Each time the weather changes,
   the log names the weather type the game is on, its kind, how much rain its preset carries,
   whether a mission owns it and what the falling rain is set to. A log from a grey, wet sky with
