@@ -20,10 +20,8 @@
   textures track finished mip levels with a small per-slice mask (fantastic-candy's #2764), less
   bookkeeping while driving. Neither changes a shader, so the shader cache is kept.
 - **Not taken: larp-more-better's #67/#88 particle fix (GPL-3.0-or-later, also in Tequila
-  57a9b9cdd).** Its particle rules come with a translator pass that reshapes every compute
-  program the game has, sun and local shadow programs included, so it cannot be taken whole
-  without touching lighting and shadows. larp-more-better credits it for stretched geometry, and
-  nothing yet shows the rain uses those programs.
+  57a9b9cdd).** Dropped at the Shiraz author's call. Its particle rules come with a translator
+  pass that reshapes every compute program, sun and local shadow programs included.
 
 ## 2.4.0 — Shiraz 2.4: falling rain in missions, distant streetlamps, VODKA 0.8.0 and 0.8.1 fixes, steadier card memory on 4 GB cards
 
