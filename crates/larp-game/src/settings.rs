@@ -813,16 +813,6 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
-        key: "rain_strength",
-        page: Page::Picture,
-        label: "Rain strength",
-        about: "Times the weather's own rain amount when the Rain Fix makes rain fall. 100% is as 2.4; higher makes light showers show.",
-        target: Target::RainStrength,
-        choices: RAIN_STRENGTHS,
-        when: When::Now,
-        env: Some("SHIRAZ_RAIN_STRENGTH"),
-    },
-    Setting {
         key: "panel_scale",
         page: Page::Picture,
         label: "Performance overlay size",
@@ -847,6 +837,17 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Now,
         env: None,
+    },
+    // Shiraz's own option, kept with the untested ones until it is seen in game.
+    Setting {
+        key: "rain_strength",
+        page: Page::Untested,
+        label: "Rain strength",
+        about: "Untested in game. Times the weather's own rain amount while the Rain Fix makes rain fall; 100% is as 2.4.",
+        target: Target::RainStrength,
+        choices: RAIN_STRENGTHS,
+        when: When::Now,
+        env: Some("SHIRAZ_RAIN_STRENGTH"),
     },
     untested("desired_fps", "Desired frame rate", "A frame rate the title keeps beside the cap; no reader of it was found.", 0x49c, Kind::U32, &[c("30", 30.0), c("40", 40.0), c("60", 60.0)], When::Now),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
@@ -1029,9 +1030,9 @@ mod tests {
     }
 
     #[test]
-    fn rain_strength_is_a_live_picture_setting_that_starts_as_2_4() {
+    fn rain_strength_is_a_live_untested_setting_that_starts_as_2_4() {
         let def = SETTINGS.iter().find(|s| s.key == "rain_strength").unwrap();
-        assert_eq!(def.page, Page::Picture);
+        assert_eq!(def.page, Page::Untested);
         assert_eq!(def.target, Target::RainStrength);
         assert_eq!(def.when, When::Now);
         assert_eq!(def.env, Some("SHIRAZ_RAIN_STRENGTH"));

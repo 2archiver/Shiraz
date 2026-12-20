@@ -116,7 +116,7 @@ Starting points, not measured results:
 | `SHIRAZ_ALIAS_LATE_VIEWS` | on | `0` stops clearing the views of render targets let go of after a mode change (2.1 behaviour). |
 | `SHIRAZ_XESS_SHARPEN` | on | `0` leaves XeSS's picture unsharpened (2.2); on, it gets the same RCAS strength FSR uses. |
 | `SHIRAZ_GAME_SPEED_LOG` | on | `0` drops the log's 30-second "game speed" line (game time against real time; read only). |
-| `SHIRAZ_RAIN_STRENGTH` (F10 → Picture → Rain strength) | 100% | `150`, `200`, `300` or `500`: times the weather's own rain amount when the rain fix makes rain fall, capped at full rain. |
+| `SHIRAZ_RAIN_STRENGTH` (F10 → Untested → Rain strength) | 100% | `150`, `200`, `300` or `500`: times the weather's own rain amount when the rain fix makes rain fall, capped at full rain. |
 | `SHIRAZ_RAIN_IN_MISSIONS` | on | `0` leaves falling rain to the game in missions and cutscenes (2.3). |
 | `LARP_CLAMP_HDR` (launcher toggle) | on | The galaxy clamp for eyes and glass. |
 | `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |

@@ -2,7 +2,7 @@
 
 ## Unreleased (next bigger update)
 
-- **Rain strength in F10 → Picture and the launcher (Shiraz's own).** In the 2.4 log the only rain
+- **Rain strength in F10 → Untested and the launcher's Untested list (Shiraz's own).** In the 2.4 log the only rain
   was a shower, and the rain fix gave it the game's own shower amount, 0.2 of full rain, with no
   drops to see. The new row multiplies the amount the rain fix sets falling rain to: 100% (the
   default) is 2.4, 300% gives a shower 0.6, 500% full rain; heavier weather stops at full rain.
