@@ -130,6 +130,11 @@ const OWN: u64 = LARGE / 2;
 /// Sparse geometry chunks, in bytes. Both divide LARGE into whole tiles.
 pub(crate) const CHUNK_NORMAL: u64 = 4 << 20;
 pub(crate) const CHUNK_TIGHT: u64 = 2 << 20;
+/// Shiraz 2.7: the chunk on a tight card. In the 2.6 log (GTX 1650, 4 GB) the 2 MB chunks held
+/// 1.0-1.2 GB for 200-990 MB of pieces late in the session (19-86% full): each long-lived small
+/// piece kept a whole chunk. Half the chunk keeps half as much around each of them.
+/// `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
+pub(crate) const CHUNK_SMALL: u64 = 1 << 20;
 /// Shorter than the 500 ms sparse idle window under pressure.
 const RECENT_EMPTY_MS: u64 = 450;
 /// Upload memory is cut from buffers of this size; a request over
@@ -151,7 +156,7 @@ fn parse_chunk_override(raw: &str) -> Option<u64> {
 }
 
 fn chunk_size_for(tight: bool, override_bytes: Option<u64>) -> u64 {
-    override_bytes.unwrap_or(if tight { CHUNK_TIGHT } else { CHUNK_NORMAL })
+    override_bytes.unwrap_or(if tight { CHUNK_SMALL } else { CHUNK_NORMAL })
 }
 
 /// Latch the chunk size and heap policy together. A size override does not
@@ -1116,8 +1121,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chunk_size_for_selects_2mib_on_tight_and_honors_valid_overrides() {
-        for (tight, default) in [(true, 2 << 20), (false, 4 << 20)] {
+    fn chunk_size_for_selects_1mib_on_tight_and_honors_valid_overrides() {
+        for (tight, default) in [(true, 1 << 20), (false, 4 << 20)] {
             assert_eq!(chunk_size_for(tight, None), default);
             for (raw, mib) in [("1", 1), ("2", 2), ("4", 4), (" 2 ", 2)] {
                 let chunk = chunk_size_for(tight, parse_chunk_override(raw));

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (next bigger update)
+
+- **Smaller geometry chunks on 4 GB cards (Shiraz's own).** In the first 2.6 session the card's
+  geometry memory was held in 2 MB chunks that ended up 19 to 86% full late on: 1.0 to 1.2 GB
+  held for 200 to 990 MB of geometry, because each small piece the game keeps holds its whole
+  chunk. On a card with a tight budget the chunks are now 1 MB, so each of those pieces keeps
+  half as much around it. Not measured yet: the geometry line in the card memory summary will
+  show how full the chunks are. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
+- **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
+  so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+
 ## 2.6.0 — Shiraz 2.6: Discord link, steadier save loading, Bandaid's game code patches, more in the log
 
 Builds on 2.5. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High

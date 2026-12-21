@@ -79,10 +79,12 @@ fn screen_of(g: Globals) -> Screen {
         Screen::Loading
     } else if g.map {
         Screen::Map
+    } else if g.pause {
+        // Shiraz 2.7: before the system pause, which the game also sets with its pause menu
+        // (the 2.6 log had 46 system pauses and no pause menu).
+        Screen::PauseMenu
     } else if g.sys_pause {
         Screen::SystemPause
-    } else if g.pause {
-        Screen::PauseMenu
     } else if ptr_ok(g.dominant) && ptr_ok(g.gameplay) && g.dominant != g.gameplay {
         Screen::ScriptedCamera
     } else {
@@ -250,6 +252,8 @@ mod tests {
         assert_eq!(screen_of(Globals { pause: true, dominant: B, ..world() }), Screen::PauseMenu);
         assert_eq!(screen_of(Globals { map: true, pause: true, ..world() }), Screen::Map);
         assert_eq!(screen_of(Globals { sys_pause: true, ..world() }), Screen::SystemPause);
+        // The game's pause menu sets its system pause too (the 2.6 log).
+        assert_eq!(screen_of(Globals { pause: true, sys_pause: true, ..world() }), Screen::PauseMenu);
         assert_eq!(screen_of(Globals { player: false, ..world() }), Screen::Loading);
         assert_eq!(screen_of(Globals { frontend: true, ..world() }), Screen::Frontend);
         // No director yet: the world, not a scripted camera.
