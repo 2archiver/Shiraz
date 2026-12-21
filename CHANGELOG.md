@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (next bigger update)
+## 2.6.0 — Shiraz 2.6: Discord link, steadier save loading, Bandaid's game code patches, more in the log
+
+Builds on 2.5. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High
+Contrast Shaders colours are as they were. The shader translator is the same as in 2.5, so **the
+shader cache is kept** and nothing rebuilds. No DLSS, nothing RTX-only.
 
 - **Discord in the launcher.** A "Join Discord" button for the Shiraz Discord sits above the Ko-fi
   one, in the same style and with the chat icon the launcher already had for VODKA's community
@@ -20,7 +24,6 @@
   which it can unpack again from the disk, at most once every 30 seconds, with a line in the log.
   It is a small part of a jump like that one: most of it was the game's own memory.
   `SHIRAZ_LOW_RAM_GUARD=0` turns it off.
-
 - **Low RAM guard also trims the driver's shader cache.** The jump at 06:02 in the 2.5 log was
   in memory the game maps but has not committed, and the biggest such mapping on an NVIDIA card is
   the driver's shader cache. "Use spare RAM" keeps it in the game's memory so pipelines build
@@ -57,7 +60,8 @@
   how full that pool's memory really is (the pieces' bytes against the chunks held for them), so
   the next log shows whether it is more geometry alive or chunks kept by a few small pieces.
 
-The shader translator is the same as in 2.5, so the shader cache is kept.
+Not played on a GTX 1650 yet when published: the save retry, the low RAM guard's trims and the
+two Bandaid patches. The 2.5 notes below are updated with what the 2.5 sessions showed.
 
 ## 2.5.0 — Shiraz 2.5: rain strength, two more VODKA 0.8.0 fixes
 
@@ -72,8 +76,9 @@ No DLSS, nothing RTX-only.
   default) is 2.4, 300% gives a shower 0.6, 500% full rain; heavier weather stops at full rain.
   It changes live and only acts where the rain fix drives the falling rain, so wet roads, the sky
   and a mission's own rain are as they were. `SHIRAZ_RAIN_STRENGTH=300` sets it from the
-  environment. Not tried in game yet: if drops still do not show at 500%, the falling rain itself is
-  not drawn on the GTX 1650, which the log cannot show.
+  environment. Tried in a shower on a GTX 1650 (2026-12-21): no drops showed in the air even at
+  500%, so the falling rain itself is not drawn there, which the log cannot show. The row is gone
+  in 2.6.
 - **Rain fix log wording.** With rain driven in missions, a shower ending while a mission ran was
   logged as released for the mission. It now says the weather went dry, and names whether a
   mission was on.
