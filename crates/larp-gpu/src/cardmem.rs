@@ -591,6 +591,12 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         pipelines = { let [made, loaded, ..] = crate::pipeline::host_counts(); made + loaded },
         // Shiraz 1.7.2: what the Copies pool holds, by kind (`crate::shadow::copies_by_kind`).
         copies = %{ let [o, p, c, m] = crate::shadow::copies_by_kind(); format!("objects {} (in the PC's memory {}), big buffers {}, mapped {}", mb(o), mb(p), mb(c), mb(m)) },
+        // Shiraz 2.6: how full the Geometry pool's chunks are (`crate::pieces::occupancy`).
+        geometry = %{
+            let [n, live, held, own, resting] = crate::pieces::occupancy();
+            let full = if held > 0 { live * 100 / held } else { 0 };
+            format!("pieces {n}, {} in chunks of {} held ({full}% full), own buffers {}, releases waiting {resting}", mb(live), mb(held), mb(own))
+        },
         "card memory summary"
     );
     #[cfg(feature = "diagnostics")]

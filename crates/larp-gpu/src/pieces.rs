@@ -1447,6 +1447,36 @@ pub fn alias_source(object: usize, size: u64) -> Option<u64> {
     Some(address)
 }
 
+/// Shiraz 2.6, for the card memory summary (`crate::cardmem`): how full the geometry pool's
+/// memory is. `[pieces, live_bytes, held_bytes, own_bytes, resting]`: the pieces, the bytes
+/// pieces take in the large buffers, the bytes of the chunks those lie on (what the card
+/// holds for them; a chunk with one small piece left counts whole), the pieces' bytes in
+/// buffers of their own, and the releases waiting for their submissions. Held well above
+/// live is chunks kept by a few pieces each; both growing together is more geometry alive.
+pub(crate) fn occupancy() -> [u64; 5] {
+    let g = state();
+    let Some(s) = g.as_ref() else {
+        return [0; 5];
+    };
+    let chunk = chunk_size();
+    let (mut live, mut held) = (0u64, 0u64);
+    for space in s.buffers.values().filter_map(|b| b.space.as_ref()) {
+        for &used in &space.chunk_used {
+            if used > 0 {
+                live += u64::from(used) * UNIT;
+                held += chunk;
+            }
+        }
+    }
+    let own = s
+        .pieces
+        .values()
+        .filter(|p| s.buffers.get(&p.slot).is_some_and(|b| b.space.is_none()))
+        .map(|p| p.len)
+        .sum();
+    [s.pieces.len() as u64, live, held, own, s.resting.len() as u64]
+}
+
 /// Diagnostics: the ray-tracing input reads the 32 bytes before the vertex
 /// buffer at `vb` from `header` (`crate::rt`): counted when `vb` is a
 /// piece's and the header lies outside that piece (the format's header is

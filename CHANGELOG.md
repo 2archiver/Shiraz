@@ -49,6 +49,10 @@
   same order. Bandaid's tests that run the old and new bytes side by side came along, and pass;
   Shiraz adds one for the scan. Left out: Bandaid's pipeline state cache, its divide patch, its
   `tanf` swap and its ray tracing levers.
+- **Geometry pool in the log (Shiraz's own).** In the long 2.5 session the card's Geometry pool
+  grew from about 360 MB to 1.4 GB while textures stayed level. The card memory summary now says
+  how full that pool's memory really is (the pieces' bytes against the chunks held for them), so
+  the next log shows whether it is more geometry alive or chunks kept by a few small pieces.
 
 The shader translator is the same as in 2.5, so the shader cache is kept.
 
