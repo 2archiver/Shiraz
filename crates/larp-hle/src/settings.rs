@@ -133,7 +133,9 @@ struct State {
 /// Shiraz: keys of the DLSS-only rows that `f70f4af` took out (the DLSS
 /// sharpener, Ray Reconstruction, Reflex 2 Frame Warp); files written by
 /// older builds still carry them.
-const RETIRED: &[&str] = &["upscaler_sharpener", "ray_reconstruction", "frame_warp"];
+/// Shiraz 2.7.1: also the F10 rain rows 2.6 took out (`rain_fix`,
+/// `rain_strength`), which older settings files still hold.
+const RETIRED: &[&str] = &["upscaler_sharpener", "ray_reconstruction", "frame_warp", "rain_fix", "rain_strength"];
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// A change waits for the manager's update: the one thing the update's
@@ -559,11 +561,11 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
     }
     for e in file.entries() {
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
-            // Shiraz: rows that went with DLSS, written by older builds;
+            // Shiraz: rows older builds wrote (DLSS's, the F10 rain rows);
             // nothing reads them, so they are no reason for a warning.
             if RETIRED.contains(&e.key) {
                 tracing::debug!(
-                    "settings: {} line {}: `{}` went with DLSS, ignored",
+                    "settings: {} line {}: `{}` is a row of an older build, ignored",
                     path.display(),
                     e.line,
                     e.key

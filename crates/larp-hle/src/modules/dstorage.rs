@@ -490,6 +490,9 @@ struct Lanes {
     head: order::Place,
     /// Shiraz 2.2: spans being read in one go ([`merge`]); reads inside them wait.
     spans: Vec<merge::Range>,
+    /// Shiraz 2.7.1: the last spans read ([`merge::RECENT`]); a read inside
+    /// one finds its bytes in Windows' file cache and starts no span itself.
+    read_lately: VecDeque<merge::Range>,
 }
 
 /// A queue's requests in the scheduler.
@@ -670,6 +673,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 finished_waiters: 0,
                 head: None,
                 spans: Vec::new(),
+                read_lately: VecDeque::new(),
             }),
             work: Condvar::new(),
             finished: Condvar::new(),
@@ -1115,7 +1119,7 @@ impl Lanes {
         };
         let (seq, request, submitted, into) = lane.reads.remove(at)?;
         let span = if disk::on_hard_disk() && order::on() && merge::on() {
-            range(&request.request).and_then(|first| {
+            range(&request.request).filter(|&first| !merge::read_lately(&self.read_lately, first)).and_then(|first| {
                 let others = lane.reads.iter().take(merge::look()).map(|(_, r, ..)| range(&r.request));
                 merge::span(first, others).map(|(end, held)| ((first.0, first.1, end), held))
             })
@@ -1170,6 +1174,7 @@ impl Lanes {
             && let Some(at) = self.spans.iter().position(|&s| s == span)
         {
             self.spans.swap_remove(at);
+            merge::remember(&mut self.read_lately, span);
         }
         if let Some(lane) = self.lanes.get_mut(&job.lane) {
             lane.running.remove(&job.seq);
@@ -2340,6 +2345,7 @@ mod queue_tests {
             finished_waiters: 0,
             head: None,
             spans: Vec::new(),
+            read_lately: VecDeque::new(),
         }
     }
 

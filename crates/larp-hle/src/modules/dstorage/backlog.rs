@@ -57,6 +57,8 @@ pub(super) fn read(bytes: u64) {
     let merged_spans = super::merge::SPANS.swap(0, Relaxed);
     let merged_reads = super::merge::HELD.swap(0, Relaxed);
     let merged_mb = super::merge::BYTES.swap(0, Relaxed) as f64 / 1_048_576.0;
+    // Shiraz 2.7.1: reads that started no span, being inside one read lately.
+    let merged_cached = super::merge::CACHED.swap(0, Relaxed);
     // Shiraz 2.7: what the decoded-result store on C: served of the BCPack
     // requests, did not hold (read from the game's disk) and took to keep.
     let (store_served, store_missing, store_kept) = super::store::brief();
@@ -71,6 +73,7 @@ pub(super) fn read(bytes: u64) {
         merged_spans,
         merged_reads,
         merged_mb = format!("{merged_mb:.0}"),
+        merged_cached,
         store_served,
         store_missing,
         store_kept,

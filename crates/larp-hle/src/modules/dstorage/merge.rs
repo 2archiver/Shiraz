@@ -118,6 +118,40 @@ fn span_with(first: Range, others: impl IntoIterator<Item = Option<Range>>, most
     (reach > end && held > 0).then_some((reach, held))
 }
 
+/// Shiraz 2.7.1: how many spans read lately are remembered.
+///
+/// The first 2.7 log (03:17 to 03:18 AEST, Dec 22, at the menu) read 16,074
+/// MB of spans in 30 s for 349 MB of reads: once a span was read, the next
+/// read in disk order (inside it, its bytes already in the file cache)
+/// started a span of its own over nearly the same bytes, and so on down the
+/// run, each copying up to 4 MiB again and holding the rest back once more
+/// (550,642 holds for 6,219 reads). 2.6 did the same at 1 MiB (4,907 MB for
+/// 608 MB at the menu). A read that starts inside a span read lately now
+/// just reads its own bytes; the first read past it starts the next span.
+pub(super) const RECENT: usize = 64;
+
+/// Reads that started no span because they lay in one read lately.
+pub(super) static CACHED: AtomicU64 = AtomicU64::new(0);
+
+/// Whether `first` starts inside one of the spans read lately (and so
+/// starts no span of its own).
+pub(super) fn read_lately(lately: &std::collections::VecDeque<Range>, first: Range) -> bool {
+    let (file, start, _) = first;
+    let hit = lately.iter().any(|&(f, s, e)| f == file && start >= s && start < e);
+    if hit {
+        CACHED.fetch_add(1, Relaxed);
+    }
+    hit
+}
+
+/// Notes a span as read, forgetting the oldest past [`RECENT`].
+pub(super) fn remember(lately: &mut std::collections::VecDeque<Range>, span: Range) {
+    if lately.len() >= RECENT {
+        lately.pop_front();
+    }
+    lately.push_back(span);
+}
+
 /// Whether a read starting at `place` lies inside a span being read.
 pub(super) fn inside(spans: &[Range], place: super::order::Place) -> bool {
     place.is_some_and(|(file, offset)| spans.iter().any(|&(f, s, e)| f == file && offset >= s && offset < e))
@@ -172,6 +206,23 @@ mod tests {
         let (first, far) = ((1, 0, 64 * K), Some((1, 364 * K, 400 * K)));
         assert_eq!(span_with(first, [far], MOST, GAP), Some((400 * K, 1)));
         assert_eq!(span_with(first, [far], MOST_26, GAP_26), None);
+    }
+
+    #[test]
+    fn a_read_inside_a_span_read_lately_starts_none() {
+        let mut lately = std::collections::VecDeque::new();
+        remember(&mut lately, (1, 0, MOST));
+        // Inside it: its bytes are cached, no span of its own.
+        assert!(read_lately(&lately, (1, 64 * K, 128 * K)));
+        // At its end, in another file, or past it: a span may start.
+        assert!(!read_lately(&lately, (1, MOST, MOST + K)));
+        assert!(!read_lately(&lately, (2, 64 * K, 128 * K)));
+        // Only the last RECENT are kept.
+        for i in 0..RECENT as u64 {
+            remember(&mut lately, (3, i * MOST, i * MOST + K));
+        }
+        assert_eq!(lately.len(), RECENT);
+        assert!(!read_lately(&lately, (1, 64 * K, 128 * K)));
     }
 
     #[test]
