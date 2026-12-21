@@ -616,7 +616,6 @@ static SINGLES_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 static SINGLES_PEAK_EIGHTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The lifetime peak of single slots in use, and the capacity per heap.
-#[cfg(any(feature = "diagnostics", test))]
 fn singles_peak() -> (u32, u32) {
     (SINGLES_PEAK.load(std::sync::atomic::Ordering::Relaxed), SINGLES)
 }
@@ -640,6 +639,44 @@ fn note_singles_peak(used: u32, capacity: u32) {
             u64::from(used) * 100 / u64::from(capacity),
         );
     }
+}
+
+/// Shiraz 2.7: single slot runs refused since the last [`report_singles`],
+/// in every build (the diagnostics counters are not in release builds).
+static SINGLES_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Shiraz 2.7: draws dropped for want of a run, since the last report.
+static SINGLES_DROPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Shiraz 2.7: single slots in use at the last take, of [`SINGLES`].
+static SINGLES_NOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Shiraz 2.7: a draw was dropped because no run of single slots was free
+/// (`crate::draw`).
+pub(crate) fn note_singles_dropped() {
+    SINGLES_DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Shiraz 2.7: with the frame report, a line when single slot runs were
+/// refused since the last one: how many, the draws dropped for it, and the
+/// slots in use now, so a log tells a short spike (use falls back) from slots
+/// that are never given back (use stays near the top). Nothing otherwise.
+pub(crate) fn report_singles() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let refused = SINGLES_REFUSED.swap(0, Relaxed);
+    let dropped = SINGLES_DROPPED.swap(0, Relaxed);
+    if refused == 0 && dropped == 0 {
+        return;
+    }
+    let now = SINGLES_NOW.load(Relaxed);
+    let (peak, capacity) = singles_peak();
+    tracing::warn!(
+        refused,
+        dropped,
+        now,
+        peak,
+        capacity,
+        "dynamic descriptor slots: runs refused since the last report ({}% in use now)",
+        u64::from(now) * 100 / u64::from(capacity.max(1)),
+    );
 }
 
 /// Where the title's slots end in a host view heap of
@@ -1620,6 +1657,7 @@ impl HostHeap {
         let taken = guard.take_batch(n, preferred);
         let free = guard.free;
         let used = guard.len - free;
+        SINGLES_NOW.store(used, std::sync::atomic::Ordering::Relaxed);
         let new_peak = used > guard.peak;
         if new_peak {
             guard.peak = used;
@@ -1631,6 +1669,7 @@ impl HostHeap {
         let Some((first, n)) = taken else {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!(n, free, capacity = self.dynamic, "dynamic descriptor slots: no free run"));
+            SINGLES_REFUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             {
                 use crate::copystat::{C, add};
@@ -5707,6 +5746,16 @@ mod tests {
     fn default_split_keeps_the_long_standing_staged_region() {
         assert_eq!((SINGLES, STAGED), (131_072, 262_144));
         assert_eq!(SINGLES + STAGED, LIST_SLOTS);
+    }
+
+    #[test]
+    fn singles_report_counts_since_the_last_one_and_resets() {
+        use std::sync::atomic::Ordering::Relaxed;
+        note_singles_dropped();
+        note_singles_dropped();
+        assert!(SINGLES_DROPPED.load(Relaxed) >= 2);
+        report_singles();
+        assert!(SINGLES_DROPPED.load(Relaxed) < 2);
     }
 
     #[test]

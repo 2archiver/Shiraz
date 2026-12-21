@@ -16459,6 +16459,7 @@ impl Meter {
                 making = crate::pipeline::making(),
             );
             crate::cardzones::report();
+            crate::descriptor::host::report_singles();
             if let Some(report) = ON_EVERY_REPORT.get() {
                 report();
             }

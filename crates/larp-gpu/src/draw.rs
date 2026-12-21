@@ -5834,6 +5834,7 @@ impl State {
                             &mut steady,
                         ) else {
                             self.scratch.made = made;
+                            crate::descriptor::host::note_singles_dropped();
                             once!("draw: dropped, no free dynamic descriptor slots for a bundle of promoted table SRVs");
                             return false;
                         };
@@ -5887,6 +5888,7 @@ impl State {
                             &mut unused_steady,
                         ) else {
                             self.scratch.made = made;
+                            crate::descriptor::host::note_singles_dropped();
                             once!("draw: dropped, no free dynamic descriptor slots for a bundle of promoted table UAVs");
                             return false;
                         };
