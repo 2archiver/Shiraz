@@ -1116,7 +1116,7 @@ impl Lanes {
         let (seq, request, submitted, into) = lane.reads.remove(at)?;
         let span = if disk::on_hard_disk() && order::on() && merge::on() {
             range(&request.request).and_then(|first| {
-                let others = lane.reads.iter().take(order::WINDOW).map(|(_, r, ..)| range(&r.request));
+                let others = lane.reads.iter().take(merge::look()).map(|(_, r, ..)| range(&r.request));
                 merge::span(first, others).map(|(end, held)| ((first.0, first.1, end), held))
             })
         } else {

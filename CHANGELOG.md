@@ -10,6 +10,15 @@
   show how full the chunks are. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
 - **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
   so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+- **Bigger reads on the hard disk when places load.** While Drequan's club loaded in a 2.6 session,
+  3,600 of the game's reads waited at once, the longest 23 seconds, and the disk gave about 11 MB/s
+  in reads of 49 KB on average: each one a separate trip of the disk's head, which on a laptop disk
+  costs as much time as reading about 1 MB more. Shiraz 2.2 already read close neighbours in one go,
+  but only up to 128 KB apart, 1 MB in all, among the first 64 waiting. Now a run may skip up to
+  512 KB between reads, reach 4 MB and take its reads from the first 256 waiting, so more of them
+  come in one trip. What each read returns is the same; the extra bytes only go into Windows' file
+  cache, which 32 GB of RAM has room for. Not measured yet: the "streaming reads" line's
+  `merged_reads` and `longest_wait_ms` will show it. `SHIRAZ_READ_MERGE=2.6` keeps the 2.6 sizes.
 - **The driver's background shader work off once the pipelines are made.** In a 2.6 session the
   D3D12 runtime's six background threads, where the driver compiles shaders again on its own, used
   70 to 85% of a processor core each for about seven minutes in the world, after every pipeline

@@ -19,14 +19,43 @@
 //!
 //! Only when the game's archives are on a hard disk ([`super::disk`]) and
 //! disk order is on. `SHIRAZ_READ_MERGE=0` reads each one alone.
+//!
+//! Shiraz 2.7: bigger spans. In the 2.6 log of Drequan's club (01:30 to
+//! 01:32 AEST, Dec 22) 3,600 reads waited at once, up to 23 s, while the disk
+//! gave 11 MB/s in reads of 49 KiB on average: a laptop disk's seek and
+//! turn (about 15 ms) costs as much as reading 1 MiB more, so 128 KiB of
+//! gap left most neighbours as trips of their own. A span may now skip 512
+//! KiB between reads, reach 4 MiB, and take its reads from the first 256
+//! waiting instead of 64. `SHIRAZ_READ_MERGE=2.6` keeps the 2.6 sizes.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// The most a span reaches past the start of the read it begins with.
-pub(super) const MOST: u64 = 1 << 20;
+pub(super) const MOST: u64 = 4 << 20;
 /// The most bytes nobody asked for that a span reads between two reads.
-pub(super) const GAP: u64 = 128 << 10;
+pub(super) const GAP: u64 = 512 << 10;
+/// How many of the queue's waiting reads a span may take its reads from.
+pub(super) const LOOK: usize = 256;
+/// The 2.6 sizes (`SHIRAZ_READ_MERGE=2.6`).
+const MOST_26: u64 = 1 << 20;
+const GAP_26: u64 = 128 << 10;
+const LOOK_26: usize = 64;
+
+/// The span sizes in force: (most, gap, look).
+fn sizes() -> (u64, u64, usize) {
+    static SIZES: OnceLock<(u64, u64, usize)> = OnceLock::new();
+    *SIZES.get_or_init(|| sizes_for(std::env::var("SHIRAZ_READ_MERGE").ok().as_deref()))
+}
+
+fn sizes_for(asked: Option<&str>) -> (u64, u64, usize) {
+    if asked.map(str::trim) == Some("2.6") { (MOST_26, GAP_26, LOOK_26) } else { (MOST, GAP, LOOK) }
+}
+
+/// How many of the queue's waiting reads a span may take its reads from.
+pub(super) fn look() -> usize {
+    sizes().2
+}
 
 /// Where a read lies on disk: its file object, and its first and one-past-last bytes.
 pub(super) type Range = (usize, u64, u64);
@@ -41,10 +70,12 @@ pub(super) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         let on = switched_on(std::env::var("SHIRAZ_READ_MERGE").ok().as_deref());
+        let (most, gap, look) = sizes();
         tracing::info!(
             on,
-            most_kib = MOST >> 10,
-            gap_kib = GAP >> 10,
+            most_kib = most >> 10,
+            gap_kib = gap >> 10,
+            look,
             "dstorage: on a hard disk, waiting reads close together in one file are read from the disk in one go (SHIRAZ_READ_MERGE=0 reads each alone)"
         );
         on
@@ -59,11 +90,16 @@ fn switched_on(asked: Option<&str>) -> bool {
 /// `others` lie wholly inside it, when it holds at least one of them.
 /// `others` are the queue's other waiting reads (`None`: no disk read).
 pub(super) fn span(first: Range, others: impl IntoIterator<Item = Option<Range>>) -> Option<(u64, u32)> {
+    let (most, gap, _) = sizes();
+    span_with(first, others, most, gap)
+}
+
+fn span_with(first: Range, others: impl IntoIterator<Item = Option<Range>>, most: u64, gap: u64) -> Option<(u64, u32)> {
     let (file, start, end) = first;
-    if end <= start || end - start >= MOST {
+    if end <= start || end - start >= most {
         return None;
     }
-    let limit = start + MOST;
+    let limit = start + most;
     let mut near: Vec<(u64, u64)> = others
         .into_iter()
         .flatten()
@@ -73,7 +109,7 @@ pub(super) fn span(first: Range, others: impl IntoIterator<Item = Option<Range>>
     near.sort_unstable();
     let (mut reach, mut held) = (end, 0u32);
     for (s, e) in near {
-        if s > reach.saturating_add(GAP) {
+        if s > reach.saturating_add(gap) {
             break;
         }
         reach = reach.max(e);
@@ -126,6 +162,17 @@ mod tests {
     use super::*;
 
     const K: u64 = 1024;
+
+    #[test]
+    fn the_2_6_sizes_stay_on_asking() {
+        assert_eq!(sizes_for(None), (MOST, GAP, LOOK));
+        assert_eq!(sizes_for(Some("1")), (MOST, GAP, LOOK));
+        assert_eq!(sizes_for(Some(" 2.6 ")), (MOST_26, GAP_26, LOOK_26));
+        // A read 300 KiB past the last is in a 2.7 span, not a 2.6 one.
+        let (first, far) = ((1, 0, 64 * K), Some((1, 364 * K, 400 * K)));
+        assert_eq!(span_with(first, [far], MOST, GAP), Some((400 * K, 1)));
+        assert_eq!(span_with(first, [far], MOST_26, GAP_26), None);
+    }
 
     #[test]
     fn close_reads_of_the_same_file_join_the_span() {
