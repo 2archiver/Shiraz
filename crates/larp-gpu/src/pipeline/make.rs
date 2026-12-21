@@ -2446,6 +2446,11 @@ pub fn wait_until_all_made() {
     set_worker_phase(&AT_PHASES, false);
     IN_WORLD.store(true, Ordering::Relaxed);
     sync_driver_compiler_priority(false);
+    // Shiraz 2.7 (VODKA 0.9.0-rc.4): after the drain, so a quick start that
+    // leaves pipelines to make in the world applies it too.
+    if let Some(h) = crate::host::host() {
+        crate::host::apply_background_mode(h);
+    }
     super::shed_dxil();
     super::blobs::report_cache_reuse("render phases");
     if released_early {
