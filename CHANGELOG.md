@@ -40,15 +40,15 @@
   lock violation) is read again up to four times over about 0.4 s before the call fails, and each
   retry is in the log. The log of the save that only loaded on the fifth try showed no failed save
   call, so this is a guard, not a proven fix.
-- **Two game code patches from Bandaid, off until you turn them on (Advanced > Untested game code
-  patches).** Ported as they are from dasidk/bandaid (GPL-3.0-or-later), which credits them to
-  LarpCeption (GPL-3.0). Locked adds for render counters (`LARP_CAS_TO_LOCK_ADD`): 44 retry loops
-  on a counter the render threads share become one locked add each, all or none, after a byte
-  check of every spot and a check that no jump lands inside one. Faster render slot scan
-  (`LARP_FAST_SCAN_4DA9EC0`): one render loop checks 16 empty slots at a time with AVX2, in the
-  same order. Bandaid's tests that run the old and new bytes side by side came along, and pass;
-  Shiraz adds one for the scan. Left out: Bandaid's pipeline state cache, its divide patch, its
-  `tanf` swap and its ray tracing levers.
+- **Two game code patches from Bandaid, on in every run.** Ported as they are from
+  dasidk/bandaid (GPL-3.0-or-later), which credits them to LarpCeption (GPL-3.0). Locked adds for
+  render counters: 44 retry loops on a counter the render threads share become one locked add
+  each, all or none, after a byte check of every spot and a check that no jump lands inside one.
+  Faster render slot scan: one render loop checks 16 empty slots at a time with AVX2 (on CPUs that
+  have it), in the same order. Each leaves the game as it was if a byte differs. Bandaid's tests
+  that run the old and new bytes side by side came along, and pass; Shiraz adds one for the scan.
+  `LARP_CAS_TO_LOCK_ADD=0` or `LARP_FAST_SCAN_4DA9EC0=0` turns one off. Left out: Bandaid's
+  pipeline state cache, its divide patch, its `tanf` swap and its ray tracing levers.
 - **Geometry pool in the log (Shiraz's own).** In the long 2.5 session the card's Geometry pool
   grew from about 360 MB to 1.4 GB while textures stayed level. The card memory summary now says
   how full that pool's memory really is (the pieces' bytes against the chunks held for them), so

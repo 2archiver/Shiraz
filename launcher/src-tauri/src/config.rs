@@ -137,14 +137,6 @@ pub struct LaunchOptions {
     /// are patched where they fault instead of caught at every turn
     /// (LarpCity's `LARP_PATCH_WAITS`; off sets it to 0). Runtime only.
     pub patch_waits: bool,
-    /// Shiraz 2.6, untested: Bandaid's (LarpCeption's) 44 byte-checked
-    /// compare-and-swap loops made one locked add each (`LARP_CAS_TO_LOCK_ADD`,
-    /// `apps/larp` `rage_opt.rs`). Off by default. Runtime only.
-    pub cas_lock_add: bool,
-    /// Shiraz 2.6, untested: the AVX2 scan in place of the title's
-    /// `0x4da9ec0` slot loop (`LARP_FAST_SCAN_4DA9EC0`). Off by default.
-    /// Runtime only.
-    pub fast_slot_scan: bool,
     /// Command translation threads (`LARP_THIN_THREADS`); "auto" leaves it
     /// to the runtime (half the logical CPUs, 2 to 8).
     pub thin_threads: String,
@@ -234,8 +226,6 @@ impl Default for LaunchOptions {
             submit_ahead: false,
             fine_timer: true,
             patch_waits: true,
-            cas_lock_add: false,
-            fast_slot_scan: false,
             thin_threads: "auto".into(),
             prepare_mode: "full".into(),
             perf_overlay: false,

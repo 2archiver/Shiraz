@@ -16,7 +16,6 @@ import {
   advancedGroups,
   advancedOverrideFields,
   shirazFields,
-  untestedPatchFields,
   autoCenterOptions,
   autoPadLayoutControl,
   automaticSwitchOptions,
@@ -2466,7 +2465,6 @@ function drawSettingsTabContent(): void {
 
   const engineHtml = filterKeys(advancedEngineFields, 'Engine & Performance Tuning', 'engine performance tuning')
   const shirazHtml = filterKeys(shirazFields, 'Shiraz', 'shiraz shaders ram startup')
-  const untestedPatchHtml = filterKeys(untestedPatchFields, 'Untested game code patches', 'untested game code patches bandaid')
   const overridesHtml =
     filterKeys(advancedOverrideFields, 'Overrides & Entitlements', 'overrides entitlements') +
     (matches('shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder')) ? renderPathSettingRow('shaderReplace') : '')
@@ -2500,13 +2498,6 @@ function drawSettingsTabContent(): void {
       <div class="adv-section">
         <h3 class="adv-section-title">${tx('Shiraz')}</h3>
         <div class="flat-rows">${shirazHtml}</div>
-      </div>`
-  }
-  if (untestedPatchHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">${tx('Untested game code patches')}</h3>
-        <div class="flat-rows">${untestedPatchHtml}</div>
       </div>`
   }
   if (overridesHtml) {
@@ -3630,7 +3621,6 @@ async function resetActiveSettingsTab(): Promise<void> {
     const allAdv = [
       ...advancedEngineFields,
       ...shirazFields,
-      ...untestedPatchFields,
       ...advancedOverrideFields,
       ...[...definitions.values()].filter(d => d.advanced).map(d => d.key),
     ]

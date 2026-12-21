@@ -1,11 +1,12 @@
-//! Shiraz 2.6, untested: two of the engine levers in Bandaid's `rage_opt.rs`
+//! Shiraz 2.6: two of the engine levers in Bandaid's `rage_opt.rs`
 //! (dasidk/bandaid c42c70b, GPL-3.0-or-later), which Bandaid credits to
 //! LarpCeption (GPL-3.0). Ported as they are there, each byte-checked against
 //! build 1.0.2.1 (blake3 b99f876b...) before a byte is changed.
 //!
-//! Every lever is **off** unless its switch is set to 1 (the launcher's
-//! Advanced > Untested game code patches). Upstream turns them on when unset;
-//! Shiraz does not.
+//! Both levers are on in every run, as upstream has them (the Shiraz author's
+//! choice, 2.6: "make the bandaid patches just part of the launcher"); each
+//! still skips itself if a byte differs. Setting its variable to 0 turns one
+//! off, for a test.
 //!
 //! - `LARP_CAS_TO_LOCK_ADD=1`: the 44 byte-verified `[grcContext + 0x12198]`
 //!   compare-and-swap retry loops become one `lock add` (12 sites whose
@@ -32,11 +33,11 @@ const TITLE_BLAKE3: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f
 
 static TITLE_BASE: AtomicUsize = AtomicUsize::new(0);
 
-/// On only when set to 1 (or true, on, yes): Shiraz's default is off.
-fn env_opt_in(name: &str) -> bool {
-    matches!(
-        std::env::var(name).ok().as_deref().map(str::trim),
-        Some("1" | "true" | "TRUE" | "on" | "ON" | "yes" | "YES")
+/// On unless set to 0 (or false, off, no), as upstream's `env_default_on`.
+fn env_default_on(name: &str) -> bool {
+    !matches!(
+        std::env::var(name).ok().as_deref().map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("0" | "false" | "off" | "no")
     )
 }
 
@@ -777,17 +778,17 @@ fn install_fast_scan_4da9ec0(base: usize) {
 }
 
 
-/// Installs the levers switched on, on the byte-verified retail build, after
-/// every other title patch and before any title thread runs. Each is off
-/// unless its switch is 1.
+/// Installs the levers, on the byte-verified retail build, after every other
+/// title patch and before any title thread runs. Each is on unless its
+/// variable is 0.
 pub fn install(blake3_hex: &str, base: usize, info: &larp_pe::ImageInfo) {
-    let cas_on = env_opt_in("LARP_CAS_TO_LOCK_ADD");
-    let scan_on = env_opt_in("LARP_FAST_SCAN_4DA9EC0");
+    let cas_on = env_default_on("LARP_CAS_TO_LOCK_ADD");
+    let scan_on = env_default_on("LARP_FAST_SCAN_4DA9EC0");
     if !(cas_on || scan_on) {
         return;
     }
     tracing::info!(
-        "larp::rage_opt: LARP_CAS_TO_LOCK_ADD={} LARP_FAST_SCAN_4DA9EC0={} (untested, from Bandaid / LarpCeption)",
+        "larp::rage_opt: LARP_CAS_TO_LOCK_ADD={} LARP_FAST_SCAN_4DA9EC0={} (from Bandaid / LarpCeption)",
         u8::from(cas_on),
         u8::from(scan_on),
     );

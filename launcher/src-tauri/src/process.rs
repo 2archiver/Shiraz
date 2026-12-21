@@ -389,9 +389,6 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_THIN_THREADS",
     "LARP_PATCH_WAITS",
     "LARP_ALIAS_TILED",
-    // Shiraz 2.6: Advanced > Untested game code patches.
-    "LARP_CAS_TO_LOCK_ADD",
-    "LARP_FAST_SCAN_4DA9EC0",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -770,14 +767,6 @@ fn prepare_command_for_adapter(
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
         child.env("LARP_PATCH_WAITS", "0");
-    }
-    // Shiraz 2.6, untested game code patches from Bandaid (LarpCeption's levers): each byte-checked
-    // against build 1.0.2.1 and off unless switched on. Runtime only.
-    if launch.cas_lock_add {
-        child.env("LARP_CAS_TO_LOCK_ADD", "1");
-    }
-    if launch.fast_slot_scan {
-        child.env("LARP_FAST_SCAN_4DA9EC0", "1");
     }
     // Command translation threads: DarlingLucia (Praisser, GPL-3.0, bcbb4b0)
     // measured 4 as faster than 6 on 6-core / 12-thread CPUs. Auto keeps the
