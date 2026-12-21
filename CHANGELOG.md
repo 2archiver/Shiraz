@@ -14,13 +14,14 @@
   RT off; no DLSS, nothing RTX-only. Two of them change the shader translator, so **the shader
   cache rebuilds once** after updating.
   - **Road headlight speckles** (#1566): the road material's normals get gradients from where
-    their coordinates join, so headlights on wet or bumpy roads stop sparkling in dots
+    their coordinates join, so asphalt stops flashing single dark pixels under headlights
     (643a8c3c9).
   - **Clothing flicker on NVIDIA** (#3894, #3920): constant buffer rows the translator promoted
     stay dynamic on NVIDIA, and DXIL derivatives and quad mask rows stay per lane (b66448fd9,
     1b022a53a). The road headlight test is adapted to Shiraz's program hash.
-  - **Decals and linear samplers** (#1272): samplers beyond the title's own heap keep their
-    linear filtering instead of falling back to point (b3f0dd079).
+  - **Linear samplers beyond the game's heap** (#1272, by @hajrs after @ZerefDragnee1l): the
+    linear samplers set up past the end of the game's own sampler heap were wiped by the empty
+    fill that came after them; they now stay (b3f0dd079).
   - **Grey hair flashes** (#4932, PR #1881 by @sanleesam, @pedrovl97-netizen, @fromthemoonx and
     @1tsethan): the two hair colour tables are copied when the game records them, so the game
     reusing their rows before the frame is sent can no longer pair one frame's characters with
