@@ -49,6 +49,9 @@
   that run the old and new bytes side by side came along, and pass; Shiraz adds one for the scan.
   `LARP_CAS_TO_LOCK_ADD=0` or `LARP_FAST_SCAN_4DA9EC0=0` turns one off. Left out: Bandaid's
   pipeline state cache, its divide patch, its `tanf` swap and its ray tracing levers.
+- **Rain rows taken out of F10.** The Rain Fix override and Rain strength rows are gone, since
+  neither changed what you see on a GTX 1650. The launcher's Rain Fix toggle still decides
+  whether free roam rains, and a value either row saved in settings.ini is ignored.
 - **Geometry pool in the log (Shiraz's own).** In the long 2.5 session the card's Geometry pool
   grew from about 360 MB to 1.4 GB while textures stayed level. The card memory summary now says
   how full that pool's memory really is (the pieces' bytes against the chunks held for them), so

@@ -365,16 +365,6 @@ const DRAW_SCALE: &[Choice] = &[
     c("125%", 1.25),
     c("150%", 1.50),
 ];
-/// Shiraz 2.5: [`Target::RainStrength`]. The game's own shower is 0.2 of full rain, so 300%
-/// gives it 0.6 and 500% full rain; heavier weather reaches full sooner (it is capped there).
-const RAIN_STRENGTHS: &[Choice] = &[
-    c("100%", 1.0),
-    c("150%", 1.5),
-    c("200%", 2.0),
-    c("300%", 3.0),
-    c("500%", 5.0),
-];
-
 const PANEL_SCALES: &[Choice] = &[
     c("75%", 0.75),
     c("100%", 1.0),
@@ -802,16 +792,9 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Reset,
         env: None,
     },
-    Setting {
-        key: "rain_fix",
-        page: Page::Picture,
-        label: "Rain Fix override (F10)",
-        about: "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
-        target: Target::RainFix,
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
+    // Shiraz 2.6: the Rain Fix override (`rain_fix`) and Rain strength (`rain_strength`) rows
+    // are gone from F10 (the Shiraz author: "neither setting is actually useful atm"). The
+    // launcher's Rain Fix toggle decides, and falling rain is the weather's own amount.
     Setting {
         key: "panel_scale",
         page: Page::Picture,
@@ -837,17 +820,6 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Now,
         env: None,
-    },
-    // Shiraz's own option, kept with the untested ones until it is seen in game.
-    Setting {
-        key: "rain_strength",
-        page: Page::Untested,
-        label: "Rain strength",
-        about: "Untested in game. Times the weather's own rain amount while the Rain Fix makes rain fall; 100% is as 2.4.",
-        target: Target::RainStrength,
-        choices: RAIN_STRENGTHS,
-        when: When::Now,
-        env: Some("SHIRAZ_RAIN_STRENGTH"),
     },
     untested("desired_fps", "Desired frame rate", "A frame rate the title keeps beside the cap; no reader of it was found.", 0x49c, Kind::U32, &[c("30", 30.0), c("40", 40.0), c("60", 60.0)], When::Now),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
@@ -1014,32 +986,6 @@ mod tests {
         }
         assert!(mode.choices.iter().any(|c| c.text == "native" && c.value == 1.0));
         assert!(mode.choices.iter().any(|c| c.text == "quality" && c.value == 2.0 / 3.0));
-    }
-
-    #[test]
-    fn rain_fix_is_a_live_override_with_an_editable_default() {
-        let def = SETTINGS.iter().find(|s| s.key == "rain_fix").unwrap();
-        assert_eq!(def.page, Page::Picture);
-        assert_eq!(def.target, Target::RainFix);
-        assert_eq!(def.when, When::Now);
-        assert_eq!(def.choices, SWITCH);
-        assert_eq!(def.env, None, "the launcher must not lock the F10 switch");
-        assert_eq!(def.target.layer_default(), Some("launcher"));
-        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
-        assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
-    }
-
-    #[test]
-    fn rain_strength_is_a_live_untested_setting_that_starts_as_2_4() {
-        let def = SETTINGS.iter().find(|s| s.key == "rain_strength").unwrap();
-        assert_eq!(def.page, Page::Untested);
-        assert_eq!(def.target, Target::RainStrength);
-        assert_eq!(def.when, When::Now);
-        assert_eq!(def.env, Some("SHIRAZ_RAIN_STRENGTH"));
-        assert_eq!(def.target.layer_default(), Some("100%"));
-        assert_eq!(def.choices.first().map(|c| c.value), Some(1.0));
-        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
-        assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
     }
 
     #[test]
