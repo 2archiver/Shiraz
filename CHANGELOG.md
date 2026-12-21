@@ -10,6 +10,25 @@
   show how full the chunks are. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
 - **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
   so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+- **Fixes from VODKA 0.9.0 (skuza-oss/vodka 0.9.0-rc.4, GPL-3.0).** Picked for a GTX 1650 with
+  RT off; no DLSS, nothing RTX-only. Two of them change the shader translator, so **the shader
+  cache rebuilds once** after updating.
+  - **Road headlight speckles** (#1566): the road material's normals get gradients from where
+    their coordinates join, so headlights on wet or bumpy roads stop sparkling in dots
+    (643a8c3c9).
+  - **Clothing flicker on NVIDIA** (#3894, #3920): constant buffer rows the translator promoted
+    stay dynamic on NVIDIA, and DXIL derivatives and quad mask rows stay per lane (b66448fd9,
+    1b022a53a). The road headlight test is adapted to Shiraz's program hash.
+  - **Decals and linear samplers** (#1272): samplers beyond the title's own heap keep their
+    linear filtering instead of falling back to point (b3f0dd079).
+  - **Grey hair flashes** (#4932, PR #1881 by @sanleesam, @pedrovl97-netizen, @fromthemoonx and
+    @1tsethan): the two hair colour tables are copied when the game records them, so the game
+    reusing their rows before the frame is sent can no longer pair one frame's characters with
+    the next frame's colours (31c12b6f7, 2d2073bad).
+  - **Rainy sky with the rain fix** (#4407 by @CUWF): a wet weather type keeps a clear, sunny sky
+    setting of its own; while the rain fix makes it rain, it now gets the rainy sky too, and
+    showers rain as hard as their own rain tag says (3f8b7d785). The log's "rain fix" lines name
+    the sky and rain tags used.
 
 ## 2.6.0 — Shiraz 2.6: Discord link, steadier save loading, Bandaid's game code patches, more in the log
 
