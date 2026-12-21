@@ -10,6 +10,15 @@
   show how full the chunks are. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
 - **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
   so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+- **The driver's background shader work off once the pipelines are made.** In a 2.6 session the
+  D3D12 runtime's six background threads, where the driver compiles shaders again on its own, used
+  70 to 85% of a processor core each for about seven minutes in the world, after every pipeline
+  had been made: 8 to 9 of the laptop's 12 threads busy while the game ran at about 8 fps. Shiraz
+  now asks D3D12 to stop that background work once the title's pipelines are made, as VODKA 0.9.0
+  can (`LARP_D3D12_BG_MODE`, from skuza-oss/vodka, GPL-3.0; Bandaid, funk-larp and larp-more-better
+  turn it off too). Windows only takes the request with **Developer Mode** on (Settings > System >
+  For developers); without it nothing changes and the log says "D3D12 background processing mode
+  unchanged". `LARP_D3D12_BG_MODE=default` leaves the driver's own.
 - **Descriptor slot shortages in the log (Shiraz's own).** At 22:42 in the first 2.6 session the
   card's dynamic descriptor slots ran out once right after a cutscene and a draw was dropped, but
   both warnings are said only once, so the log can't show whether it happened again or whether
