@@ -21,6 +21,21 @@
   It is a small part of a jump like that one: most of it was the game's own memory.
   `SHIRAZ_LOW_RAM_GUARD=0` turns it off.
 
+- **Low RAM guard also trims the driver's shader cache.** The jump at 06:02 in the 2.5 log was
+  in memory the game maps but has not committed, and the biggest such mapping on an NVIDIA card is
+  the driver's shader cache. "Use spare RAM" keeps it in the game's memory so pipelines build
+  faster, and nothing took it out again however low free RAM got. Under 1.5 GB free it is now
+  taken out once; it stays in Windows' file cache, so the driver reads it back from RAM, not the
+  disk. A log line says how many MB it covered.
+- **The decoded data store leaves C: room (Shiraz's own).** VODKA's store of unpacked game data
+  sits in the cache folder (on C:) and could grow to 256 GB. It now stops growing for the run when
+  its drive has under 50 GB free, and keeps serving what it has. `SHIRAZ_STORE_MIN_FREE_GB` sets
+  the floor, 0 turns it off.
+- **Save calls in the log (Shiraz's own).** A save that will not load until the fifth try left
+  nothing in the 2.5 log: no save call failed with an error Shiraz reports. The game's save calls
+  (open, list, read) and what each answered are now in the log, the first 300 of a run, with
+  names only and no save data. `SHIRAZ_SAVE_LOG=0` turns it off.
+
 The shader translator is the same as in 2.5, so the shader cache is kept.
 
 ## 2.5.0 — Shiraz 2.5: rain strength, two more VODKA 0.8.0 fixes
