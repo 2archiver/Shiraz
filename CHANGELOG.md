@@ -1,15 +1,11 @@
 # Changelog
 
-## Unreleased (next bigger update)
+## 2.7.0 — Shiraz 2.7: faster loading on a hard disk, VODKA 0.9.0 fixes, less driver work in the world
 
-- **Smaller geometry chunks on 4 GB cards (Shiraz's own).** In the first 2.6 session the card's
-  geometry memory was held in 2 MB chunks that ended up 19 to 86% full late on: 1.0 to 1.2 GB
-  held for 200 to 990 MB of geometry, because each small piece the game keeps holds its whole
-  chunk. On a card with a tight budget the chunks are now 1 MB, so each of those pieces keeps
-  half as much around it. Not measured yet: the geometry line in the card memory summary will
-  show how full the chunks are. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
-- **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
-  so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+Builds on 2.6. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High
+Contrast Shaders colours are as they were. Two VODKA fixes change the shader translator, so **the
+shader cache rebuilds once** after updating. No DLSS, nothing RTX-only.
+
 - **Bigger reads on the hard disk when places load.** While Drequan's club loaded in a 2.6 session,
   3,600 of the game's reads waited at once, the longest 23 seconds, and the disk gave about 11 MB/s
   in reads of 49 KB on average: each one a separate trip of the disk's head, which on a laptop disk
@@ -17,28 +13,16 @@
   but only up to 128 KB apart, 1 MB in all, among the first 64 waiting. Now a run may skip up to
   512 KB between reads, reach 4 MB and take its reads from the first 256 waiting, so more of them
   come in one trip. What each read returns is the same; the extra bytes only go into Windows' file
-  cache, which 32 GB of RAM has room for. Not measured yet: the "streaming reads" line's
-  `merged_reads` and `longest_wait_ms` will show it. `SHIRAZ_READ_MERGE=2.6` keeps the 2.6 sizes.
+  cache, which 32 GB of RAM has room for. `SHIRAZ_READ_MERGE=2.6` keeps the 2.6 sizes.
 - **The driver's background shader work off once the pipelines are made.** In a 2.6 session the
   D3D12 runtime's six background threads, where the driver compiles shaders again on its own, used
   70 to 85% of a processor core each for about seven minutes in the world, after every pipeline
   had been made: 8 to 9 of the laptop's 12 threads busy while the game ran at about 8 fps. Shiraz
   now asks D3D12 to stop that background work once the title's pipelines are made, as VODKA 0.9.0
   can (`LARP_D3D12_BG_MODE`, from skuza-oss/vodka, GPL-3.0; Bandaid, funk-larp and larp-more-better
-  turn it off too). Windows only takes the request with **Developer Mode** on (Settings > System >
-  For developers); without it nothing changes and the log says "D3D12 background processing mode
-  unchanged". `LARP_D3D12_BG_MODE=default` leaves the driver's own.
-- **The decoded data store in the streaming line.** The 30-second "streaming reads" line now also
-  says how many requests Shiraz's decoded data store on C: served (`store_served`), how many it did
-  not hold and had to read from the game's disk (`store_missing`), and how many results it kept
-  (`store_kept`). So a log of a slow interior, like Drequan's club, shows whether a second visit
-  comes from the SSD or the hard disk again. Changes nothing else.
-- **Descriptor slot shortages in the log (Shiraz's own).** At 22:42 in the first 2.6 session the
-  card's dynamic descriptor slots ran out once right after a cutscene and a draw was dropped, but
-  both warnings are said only once, so the log can't show whether it happened again or whether
-  the slots came back. The frame report now adds a line whenever runs of slots were refused since
-  the last one: how many, how many draws were dropped for it, and how many slots are in use now.
-  Changes nothing else.
+  turn it off too). Windows only takes the request with **Developer Mode** on (search Windows
+  Settings for "For developers"); with it the log says "D3D12 background processing mode applied",
+  without it nothing changes and the log says "D3D12 background processing mode unchanged". `LARP_D3D12_BG_MODE=default` leaves the driver's own.
 - **Fixes from VODKA 0.9.0 (skuza-oss/vodka 0.9.0-rc.4, GPL-3.0).** Picked for a GTX 1650 with
   RT off; no DLSS, nothing RTX-only. Two of them change the shader translator, so **the shader
   cache rebuilds once** after updating.
@@ -59,6 +43,30 @@
     setting of its own; while the rain fix makes it rain, it now gets the rainy sky too, and
     showers rain as hard as their own rain tag says (3f8b7d785). The log's "rain fix" lines name
     the sky and rain tags used.
+
+- **Smaller geometry chunks on 4 GB cards (Shiraz's own).** In the first 2.6 session the card's
+  geometry memory was held in 2 MB chunks that ended up 19 to 86% full late on: 1.0 to 1.2 GB
+  held for 200 to 990 MB of geometry, because each small piece the game keeps holds its whole
+  chunk. On a card with a tight budget the chunks are now 1 MB, so each of those pieces keeps
+  half as much around it. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
+- **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
+  so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+- **The decoded data store in the streaming line.** The 30-second "streaming reads" line now also
+  says how many requests Shiraz's decoded data store on C: served (`store_served`), how many it did
+  not hold and had to read from the game's disk (`store_missing`), and how many results it kept
+  (`store_kept`). So a log of a slow interior, like Drequan's club, shows whether a second visit
+  comes from the SSD or the hard disk again. Changes nothing else.
+- **Descriptor slot shortages in the log (Shiraz's own).** At 22:42 in the first 2.6 session the
+  card's dynamic descriptor slots ran out once right after a cutscene and a draw was dropped, but
+  both warnings are said only once, so the log can't show whether it happened again or whether
+  the slots came back. The frame report now adds a line whenever runs of slots were refused since
+  the last one: how many, how many draws were dropped for it, and how many slots are in use now.
+  Changes nothing else.
+
+Not measured on the GTX 1650 yet: how much the bigger disk reads and the 1 MB geometry chunks
+help (the "streaming reads" line's `merged_reads` and `longest_wait_ms`, and the `geometry=` part of
+the card memory summary, will show it), and whether the driver's background work stops (needs
+Developer Mode).
 
 ## 2.6.0 — Shiraz 2.6: Discord link, steadier save loading, Bandaid's game code patches, more in the log
 
