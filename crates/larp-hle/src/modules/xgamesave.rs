@@ -145,6 +145,71 @@ fn save_call(operation: &str, container: &str, hr: HRESULT, detail: std::fmt::Ar
     }
 }
 
+/// Shiraz 2.6: a save file another program holds for a moment (a virus
+/// scanner or the search indexer opening it as the game reads, which Windows
+/// answers with a sharing or lock violation) is read again a few times, up to
+/// about 0.4 s in all, before the call fails. The 2.5 log of a save that only
+/// loaded on the fifth try showed no failed save call, so this is a guard, not
+/// a proven cause; each retry is in the log.
+const RETRY_WAITS_MS: [u64; 4] = [25, 50, 100, 200];
+
+fn transient(e: &std::io::Error) -> bool {
+    // 32 sharing violation, 33 lock violation, 1224 a mapped section is open.
+    matches!(e.raw_os_error(), Some(32 | 33 | 1224))
+        || matches!(e.kind(), std::io::ErrorKind::Interrupted | std::io::ErrorKind::TimedOut)
+}
+
+fn retry_io<T>(operation: &str, mut io: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut tries = 0;
+    loop {
+        match io() {
+            Ok(value) => {
+                if tries > 0 {
+                    save_call(operation, "", S_OK, format_args!("read after {tries} retries (the file was busy)"));
+                }
+                return Ok(value);
+            }
+            Err(e) if transient(&e) && tries < RETRY_WAITS_MS.len() => {
+                save_call(operation, "", S_OK, format_args!("file busy ({e}), trying again"));
+                std::thread::sleep(std::time::Duration::from_millis(RETRY_WAITS_MS[tries]));
+                tries += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_save_file_is_read_again_and_a_missing_one_is_not() {
+        let sharing = || std::io::Error::from_raw_os_error(32);
+        let mut calls = 0;
+        let got = retry_io("test", || {
+            calls += 1;
+            if calls < 3 { Err(sharing()) } else { Ok(7) }
+        });
+        assert_eq!(got.unwrap(), 7);
+        assert_eq!(calls, 3);
+        let mut calls = 0;
+        let got: std::io::Result<()> = retry_io("test", || {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        });
+        assert!(got.is_err());
+        assert_eq!(calls, 1);
+        let mut calls = 0;
+        let got: std::io::Result<()> = retry_io("test", || {
+            calls += 1;
+            Err(sharing())
+        });
+        assert!(got.is_err());
+        assert_eq!(calls, 1 + RETRY_WAITS_MS.len());
+    }
+}
+
 /// Documented: the path part (up to the last `/`) letters, digits, `_` and
 /// `/`; the file part letters, digits, `_`, `.` and `-`, not empty, not
 /// ending in `.`, no `..`; 256 characters at most.
@@ -309,7 +374,7 @@ fn versioned_folder(file: &str) -> bool {
 /// manifest and blob for quota calculations can hold up a waiting frame.
 fn summaries(root: &Path) -> Vec<Summary> {
     let mut out = Vec::new();
-    let entries = match std::fs::read_dir(root) {
+    let entries = match retry_io("scan_provider", || std::fs::read_dir(root)) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
         Err(e) => {
@@ -334,7 +399,7 @@ fn summaries(root: &Path) -> Vec<Summary> {
         if file.strip_suffix(".gone").is_some_and(versioned_folder) {
             let _ = std::fs::remove_dir_all(&path);
         } else if versioned_folder(&file) {
-            match current(&path) {
+            match retry_io("scan_provider", || current(&path)) {
                 Ok(Some(v)) => out.push(v.summary()),
                 Ok(None) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1115,15 +1180,16 @@ fn read_payload(path: &Path, expected: u64) -> Result<Vec<u8>, HRESULT> {
     use std::io::Read;
 
     let size = blob_size(expected)?;
-    let file = std::fs::File::open(path).map_err(|e| io_error!("read_blob", e))?;
     // Discovery and the read share the save lock, but an external writer
     // can still change the file. Probe one extra byte to catch growth.
     let mut data = Vec::new();
     data.try_reserve_exact(size as usize + 1)
         .map_err(|_| NO_ACCESS)?;
-    file.take(expected + 1)
-        .read_to_end(&mut data)
-        .map_err(|e| io_error!("read_blob", e))?;
+    retry_io("read_blob", || {
+        data.clear();
+        std::fs::File::open(path)?.take(expected + 1).read_to_end(&mut data).map(|_| ())
+    })
+    .map_err(|e| io_error!("read_blob", e))?;
     if data.len() != size as usize {
         save_warning!("read_blob", "size_changed", NO_ACCESS);
         return Err(NO_ACCESS);
@@ -1134,7 +1200,7 @@ fn read_payload(path: &Path, expected: u64) -> Result<Vec<u8>, HRESULT> {
 /// Reads the named blobs (all of them for `None`) of a container.
 fn read(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
     let _saves = saves_lock();
-    let version = current_named(&c.dir, &c.name)
+    let version = retry_io("load_read_base", || current_named(&c.dir, &c.name))
         .map_err(|e| io_error!("load_read_base", e))?
         .ok_or(BLOB_NOT_FOUND)?;
     read_version(&version, names)
@@ -1405,7 +1471,7 @@ extern "system" fn enumerate_blobs(
     let prefix = text(prefix).unwrap_or_default();
     let version = {
         let _saves = saves_lock();
-        match current_named(&c.dir, &c.name) {
+        match retry_io("enumerate_blobs", || current_named(&c.dir, &c.name)) {
             Ok(Some(v)) => v,
             Ok(None) => {
                 save_call("enumerate_blobs", &c.name, S_OK, format_args!("no saved version"));

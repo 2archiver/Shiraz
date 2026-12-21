@@ -35,6 +35,11 @@
   nothing in the 2.5 log: no save call failed with an error Shiraz reports. The game's save calls
   (open, list, read) and what each answered are now in the log, the first 300 of a run, with
   names only and no save data. `SHIRAZ_SAVE_LOG=0` turns it off.
+- **Save files read again when busy (Shiraz's own).** A save file that another program holds
+  for a moment (a virus scanner or the search indexer, which Windows answers with a sharing or
+  lock violation) is read again up to four times over about 0.4 s before the call fails, and each
+  retry is in the log. The log of the save that only loaded on the fifth try showed no failed save
+  call, so this is a guard, not a proven fix.
 
 The shader translator is the same as in 2.5, so the shader cache is kept.
 
