@@ -29,6 +29,12 @@ walkdir.workspace = true
 larp-tracy.workspace = true
 larp-ultrawide.workspace = true
 tracing.workspace = true
+# Shiraz 2.6: the CAS lever's checks decode title code (`rage_opt.rs`).
+iced-x86.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+# The CAS lever's test runs the original and patched bytes (`rage_opt.rs`).
+windows-sys = { workspace = true, features = ["Win32_System_Memory"] }
 
 [features]
 replay = ["larp-gpu/replay"]

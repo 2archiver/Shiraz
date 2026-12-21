@@ -64,6 +64,8 @@ export interface LaunchOptions {
   submitAhead: boolean
   fineTimer: boolean
   patchWaits: boolean
+  casLockAdd: boolean
+  fastSlotScan: boolean
   thinThreads: string
   prepareMode: 'full' | 'balanced' | 'fast'
   perfOverlay: boolean

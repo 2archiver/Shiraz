@@ -408,6 +408,18 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'casLockAdd',
+    label: 'Locked adds for render counters',
+    description: 'Untested. Turns 44 retry loops on a counter the render threads share into one locked add each, which can save CPU time when threads collide. From Bandaid (LarpCeption). Every spot is checked byte for byte first, and nothing changes if one differs. Does not rebuild the shaders.',
+    control: 'toggle',
+  },
+  {
+    key: 'fastSlotScan',
+    label: 'Faster render slot scan',
+    description: 'Untested. Checks 16 empty slots at a time with AVX2 in one of the game\'s render loops, in the same order. From Bandaid (LarpCeption). Needs an AVX2 CPU. Does not rebuild the shaders.',
+    control: 'toggle',
+  },
+  {
     key: 'lazyPipelines',
     label: 'Lazy Pipeline Compilation',
     description: 'Loads faster but new areas may stutter the first time.',
@@ -729,6 +741,9 @@ export const shirazFields: string[] = [
   'fineTimer',
   'patchWaits',
 ]
+
+/** Shiraz 2.6: game code patches from other forks, off by default until seen in game. */
+export const untestedPatchFields: string[] = ['casLockAdd', 'fastSlotScan']
 
 export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPack']
 

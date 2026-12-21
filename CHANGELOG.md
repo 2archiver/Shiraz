@@ -40,6 +40,15 @@
   lock violation) is read again up to four times over about 0.4 s before the call fails, and each
   retry is in the log. The log of the save that only loaded on the fifth try showed no failed save
   call, so this is a guard, not a proven fix.
+- **Two game code patches from Bandaid, off until you turn them on (Advanced > Untested game code
+  patches).** Ported as they are from dasidk/bandaid (GPL-3.0-or-later), which credits them to
+  LarpCeption (GPL-3.0). Locked adds for render counters (`LARP_CAS_TO_LOCK_ADD`): 44 retry loops
+  on a counter the render threads share become one locked add each, all or none, after a byte
+  check of every spot and a check that no jump lands inside one. Faster render slot scan
+  (`LARP_FAST_SCAN_4DA9EC0`): one render loop checks 16 empty slots at a time with AVX2, in the
+  same order. Bandaid's tests that run the old and new bytes side by side came along, and pass;
+  Shiraz adds one for the scan. Left out: Bandaid's pipeline state cache, its divide patch, its
+  `tanf` swap and its ray tracing levers.
 
 The shader translator is the same as in 2.5, so the shader cache is kept.
 

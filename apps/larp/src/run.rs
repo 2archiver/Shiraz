@@ -346,6 +346,9 @@ pub fn run(
     crate::hooks::speech(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
+    // Shiraz 2.6, untested and off unless switched on: Bandaid's (LarpCeption's) byte-checked
+    // engine CPU levers, last so every other title patch is already in place.
+    crate::rage_opt::install(&hash, image.base(), image.info());
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),
