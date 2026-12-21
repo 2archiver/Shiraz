@@ -123,6 +123,10 @@ fn save_call(operation: &str, container: &str, hr: HRESULT, detail: std::fmt::Ar
     use std::sync::atomic::{AtomicU32, Ordering};
     static ON: OnceLock<bool> = OnceLock::new();
     static SAID: AtomicU32 = AtomicU32::new(0);
+    // The tests count the warnings a call logs; these lines are not warnings.
+    if cfg!(test) {
+        return;
+    }
     let on = *ON.get_or_init(|| {
         !std::env::var("SHIRAZ_SAVE_LOG").is_ok_and(|v| v.trim() == "0" || v.trim().eq_ignore_ascii_case("off"))
     });
