@@ -640,6 +640,44 @@ fn scan_region(at: usize) -> Option<(usize, bool)> {
 }
 
 /// The views of the driver's shader cache in the process.
+/// Shiraz 2.6, for the low RAM guard (`larp_hle` dstorage `lowram`): one
+/// pass that takes the driver's shader cache views out of the process's
+/// working set now, whatever `LARP_DRIVER_CACHE_TRIM` says. With "use spare
+/// RAM" it is 0, so the trimmer never runs and the views stay in the working
+/// set however low the PC's free RAM gets. The pages stay in the system's
+/// file cache and come back when the driver reads them. On its own idle
+/// thread; returns at once, and a pass already running is not doubled.
+pub(crate) fn trim_now(free_mb: u64) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if crate::host::on_wine() || RUNNING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let started = std::thread::Builder::new().name("shiraz-driver-cache-trim".into()).spawn(move || {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_IDLE};
+        // SAFETY: this thread's own priority.
+        unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE);
+        }
+        let t0 = Instant::now();
+        let done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        let views = find();
+        let skipped: u64 = views.iter().map(take_out).sum();
+        drop(done);
+        tracing::info!(
+            pc_ram_free_mb = free_mb,
+            views = views.len(),
+            mapped_mb = last_mapped_mb(),
+            skipped,
+            elapsed_ms = t0.elapsed().as_millis(),
+            "driver shader cache: taken out of the working set for low free RAM (low RAM guard)"
+        );
+        RUNNING.store(false, Ordering::Release);
+    });
+    if started.is_err() {
+        RUNNING.store(false, Ordering::Release);
+    }
+}
+
 fn find() -> Vec<CacheView> {
     const MIN_CACHE_REGION: usize = 4 << 20;
     let mut views = Vec::new();

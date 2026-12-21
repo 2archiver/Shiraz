@@ -113,6 +113,34 @@ macro_rules! save_warning {
     }};
 }
 
+/// Shiraz 2.6: the title's save calls, for the log, so a save that will not
+/// load shows which call answered what (the first [`CALLS_SAID`] of a run;
+/// `SHIRAZ_SAVE_LOG=0` turns it off). Names only, never save data.
+const CALLS_SAID: u32 = 300;
+
+fn save_call(operation: &str, container: &str, hr: HRESULT, detail: std::fmt::Arguments<'_>) {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static ON: OnceLock<bool> = OnceLock::new();
+    static SAID: AtomicU32 = AtomicU32::new(0);
+    let on = *ON.get_or_init(|| {
+        !std::env::var("SHIRAZ_SAVE_LOG").is_ok_and(|v| v.trim() == "0" || v.trim().eq_ignore_ascii_case("off"))
+    });
+    if !on {
+        return;
+    }
+    match SAID.fetch_add(1, Ordering::Relaxed) {
+        n if n < CALLS_SAID => tracing::info!(
+            operation,
+            container,
+            hresult = format_args!("0x{:08X}", hr as u32),
+            "game save: {detail}"
+        ),
+        n if n == CALLS_SAID => tracing::info!(calls = CALLS_SAID, "game save: calls logged, quiet for the rest of this run"),
+        _ => {}
+    }
+}
+
 /// Documented: the path part (up to the last `/`) letters, digits, `_` and
 /// `/`; the file part letters, digits, `_`, `.` and `-`, not empty, not
 /// ending in `.`, no `..`; 256 characters at most.
@@ -1201,7 +1229,8 @@ pub struct BlobInfo {
 
 /// Calls `callback` with the information of each container that passes
 /// `keep` until it returns false; never under our lock (it may call us).
-fn report(root: &Path, keep: impl Fn(&str) -> bool, context: *mut c_void, callback: ContainerCallback) {
+/// Returns how many containers it reported.
+fn report(root: &Path, keep: impl Fn(&str) -> bool, context: *mut c_void, callback: ContainerCallback) -> usize {
     let infos: Vec<(CString, CString, u32, u64, i64)> = {
         let _saves = saves_lock();
         summaries(root)
@@ -1217,7 +1246,9 @@ fn report(root: &Path, keep: impl Fn(&str) -> bool, context: *mut c_void, callba
             })
             .collect()
     };
+    let mut reported = 0;
     for (name, display, blob_count, total_size, last_modified) in &infos {
+        reported += 1;
         let info = ContainerInfo {
             name: name.as_ptr(),
             display_name: display.as_ptr(),
@@ -1230,6 +1261,7 @@ fn report(root: &Path, keep: impl Fn(&str) -> bool, context: *mut c_void, callba
             break;
         }
     }
+    reported
 }
 
 fn cstring(s: &str) -> CString {
@@ -1256,6 +1288,7 @@ extern "system" fn initialize_async(
     } else {
         Provider::open(&saves, text(config).as_deref()).map(|p| xasync::bytes(give(p)))
     };
+    save_call("open_provider", "", result.as_ref().err().copied().unwrap_or(S_OK), format_args!("provider opened"));
     xasync::finished_with(block, (&raw const INIT).cast(), result)
 }
 extern "system" fn initialize_result(
@@ -1316,7 +1349,8 @@ extern "system" fn container_info(
     if !valid_container(&name) {
         return INVALID_CONTAINER_NAME;
     }
-    report(&p.root, |n| n == name, context, callback);
+    let listed = report(&p.root, |n| n == name, context, callback);
+    save_call("container_info", &name, S_OK, format_args!("{}", if listed > 0 { "found" } else { "not there" }));
     S_OK
 }
 
@@ -1329,7 +1363,9 @@ extern "system" fn enumerate_containers(
     let (Some(p), Some(callback)) = (get(provider), callback) else {
         return E_INVALIDARG;
     };
-    report(&p.root, |_| true, context, callback);
+    let t0 = std::time::Instant::now();
+    let listed = report(&p.root, |_| true, context, callback);
+    save_call("enumerate_containers", "", S_OK, format_args!("{listed} containers listed in {} ms", t0.elapsed().as_millis()));
     S_OK
 }
 
@@ -1367,14 +1403,21 @@ extern "system" fn enumerate_blobs(
         let _saves = saves_lock();
         match current_named(&c.dir, &c.name) {
             Ok(Some(v)) => v,
-            Ok(None) => return S_OK,
+            Ok(None) => {
+                save_call("enumerate_blobs", &c.name, S_OK, format_args!("no saved version"));
+                return S_OK;
+            }
             Err(e) => {
                 save_warning!("enumerate_blobs", e.kind());
+                save_call("enumerate_blobs", &c.name, S_OK, format_args!("listed none: {}", e.kind()));
                 return S_OK;
             }
         }
     };
-    report_blobs(version, &prefix, context, callback)
+    let blobs = version.blobs.len();
+    let hr = report_blobs(version, &prefix, context, callback);
+    save_call("enumerate_blobs", &c.name, hr, format_args!("{blobs} blobs"));
+    hr
 }
 
 fn report_blobs(
@@ -1422,10 +1465,20 @@ extern "system" fn read_blobs(
     };
     // SAFETY: the title passes its count.
     let wanted = unsafe { count.as_ref() }.copied().unwrap_or(0);
+    let t0 = std::time::Instant::now();
     let blobs = match read(c, names(blob_names, wanted)) {
         Ok(blobs) => blobs,
-        Err(hr) => return hr,
+        Err(hr) => {
+            save_call("read_blobs", &c.name, hr, format_args!("read failed"));
+            return hr;
+        }
     };
+    save_call(
+        "read_blobs",
+        &c.name,
+        S_OK,
+        format_args!("{} blobs, {} KB in {} ms", blobs.len(), blobs.iter().map(|(_, d)| d.len()).sum::<usize>() >> 10, t0.elapsed().as_millis()),
+    );
     let bytes = match layout(&blobs, out as usize) {
         Ok(bytes) => bytes,
         Err(hr) => return hr,
@@ -1447,8 +1500,21 @@ extern "system" fn read_async(
     count: u32,
     block: *mut AsyncBlock,
 ) -> HRESULT {
+    let t0 = std::time::Instant::now();
     let result = match get(container) {
-        Some(c) => read(c, names(blob_names, count)).and_then(|blobs| layout(&blobs, 0)),
+        Some(c) => {
+            let result = read(c, names(blob_names, count)).and_then(|blobs| layout(&blobs, 0));
+            match &result {
+                Ok(bytes) => save_call(
+                    "read_async",
+                    &c.name,
+                    S_OK,
+                    format_args!("{} KB in {} ms", bytes.len() >> 10, t0.elapsed().as_millis()),
+                ),
+                Err(hr) => save_call("read_async", &c.name, *hr, format_args!("read failed")),
+            }
+            result
+        }
         None => Err(E_INVALIDARG),
     };
     xasync::finished_with(block, (&raw const READ).cast(), result)

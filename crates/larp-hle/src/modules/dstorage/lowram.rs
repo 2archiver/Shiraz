@@ -1,5 +1,6 @@
 //! Shiraz 2.6: the low RAM guard. When the PC's free RAM runs low, Shiraz
-//! gives back its own decoded zlib working set ([`super::inflate_cache`]).
+//! gives back its own decoded zlib working set ([`super::inflate_cache`]) and
+//! takes the NVIDIA driver's shader cache out of its working set.
 //!
 //! In the 2.5 log on a 32 GB laptop, free RAM fell to 262 MB at one point
 //! (the process's resident memory went from about 15 GB to 21 GB in under
@@ -8,8 +9,17 @@
 //! memory was over its budget then, as it is all session, so part of it
 //! lives in the PC's RAM. The decoded working set (up to 1 GB with "use
 //! spare RAM") is Shiraz's own and can be decoded again from the disk, so
-//! when free RAM is below [`LOW_MB`] it is let go. That is a small part of
-//! a jump like the one in the log; the rest is the game's own memory.
+//! when free RAM is below [`LOW_MB`] it is let go.
+//!
+//! The jump itself was in memory the process maps but has not committed,
+//! and the largest such mapping on an NVIDIA card is the driver's shader
+//! cache (DXCache). "Use spare RAM" keeps that cache in the working set
+//! (`LARP_DRIVER_CACHE_TRIM=0`) so pipelines build from it without reading
+//! the disk, and nothing took it out again however low free RAM got. Under
+//! [`LOW_MB`] it is now taken out once ([`larp_gpu::screentimes::
+//! trim_driver_cache_for_low_ram`]): its pages stay in the system's file
+//! cache, so a pipeline that needs them reads them back from RAM, not the
+//! disk, while the system can use them for the game first.
 //!
 //! Checked after a streaming read finishes, at most once per [`EVERY_MS`];
 //! once given back, not again for [`AGAIN_MS`]. `SHIRAZ_LOW_RAM_GUARD=0`
@@ -52,10 +62,10 @@ fn on() -> bool {
     })
 }
 
-/// Whether to give the cache back: free RAM (`free_mb`) is low, the cache
-/// holds something, and the last give-back was long enough ago.
-fn due(free_mb: u64, held: usize, now_ms: u64, gave_at_ms: u64) -> bool {
-    free_mb < LOW_MB && held > 0 && (gave_at_ms == 0 || now_ms.saturating_sub(gave_at_ms) >= AGAIN_MS)
+/// Whether to give back: free RAM (`free_mb`) is low and the last give-back
+/// was long enough ago.
+fn due(free_mb: u64, now_ms: u64, gave_at_ms: u64) -> bool {
+    free_mb < LOW_MB && (gave_at_ms == 0 || now_ms.saturating_sub(gave_at_ms) >= AGAIN_MS)
 }
 
 /// After a streaming read finishes.
@@ -69,8 +79,7 @@ pub(super) fn check() {
         return;
     }
     let Some(free_mb) = free_ram_mb() else { return };
-    let held = super::inflate_cache::held();
-    if !due(free_mb, held, now, GAVE_AT_MS.load(Relaxed)) {
+    if !due(free_mb, now, GAVE_AT_MS.load(Relaxed)) {
         return;
     }
     GAVE_AT_MS.store(now, Relaxed);
@@ -78,8 +87,10 @@ pub(super) fn check() {
     tracing::info!(
         pc_ram_free_mb = free_mb,
         freed_mb = freed >> 20,
-        "dstorage: low RAM guard: the PC's free RAM is low, Shiraz gave back its decoded data cache"
+        "dstorage: low RAM guard: the PC's free RAM is low, Shiraz gave back its decoded data cache \
+         and takes the driver's shader cache out of its working set"
     );
+    larp_gpu::screentimes::trim_driver_cache_for_low_ram(free_mb);
 }
 
 #[cfg(windows)]
@@ -105,15 +116,13 @@ mod tests {
     #[test]
     fn low_ram_guard_gives_back_only_when_ram_is_low_and_not_too_often() {
         // Plenty of free RAM: nothing.
-        assert!(!due(8_000, 1 << 20, 10_000, 0));
-        // Low free RAM and a cache: give it back.
-        assert!(due(262, 1 << 20, 10_000, 0));
-        // Nothing held: nothing to give.
-        assert!(!due(262, 0, 10_000, 0));
+        assert!(!due(8_000, 10_000, 0));
+        // Low free RAM: give back.
+        assert!(due(262, 10_000, 0));
         // Given back 10 s ago: wait.
-        assert!(!due(262, 1 << 20, 20_000, 10_000));
+        assert!(!due(262, 20_000, 10_000));
         // 30 s on: again.
-        assert!(due(262, 1 << 20, 40_000, 10_000));
+        assert!(due(262, 40_000, 10_000));
         assert!(switched_on(None));
         assert!(!switched_on(Some(" off ")));
         assert!(!switched_on(Some("0")));

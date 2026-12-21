@@ -44,3 +44,9 @@ pub fn take() -> (u64, u64) {
 pub fn reads_waiting() -> (usize, u64) {
     crate::pipeline::phone::waiting_now()
 }
+
+/// Shiraz 2.6, for the low RAM guard: takes the NVIDIA driver's shader cache
+/// out of the process's working set now, on an idle thread of its own.
+pub fn trim_driver_cache_for_low_ram(free_mb: u64) {
+    crate::drivercache::trim_now(free_mb);
+}

@@ -229,6 +229,13 @@ struct Entry {
 
 static STORE: OnceLock<Store> = OnceLock::new();
 
+/// Shiraz 2.6: the free space, in GB, the store leaves on its drive.
+const DEFAULT_MIN_FREE_GB: u64 = 50;
+
+fn min_free_gb(raw: Option<&str>) -> u64 {
+    raw.and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_MIN_FREE_GB)
+}
+
 fn parse_cap_bytes(raw: Option<&str>) -> u64 {
     raw.and_then(|v| v.trim().parse::<u64>().ok())
         .unwrap_or(DEFAULT_CAP_GB)
@@ -249,7 +256,7 @@ pub(crate) fn open(dir: PathBuf) {
         .spawn(move || match load(store, &dir) {
             Ok(files) => {
                 store.state.store(READY, Release);
-                write(store, files);
+                write(store, files, &dir);
             }
             Err(error) => {
                 store.fail_startup();
@@ -596,10 +603,12 @@ fn take_batch(queue: &mut VecDeque<Entry>, batch: &mut Vec<Entry>) {
 /// first, flushes all `index.bin` records in one write, then publishes them
 /// one shard at a time. Stops cleanly after any write error so
 /// late-enqueued entries do not overwrite or spam logs.
-fn write(store: &Store, mut files: Files) {
+fn write(store: &Store, mut files: Files, dir: &std::path::Path) {
     let mut write_buf = Vec::new();
     let mut index_buf = Vec::new();
     let mut batch = Vec::with_capacity(WRITE_BATCH_MAX);
+    let floor_gb = min_free_gb(std::env::var("SHIRAZ_STORE_MIN_FREE_GB").ok().as_deref());
+    let mut looked_at: Option<std::time::Instant> = None;
     loop {
         batch.clear();
         {
@@ -613,6 +622,24 @@ fn write(store: &Store, mut files: Files) {
                     break;
                 }
                 queue = store.wake.wait(queue).unwrap_or_else(|e| e.into_inner());
+            }
+        }
+        // Shiraz 2.6: the store's drive (the cache, usually C:) keeps at least
+        // `SHIRAZ_STORE_MIN_FREE_GB` free; below it nothing more is stored this
+        // run, and what is stored is still served. Looked at every 10 s.
+        if floor_gb > 0 && looked_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(10)) {
+            looked_at = Some(std::time::Instant::now());
+            let free = crate::modules::storage::disk_free(dir);
+            if free != u64::MAX && free < floor_gb << 30 {
+                tracing::info!(
+                    free_gb = free >> 30,
+                    floor_gb,
+                    data_mb = files.data_end >> 20,
+                    "dstorage store: the cache's drive is low on free space; nothing more is stored this run \
+                     (what is stored is still used; SHIRAZ_STORE_MIN_FREE_GB sets the floor, 0 turns it off)"
+                );
+                store.stop_writing();
+                return;
             }
         }
         if let Err(error) = append_batch(store, &mut files, &batch, &mut write_buf, &mut index_buf) {
@@ -1094,6 +1121,14 @@ mod tests {
         assert!(store.keep(&[0]).is_none());
         assert_eq!(store.over_cap.load(Relaxed), 1);
         assert_eq!(store.pending.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn store_floor_defaults_to_50_gb_and_0_turns_it_off() {
+        assert_eq!(min_free_gb(None), 50);
+        assert_eq!(min_free_gb(Some(" 20 ")), 20);
+        assert_eq!(min_free_gb(Some("0")), 0);
+        assert_eq!(min_free_gb(Some("x")), 50);
     }
 
     #[test]

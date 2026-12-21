@@ -114,13 +114,6 @@ pub(super) fn release_decoded() -> usize {
     freed
 }
 
-/// Shiraz 2.6: the bytes the cache holds now.
-pub(super) fn held() -> usize {
-    CACHE.get().map_or(0, |shards| {
-        shards.iter().map(|s| s.lock().unwrap_or_else(|e| e.into_inner()).used).sum()
-    })
-}
-
 fn shard(key: &Key) -> &'static Mutex<Shard> {
     let shards = CACHE.get_or_init(|| std::array::from_fn(|_| Mutex::default()));
     let seed = match key.source {
