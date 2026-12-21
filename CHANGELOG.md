@@ -19,6 +19,11 @@
   turn it off too). Windows only takes the request with **Developer Mode** on (Settings > System >
   For developers); without it nothing changes and the log says "D3D12 background processing mode
   unchanged". `LARP_D3D12_BG_MODE=default` leaves the driver's own.
+- **The decoded data store in the streaming line.** The 30-second "streaming reads" line now also
+  says how many requests Shiraz's decoded data store on C: served (`store_served`), how many it did
+  not hold and had to read from the game's disk (`store_missing`), and how many results it kept
+  (`store_kept`). So a log of a slow interior, like Drequan's club, shows whether a second visit
+  comes from the SSD or the hard disk again. Changes nothing else.
 - **Descriptor slot shortages in the log (Shiraz's own).** At 22:42 in the first 2.6 session the
   card's dynamic descriptor slots ran out once right after a cutscene and a draw was dropped, but
   both warnings are said only once, so the log can't show whether it happened again or whether

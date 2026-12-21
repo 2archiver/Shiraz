@@ -57,6 +57,9 @@ pub(super) fn read(bytes: u64) {
     let merged_spans = super::merge::SPANS.swap(0, Relaxed);
     let merged_reads = super::merge::HELD.swap(0, Relaxed);
     let merged_mb = super::merge::BYTES.swap(0, Relaxed) as f64 / 1_048_576.0;
+    // Shiraz 2.7: what the decoded-result store on C: served of the BCPack
+    // requests, did not hold (read from the game's disk) and took to keep.
+    let (store_served, store_missing, store_kept) = super::store::brief();
     tracing::info!(
         seconds = now.saturating_sub(said) / 1000,
         reads,
@@ -68,6 +71,9 @@ pub(super) fn read(bytes: u64) {
         merged_spans,
         merged_reads,
         merged_mb = format!("{merged_mb:.0}"),
+        store_served,
+        store_missing,
+        store_kept,
         "streaming reads: the title's reads in the last stretch, the most waiting at once and the longest a read waited for a worker"
     );
 }

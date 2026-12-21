@@ -968,6 +968,18 @@ impl Wanted<'_> {
     }
 }
 
+/// Shiraz 2.7: for the streaming reads' line in every build
+/// (`super::backlog`): requests the store served, ones it did not hold, and
+/// results it took, since the last call. Diagnostics builds keep the counts
+/// for their own report ([`report`]) and only read them here.
+pub(crate) fn brief() -> (u64, u64, u64) {
+    #[cfg(feature = "diagnostics")]
+    let take = |a: &AtomicU64| a.load(Relaxed);
+    #[cfg(not(feature = "diagnostics"))]
+    let take = |a: &AtomicU64| a.swap(0, Relaxed);
+    (take(&HITS), take(&MISSES), take(&STORED))
+}
+
 /// The store's line of the diagnostics report.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn report() {
