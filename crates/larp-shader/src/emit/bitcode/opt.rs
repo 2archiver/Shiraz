@@ -19930,7 +19930,9 @@ mod road_tests {
         let path = std::env::var_os("LARP_ROAD_CONTAINER").expect("LARP_ROAD_CONTAINER");
         let Ok(profile) = std::env::var(PROFILE) else {
             // The host selectors are process-wide.
-            for profile in emit::key::PROFILES {
+            // Shiraz: VODKA's profile list (`emit::key::PROFILES`), without Wine, which Shiraz's
+            // translator has no setting for.
+            for profile in ["nvidia", "amd", "amd-rdna2", "amd-rdna4"] {
                 let result = std::process::Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", "--ignored", "--nocapture", std::thread::current().name().unwrap()])
                     .env(PROFILE, profile)
@@ -19949,15 +19951,16 @@ mod road_tests {
         emit::set_host_max_wave(if amd { 64 } else { 32 });
         emit::set_host_rdna2(profile == "amd-rdna2");
         emit::set_host_rx_9000(0x1002, if profile == "amd-rdna4" { 0x7550 } else { 0 });
-        emit::set_translator_facts(emit::TranslatorFacts { wine: profile == "amd-wine", ..Default::default() });
 
+        // Shiraz: the program's own hash as `by_hash::hash` takes it (VODKA's `emit::key::program_id`).
+        let program_id = |c: &[u8]| u64::from_be_bytes(blake3::hash(c).as_bytes()[..8].try_into().unwrap());
         let bytes = std::fs::read(path).unwrap();
-        assert_eq!(emit::key::program_id(&bytes), ROAD_MATERIAL);
+        assert_eq!(program_id(&bytes), ROAD_MATERIAL);
         // The same program under another hash: a bit of the container's own
         // digest, which no translation reads.
         let mut other = bytes.clone();
         other[4] ^= 1;
-        assert_ne!(emit::key::program_id(&other), ROAD_MATERIAL);
+        assert_ne!(program_id(&other), ROAD_MATERIAL);
         let mut validator = Validator::load(Validator::default_path().as_deref()).unwrap();
         type Form = fn(&[u8]) -> Result<emit::HostShader, crate::ShaderError>;
         let forms: [(&str, Form); 4] = [
