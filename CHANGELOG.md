@@ -10,6 +10,12 @@
   show how full the chunks are. `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
 - **Pause menu in the screen times.** The game sets its system pause along with its pause menu,
   so the 2.6 log called every pause menu a system pause. It is now named the pause menu.
+- **Descriptor slot shortages in the log (Shiraz's own).** At 22:42 in the first 2.6 session the
+  card's dynamic descriptor slots ran out once right after a cutscene and a draw was dropped, but
+  both warnings are said only once, so the log can't show whether it happened again or whether
+  the slots came back. The frame report now adds a line whenever runs of slots were refused since
+  the last one: how many, how many draws were dropped for it, and how many slots are in use now.
+  Changes nothing else.
 - **Fixes from VODKA 0.9.0 (skuza-oss/vodka 0.9.0-rc.4, GPL-3.0).** Picked for a GTX 1650 with
   RT off; no DLSS, nothing RTX-only. Two of them change the shader translator, so **the shader
   cache rebuilds once** after updating.
