@@ -1467,10 +1467,17 @@ impl Runner {
         }
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
+        // Shiraz 2.8: launcher.log only ever grew; past 64 MB at a start it
+        // becomes launcher.old.log (the one before that goes) and a new one
+        // starts, so a run's log is never cut short.
+        let path = logs.join("launcher.log");
+        if fs::metadata(&path).is_ok_and(|m| m.len() > 64 << 20) {
+            let _ = fs::rename(&path, logs.join("launcher.old.log"));
+        }
         let log = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(logs.join("launcher.log"))?;
+            .open(&path)?;
         let mut output = Output {
             app,
             log,

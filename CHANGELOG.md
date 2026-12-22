@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.8.0 — Shiraz 2.8: no more re-reading the hard disk's runs, RAM freed when you enter the world
+## 2.8.0 — Shiraz 2.8: no more re-reading the hard disk's runs, RAM freed in the world, half the log lines and a 9000-line console
 
 Builds on 2.7. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High
 Contrast Shaders colours are as they were. The shader cache does not rebuild. No DLSS, nothing
@@ -23,13 +23,49 @@ RTX-only.
   `SHIRAZ_SETTLE_DRIVER_CACHE=0` keeps them in.
 - **No warnings for the old rain rows.** The F10 rain rows 2.6 took out (`rain_fix`,
   `rain_strength`) are ignored quietly when an older settings file still has them.
+- **The console keeps 9000 lines** (8000 before), and the log says the same with about half the
+  lines. A 92 minute 2.7 session wrote 6,340 lines, so 8000 held under two hours; with the cuts
+  below the same session comes to about 3,000, so 9000 lines should hold about four hours.
+  - The fps line comes every 15 s (5 s) and now covers every second since the line before, with
+    the slowest second's fps, so a drop between two lines still shows (it gave only the last
+    second before). The times between presents (shortest, median, 95th and 99th percentile,
+    longest) cover the same 15 s. `SHIRAZ_LOG_EVERY=5` puts back the 5 s lines.
+  - XeSS frame generation's line comes every 30 s (5 s); its longest gap and counts over 50 and
+    100 ms cover the 30 s. The "send as prepared" line comes every 60 s (5 s).
+  - Game saves: successful reads and listings, which the game polls, are logged the first 40
+    times; writes, deletes and every failure still get the first 300 as in 2.6.
+  - Controller context switches and pad layouts are logged the first 20 times each.
+  - Startup lines, warnings, errors, hitches, screen changes, card memory, disk reads and the
+    busiest threads are as they were.
+  - `launcher.log` on disk still has every line. It only ever grew; past 64 MB at a start it now
+    becomes `launcher.old.log` and a new one starts.
+- **The log now says what the frame waits on.** In the 2.7 session's small rooms and lifts (19:36
+  to 19:45) frames took 71 to 82 ms with the card busy 6 to 14 ms, Shiraz's own preparing 4 ms and
+  no thread more than 28% busy: the frame waits on something, and nothing in the log said what.
+  Every 30 s the log now has how long the game's calls into Shiraz take (submitting, fence
+  signals and waits, the present, the waits for a frame event), how long after the game's fence
+  signal the fence has its value, and the game's own `Sleep` loops by the place in the game that
+  calls them. Two lines, a few counters a call; `SHIRAZ_FRAME_WAITS=0` turns them off. Also, the
+  first 16 places where the game waits with the console's `mwaitx` (which "Intel wait fix" turns
+  into a spin) are logged once each with what the wait asked for, which says whether a real
+  sleep there would be safe.
 
 What the 2.7 session showed of 2.7's own changes: the 1 MB geometry pieces fill their chunks 93 to
 98% (28 to 78% in a 2.6 session), and with Developer Mode on the driver's background threads were
 gone from the busiest threads (6.6 of 12 threads busy in the world, against 8 to 9 in 2.6).
 
-Not measured on the GTX 1650 yet: how much faster places load with the merge fix, and whether
-freeing the RAM at the start of the world changes the frame rate.
+What the 2.7 session showed about driving stutter, not fixed in 2.8: of 102 hitch lines, most
+while driving were either the present and the wait for the card taking 45 to 105 ms each (the
+card held 5.1 to 5.5 GB all session against the 3.3 GB Windows gives it, so Windows moves memory
+in and out), or the game's submission waiting 110 to 330 ms for Shiraz's list threads (seven
+waits of 210 to 320 ms in the world, the slowest step a buffer copy each time). Streamed textures were already at the
+lowest level Shiraz allows. The hand on the steering wheel (first-person view, phone up) is the
+game's own one-handed driving pose seen through the first-person camera Shiraz switches on, which
+the game uses for the phone; nothing in Shiraz's drawing or timing was found that moves it, so
+nothing changed there.
+
+Not measured on the GTX 1650 yet: how much faster places load with the merge fix, whether freeing
+the RAM at the start of the world changes the frame rate, and the new log lines themselves.
 
 ## 2.7.0 — Shiraz 2.7: faster loading on a hard disk, VODKA 0.9.0 fixes, less driver work in the world
 

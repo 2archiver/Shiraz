@@ -802,6 +802,9 @@ unsafe fn apply(ctx: &mut CONTEXT, op: Op, next: u64) -> bool {
             *r = u64::from(processor);
         }
         Op::Monitorx | Op::Mwaitx => {
+            if op == Op::Mwaitx {
+                note_mwaitx(ctx);
+            }
             // SAFETY: the instruction's bytes, which the processor fetched.
             unsafe { patch_wait(ctx.Rip, op) };
             // This time it is done here, as before: the patch's work.
@@ -1053,6 +1056,33 @@ unsafe fn jump_over(at: u64, len: usize) -> bool {
     };
     REPLACING.store(false, std::sync::atomic::Ordering::Release);
     replaced
+}
+
+/// Shiraz 2.8: what the first faults of `mwaitx` asked for, for the log.
+///
+/// On the console `mwaitx` puts the core to sleep until the watched line is
+/// written or, with ECX bit 1, until EBX timestamp ticks have passed; here
+/// it is a `pause` ([`wait_patch`]), so a loop around it spins. A 2.7 log had
+/// the title's threads use 4.6 processor cores at the pause menu. Whether its
+/// waits ask for a timer, and how long, says what a sleep in their place
+/// would have to honour. The first 16 sites, once each, before they are
+/// patched; nothing changes.
+#[cfg(windows)]
+fn note_mwaitx(ctx: &CONTEXT) {
+    static SAID: AtomicU32 = AtomicU32::new(0);
+    if WAIT_SITES.find(ctx.Rip).is_some() || SAID.load(Relaxed) >= 16 {
+        return;
+    }
+    if SAID.fetch_add(1, Relaxed) < 16 {
+        tracing::info!(
+            at = format_args!("{:#x}", ctx.Rip),
+            eax = format_args!("{:#x}", ctx.Rax as u32),
+            ecx = format_args!("{:#x}", ctx.Rcx as u32),
+            ebx = ctx.Rbx as u32,
+            timer = (ctx.Rcx as u32) & 2 != 0,
+            "console instructions: an mwaitx wait's first fault at its site (Shiraz 2.8, for the log:              timer=true means the title asked to sleep up to EBX timestamp ticks)"
+        );
+    }
 }
 
 /// Patches the `monitorx` or `mwaitx` at `at` in place ([`wait_patch`]), so

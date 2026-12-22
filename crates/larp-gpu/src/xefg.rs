@@ -343,7 +343,9 @@ impl Meter {
         self.presents += 1;
         self.shown += u64::from(shown.max(1));
         let secs = now.duration_since(self.start).as_secs_f64();
-        if secs >= 5.0 {
+        // Shiraz 2.8: every 30 s (5 s before, a sixth of a 2.7 log's lines);
+        // its longest gap and counts over 50 and 100 ms cover the 30 s.
+        if secs >= 30.0 {
             tracing::info!(
                 "XeSS frame generation: {:.1} presents a second, {:.1} pictures shown; between presents longest {:.1} ms, {} over 50 ms, {} over 100 ms; {} without inputs, {} paused; XeLL waited {:.1} ms a present, longest {:.1}",
                 f64::from(self.presents) / secs,

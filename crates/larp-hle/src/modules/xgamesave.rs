@@ -117,6 +117,10 @@ macro_rules! save_warning {
 /// load shows which call answered what (the first [`CALLS_SAID`] of a run;
 /// `SHIRAZ_SAVE_LOG=0` turns it off). Names only, never save data.
 const CALLS_SAID: u32 = 300;
+/// Shiraz 2.8: successful reads and listings (the title polls them, 249 of
+/// a 2.7 log's 301 lines) get the first 40 of a run of their own; writes,
+/// deletes and every failure keep [`CALLS_SAID`].
+const POLLS_SAID: u32 = 40;
 
 fn save_call(operation: &str, container: &str, hr: HRESULT, detail: std::fmt::Arguments<'_>) {
     use std::sync::OnceLock;
@@ -131,6 +135,29 @@ fn save_call(operation: &str, container: &str, hr: HRESULT, detail: std::fmt::Ar
         !std::env::var("SHIRAZ_SAVE_LOG").is_ok_and(|v| v.trim() == "0" || v.trim().eq_ignore_ascii_case("off"))
     });
     if !on {
+        return;
+    }
+    let poll = hr >= 0
+        && matches!(
+            operation,
+            "open_provider" | "container_info" | "enumerate_containers" | "enumerate_blobs" | "read_blobs" | "read_async"
+        );
+    if poll {
+        static POLLS: AtomicU32 = AtomicU32::new(0);
+        match POLLS.fetch_add(1, Ordering::Relaxed) {
+            n if n < POLLS_SAID => tracing::info!(
+                operation,
+                container,
+                hresult = format_args!("0x{:08X}", hr as u32),
+                "game save: {detail}"
+            ),
+            n if n == POLLS_SAID => tracing::info!(
+                calls = POLLS_SAID,
+                "game save: successful reads and listings logged, quiet for the rest of this run (writes and failures \
+                 still logged)"
+            ),
+            _ => {}
+        }
         return;
     }
     match SAID.fetch_add(1, Ordering::Relaxed) {

@@ -1,6 +1,14 @@
 //! Where the title's frame stands in the layer, with the card's time
-//! summed (`LARP_CARD_TIMES`; nothing otherwise): what the frame line
-//! cannot say when no thread and not the card is at its limit.
+//! summed (`LARP_CARD_TIMES`): what the frame line cannot say when no
+//! thread and not the card is at its limit.
+//!
+//! Shiraz 2.8: the cheap parts (the calls, the frame event's sleeps, the
+//! fences' values and the title's `Sleep` places, a few atomics a call) are
+//! on in every run and logged every 30 s ([`report_now_and_then`]); a 2.7
+//! log had 80 ms frames in small rooms with the card at 5–18 ms and no
+//! thread a quarter busy, and nothing there said what the frame waited on.
+//! The draws by the millisecond stay with `LARP_CARD_TIMES` (one count a
+//! draw). `SHIRAZ_FRAME_WAITS=0` turns the rest off as before.
 //!
 //! The title's frame is a chain of its own threads:
 //! its update thread
@@ -86,6 +94,48 @@ static AFTER_PRESENT: [[AtomicU64; SLICES]; 2] = [const { [const { AtomicU64::ne
 /// When the title's last present began, in [`now`]'s nanoseconds.
 static PRESENT_AT: AtomicU64 = AtomicU64::new(0);
 
+/// Whether the cheap parts are counted: with `LARP_CARD_TIMES`, and in
+/// every run unless `SHIRAZ_FRAME_WAITS` is 0, off or false.
+#[inline(always)]
+pub(crate) fn on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        crate::cardzones::times()
+            || !std::env::var("SHIRAZ_FRAME_WAITS")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"))
+    })
+}
+
+/// The title's presents since the last report, for the frames of a report
+/// without `LARP_CARD_TIMES`.
+static PRESENTS: AtomicU64 = AtomicU64::new(0);
+
+/// How often the report without `LARP_CARD_TIMES` comes.
+const EVERY: Duration = Duration::from_secs(30);
+
+/// The tag of the report's lines: what turned them on.
+fn tag() -> &'static str {
+    if crate::cardzones::times() { "LARP_CARD_TIMES" } else { "every 30 s; SHIRAZ_FRAME_WAITS=0 turns it off" }
+}
+
+/// From the frame line's report: the sums here every [`EVERY`] when the
+/// card's time is not summed (that report has them otherwise).
+pub(crate) fn report_now_and_then() {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if crate::cardzones::times() || !on() {
+        return;
+    }
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let since = *last.get_or_insert_with(Instant::now);
+    if since.elapsed() < EVERY {
+        return;
+    }
+    *last = Some(Instant::now());
+    drop(last);
+    let frames = PRESENTS.load(Relaxed).max(1) as f64;
+    report(frames);
+}
+
 /// Nanoseconds since the first look at the clock here.
 fn now() -> u64 {
     static FIRST: OnceLock<Instant> = OnceLock::new();
@@ -94,7 +144,11 @@ fn now() -> u64 {
 
 /// `what` happens now.
 pub(crate) fn happened(what: Then) {
-    if !crate::cardzones::times() {
+    let counted = match what {
+        Then::Draw => crate::cardzones::times(),
+        Then::Execute => on(),
+    };
+    if !counted {
         return;
     }
     let ms = now().saturating_sub(PRESENT_AT.load(Relaxed)) / 1_000_000;
@@ -122,11 +176,14 @@ pub(crate) struct Timed(Option<(Call, Instant)>);
 /// The title made the call `what` on this thread: timed until what this
 /// returns is dropped.
 pub(crate) fn call(what: Call) -> Timed {
-    if !crate::cardzones::times() || INSIDE.replace(true) {
+    if !on() || INSIDE.replace(true) {
         return Timed(None);
     }
     match what {
-        Call::Present => PRESENT_AT.store(now(), Relaxed),
+        Call::Present => {
+            PRESENT_AT.store(now(), Relaxed);
+            PRESENTS.fetch_add(1, Relaxed);
+        }
         Call::Execute => happened(Then::Execute),
         _ => {}
     }
@@ -147,7 +204,7 @@ impl Drop for Timed {
 
 /// A wait for a frame event slept `us` microseconds.
 pub(crate) fn slept(us: u64) {
-    if us > 0 && crate::cardzones::times() {
+    if us > 0 && on() {
         SLEPT[0].fetch_add(1, Relaxed);
         SLEPT[1].fetch_add(us, Relaxed);
     }
@@ -166,12 +223,13 @@ static FENCES: Mutex<Fences> = Mutex::new(Fences { pending: Vec::new(), sums: Ve
 
 /// Signals kept at most: a fence that never takes a value signalled (one
 /// released, or moved only by a list's write into its memory) is dropped
-/// from the pending ones here.
-const PENDING_MOST: usize = 4096;
+/// from the pending ones here. Shiraz 2.8: 512 (4096 before), since every
+/// fence's value scans them and this is on in every run.
+const PENDING_MOST: usize = 512;
 
 /// The title called a queue's `Signal` of `fence` to `value`.
 pub(crate) fn signalled(fence: usize, value: u64) {
-    if !crate::cardzones::times() {
+    if !on() {
         return;
     }
     let mut fences = FENCES.lock().unwrap_or_else(|e| e.into_inner());
@@ -184,7 +242,7 @@ pub(crate) fn signalled(fence: usize, value: u64) {
 /// `fence` has taken `value`: the title's signals of it up to there have
 /// what they asked for.
 pub(crate) fn reached(fence: usize, value: u64) {
-    if !crate::cardzones::times() {
+    if !on() {
         return;
     }
     let mut fences = FENCES.lock().unwrap_or_else(|e| e.into_inner());
@@ -248,7 +306,7 @@ thread_local! {
 /// The title called `Sleep(ms)` from `at` (the return address's offset in
 /// its image; 0: from below it), and `sleep` makes the call.
 pub fn title_sleep(at: usize, ms: u32, sleep: impl FnOnce()) {
-    if !crate::cardzones::times() {
+    if !on() {
         return sleep();
     }
     let key = at + 1;
@@ -303,7 +361,8 @@ fn sleeps(frames: f64) {
         })
         .collect();
     tracing::info!(
-        "the title's own Sleep calls (LARP_CARD_TIMES), per frame over {frames:.0} frames, by the place in the title's image that called (the return address; the heaviest of {} places, {:.2} ms in all of them, threads added up): {}",
+        "the title's own Sleep calls ({}), per frame over {frames:.0} frames, by the place in the title's image that called (the return address; the heaviest of {} places, {:.2} ms in all of them, threads added up): {}",
+        tag(),
         places.len(),
         ms(all),
         named.join("; "),
@@ -313,6 +372,7 @@ fn sleeps(frames: f64) {
 /// Behind the report of the card's time: the sums here since the last
 /// report, `frames` being the frames of that time.
 pub(crate) fn report(frames: f64) {
+    PRESENTS.store(0, Relaxed);
     sleeps(frames);
     // A frame's count in each millisecond, as far as the last that has one.
     let by_ms = |what: Then, decimals: usize| {
@@ -356,9 +416,10 @@ pub(crate) fn report(frames: f64) {
         return;
     }
     tracing::info!(
-        "the title's frame in the layer (LARP_CARD_TIMES), per frame over {frames:.0} frames: its calls as ms inside (calls a \
+        "the title's frame in the layer ({}), per frame over {frames:.0} frames: its calls as ms inside (calls a \
          frame, the longest in ms): {}; of the waits for a frame event {:.1} a frame slept, {:.2} ms; from the title's signal \
          of a fence to the fence's value: {}",
+        tag(),
         calls.join("; "),
         slept as f64 / frames,
         slept_us as f64 / 1e3 / frames,

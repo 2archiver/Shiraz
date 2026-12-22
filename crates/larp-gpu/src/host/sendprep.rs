@@ -755,13 +755,14 @@ fn check_sent(call: &Call, sent: &super::Sent, now: Instant) {
     add(PLAN_US, now.elapsed().as_micros() as u64);
 }
 
-/// The interval's line every 5 s; called at each call with the switch on.
+/// The interval's line every 60 s (5 s before Shiraz 2.8: a fifth of a
+/// 2.7 log's lines); called at each call with the switch on.
 fn line_due() {
     static LINE_MS: AtomicU64 = AtomicU64::new(0);
     static SHOWN: Mutex<([u64; N], u64, u64)> = Mutex::new(([0; N], 0, 0));
     let now = super::now_ms();
     let last = LINE_MS.load(Relaxed);
-    if now < last + 5_000 || LINE_MS.compare_exchange(last, now, Relaxed, Relaxed).is_err() {
+    if now < last + 60_000 || LINE_MS.compare_exchange(last, now, Relaxed, Relaxed).is_err() {
         return;
     }
     let total: [u64; N] = std::array::from_fn(|i| TOTAL[i].load(Relaxed));

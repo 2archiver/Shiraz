@@ -16073,6 +16073,39 @@ struct Meter {
     /// The caption the window had, once read.
     caption: Option<Vec<u16>>,
     plots: Plots,
+    /// Shiraz 2.8: the seconds since the last logged line, summed for its
+    /// frame rate ([`Window`]).
+    window: Window,
+}
+
+/// Shiraz 2.8: the frame line covers every second since the one before it
+/// (it gave the last second only, every 5 s), with the slowest second's
+/// rate, so a drop between two lines still shows; and it comes every
+/// [`log_every`] seconds.
+#[derive(Default)]
+struct Window {
+    frames: f64,
+    secs: f64,
+    /// Sums weighted by each second's frames: ms preparing, ms on the GPU,
+    /// draws a frame.
+    cpu: f64,
+    gpu: f64,
+    draws: f64,
+    /// The slowest second's frame rate, and its ms a frame.
+    slowest: Option<(f64, f64)>,
+    seconds: u32,
+}
+
+/// Seconds between the frame lines: `SHIRAZ_LOG_EVERY` (1 to 300), 15 by
+/// default (5 before 2.8).
+fn log_every() -> std::time::Duration {
+    static EVERY: OnceLock<u64> = OnceLock::new();
+    std::time::Duration::from_secs(*EVERY.get_or_init(|| {
+        std::env::var("SHIRAZ_LOG_EVERY")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map_or(15, |s| s.clamp(1, 300))
+    }))
 }
 
 impl Meter {
@@ -16091,6 +16124,7 @@ impl Meter {
             back_copies: HitchCopies::default(),
             caption: None,
             plots: Plots::new(),
+            window: Window::default(),
         }
     }
 
@@ -16408,8 +16442,29 @@ impl Meter {
         // Over the same frames as the counts above.
         #[cfg(feature = "diagnostics")]
         let drops = crate::pipeline::take_drops();
-        if self.logged.elapsed() >= std::time::Duration::from_secs(5) {
+        {
+            let w = &mut self.window;
+            w.frames += frames;
+            w.secs += elapsed.as_secs_f64();
+            w.cpu += cpu * frames;
+            w.gpu += gpu * frames;
+            w.draws += draws * frames;
+            w.seconds += 1;
+            if w.slowest.is_none_or(|(slowest, _)| fps < slowest) {
+                w.slowest = Some((fps, ms));
+            }
+        }
+        if self.logged.elapsed() >= log_every() {
             self.logged = std::time::Instant::now();
+            let w = std::mem::take(&mut self.window);
+            let (fps, ms, cpu, gpu, draws) = (
+                w.frames / w.secs.max(1e-3),
+                w.secs * 1000.0 / w.frames.max(1.0),
+                w.cpu / w.frames.max(1.0),
+                w.gpu / w.frames.max(1.0),
+                w.draws / w.frames.max(1.0),
+            );
+            let (slowest_fps, slowest_ms) = w.slowest.unwrap_or((fps, ms));
             self.intervals_line();
             crate::submitahead::line(frames);
             crate::reflex::line();
@@ -16515,9 +16570,12 @@ impl Meter {
             tracing::info!(
                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
-                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions",
+                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions; over the \
+                 last {seconds} s, the slowest second {slowest_fps:.1} fps ({slowest_ms:.1} ms/frame)",
                 making = crate::pipeline::making(),
+                seconds = w.seconds,
             );
+            crate::framewaits::report_now_and_then();
             crate::cardzones::report();
             crate::descriptor::host::report_singles();
             if let Some(report) = ON_EVERY_REPORT.get() {

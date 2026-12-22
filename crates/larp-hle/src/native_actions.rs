@@ -747,7 +747,9 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             let triggers = scan.triggers(on_foot_in_world, paused || mnk::menu_open(), previous);
             if triggers != previous {
                 TRIGGER_CONTEXT.store(triggers as u8, Ordering::Release);
-                tracing::info!(?triggers, "native actions: trigger minigame context switched");
+                if said(&SAID_TRIGGERS) {
+                    tracing::info!(?triggers, "native actions: trigger minigame context switched");
+                }
             }
             if due_scan {
                 log_new_right_stick_controls(base as u64, &mut st.seen_right_stick_hashes);
@@ -758,12 +760,14 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                         (usize::from(ctl) < count).then(|| control_hash(cptr, usize::from(ctl)))
                     })
                 });
+                if said(&SAID_STICK) {
                 tracing::info!(
                     active = context == StickContext::Minigame,
                     ?context,
                     control_hash = format_args!("{:#010x}", matched_hash.unwrap_or(0)),
                     "native actions: right-stick minigame context switched"
                 );
+                }
             }
             let patch_native = cfg.enabled && subscribed;
             if changed {
@@ -783,11 +787,14 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                         };
                         if st.logged_layouts[slot] != Some(layout) {
                             st.logged_layouts[slot] = Some(layout);
+                            if said(&SAID_LAYOUT)
+                            {
                             tracing::info!(
                                 ?seat, sprint_or_handbrake = layout.source(6),
                                 jump = layout.source(7), crouch_or_horn = layout.source(10),
                                 reload = layout.source(5), "keyboard controls: active pad sources"
                             );
+                            }
                         }
                     }
                     if patch_native {
@@ -1851,6 +1858,17 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
     }
 }
 
+/// Shiraz 2.8: the context switches and pad layouts above are logged the
+/// first [`SAID_MOST`] times each in a run (a 2.7 log had 300 of them).
+const SAID_MOST: u32 = 20;
+static SAID_TRIGGERS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static SAID_STICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static SAID_LAYOUT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn said(count: &std::sync::atomic::AtomicU32) -> bool {
+    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < SAID_MOST
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2380,3 +2398,4 @@ mod tests {
         assert_eq!(StickContext::resolve(Idle as u8, || unreachable!()), Idle);
     }
 }
+
