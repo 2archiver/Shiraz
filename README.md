@@ -143,6 +143,9 @@ Starting points, not measured results:
 | `SHIRAZ_LATE_PIPELINE_WAIT_MS` | 1000 | How long a draw in the world waits for a new pipeline (`0` waits however long). |
 | `SHIRAZ_FORCE_NO_RT` (Advanced → Hardware ray tracing) | off | Use Shiraz's no-RT lighting even on a DXR 1.1 card. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
+| `SHIRAZ_FPS_FLOOR` (Advanced → Keep 10 fps) | off | Under 10 fps for 3 s, the draw distance scale drops to 20% until 15 fps holds for 30 s. |
+| `SHIRAZ_RRB` (Advanced → Reverse ReBAR) | off | Near the card's budget, textures, copies and then geometry go in the PC's memory (from Darner). |
+| `SHIRAZ_UPLOAD_CHANGED` | on | Buffers send only the pages that changed; `0` sends them whole. |
 | `SHIRAZ_BENCHMARK` (Advanced → Benchmark mode) | off | For testers on DXR cards who send runs to activity.wtf. See [Benchmarking](#benchmarking). |
 
 The rest (`settings.ini` keys, the F9 counter, the F10 menu, keyboard and mouse controls, mods, ultrawide and 16:10, screen-effect toggles) works as in VODKA. [CHANGELOG.md](CHANGELOG.md) lists each version's switches.

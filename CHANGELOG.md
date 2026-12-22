@@ -1,78 +1,62 @@
 # Changelog
 
-## Unreleased (2.9 work)
+## 2.9.0 — Shiraz 2.9: less sent to the card each frame, XeSS frame generation live in F10, a brighter phone in dim rooms, and two new launcher options
 
-- **Bigger uploads go in the submission's own call too, on NVIDIA.** The first 2.8 log had 41 to 46
-  MB a frame still on the copy queue in 7 to 8 lists, and 5.4 to 6.6 submissions a frame put behind
-  it. On NVIDIA the copy queue shares the graphics queue's hardware queue, so only drains of 32 MiB
-  or more (loading, teleports) keep it now, after VODKA 0.9's bulk rule (6b7af0d6b). Pieces, slabs
-  and tiled buffers keep the copy queue as in 2.8. `SHIRAZ_PRELUDE_BULK=0` keeps the 2 MiB limit.
-  Expected, not measured yet.
-- **The uploads line now says what stays on the copy queue and why**: the fed graphics heap,
-  buffer objects, taken buffers and pieces, and whether a drain was too large, not a plain buffer
-  or had no prelude.
-- **Benchmark mode: every draw and dispatch now really waits for its pipeline (G1).** A tester's
-  review found that in Benchmark mode a wait for a pipeline still ran out after 4 s (10 s for
-  lasting work) in the world, and the pipeline was then marked slow, so its later draws waited only
-  the frame's 500 ms budget and could be skipped. Both are off in Benchmark mode now; the "still
-  waiting" warnings keep saying a long wait in the log. Normal play is unchanged. Frame
-  generation's re-arm grace never runs in Benchmark mode (frame generation is off there), so it is
-  left as is. The GTX 1650 still cannot pass G2 (it has no DXR 1.1).
-- **The log now shows other apps' use of the card.** In the 2.8 log of the Discord case, frames went
-  from 16 to 3 fps while Windows' budget for Shiraz stayed at 3344 MB, so the log could not show
-  whether Discord took card memory. Every 30 s, and at once when other apps take 300 MB or more,
-  a line gives the card's memory in use by all apps, Shiraz's part, other apps' part and Shiraz's
-  memory spilled into the PC's memory, from the same Windows counters Task Manager uses.
-  `SHIRAZ_GPU_COUNTERS=0` turns it off.
-- **The alias pool after a TAA change.** In the same log the alias pool went from 861 to 1650 MB
-  after TAA was turned off and on, as if the first pool was never let go. A line now names the
-  game's objects from replaced pools that are still alive, which is what keeps an old pool, so
-  the next log shows what holds it. Not fixed yet.
-- **Buffer objects send only what changed at each close.** In 2.8 every close of a write lock on a
-  buffer object sent the whole buffer to the card. log3 had about 25 MB a frame on the copy queue
-  even with almost nothing drawn (03:00 to 03:03, 97 draws) and about 50 MB a frame in the city.
-  Objects of 256 KB or more now keep the bytes they last sent and send only the 4 KB pages that
-  changed; an object that changes most of itself at four closes in a row goes back to whole sends.
-  It keeps at most 512 MB in the PC's memory to compare. A new line says how many MB went up of
-  how many. Taken buffers still go whole, because the game's own GPU work may write them. Whether
-  the 25 MB are buffer objects or taken buffers, the next log says. `SHIRAZ_UPLOAD_CHANGED=0`
-  sends them whole as before. Expected, not measured yet.
-- **XeSS frame generation turns on and off in F10 during play.** Shiraz now makes Intel's swap chain
-  at the start whenever XeSS is the frame generator, with generation on or off, and F10 turns
-  generation on and off with Intel's own switch, so no swap chain is made again during play. With
-  generation off it presents the way every run already does in menus and loading screens. In 2.8,
-  turning it on during play generated nothing. Changing the generator itself (to or from XeSS)
-  still says "next start". `SHIRAZ_XEFG_LIVE=0` goes back to 2.8's way. On the GTX 1650 XeSS
-  makes 2x at most.
-- **Switching the upscaler to XeSS during play froze the game for about 20 s in the 2.8 log.**
-  XeSS's own setup takes 15 to 40 ms in every earlier log on this PC; this time the NVIDIA driver
-  mapped its 16 GB shader cache while free RAM fell to 678 MB. Not changed: choosing XeSS before
-  starting avoids it.
-- **"Keep 10 fps" in the launcher (Advanced > Shiraz), off by default.** When the game stays
-  under 10 fps for 3 seconds, the draw distance scale goes down to 20% until it holds 15 fps for 30
-  seconds, then your own setting comes back. It changes the picture (distant objects and grass), so
-  it is your choice. In the long 2.8 session busy scenes took 80 to 98 ms a frame at 20% draw
-  distance and 97 to 124 ms after it went to 60% at 23:46. `SHIRAZ_FPS_FLOOR=10` is the same switch.
-- **The phone in dim places like the Y hotel apartment.** In the long 2.8 session phone opens 1 to
-  21 never had the phone's screen drawn right after its body, so the screen took the 1.9.7 cap
-  meant for TVs and looked too dark. A screen within 3 pipeline sets of the phone's body now gets
-  the phone's own brightness; the phone curve, the 1.9.7 look in sunlight and the TVs are as they
-  were. The log names the first 40 things drawn between the body and the screen, so the next log
-  shows whether that was the cause. `SHIRAZ_PHONE_SCREEN_REACH=1` is the old rule.
+Builds on 2.8. The 2.4 lighting and shadows, the phone curve and the 1.9.7 phone look in sunlight,
+the TV screens, the focus fix and the High Contrast Shaders colours are as they were. The shader
+cache does not rebuild. No DLSS, nothing RTX-only. Falling rain is not fixed in this version.
+
+- **Buffers now send only what changed.** In 2.8 every write to a game buffer sent the whole buffer
+  to the card again: about 25 MB a frame even in menus, and about 50 MB a frame in the city. Buffers
+  of 256 KB or more now keep what they last sent and send only the 4 KB pages that changed. A
+  buffer that changes most of itself four times in a row goes back to whole sends, and at most
+  512 MB of the PC's memory is kept for this. A log line says how many MB went up of how many.
+  `SHIRAZ_UPLOAD_CHANGED=0` sends them whole as before.
+- **Bigger uploads go with the frame's own work on NVIDIA.** On NVIDIA the copy queue shares the
+  graphics queue's hardware, so uploads under 32 MiB now go in the frame's own call instead of
+  making the frame wait for the copy queue (after VODKA 0.9's bulk rule, 6b7af0d6b). Only big
+  loads, like teleports, still use the copy queue. `SHIRAZ_PRELUDE_BULK=0` keeps 2.8's 2 MiB limit.
+- **XeSS frame generation turns on and off in F10 during play.** When XeSS is the frame generator at
+  the start, F10 now turns generation on and off with Intel's own switch, with no restart. In 2.8,
+  turning it on during play did nothing. Changing the generator itself (to or from XeSS) still
+  needs a restart. On the GTX 1650 XeSS makes 2x at most. `SHIRAZ_XEFG_LIVE=0` is 2.8's way.
+- **The phone in dim rooms.** In a long 2.8 session the phone's screen was not drawn right after
+  the phone itself, so it got the brightness cap meant for TVs and looked too dark. A screen drawn
+  within 3 steps of the phone now gets the phone's own brightness. `SHIRAZ_PHONE_SCREEN_REACH=1`
+  is the old rule. The log also names what is drawn in between, in case some phones still miss it.
+- **"Keep 10 fps" in the launcher (Advanced > Shiraz), off by default.** When the game stays under
+  10 fps for 3 seconds, the draw distance scale drops to 20% until it holds 15 fps for 30 seconds,
+  then your own setting comes back. It changes the picture (distant objects and grass), so it is
+  your choice. `SHIRAZ_FPS_FLOOR=10` is the same switch.
 - **Reverse ReBAR in the launcher (Advanced > Shiraz), off by default**, ported from Darner
-  (TrustNo1/Darner c517a0ae9, f34ae33ed, d27106884, 4c824de5b, 1e2244339, GPL-3.0-or-later). Past a
-  line under the card's budget (a tenth of it, at least 512 MB), streamed textures, texture objects
-  that are no targets or depth, copies of game memory and then geometry are made in the PC's memory
-  instead of the card's, while the PC keeps 2 GB free. Render targets, depth and the focus pool stay
-  on the card. The long 2.8 session ran 4.2 to 5.6 GB on the card against Windows' 3344 MB budget,
-  so on the GTX 1650 it may hold the card under its limit, or cost fps where textures are read over
-  the bus. Not measured anywhere on a small card, Darner's included. `SHIRAZ_RRB=1` is the same
-  switch; `SHIRAZ_RRB_MB`, `SHIRAZ_RRB_KEEP_MB` and `SHIRAZ_RRB_MARGIN_MB` tune it.
-- **The game's own job threads at normal priority**, after Darner 0feb1b3e5 (davetheshrew, PR
-  #1177): ten of them ask for "highest" and spin while they wait. 2.8 held them at above normal on a
-  12-thread CPU; now normal, so Shiraz's own threads get more room. Darner measured +3.4% fps on a
-  desktop; not measured on the laptop. The game's audio thread keeps its priority.
-  `LARP_TITLE_PRIORITY_MAX=1` is 2.8's.
+  (TrustNo1/Darner c517a0ae9, f34ae33ed, d27106884, 4c824de5b, 1e2244339, GPL-3.0-or-later). When
+  the card nears its budget, streamed textures, other non-target textures, copies of game memory
+  and then geometry go in the PC's memory instead of the card's, while the PC keeps 2 GB free.
+  Render targets, depth and the focus pool stay on the card. Shiraz runs well over Windows' card
+  budget on a 4 GB card, so this may keep the card under its limit, or cost fps where textures are
+  read over the bus. `SHIRAZ_RRB=1` is the same switch.
+- **The game's job threads at normal priority**, after Darner 0feb1b3e5 (davetheshrew, PR #1177).
+  Ten of them ask for the highest priority and spin while they wait; on a 12-thread CPU 2.8 held
+  them at above normal, and now they run at normal so Shiraz's own threads get more room. The
+  audio thread keeps its priority. `LARP_TITLE_PRIORITY_MAX=1` is 2.8's.
+- **Benchmark mode waits for every shader in full.** A tester's review found that in Benchmark
+  mode a wait for a shader still stopped after 4 seconds (10 for lasting work), and later draws
+  with it then waited only half a second and could be skipped. Neither happens in Benchmark mode
+  now, and the "still waiting" lines go on saying a long wait. Normal play is unchanged. A card
+  without DXR 1.1, like the GTX 1650, still cannot pass the ray tracing gate.
+- **New log lines:** the card's memory as Windows' own counters see it (all apps, Shiraz, other
+  apps, and Shiraz's memory spilled into the PC's), every 30 s and at once when other apps take
+  300 MB or more (`SHIRAZ_GPU_COUNTERS=0` turns it off); what still holds an old focus-fix memory
+  pool after a TAA change; and what the copy queue carries and why.
+
+When Discord's new client was opened during a 2.8 session, frames fell from 16 to 3 fps and came
+back when it closed. Windows never lowered Shiraz's card budget, and Shiraz was already at its
+strongest memory saving, so nothing changes on its own there; Reverse ReBAR is the option aimed at
+it, and the new memory line shows other apps' use next time.
+
+Not measured on the GTX 1650 yet: the frame rate gain from sending only changed pages and from the
+bigger uploads in the frame's own call, the thread priority change, and how Reverse ReBAR and Keep
+10 fps feel in play.
 
 ## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 
