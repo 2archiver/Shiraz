@@ -63,6 +63,37 @@ in the README and CHANGELOG.
   still gets into the world quickly.
 - Update the "Last looked at" column when a source is checked.
 
+## 2026-12-22 check (for Shiraz 2.8)
+
+Every source fetched again and its commits since the last look read; nothing ported.
+
+- VODKA `main` e71f45ab5 (0.9.0 final): its 0.9.0 defaults (descriptor coarse stripes, transient
+  tables kept on streaming, staged descriptor prefetch, waitable frame timer, thin tail boost,
+  per-address texture read deferral #2796, DirectStorage barrier priority and land protection)
+  and its 0.8.0 copy slab reuse all sit on code Shiraz does not have; VODKA 0.9.0 itself asks for
+  an RTX card with 8 GB. The night glass flicker fix (#5123, 7de8424a4) needs its shared-table
+  gate, which Shiraz lacks. Its plain-zlib disk store was turned off by default (#4993) after
+  players traced freezes of up to 6 s while driving to the store being rewritten once full;
+  Shiraz's store holds only BCPack results and stops growing, so it is not affected.
+- Darner `main` 813bcd47d: automatic texture drop (#964, off upstream) overlaps Shiraz's streaming
+  pressure; the phone indoors change (#1160) not taken (Shiraz keeps its 1.9.7 phone); GPU upload
+  heaps (#1169) not for this laptop's card.
+- clancy-larp `main` d9efb9d6b: smaller card heaps and the budget follow need its heap code;
+  1 or 2 MB geometry chunks match Shiraz 2.7's; HUD layout changes are for ultrawide screens.
+- funk-larp `main` and `feat/v2.0.0`: VODKA 0.8.0 CPU ports and the IA set dedup (b115e4fde, from
+  Tequila v0.3.0) conflict with Shiraz's `draw.rs`; small expected gain.
+- vodka-rdna `main` 71b7ad8f3: alias pool heaps split at 512 MB (#441, c020da70c) unmeasured
+  upstream; Shiraz keeps one 1,109 MB heap. Candidate, not taken.
+- PascalVODKA 0.9.16: direct mip reads and uncached zlib retries already in Shiraz.
+- Tequila 0.5.2, larp-more-better, LarpCity `main` 5b93652c7, LarpCity Neo `main` a2c6f0f5d,
+  Revive, DarlingLucia (`main` and `perf/v2.4.20-online-singlepass`), Kelvaroq, Dagorhir,
+  SHADDER, Bandaid: nothing new that fits a GTX 1650 with RT off. Tequila 0.5.1's stutter work
+  still needs larp-more-better groundwork.
+- VIctory Bogdy (Radicle): one squashed commit (Engine V2.7.0, 2318db0, 2026-12-19), no history
+  to compare. PengVIn (Radicle, Vulkan): not read again. mothercore: still no source.
+- Nothing upstream for falling rain with RT off, hand placement on the wheel or F9 text
+  placement.
+
 ## Git remotes
 
 ```
