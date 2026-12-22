@@ -589,6 +589,24 @@ pub(crate) fn sent(object: &Object, why: Sent, bytes: &[u8]) {
     let _ = object;
 }
 
+/// [`sent`]'s counts alone, for a close whose changed parts alone went up
+/// (`crate::shadow::changed`; never in diagnostics builds, whose check
+/// takes [`sent`]'s hash of the whole).
+pub(crate) fn sent_counted(why: Sent, len: u64) {
+    let (n, b) = match why {
+        Sent::First => (FIRST_USES, FIRST_BYTES),
+        Sent::Close => (CLOSES, CLOSE_BYTES),
+    };
+    add(n, 1);
+    add(b, len);
+}
+
+/// Shiraz 2.9: whether `object` has left the class (`Leave`): its copy may
+/// then hold bytes no upload put there, and closes send it whole.
+pub(crate) fn has_left(object: &Object) -> bool {
+    object.left.load(Relaxed) != 0
+}
+
 /// A list of a program that stores by address declared every copy in the
 /// by-address directory written, and one is an object's (`crate::memory`):
 /// not acted on, counted.

@@ -11,6 +11,15 @@
 - **The uploads line now says what stays on the copy queue and why**: the fed graphics heap,
   buffer objects, taken buffers and pieces, and whether a drain was too large, not a plain buffer
   or had no prelude.
+- **Buffer objects send only what changed at each close.** In 2.8 every close of a write lock on a
+  buffer object sent the whole buffer to the card. log3 had about 25 MB a frame on the copy queue
+  even with almost nothing drawn (03:00 to 03:03, 97 draws) and about 50 MB a frame in the city.
+  Objects of 256 KB or more now keep the bytes they last sent and send only the 4 KB pages that
+  changed; an object that changes most of itself at four closes in a row goes back to whole sends.
+  It keeps at most 512 MB in the PC's memory to compare. A new line says how many MB went up of
+  how many. Taken buffers still go whole, because the game's own GPU work may write them. Whether
+  the 25 MB are buffer objects or taken buffers, the next log says. `SHIRAZ_UPLOAD_CHANGED=0`
+  sends them whole as before. Expected, not measured yet.
 - **XeSS frame generation turns on and off in F10 during play.** Shiraz now makes Intel's swap chain
   at the start whenever XeSS is the frame generator, with generation on or off, and F10 turns
   generation on and off with Intel's own switch, so no swap chain is made again during play. With

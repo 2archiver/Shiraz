@@ -719,6 +719,7 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
         queue: [u64; 2 * COPY_CLASSES + 2],
         waits: [u64; 2],
         why: [u64; 3],
+        changed: [u64; 3],
     }
     static SUM: Mutex<Sum> = Mutex::new(Sum {
         since: None,
@@ -727,6 +728,7 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
         queue: [0; 2 * COPY_CLASSES + 2],
         waits: [0; 2],
         why: [0; 3],
+        changed: [0; 3],
     });
     let p: [u64; 2 * COPY_CLASSES + 1] = std::array::from_fn(|i| PRELUDE_COPY_COUNTS[i].swap(0, Ordering::Relaxed));
     let mut sum = SUM.lock().unwrap_or_else(|e| e.into_inner());
@@ -742,6 +744,10 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
     sum.waits[1] += waits[1];
     for (a, b) in sum.why.iter_mut().zip(&QUEUE_WHY) {
         *a += b.swap(0, Ordering::Relaxed);
+    }
+    let changed = crate::shadow::changed::take_counts();
+    for (a, b) in sum.changed.iter_mut().zip(changed) {
+        *a += b;
     }
     if since.elapsed() < std::time::Duration::from_secs(30) {
         return;
@@ -770,6 +776,15 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
         sum.waits[0] as f64 / f,
         sum.waits[1] as f64 / f,
     );
+    if crate::shadow::changed::on() {
+        tracing::info!(
+            "buffer objects' closes per frame over {f:.0} frames: {:.2} MB of objects sent only where changed, of it              {:.2} MB went up; {} objects went back to whole sends; {:.0} MB kept to compare (Shiraz 2.9,              SHIRAZ_UPLOAD_CHANGED=0 sends them whole)",
+            mb(sum.changed[0]),
+            mb(sum.changed[1]),
+            sum.changed[2],
+            changed[3] as f64 / 1e6,
+        );
+    }
     *sum = Sum {
         since: Some(std::time::Instant::now()),
         frames: 0.0,
@@ -777,6 +792,7 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
         queue: [0; 2 * COPY_CLASSES + 2],
         waits: [0; 2],
         why: [0; 3],
+        changed: [0; 3],
     };
 }
 
@@ -9026,7 +9042,7 @@ impl Host {
                     to: &send.copy.buffer,
                     from: &send.upload,
                     offset: send.offset,
-                    at: 0,
+                    at: send.at,
                     len: send.len,
                 }
             }
@@ -9101,7 +9117,7 @@ impl Host {
                 order_uav_inputs(&list, owned.iter().map(|send| &send.copy.buffer));
                 // In the order they were made: a later one holds later bytes.
                 for send in &owned {
-                    list.CopyBufferRegion(&send.copy.buffer, 0, &send.upload, send.offset, send.len);
+                    list.CopyBufferRegion(&send.copy.buffer, send.at, &send.upload, send.offset, send.len);
                 }
                 if !ahead {
                     // Coalesced into the submission's `ExecuteCommandLists` batch:

@@ -52,6 +52,9 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 
 use crate::host::{HostList, host};
 
+/// Shiraz 2.9: a buffer object's close sends only what changed
+/// (`SHIRAZ_UPLOAD_CHANGED=0` turns it off).
+pub(crate) mod changed;
 /// `LARP_OBJECT_DIRECT=1` (opt-in, default off): buffer objects written in place.
 mod objdirect;
 
@@ -173,6 +176,9 @@ pub(crate) struct Shadow {
     /// room by the layer's budget (Shiraz 1.7.2, [`UPLOADED_IN_PC`]).
     uploaded_in_pc: bool,
     pub(crate) place: crate::cardmem::placeline::Mark,
+    /// Of a buffer object's copy (`uploaded`): the bytes its last close sent,
+    /// for sending only what changed at the next (Shiraz 2.9, [`changed`]).
+    changed: Mutex<changed::Mirror>,
 }
 
 /// The host heap a copy's buffer is placed over, whole, and the buffers
@@ -2505,6 +2511,7 @@ impl Shadow {
             slab: None,
             uploaded_in_pc: false,
             place: crate::cardmem::placeline::Mark::new(),
+            changed: Mutex::default(),
         }
     }
 
@@ -2846,6 +2853,7 @@ impl Shadow {
         // lookup); what these shaders write stays in this copy.
         if let Some(object) = &self.uploaded {
             object.leave(crate::bufobj::Leave::ShaderWrites);
+            changed::forget(self);
             list.hold_copy(self);
             return;
         }
@@ -4640,12 +4648,13 @@ pub(crate) enum Upload {
 
 /// An upload of title memory to a copy in the card's memory, waiting for
 /// the next submission ([`owned_sends`]): the caller copies `len` bytes
-/// from `offset` in `upload` to the start of `copy` ahead of the
-/// submission's lists.
+/// from `offset` in `upload` to `at` in `copy` ahead of the submission's
+/// lists (`at` is 0 but for the changed parts of a buffer object, [`changed`]).
 pub(crate) struct OwnedSend {
     pub(crate) copy: Arc<Shadow>,
     pub(crate) upload: ID3D12Resource,
     pub(crate) offset: u64,
+    pub(crate) at: u64,
     pub(crate) len: u64,
     /// The upload arena it was cut from (`crate::staging::Piece`); none for
     /// a buffer of its own, which the caller retires once it is on the queue.
@@ -4830,7 +4839,36 @@ fn owned_upload_held(
             // A post-cut fallback can race a reserved first write. Wait for
             // its stores to drain before taking a later snapshot.
             let _writing = shadow.object_direct.as_deref().map(objdirect::Direct::lock);
+            // Shiraz 2.9: a close's bytes, only the parts that changed since
+            // the last close's ([`changed`]).
+            if matches!(why, crate::bufobj::Sent::Close)
+                && shadow.object_direct.is_none()
+                && let Some(runs) = changed::send(shadow, object, into)
+            {
+                crate::bufobj::sent_counted(why, len);
+                if runs.is_empty() {
+                    // Nothing changed: the arena's piece is not waited on.
+                    sends.staging.taken(arena, 0);
+                }
+                // The arena's piece is counted once, with the first part; the
+                // others hold the upload buffer as one of their own would be
+                // held (retired behind the submission).
+                for (i, (at, run)) in runs.into_iter().enumerate() {
+                    sends.sends.push(OwnedSend {
+                        copy: shadow.clone(),
+                        upload: upload.clone(),
+                        offset: offset + at,
+                        at,
+                        len: run,
+                        arena: if i == 0 { arena } else { None },
+                    });
+                }
+                objdirect::queued(shadow);
+                OWNED_WAITING.store(true, Ordering::Release);
+                return;
+            }
             write_object(object, why, into);
+            changed::sent_whole(shadow);
         }
         None => {
             // A readback object: what goes up is what the layer left on the
@@ -4853,7 +4891,7 @@ fn owned_upload_held(
             }
         }
     }
-    sends.sends.push(OwnedSend { copy: shadow.clone(), upload, offset, len, arena });
+    sends.sends.push(OwnedSend { copy: shadow.clone(), upload, offset, at: 0, len, arena });
     objdirect::queued(shadow);
     OWNED_WAITING.store(true, Ordering::Release);
 }
