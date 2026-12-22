@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.8.0 — Shiraz 2.8: no more re-reading the hard disk's runs, RAM freed when you enter the world
+
+Builds on 2.7. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High
+Contrast Shaders colours are as they were. The shader cache does not rebuild. No DLSS, nothing
+RTX-only.
+
+- **Merged hard disk reads no longer read the same bytes again and again.** In the first 2.7
+  session the merged runs read 18,722 MB in the 12 minutes at the menu for 608 MB the game asked
+  for, and 3 to 4 GB in single half minutes in the world: each read that lay inside a run just
+  read started a run of its own over nearly the same bytes, copying up to 4 MB again and holding
+  the rest of the run back once more (622,465 holds for 9,768 reads). 2.6 did the same at 1 MB.
+  Now a read that starts inside one of the last 64 runs read only reads its own bytes, which are
+  already in Windows' file cache, and the first read past the run starts the next one. The
+  streaming line counts those reads as `merged_cached`.
+- **The driver's shader cache leaves the game's working set once every pipeline is made.** In the
+  same session the game held about 19.6 GB of RAM at the menu, most of it the 16 GB NVIDIA shader
+  cache file, with every pipeline made; two minutes into the world the PC's free RAM was down to
+  1.5 GB before the low RAM guard let it go, and then 14.6 GB were free. No pipeline was made in
+  the world after that. Now that happens as the world starts, on an idle thread, with "Use spare
+  RAM" on too: the pages stay in Windows' file cache and come back if the driver reads them.
+  `SHIRAZ_SETTLE_DRIVER_CACHE=0` keeps them in.
+- **No warnings for the old rain rows.** The F10 rain rows 2.6 took out (`rain_fix`,
+  `rain_strength`) are ignored quietly when an older settings file still has them.
+
+What the 2.7 session showed of 2.7's own changes: the 1 MB geometry pieces fill their chunks 93 to
+98% (28 to 78% in a 2.6 session), and with Developer Mode on the driver's background threads were
+gone from the busiest threads (6.6 of 12 threads busy in the world, against 8 to 9 in 2.6).
+
+Not measured on the GTX 1650 yet: how much faster places load with the merge fix, and whether
+freeing the RAM at the start of the world changes the frame rate.
+
 ## 2.7.0 — Shiraz 2.7: faster loading on a hard disk, VODKA 0.9.0 fixes, less driver work in the world
 
 Builds on 2.6. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High

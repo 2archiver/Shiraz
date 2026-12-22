@@ -648,6 +648,48 @@ fn scan_region(at: usize) -> Option<(usize, bool)> {
 /// file cache and come back when the driver reads them. On its own idle
 /// thread; returns at once, and a pass already running is not doubled.
 pub(crate) fn trim_now(free_mb: u64) {
+    trim_for(free_mb, Trim::LowRam);
+}
+
+/// Why a one-off pass ran ([`trim_now`], [`settle_after_pipelines`]).
+#[derive(Clone, Copy)]
+enum Trim {
+    LowRam,
+    PipelinesMade,
+}
+
+/// Shiraz 2.8: once the title's render phases are built with every queued
+/// pipeline made, one pass takes the driver's shader cache out of the
+/// process's working set, even with "use spare RAM" (`LARP_DRIVER_CACHE_TRIM=0`),
+/// whose point (keeping it resident while pipelines are made) is past.
+///
+/// The 2.7 log of Dec 22 (18:52 to 19:14 AEST): the process held about 19.6
+/// GB at the menu with every one of 34,198 pipelines made, mostly the 16 GB
+/// cache file's mapping; two minutes into the world the PC's free RAM was
+/// down to 1,492 MB and the low RAM guard trimmed it (5.9 s on an idle
+/// thread), after which the process held 9.3 GB and 14.6 GB were free. No
+/// pipeline was made in the world after that (34,198 throughout), so the
+/// pages were cold. Taken out now, they stay in Windows' file cache (as
+/// available memory) and come back on a soft fault if the driver reads them,
+/// and the RAM is free before the world's first streaming burst instead of
+/// after it. `SHIRAZ_SETTLE_DRIVER_CACHE=0` leaves them in.
+pub(crate) fn settle_after_pipelines() {
+    let off = std::env::var("SHIRAZ_SETTLE_DRIVER_CACHE")
+        .is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"));
+    if off || !larp_shader::emit::host_nvidia() {
+        return;
+    }
+    trim_for(available_mb().unwrap_or(0), Trim::PipelinesMade);
+}
+
+fn available_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut system = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: dwLength names the size of the provided output structure.
+    (unsafe { GlobalMemoryStatusEx(&mut system) } != 0).then_some(system.ullAvailPhys >> 20)
+}
+
+fn trim_for(free_mb: u64, why: Trim) {
     static RUNNING: AtomicBool = AtomicBool::new(false);
     if crate::host::on_wine() || RUNNING.swap(true, Ordering::AcqRel) {
         return;
@@ -663,13 +705,20 @@ pub(crate) fn trim_now(free_mb: u64) {
         let views = find();
         let skipped: u64 = views.iter().map(take_out).sum();
         drop(done);
+        let why = match why {
+            Trim::LowRam => "for low free RAM (low RAM guard)",
+            Trim::PipelinesMade => {
+                "once every pipeline is made (Shiraz 2.8; SHIRAZ_SETTLE_DRIVER_CACHE=0 keeps it in)"
+            }
+        };
         tracing::info!(
             pc_ram_free_mb = free_mb,
+            pc_ram_free_after_mb = available_mb(),
             views = views.len(),
             mapped_mb = last_mapped_mb(),
             skipped,
             elapsed_ms = t0.elapsed().as_millis(),
-            "driver shader cache: taken out of the working set for low free RAM (low RAM guard)"
+            "driver shader cache: taken out of the working set {why}"
         );
         RUNNING.store(false, Ordering::Release);
     });

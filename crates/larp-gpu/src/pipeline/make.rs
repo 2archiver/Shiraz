@@ -2453,6 +2453,10 @@ pub fn wait_until_all_made() {
     }
     super::shed_dxil();
     super::blobs::report_cache_reuse("render phases");
+    // Shiraz 2.8: every queued pipeline made, the driver's cache is cold.
+    if !released_early && WAITING.load(Ordering::Relaxed) == 0 {
+        crate::drivercache::settle_after_pipelines();
+    }
     if released_early {
         tracing::info!(
             queued_at_its_start = waiting,
