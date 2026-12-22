@@ -117,6 +117,10 @@ pub struct LaunchOptions {
     /// sets `LARP_ALIAS_TILED=1`: about 680 MB less card memory, but the
     /// focus slow-motion can show blocks again. Runtime only, no rebuild.
     pub focus_fix: bool,
+    /// Shiraz 2.9: an fps floor (`SHIRAZ_FPS_FLOOR=10`): under 10 fps for 3 s
+    /// the draw distance scale goes down to 20% until 15 fps for 30 s. Off
+    /// by default: it changes the picture. Runtime only, no rebuild.
+    pub fps_floor: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
     pub ask_early: bool,
@@ -218,6 +222,7 @@ impl Default for LaunchOptions {
             benchmark: false,
             zero_discarded: true,
             focus_fix: true,
+            fps_floor: false,
             ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),

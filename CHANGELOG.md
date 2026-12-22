@@ -22,6 +22,17 @@
   XeSS's own setup takes 15 to 40 ms in every earlier log on this PC; this time the NVIDIA driver
   mapped its 16 GB shader cache while free RAM fell to 678 MB. Not changed: choosing XeSS before
   starting avoids it.
+- **"Keep 10 fps" in the launcher (Advanced > Shiraz), off by default.** When the game stays
+  under 10 fps for 3 seconds, the draw distance scale goes down to 20% until it holds 15 fps for 30
+  seconds, then your own setting comes back. It changes the picture (distant objects and grass), so
+  it is your choice. In the long 2.8 session busy scenes took 80 to 98 ms a frame at 20% draw
+  distance and 97 to 124 ms after it went to 60% at 23:46. `SHIRAZ_FPS_FLOOR=10` is the same switch.
+- **The phone in dim places like the Y hotel apartment.** In the long 2.8 session phone opens 1 to
+  21 never had the phone's screen drawn right after its body, so the screen took the 1.9.7 cap
+  meant for TVs and looked too dark. A screen within 3 pipeline sets of the phone's body now gets
+  the phone's own brightness; the phone curve, the 1.9.7 look in sunlight and the TVs are as they
+  were. The log names the first 40 things drawn between the body and the screen, so the next log
+  shows whether that was the cause. `SHIRAZ_PHONE_SCREEN_REACH=1` is the old rule.
 
 ## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 

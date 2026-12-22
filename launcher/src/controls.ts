@@ -384,6 +384,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'fpsFloor',
+    label: 'Keep 10 fps',
+    description: 'When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.',
+    control: 'toggle',
+  },
+  {
     key: 'hideNotResponding',
     label: 'Hide "Not responding"',
     description: 'Stops Windows covering the game with a "Not responding" window while a shader is built. The game can still pause.',
@@ -724,6 +730,7 @@ export const shirazFields: string[] = [
   'clampHdr',
   'zeroDiscarded',
   'focusFix',
+  'fpsFloor',
   'hideNotResponding',
   'submitAhead',
   'fineTimer',

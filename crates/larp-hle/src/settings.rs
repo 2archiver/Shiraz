@@ -929,9 +929,77 @@ fn is_draw_scale_controlled(key: &str) -> bool {
 }
 
 fn draw_scale_value(opts: &[Opt]) -> Option<f64> {
-    opts.iter()
-        .find(|o| o.def.target == Target::DrawScale)
-        .and_then(Opt::written)
+    let chosen = opts.iter().find(|o| o.def.target == Target::DrawScale).and_then(Opt::written);
+    match floor_setting() {
+        Some((_, scale)) if FLOOR_ACTIVE.load(Ordering::Acquire) => Some(chosen.unwrap_or(1.0).min(scale)),
+        _ => chosen,
+    }
+}
+
+/// Shiraz 2.9, off unless asked for: an fps floor. `SHIRAZ_FPS_FLOOR=10`:
+/// after [`FLOOR_BELOW_S`] seconds in a row under 10 fps, the draw distance
+/// scale goes down to `SHIRAZ_FPS_FLOOR_SCALE` (percent, 20 to 100, default
+/// 20) unless the chosen one is lower already; after [`FLOOR_ABOVE_S`]
+/// seconds in a row at half again the floor or more, the chosen scale comes
+/// back. It changes the picture (object and grass detail distances), so it
+/// is the player's choice. A first 2.8 session on a GTX 1650 had busy
+/// scenes at 80 to 98 ms a frame at 20% and 97 to 124 ms at 60%.
+fn floor_setting() -> Option<(f32, f64)> {
+    static FLOOR: std::sync::OnceLock<Option<(f32, f64)>> = std::sync::OnceLock::new();
+    *FLOOR.get_or_init(|| {
+        let fps: f32 = std::env::var("SHIRAZ_FPS_FLOOR").ok()?.trim().parse().ok().filter(|f: &f32| (1.0..=60.0).contains(f))?;
+        let scale = std::env::var("SHIRAZ_FPS_FLOOR_SCALE")
+            .ok()
+            .and_then(|v| v.trim().trim_end_matches('%').parse::<f64>().ok())
+            .map_or(0.20, |p| (p / 100.0).clamp(0.20, 1.0));
+        println!(
+            "settings       fps floor: under {fps} fps for {FLOOR_BELOW_S} s, the draw distance scale goes to {:.0}% \
+             until {:.1} fps for {FLOOR_ABOVE_S} s (SHIRAZ_FPS_FLOOR, SHIRAZ_FPS_FLOOR_SCALE)",
+            scale * 100.0,
+            fps * 1.5
+        );
+        Some((fps, scale))
+    })
+}
+
+const FLOOR_BELOW_S: u32 = 3;
+const FLOOR_ABOVE_S: u32 = 30;
+static FLOOR_ACTIVE: AtomicBool = AtomicBool::new(false);
+static FLOOR_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Seconds in a row under the floor and at half again over it, and the last
+/// second counted.
+static FLOOR_COUNT: Mutex<(u32, u32, u64)> = Mutex::new((0, 0, 0));
+
+/// The floor's step ([`floor_setting`]): once per measured second, from the
+/// update's condition, so a change is given at the next update.
+fn floor_tick() {
+    let Some((floor, scale)) = floor_setting() else { return };
+    let (fps, second) = larp_gpu::frame::last_second_fps();
+    let mut count = FLOOR_COUNT.lock().unwrap_or_else(|e| e.into_inner());
+    if second == 0 || second == count.2 {
+        return;
+    }
+    count.2 = second;
+    if fps < floor {
+        (count.0, count.1) = (count.0 + 1, 0);
+    } else if fps >= floor * 1.5 {
+        (count.0, count.1) = (0, count.1 + 1);
+    } else {
+        (count.0, count.1) = (0, 0);
+    }
+    let active = FLOOR_ACTIVE.load(Ordering::Acquire);
+    let next = if active { count.1 < FLOOR_ABOVE_S } else { count.0 >= FLOOR_BELOW_S };
+    if next != active {
+        (count.0, count.1) = (0, 0);
+        FLOOR_ACTIVE.store(next, Ordering::Release);
+        FLOOR_CHANGED.store(true, Ordering::Release);
+        QUEUED.store(true, Ordering::Release);
+        println!(
+            "settings       fps floor: {} at {fps:.1} fps",
+            if next { format!("draw distance scale down to {:.0}%", scale * 100.0) } else { "the chosen draw distance scale back".to_owned() }
+        );
+    }
 }
 
 /// Scales un-overridden draw-distance fields (`lod_scale`, `grass_lod`,
@@ -1245,6 +1313,7 @@ pub unsafe fn updating(manager: usize) {
 pub unsafe fn asking(manager: usize) {
     #[cfg(feature = "diagnostics")]
     count::asked();
+    floor_tick();
     if !QUEUED.load(Ordering::Acquire) {
         return;
     }
@@ -1298,6 +1367,13 @@ pub unsafe fn asking(manager: usize) {
                 recalc_draw_scale = true;
             }
         }
+    }
+    if FLOOR_CHANGED.swap(false, Ordering::AcqRel) {
+        recalc_draw_scale = true;
+        given.push(format!(
+            "draw_scale floor {}",
+            if FLOOR_ACTIVE.load(Ordering::Acquire) { "on" } else { "off" }
+        ));
     }
     if recalc_draw_scale {
         let scale = draw_scale_value(&s.opts);

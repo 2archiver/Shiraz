@@ -421,3 +421,20 @@ mod tests {
         assert_eq!(clock.effective_interval_us(16_667, 309), SIXTIETH);
     }
 }
+
+/// Shiraz 2.9: the title's frames in the last second the host measured
+/// (tenths), for the settings' fps floor (`larp_hle` settings, `SHIRAZ_FPS_FLOOR`).
+static SECOND_FPS_TENTHS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The count of seconds measured, so a reader can tell a new second from the last.
+static SECONDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn note_second_fps(fps: f64) {
+    SECOND_FPS_TENTHS.store((fps * 10.0).round().clamp(0.0, f64::from(u32::MAX)) as u32, std::sync::atomic::Ordering::Relaxed);
+    SECONDS.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
+/// The last measured second's frame rate and that second's number (0: none yet).
+pub fn last_second_fps() -> (f32, u64) {
+    let n = SECONDS.load(std::sync::atomic::Ordering::Acquire);
+    (SECOND_FPS_TENTHS.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10.0, n)
+}

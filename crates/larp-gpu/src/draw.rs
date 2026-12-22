@@ -545,7 +545,9 @@ pub(crate) struct State {
     pipeline: usize,
     /// Shiraz 1.9.8: the last pipeline set was the phone's body's
     /// (`crate::pipeline::phone`): a screen set next is the phone's.
-    after_phone_body: bool,
+    /// Shiraz 2.9: how many pipeline sets ago the body was (0: not within
+    /// [`crate::pipeline::phone::reach`]).
+    after_phone_body: u8,
     /// View heap, sampler heap.
     heaps: [usize; 2],
     graphics: Vec<Root>,
@@ -4321,7 +4323,7 @@ impl State {
             crate::descriptor::release_dynamic(heap, first, n);
         }
         *pipeline = 0;
-        *after_phone_body = false;
+        *after_phone_body = 0;
         *heaps = [0; 2];
         graphics.reuse();
         compute.reuse();
@@ -4554,11 +4556,22 @@ impl State {
         // screen pipeline (`crate::pipeline::phone`).
         use crate::pipeline::phone;
         let role = phone::role(pipeline);
-        let after_body = std::mem::replace(&mut self.after_phone_body, role == phone::BODY);
-        let screen = role == phone::SCREEN && after_body;
+        // Shiraz 2.9: a screen within `phone::reach()` pipeline sets of the body is the phone's
+        // (1.9.8: only the very next). In a 2.8 session 21 phone opens in a row never had the
+        // screen right after the body, and the phone was too dark (the 1.9.7 cap).
+        let since = self.after_phone_body;
+        let screen = role == phone::SCREEN && since > 0;
+        self.after_phone_body = if role == phone::BODY {
+            1
+        } else if since > 0 && !screen && since < phone::reach() {
+            phone::between(pipeline, since);
+            since + 1
+        } else {
+            0
+        };
         let pipeline = if screen { phone::screen(pipeline) } else { pipeline };
         if role == phone::BODY || screen {
-            phone::seen(role, screen && phone::role(pipeline) == phone::NONE);
+            phone::seen(role, screen && phone::role(pipeline) == phone::NONE, since);
         }
         self.pipeline = pipeline as usize;
         // A pipeline set puts its own sample mask back on the four pixels of

@@ -1099,7 +1099,7 @@ pub(crate) mod phone {
     /// one when its screen is first set after the body (whether with the phone's own screen
     /// pipeline), and one each 5 s and 15 s in while it is up, so a slow phone shows what the
     /// game waited on. `own` is whether the screen draws with the phone's own pipeline.
-    pub(crate) fn seen(role: u8, own: bool) {
+    pub(crate) fn seen(role: u8, own: bool, after: u8) {
         use std::sync::atomic::Ordering::Relaxed;
         if role == NONE {
             return;
@@ -1129,8 +1129,42 @@ pub(crate) mod phone {
         } else if role == SCREEN && OPEN_LINES.fetch_and(!LINE_SCREEN, Relaxed) & LINE_SCREEN != 0 {
             let after_ms = now.saturating_sub(OPEN_AT.load(Relaxed));
             let (reads_waiting, oldest_read_ms) = waits();
-            tracing::info!(open = OPENS.load(Relaxed), after_ms, own, reads_waiting, oldest_read_ms, "phone: screen drawn");
+            tracing::info!(open = OPENS.load(Relaxed), after_ms, own, after_sets = after, reads_waiting, oldest_read_ms, "phone: screen drawn");
         }
+    }
+
+    /// Shiraz 2.9: a screen pipeline set within this many pipeline sets of the phone's body
+    /// draws with the phone's own screen pipeline (1.9.8: 1, the very next). In a 2.8 session
+    /// on a GTX 1650 (the Y hotel apartment, where the phone was too dark) phone opens 1 to 21
+    /// never had a screen right after the body, so it drew with the 1.9.7 cap for TVs.
+    /// `SHIRAZ_PHONE_SCREEN_REACH=1` is 1.9.8's rule; 1 to 8, default 3.
+    pub(crate) fn reach() -> u8 {
+        static REACH: OnceLock<u8> = OnceLock::new();
+        *REACH.get_or_init(|| {
+            let reach = std::env::var("SHIRAZ_PHONE_SCREEN_REACH")
+                .ok()
+                .and_then(|v| v.trim().parse::<u8>().ok())
+                .map_or(3, |n| n.clamp(1, 8));
+            tracing::info!(reach, "phone screen: a screen within this many pipeline sets of the phone's body is the phone's (Shiraz 2.9; SHIRAZ_PHONE_SCREEN_REACH=1 is 1.9.8's)");
+            reach
+        })
+    }
+
+    /// Shiraz 2.9: a pipeline set `nth` after the phone's body that is not a screen: its pixel
+    /// program said, for the first [`BETWEEN_SAID`] of them in a run, so a log shows what the
+    /// game draws between the phone's body and its screen.
+    pub(crate) fn between(this: This, nth: u8) {
+        use std::sync::atomic::Ordering::Relaxed;
+        const BETWEEN_SAID: u32 = 40;
+        static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if this.is_null() || SAID.load(Relaxed) >= BETWEEN_SAID {
+            return;
+        }
+        SAID.fetch_add(1, Relaxed);
+        let p = pipeline(this);
+        let pixel = p.shaders.iter().find(|s| s.stage == "pixel").map_or("none", |s| s.hash.as_str());
+        let first = p.shaders.first().map_or("", |s| s.hash.as_str());
+        tracing::info!(open = OPENS.load(Relaxed), nth, pixel, first_stage = first, "phone: set after the body, not a screen (first 40)");
     }
 
     /// What `this` draws of the phone.
