@@ -889,8 +889,14 @@ pub fn effective_frame_threads() -> usize {
 }
 
 /// Caps title thread priority requests on 6-core/12-thread and smaller CPUs
-/// (`LARP_TITLE_PRIORITY_MAX`, default `1` = `THREAD_PRIORITY_ABOVE_NORMAL` on
-/// <=12 logical processors, unclamped on larger CPUs; MiniXS #501).
+/// (`LARP_TITLE_PRIORITY_MAX`, unclamped on larger CPUs; MiniXS #501).
+/// Shiraz 2.9: the default cap is `0` (`THREAD_PRIORITY_NORMAL`), after Darner
+/// 0feb1b3e5 (davetheshrew, PR #1177, GPL-3.0-or-later): ten of the title's job
+/// threads ask for "highest" and spin while they wait, and held at normal they
+/// leave the layer's own threads more room (Darner measured +3.4 % fps and -4 %
+/// p99 on an RTX 5070 Ti and a 5800X3D; not measured on a GTX 1650). Time
+/// critical (the title's audio thread) is kept. `LARP_TITLE_PRIORITY_MAX=1` is
+/// 2.8's above normal.
 fn title_priority_max() -> Option<i32> {
     static MAX: OnceLock<Option<i32>> = OnceLock::new();
     *MAX.get_or_init(|| {
@@ -907,11 +913,12 @@ fn title_priority_max() -> Option<i32> {
         let logical = effective_frame_threads();
         if logical <= 12 {
             tracing::info!(
-                max_priority = 1,
+                max_priority = 0,
                 logical,
-                "title thread priority capped at ABOVE_NORMAL (+1) on <=12T bound/logical pool (MiniXS #501; LARP_TITLE_PRIORITY_MAX=off disables)"
+                "title thread priority capped at NORMAL (0) on <=12T bound/logical pool (Shiraz 2.9 after Darner; \
+                 LARP_TITLE_PRIORITY_MAX=1 is 2.8's ABOVE_NORMAL, =off disables)"
             );
-            Some(1)
+            Some(0)
         } else {
             None
         }

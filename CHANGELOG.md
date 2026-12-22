@@ -42,6 +42,11 @@
   so on the GTX 1650 it may hold the card under its limit, or cost fps where textures are read over
   the bus. Not measured anywhere on a small card, Darner's included. `SHIRAZ_RRB=1` is the same
   switch; `SHIRAZ_RRB_MB`, `SHIRAZ_RRB_KEEP_MB` and `SHIRAZ_RRB_MARGIN_MB` tune it.
+- **The game's own job threads at normal priority**, after Darner 0feb1b3e5 (davetheshrew, PR
+  #1177): ten of them ask for "highest" and spin while they wait. 2.8 held them at above normal on a
+  12-thread CPU; now normal, so Shiraz's own threads get more room. Darner measured +3.4% fps on a
+  desktop; not measured on the laptop. The game's audio thread keeps its priority.
+  `LARP_TITLE_PRIORITY_MAX=1` is 2.8's.
 
 ## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 
