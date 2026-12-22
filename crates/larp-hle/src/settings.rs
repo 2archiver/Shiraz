@@ -42,6 +42,10 @@ pub use menu::{
 /// layer's, for one of the layer's options).
 type Pick = Option<usize>;
 
+/// Why a frame generation change waits for the next start while XeSS is the
+/// generator (Shiraz 2.9).
+const XESS_FG_AT_START: &str = "XeSS frame generation is set up once, with the game's first swap chain";
+
 struct Opt {
     def: &'static Setting,
     /// The file's value.
@@ -72,6 +76,7 @@ impl Opt {
 
     /// When a change takes effect in this run. One of the layer's own
     /// options does not go through the title's settings manager.
+    #[allow(clippy::float_cmp)]
     fn when(&self, live: bool) -> When {
         match self.def.when {
             When::Now | When::Reset if !live && self.def.target.in_block() => {
@@ -79,6 +84,19 @@ impl Opt {
             }
             When::Reset if matches!(self.def.target, Target::Upscaler | Target::UpscalerScale) && !larp_gpu::dlss::live() => {
                 When::Start("none of DLSS, FSR and XeSS is there, or no hook of the title's frame reset")
+            }
+            // Shiraz 2.9: XeSS frame generation is made with the title's
+            // first swap chain and its multiplier read once; a 2.8 session
+            // turned it on in the menu during play and nothing generated.
+            When::Now if self.def.target == Target::FrameGeneration && larp_gpu::dlssfg::xess_generator_asked() => {
+                When::Start(XESS_FG_AT_START)
+            }
+            When::Now
+                if self.def.target == Target::FrameGenerator
+                    && (larp_gpu::dlssfg::xess_generator_asked()
+                        || self.wanted.is_some_and(|i| self.def.choices[i].value == 3.0)) =>
+            {
+                When::Start(XESS_FG_AT_START)
             }
             w => w,
         }
@@ -1640,5 +1658,24 @@ mod tests {
         assert_eq!(parse(def, "neural"), Some(Some(flow)));
         assert_eq!(parse(def, "NEURAL"), Some(Some(flow)));
         assert!(def.choices.iter().all(|c| c.text != "neural" && c.value != 5.0));
+    }
+
+    /// Shiraz 2.9: while XeSS is the generator, frame generation and the
+    /// generator change at the next start; otherwise at once, as before.
+    #[test]
+    fn xess_frame_generation_changes_at_the_next_start() {
+        let opt = |key: &str, wanted: Option<&str>| {
+            let def = SETTINGS.iter().find(|d| d.key == key).unwrap();
+            let wanted = wanted.map(|w| def.choices.iter().position(|c| c.text == w).unwrap());
+            Opt { def, wanted, running: wanted, queued: None, title: None, env: None }
+        };
+        larp_gpu::dlssfg::ask_generator(Some(2));
+        assert_eq!(opt("frame_generation", Some("2x")).when(true), When::Now);
+        assert_eq!(opt("frame_generator", Some("fsr")).when(true), When::Now);
+        assert_eq!(opt("frame_generator", Some("xess")).when(true), When::Start(XESS_FG_AT_START));
+        larp_gpu::dlssfg::ask_generator(Some(3));
+        assert_eq!(opt("frame_generation", Some("2x")).when(true), When::Start(XESS_FG_AT_START));
+        assert_eq!(opt("frame_generator", Some("fsr")).when(true), When::Start(XESS_FG_AT_START));
+        larp_gpu::dlssfg::ask_generator(None);
     }
 }

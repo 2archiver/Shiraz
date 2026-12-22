@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (2.9 work)
+
+- **Bigger uploads go in the submission's own call too, on NVIDIA.** The first 2.8 log had 41 to 46
+  MB a frame still on the copy queue in 7 to 8 lists, and 5.4 to 6.6 submissions a frame put behind
+  it. On NVIDIA the copy queue shares the graphics queue's hardware queue, so only drains of 32 MiB
+  or more (loading, teleports) keep it now, after VODKA 0.9's bulk rule (6b7af0d6b). Pieces, slabs
+  and tiled buffers keep the copy queue as in 2.8. `SHIRAZ_PRELUDE_BULK=0` keeps the 2 MiB limit.
+  Expected, not measured yet.
+- **The uploads line now says what stays on the copy queue and why**: the fed graphics heap,
+  buffer objects, taken buffers and pieces, and whether a drain was too large, not a plain buffer
+  or had no prelude.
+- **F10 is honest about XeSS frame generation.** While XeSS is the generator, a change of frame
+  generation or of the generator says "next start": XeSS frame generation is set up once, with the
+  game's first swap chain, and turning it on during play generated nothing.
+
 ## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 
 Builds on 2.7. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High

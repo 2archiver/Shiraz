@@ -718,6 +718,7 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
         prelude: [u64; 2 * COPY_CLASSES + 1],
         queue: [u64; 2 * COPY_CLASSES + 2],
         waits: [u64; 2],
+        why: [u64; 3],
     }
     static SUM: Mutex<Sum> = Mutex::new(Sum {
         since: None,
@@ -725,6 +726,7 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
         prelude: [0; 2 * COPY_CLASSES + 1],
         queue: [0; 2 * COPY_CLASSES + 2],
         waits: [0; 2],
+        why: [0; 3],
     });
     let p: [u64; 2 * COPY_CLASSES + 1] = std::array::from_fn(|i| PRELUDE_COPY_COUNTS[i].swap(0, Ordering::Relaxed));
     let mut sum = SUM.lock().unwrap_or_else(|e| e.into_inner());
@@ -738,25 +740,44 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
     }
     sum.waits[0] += waits[0];
     sum.waits[1] += waits[1];
+    for (a, b) in sum.why.iter_mut().zip(&QUEUE_WHY) {
+        *a += b.swap(0, Ordering::Relaxed);
+    }
     if since.elapsed() < std::time::Duration::from_secs(30) {
         return;
     }
     let f = sum.frames.max(1.0);
     let mb = |v: u64| v as f64 / 1e6 / f;
     let bytes = |a: &[u64]| (0..COPY_CLASSES).map(|k| a[2 * k + 1]).sum::<u64>();
+    let class = |k: CopyClass| mb(sum.queue[2 * k as usize + 1]);
     tracing::info!(
         "uploads per frame over {f:.0} frames: in the submissions' own calls {:.2} MB in {:.1} lists; on the copy queue \
-         {:.2} MB in {:.1} lists, of it geometry pieces {:.2} MB; host submissions put behind the copy queue {:.1}, \
-         of them {:.1} it had not reached (Shiraz 2.8, SHIRAZ_PRELUDE_COPIES=0 sends all to the copy queue)",
+         {:.2} MB in {:.1} lists (the fed graphics heap {:.2}, buffer objects {:.2}, taken buffers {:.2}, geometry \
+         pieces {:.2}; kept there as too large {:.2}, not plain buffers {:.2}, with no prelude {:.2}); host \
+         submissions put behind the copy queue {:.1}, of them {:.1} it had not reached (Shiraz 2.9, \
+         SHIRAZ_PRELUDE_COPIES=0 sends all to the copy queue)",
         mb(bytes(&sum.prelude)),
         sum.prelude[2 * COPY_CLASSES] as f64 / f,
         mb(bytes(&sum.queue)),
         sum.queue[COPY_LIST_COUNT] as f64 / f,
-        mb(sum.queue[2 * CopyClass::Pieces as usize + 1]),
+        class(CopyClass::Heap),
+        class(CopyClass::Object),
+        class(CopyClass::Taken),
+        class(CopyClass::Pieces),
+        mb(sum.why[WHY_LARGE]),
+        mb(sum.why[WHY_NOT_PLAIN]),
+        mb(sum.why[WHY_NO_PRELUDE]),
         sum.waits[0] as f64 / f,
         sum.waits[1] as f64 / f,
     );
-    *sum = Sum { since: Some(std::time::Instant::now()), frames: 0.0, prelude: [0; 2 * COPY_CLASSES + 1], queue: [0; 2 * COPY_CLASSES + 2], waits: [0; 2] };
+    *sum = Sum {
+        since: Some(std::time::Instant::now()),
+        frames: 0.0,
+        prelude: [0; 2 * COPY_CLASSES + 1],
+        queue: [0; 2 * COPY_CLASSES + 2],
+        waits: [0; 2],
+        why: [0; 3],
+    };
 }
 
 /// A retired object, dropped on whatever thread finishes the submission.
@@ -4701,8 +4722,55 @@ fn prelude_copies_on() -> bool {
 }
 
 /// A drain of this many bytes or more stays on the copy queue (VODKA's
-/// `EARLY_COPY_BYTES`).
+/// `EARLY_COPY_BYTES`), where the copy queue runs beside the graphics queue.
 const PRELUDE_COPY_BYTES: u64 = 2 << 20;
+
+/// Shiraz 2.9, after VODKA 0.9's `LARP_PRELUDE_UPLOADS=all` bulk rule
+/// (6b7af0d6b, `BULK_COPY_BYTES`): on native NVIDIA both API queues are one
+/// hardware queue (VODKA 0.9 `vendor.rs`, `copy_queue_parallel` false), so a
+/// drain of 2 MiB or more gains no overlap on the copy queue and costs the
+/// submission behind it a wait. There only a drain of 32 MiB or more (a
+/// loading screen's, a teleport's) keeps the copy queue. A 2.8 session on a
+/// GTX 1650 had 41 to 46 MB a frame still on the copy queue in 7 to 8
+/// lists, with 5.4 to 6.6 submissions a frame put behind it.
+/// Only the size rule is taken: pieces, slabs and tiled buffers keep the
+/// copy queue as in 2.8. `SHIRAZ_PRELUDE_BULK=0` keeps the 2 MiB limit.
+const PRELUDE_BULK_BYTES: u64 = 32 << 20;
+
+/// The size from which a drain of plain destinations keeps the copy queue
+/// ([`PRELUDE_COPY_BYTES`] or, on NVIDIA, [`PRELUDE_BULK_BYTES`]).
+fn prelude_copy_limit() -> u64 {
+    static LIMIT: OnceLock<u64> = OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        let asked = !std::env::var("SHIRAZ_PRELUDE_BULK")
+            .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+        let nvidia = larp_shader::emit::host_nvidia();
+        let on = asked && nvidia;
+        tracing::info!(
+            on,
+            nvidia,
+            "uploads: drains under 32 MiB go in the graphics submission's own call too, where the copy queue shares \
+             the graphics queue's hardware queue (NVIDIA; Shiraz 2.9, SHIRAZ_PRELUDE_BULK=0 keeps 2 MiB)"
+        );
+        if on { PRELUDE_BULK_BYTES } else { PRELUDE_COPY_BYTES }
+    })
+}
+
+/// Shiraz 2.9: bytes of uploads that a prelude could have taken and that
+/// went to the copy queue, by why: the drain was too large
+/// ([`prelude_copy_limit`]), its destination is not a plain buffer
+/// ([`plain_buffer`]), or no prelude was there for it (a submission with
+/// none, the compute queue's, or `SHIRAZ_PRELUDE_COPIES=0`).
+static QUEUE_WHY: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+const WHY_LARGE: usize = 0;
+const WHY_NOT_PLAIN: usize = 1;
+const WHY_NO_PRELUDE: usize = 2;
+
+fn queue_why(why: usize, bytes: u64) {
+    if bytes != 0 {
+        QUEUE_WHY[why].fetch_add(bytes, Ordering::Relaxed);
+    }
+}
 
 /// Whether `buffer` is a committed or placed buffer in a default heap: one
 /// whose copies a graphics list can take and hand to the lists behind it
@@ -8972,15 +9040,18 @@ impl Host {
                         let plain = send.upload.as_raw() != send.copy.buffer.as_raw() && plain_buffer(&send.copy.buffer);
                         if plain { ahead.push(copy(send)) } else { copies.push(copy(send)) }
                     }
+                    queue_why(WHY_NOT_PLAIN, copies.iter().map(|c| c.len).sum());
                     let bytes: u64 = ahead.iter().map(|c| c.len).sum();
-                    if ahead.is_empty()
-                        || !(bytes < PRELUDE_COPY_BYTES || prelude.copies.is_some())
-                        || !self.prelude_copies(number, &ahead, prelude, false)
-                    {
+                    let large = !(bytes < prelude_copy_limit() || prelude.copies.is_some());
+                    if ahead.is_empty() || large || !self.prelude_copies(number, &ahead, prelude, false) {
+                        queue_why(if large { WHY_LARGE } else { WHY_NO_PRELUDE }, bytes);
                         copies.append(&mut ahead);
                     }
                 }
-                None => copies.extend(up.iter().map(copy)),
+                None => {
+                    copies.extend(up.iter().map(copy));
+                    queue_why(WHY_NO_PRELUDE, copies.iter().map(|c| c.len).sum());
+                }
             }
             if !copies.is_empty() {
                 // On the copy queue: behind what a prelude wrote before.
@@ -9091,19 +9162,21 @@ impl Host {
             // Shiraz 2.8: a small drain into the fed heap, in the
             // submission's own call ([`prelude_copies_on`]); one the prelude
             // holds copies for already goes there too, to keep their order.
+            let bytes: u64 = copies.iter().map(|copy| copy.len).sum();
+            let mut why = WHY_NO_PRELUDE;
             if let Some(sends) = prelude.as_deref_mut()
                 && prelude_copies_on()
                 && let Some(heap) = copies.first().map(|copy| copy.to)
                 && copies.iter().all(|copy| copy.to == heap)
             {
-                let bytes: u64 = copies.iter().map(|copy| copy.len).sum();
-                if (bytes < PRELUDE_COPY_BYTES || sends.copies.is_some())
-                    && plain_buffer(heap)
-                    && self.prelude_copies(number, copies, sends, true)
-                {
+                let small = bytes < prelude_copy_limit() || sends.copies.is_some();
+                let plain = plain_buffer(heap);
+                if small && plain && self.prelude_copies(number, copies, sends, true) {
                     return;
                 }
+                why = if !plain { WHY_NOT_PLAIN } else if !small { WHY_LARGE } else { WHY_NO_PRELUDE };
             }
+            queue_why(why, bytes);
             if let Some(sends) = prelude
                 && (sends.heap_scatter.is_some() || sends.copies.is_some())
             {

@@ -348,6 +348,14 @@ pub fn ask_generator(which: Option<u32>) {
     );
 }
 
+/// Shiraz 2.9: XeSS is the generator asked for. XeSS frame generation is
+/// set up once, with the title's first swap chain ([`crate::xefg`]), so the
+/// menu says a change of frame generation or of the generator takes effect
+/// at the next start while this holds.
+pub fn xess_generator_asked() -> bool {
+    ASKED_GENERATOR.load(Relaxed) == 3
+}
+
 /// Multiplier (`2..=4`) requested via `settings.ini` when `frame_generator = xess`
 /// (`3`) and `frame_generation` is non-zero (`1..=3` generated frames), else `0`.
 pub(crate) fn asked_xess_multiplier() -> u32 {
