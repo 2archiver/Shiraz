@@ -600,6 +600,10 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         },
         "card memory summary"
     );
+    // Shiraz 2.9: other apps' use of the card, and the alias pool's
+    // replaced placements still held.
+    crate::gpucounters::start();
+    crate::poolheap::held_line();
     #[cfg(feature = "diagnostics")]
     placeline::pressure_log::summary();
 }

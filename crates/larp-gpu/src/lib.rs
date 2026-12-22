@@ -116,6 +116,8 @@ pub mod regions;
 mod residency;
 mod residency_priority;
 mod rrb;
+/// Shiraz 2.9: the card's memory by Windows' own counters, other apps' use included.
+mod gpucounters;
 pub mod resource;
 pub mod root;
 pub mod rootsize;

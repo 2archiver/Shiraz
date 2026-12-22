@@ -282,6 +282,45 @@ pub(crate) fn gone(object: usize, address: usize) {
     }
 }
 
+/// Shiraz 2.9, with the card memory summary: the title's objects of
+/// replaced placements of the pool still alive, and the bytes of title
+/// memory they span. A replaced placement's heaps stay while any host copy
+/// placed in them does (2.8 log4: the AliasPool count went 861 -> 1650 MB
+/// after two TAA changes, each a frame reset that lays the pool out again,
+/// 789 MB each time), so these name what holds them. Said when there are
+/// any, and when the count changes.
+pub(crate) fn held_line() {
+    static SAID: AtomicU64 = AtomicU64::new(0);
+    let current = crate::regions::pool_placements();
+    let (n, bytes, oldest, sample) = {
+        let g = state();
+        let Some(s) = g.as_ref() else { return };
+        let old: Vec<(&usize, &Member)> = s.members.iter().filter(|(_, m)| m.placement < current).collect();
+        let bytes: u64 = old.iter().map(|(a, m)| (m.end.saturating_sub(**a)) as u64).sum();
+        let oldest = old.iter().map(|(_, m)| m.placement).min();
+        let sample: Vec<String> = old
+            .iter()
+            .take(6)
+            .map(|(a, m)| {
+                format!("{:#x} {}x{} format {} placement {}", a, m.desc.Width, m.desc.Height, m.desc.Format.0, m.placement)
+            })
+            .collect();
+        (old.len() as u64, bytes, oldest, sample)
+    };
+    let before = SAID.swap(n, Relaxed);
+    if n == 0 && before == 0 {
+        return;
+    }
+    tracing::info!(
+        objects = n,
+        title_mb = bytes >> 20,
+        placement_now = current,
+        oldest_placement = oldest,
+        first = %sample.join("; "),
+        "alias pool: title objects of replaced placements still alive (a host copy of one placed in its placement's heaps keeps those heaps)"
+    );
+}
+
 /// `SHIRAZ_ALIAS_LATE_VIEWS=0` leaves the views of objects let go after
 /// their placement was replaced as they were (2.1 and before).
 fn late_views_on() -> bool {

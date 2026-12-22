@@ -11,6 +11,16 @@
 - **The uploads line now says what stays on the copy queue and why**: the fed graphics heap,
   buffer objects, taken buffers and pieces, and whether a drain was too large, not a plain buffer
   or had no prelude.
+- **The log now shows other apps' use of the card.** In the 2.8 log of the Discord case, frames went
+  from 16 to 3 fps while Windows' budget for Shiraz stayed at 3344 MB, so the log could not show
+  whether Discord took card memory. Every 30 s, and at once when other apps take 300 MB or more,
+  a line gives the card's memory in use by all apps, Shiraz's part, other apps' part and Shiraz's
+  memory spilled into the PC's memory, from the same Windows counters Task Manager uses.
+  `SHIRAZ_GPU_COUNTERS=0` turns it off.
+- **The alias pool after a TAA change.** In the same log the alias pool went from 861 to 1650 MB
+  after TAA was turned off and on, as if the first pool was never let go. A line now names the
+  game's objects from replaced pools that are still alive, which is what keeps an old pool, so
+  the next log shows what holds it. Not fixed yet.
 - **Buffer objects send only what changed at each close.** In 2.8 every close of a write lock on a
   buffer object sent the whole buffer to the card. log3 had about 25 MB a frame on the copy queue
   even with almost nothing drawn (03:00 to 03:03, 97 draws) and about 50 MB a frame in the city.
