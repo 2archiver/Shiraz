@@ -141,25 +141,60 @@ struct Api {
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 static VERSION: OnceLock<String> = OnceLock::new();
 
-/// The multiplier asked for (`LARP_XESS_FG` or `settings.ini` `frame_generator = xess`:
-/// 2 to 4; anything else: off).
-fn asked() -> u32 {
-    static ASKED: OnceLock<u32> = OnceLock::new();
-    *ASKED.get_or_init(|| match std::env::var("LARP_XESS_FG") {
-        Ok(v) if !v.trim().is_empty() => v
-            .trim()
-            .trim_end_matches(['x', 'X'])
-            .parse()
-            .ok()
-            .filter(|n| (2..=4).contains(n))
-            .unwrap_or(0),
-        _ => crate::dlssfg::asked_xess_multiplier(),
+/// `LARP_XESS_FG`, where it is set: 2 to 4, anything else off; fixed for
+/// the run, as before Shiraz 2.9.
+fn env_asked() -> Option<u32> {
+    static ENV: OnceLock<Option<u32>> = OnceLock::new();
+    *ENV.get_or_init(|| match std::env::var("LARP_XESS_FG") {
+        Ok(v) if !v.trim().is_empty() => {
+            Some(v.trim().trim_end_matches(['x', 'X']).parse().ok().filter(|n| (2..=4).contains(n)).unwrap_or(0))
+        }
+        _ => None,
     })
 }
 
-/// XeSS frame generation is asked for in this run (the upscaler dispatch then gathers its inputs).
+/// The multiplier asked for now (`LARP_XESS_FG`, or `settings.ini`
+/// `frame_generator = xess` with `frame_generation`: 2 to 4; else 0).
+/// Shiraz 2.9: read live, so F10 turns generation on and off on Intel's
+/// swap chain made at the start ([`on`]).
+fn asked() -> u32 {
+    env_asked().unwrap_or_else(|| if live() { crate::dlssfg::asked_xess_multiplier() } else { at_start() })
+}
+
+/// The multiplier asked for when the run started.
+fn at_start() -> u32 {
+    static AT_START: OnceLock<u32> = OnceLock::new();
+    *AT_START.get_or_init(|| env_asked().unwrap_or_else(crate::dlssfg::asked_xess_multiplier))
+}
+
+/// Shiraz 2.9: Intel's swap chain is made at the start whenever XeSS is the
+/// generator, with frame generation on or off, so F10 can turn generation
+/// on and off during play by Intel's own switch (`xefgSwapChainSetEnabled`)
+/// with no swap chain made again. The path with generation switched off is
+/// the one every run already takes in menus and loading screens (no inputs:
+/// [`tag`]). `SHIRAZ_XEFG_LIVE=0`: as before, Intel's swap chain only where
+/// generation was on at the start, and fixed for the run.
+fn live() -> bool {
+    static LIVE: OnceLock<bool> = OnceLock::new();
+    *LIVE.get_or_init(|| {
+        !std::env::var("SHIRAZ_XEFG_LIVE")
+            .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    })
+}
+
+/// Intel's swap chain is to present in this run: XeSS frame generation was
+/// asked for at the start, or (Shiraz 2.9, [`live`]) XeSS is the generator.
 pub(crate) fn on() -> bool {
-    asked() > 0
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        at_start() > 0 || (env_asked().is_none() && live() && crate::dlssfg::xess_generator_asked())
+    })
+}
+
+/// XeSS frame generation is asked for now: the upscaler dispatch then
+/// gathers its inputs, and Intel's swap chain generates.
+pub(crate) fn generating_asked() -> bool {
+    presents() && asked() > 0
 }
 
 /// Intel's swap chain presents in this run (made at the swap chain's creation). Read without [`RUNNING`]'s lock: the
@@ -188,7 +223,8 @@ pub(crate) fn status() -> Option<(String, u32)> {
 /// GPUs at 2x), returns `(requested, active)`.
 pub(crate) fn capped() -> Option<(u32, u32)> {
     let cap = CAPPED_TO.load(Relaxed);
-    (cap > 0 && asked() > cap).then(|| (asked(), cap))
+    let asked = asked().max(2);
+    (cap > 0 && asked > cap).then_some((asked, cap))
 }
 
 fn resolve_xess_dir() -> Result<std::path::PathBuf, String> {
@@ -435,16 +471,19 @@ pub(crate) fn swap_chain(
     let mut props = Properties::default();
     // SAFETY: a made context and room for the answer.
     unsafe { (api.properties)(fg, &mut props) };
-    let interpolated = (asked() - 1).min(props.max_supported_interpolations.max(1));
+    // Off at the start (Shiraz 2.9, [`live`]): made for 2x, generating once F10 turns it on. The number of
+    // generated frames is set here only: on NVIDIA and AMD Intel's swap chain makes one at most anyway.
+    let wanted = asked().max(2);
+    let interpolated = (wanted - 1).min(props.max_supported_interpolations.max(1));
     let most = props.max_supported_interpolations.saturating_add(1);
     let actual = interpolated.saturating_add(1);
-    if asked() > most {
+    if wanted > most {
         CAPPED_TO.store(actual, Relaxed);
         tracing::warn!(
-            asked = asked(),
+            asked = wanted,
             most,
             "XeSS frame generation: requested {}x, but Intel libxess_fg caps non-Intel GPUs at {}x (3x/4x require Intel Arc); running at {}x",
-            asked(),
+            wanted,
             most,
             actual,
         );
@@ -466,7 +505,9 @@ pub(crate) fn swap_chain(
         asked = asked(),
         most = props.max_supported_interpolations.saturating_add(1),
         multiplier = interpolated.saturating_add(1),
-        "XeSS frame generation: its swap chain presents"
+        live = live() && env_asked().is_none(),
+        "XeSS frame generation: its swap chain presents (Shiraz 2.9: F10 turns generation on and off during play; \
+         SHIRAZ_XEFG_LIVE=0 fixes it at the start)"
     );
     *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false, slept: None, meter: Meter::new() });
     SHOWN_EACH.store(0, Relaxed);
@@ -512,6 +553,14 @@ pub(crate) fn tag(
         }
     }
     r.tagged = false;
+    // Shiraz 2.9: generation switched off in F10 (or off at the start): presented as in a menu, with no inputs.
+    if asked() == 0 {
+        // Inputs a frame gathered before the switch are let go of here.
+        drop(crate::dlssfg::take_for_xefg());
+        r.meter.untagged += 1;
+        set_enabled(api, r, false);
+        return None;
+    }
     let Some(input) = crate::dlssfg::take_for_xefg() else {
         r.meter.untagged += 1;
         set_enabled(api, r, false);

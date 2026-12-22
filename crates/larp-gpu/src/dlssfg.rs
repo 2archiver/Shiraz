@@ -356,6 +356,13 @@ pub fn xess_generator_asked() -> bool {
     ASKED_GENERATOR.load(Relaxed) == 3
 }
 
+/// Shiraz 2.9: Intel's swap chain presents in this run, so XeSS frame
+/// generation turns on and off at once (`crate::xefg`); the generator
+/// itself still changes at the next start.
+pub fn xess_frame_generation_live() -> bool {
+    crate::xefg::presents()
+}
+
 /// Multiplier (`2..=4`) requested via `settings.ini` when `frame_generator = xess`
 /// (`3`) and `frame_generation` is non-zero (`1..=3` generated frames), else `0`.
 pub(crate) fn asked_xess_multiplier() -> u32 {
@@ -379,16 +386,16 @@ fn unavailable_status(why: &str) -> String {
 /// For the settings menu: how frame generation stands against what was
 /// asked for, and which generator generates; empty while none is asked for.
 pub fn status() -> String {
-    if crate::xefg::presents() {
+    if crate::xefg::presents() && crate::xefg::generating_asked() {
         let cap_note = match crate::xefg::capped() {
             Some((req, cap)) => format!(" ({req}x requested; Intel caps XeSS FG at {cap}x on non-Intel GPUs — 3x/4x require Intel Arc)"),
             None => String::new(),
         };
         return match crate::xefg::status() {
             Some((version, shown)) => {
-                format!("Intel XeSS {version} {shown}x generates (chosen at startup){cap_note}; these entries count in a run without it.")
+                format!("Intel XeSS {version} {shown}x generates (generator chosen at startup){cap_note}; these entries count in a run without it.")
             }
-            None => format!("Intel XeSS frame generation is on (chosen at startup){cap_note}, waiting for the upscaler's frames; these entries count in a run without it."),
+            None => format!("Intel XeSS frame generation is on (generator chosen at startup){cap_note}, waiting for the upscaler's frames; these entries count in a run without it."),
         };
     }
     let asked = asked();
@@ -824,7 +831,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 }
 
 fn wants_inputs() -> bool {
-    generated_each() != 0 || crate::xefg::presents() || crate::framewarp::wants_inputs()
+    generated_each() != 0 || crate::xefg::generating_asked() || crate::framewarp::wants_inputs()
 }
 
 // CopyResource reads every mip, slice and plane. The submitted layout alone
@@ -1051,7 +1058,7 @@ pub(crate) struct NrInputs {
 /// taken where none will (so a reset no present took is not counted
 /// twice). Our copies rest in [`INPUT_REST`] between lists.
 pub(crate) fn peek_for_nr(epoch: u64) -> Option<NrInputs> {
-    let taken_later = crate::xefg::presents()
+    let taken_later = crate::xefg::generating_asked()
         || wanted().1 != 0
         || generated_each() != 0
         || crate::framewarp::active();

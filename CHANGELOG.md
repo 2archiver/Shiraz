@@ -11,9 +11,17 @@
 - **The uploads line now says what stays on the copy queue and why**: the fed graphics heap,
   buffer objects, taken buffers and pieces, and whether a drain was too large, not a plain buffer
   or had no prelude.
-- **F10 is honest about XeSS frame generation.** While XeSS is the generator, a change of frame
-  generation or of the generator says "next start": XeSS frame generation is set up once, with the
-  game's first swap chain, and turning it on during play generated nothing.
+- **XeSS frame generation turns on and off in F10 during play.** Shiraz now makes Intel's swap chain
+  at the start whenever XeSS is the frame generator, with generation on or off, and F10 turns
+  generation on and off with Intel's own switch, so no swap chain is made again during play. With
+  generation off it presents the way every run already does in menus and loading screens. In 2.8,
+  turning it on during play generated nothing. Changing the generator itself (to or from XeSS)
+  still says "next start". `SHIRAZ_XEFG_LIVE=0` goes back to 2.8's way. On the GTX 1650 XeSS
+  makes 2x at most.
+- **Switching the upscaler to XeSS during play froze the game for about 20 s in the 2.8 log.**
+  XeSS's own setup takes 15 to 40 ms in every earlier log on this PC; this time the NVIDIA driver
+  mapped its 16 GB shader cache while free RAM fell to 678 MB. Not changed: choosing XeSS before
+  starting avoids it.
 
 ## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 

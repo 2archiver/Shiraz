@@ -44,7 +44,7 @@ type Pick = Option<usize>;
 
 /// Why a frame generation change waits for the next start while XeSS is the
 /// generator (Shiraz 2.9).
-const XESS_FG_AT_START: &str = "XeSS frame generation is set up once, with the game's first swap chain";
+const XESS_FG_AT_START: &str = "XeSS frame generation is set up with the game's first swap chain, where XeSS is the generator at the start";
 
 struct Opt {
     def: &'static Setting,
@@ -86,9 +86,15 @@ impl Opt {
                 When::Start("none of DLSS, FSR and XeSS is there, or no hook of the title's frame reset")
             }
             // Shiraz 2.9: XeSS frame generation is made with the title's
-            // first swap chain and its multiplier read once; a 2.8 session
-            // turned it on in the menu during play and nothing generated.
-            When::Now if self.def.target == Target::FrameGeneration && larp_gpu::dlssfg::xess_generator_asked() => {
+            // first swap chain; a 2.8 session turned it on in the menu during
+            // play and nothing generated. Where Intel's swap chain presents
+            // (XeSS the generator at the start), generation turns on and off
+            // at once; the generator itself changes at the next start.
+            When::Now
+                if self.def.target == Target::FrameGeneration
+                    && larp_gpu::dlssfg::xess_generator_asked()
+                    && !larp_gpu::dlssfg::xess_frame_generation_live() =>
+            {
                 When::Start(XESS_FG_AT_START)
             }
             When::Now
