@@ -11,6 +11,13 @@
   rain at 0.8, so the game rained about 0.4. Not certain this alone brings rain like the console:
   only a log in rain on this build shows it. `SHIRAZ_RAIN_PAIR=0` leaves the second half to the
   game.
+- **A log line for what is drawn only in rain.** Which of the game's programs draw the falling
+  drops is not known, and a cheap draw does not show among the card's heaviest work. Every 30 s
+  Shiraz now counts what each pipeline is set, drawn and run indirectly; while the rain fix drives
+  rain, a line names the pipelines that ran in that window and in neither of the last two dry
+  windows, the most drawn first, at most six lines a rain. A new place brings pipelines of its
+  own, so the ones that show in every rain line are the ones to look at. `SHIRAZ_RAIN_DRAWS=0`
+  turns it off.
 
 ## 2.9.0 — Shiraz 2.9: less sent to the card each frame, XeSS frame generation live in F10, a brighter phone in dim rooms, and two new launcher options
 

@@ -16968,6 +16968,7 @@ impl Meter {
                 seconds = w.seconds,
             );
             crate::framewaits::report_now_and_then();
+            crate::raindraws::tick();
             crate::cardzones::report();
             crate::descriptor::host::report_singles();
             if let Some(report) = ON_EVERY_REPORT.get() {

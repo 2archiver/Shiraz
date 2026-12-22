@@ -1032,6 +1032,8 @@ pub(crate) unsafe fn tick() {
         // Shiraz 3.0: and the pair's second half with it.
         let fx2 = AtomicU32::from_ptr((base + RAIN_FX_SECOND) as *mut u32);
         state.follow_second(fx2);
+        // Shiraz 3.0: whether falling rain is driven, for the rain draws line.
+        larp_gpu::raindraws::raining(state.fx.is_some());
         // Shiraz 2.4: say when rainy weather meets a falling rain value the game set itself
         // (a script's own rain, or none), which the fix leaves alone, so a log of wet roads
         // with no drops shows whether this is why.

@@ -4569,6 +4569,8 @@ impl State {
         } else {
             0
         };
+        // Shiraz 3.0: counted for the rain draws line (the title's own pipeline).
+        crate::raindraws::set(pipeline);
         let pipeline = if screen { phone::screen(pipeline) } else { pipeline };
         if role == phone::BODY || screen {
             phone::seen(role, screen && phone::role(pipeline) == phone::NONE, since);
@@ -10846,6 +10848,7 @@ impl State {
         if self.masked_out() {
             return;
         }
+        crate::raindraws::draw(self.pipeline, instances);
         #[cfg(feature = "diagnostics")]
         self.trace("draw", vertices, first);
         let prepared = self.prepare_for(list, false);
@@ -11036,6 +11039,7 @@ impl State {
         if self.masked_out() {
             return;
         }
+        crate::raindraws::draw(self.pipeline, instances);
         #[cfg(feature = "diagnostics")]
         self.trace("indexed", indices, first);
         let draw = resolve_indexed(self.topology, || {
@@ -11140,6 +11144,7 @@ impl State {
         if crate::pipeline::is_builder(self.pipeline as This) {
             return false;
         }
+        crate::raindraws::indirect(self.pipeline);
         const DRAW: u32 = 0;
         const INDEXED: u32 = 1;
         const DISPATCH: u32 = 2;

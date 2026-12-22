@@ -941,6 +941,12 @@ const _: () = assert!(offset_of!(Pipeline, packet) == 0x10);
 /// Stage names, in description order.
 const GRAPHICS_STAGES: [&str; 5] = ["vertex", "pixel", "domain", "hull", "geometry"];
 
+/// Shiraz 3.0: `this`'s programs as stage and hash, for a log line (`crate::raindraws`).
+pub(crate) fn names(this: This) -> String {
+    let p = pipeline(this);
+    p.shaders.iter().map(|s| format!("{} {}", s.stage, s.hash)).collect::<Vec<_>>().join(" + ")
+}
+
 fn pipeline<'a>(this: This) -> &'a Pipeline {
     // SAFETY: the title passes one of our pipelines.
     unsafe { &*this.cast::<Pipeline>() }
