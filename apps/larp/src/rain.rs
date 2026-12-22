@@ -24,6 +24,12 @@ const NEXT_TYPE_IDX: usize = 0x0AB4_6194;
 const INTERP: usize = 0x0AB4_6198;
 /// Negative values let the game sample the weather at the camera.
 const RAIN_FX_OVERRIDE: usize = 0x09E6_FFD0;
+/// Shiraz 3.0: the second half of the game's falling rain pair. The game reads the
+/// override as one 16-byte load (`vmovaps xmm9, [RAIN_FX_OVERRIDE]`) and its rain each
+/// frame is the mean of what the pair's two halves drive, so with the first half alone a
+/// full rain came to half: found by davetheshrew for Darner's trainer (TrustNo1/Darner
+/// c4a14761, GPL-3.0-or-later; only the finding is used here, no trainer code).
+const RAIN_FX_SECOND: usize = RAIN_FX_OVERRIDE + 4;
 
 /// A weather type's record.
 const TYPE_STRIDE: usize = 0x38;
@@ -590,6 +596,8 @@ struct State {
     patches: [Option<Patch>; 2],
     // Original and last written bits, so even a nonstandard override round-trips exactly.
     fx: Option<(u32, u32)>,
+    // Shiraz 3.0: the same for the pair's second half (`RAIN_FX_SECOND`).
+    fx2: Option<(u32, u32)>,
     // Last logged engagement state: Some((prev, next, patched_count, drives_fx)) when
     // active, None when idle.
     logged_active: Option<(i32, i32, u8, bool)>,
@@ -608,6 +616,29 @@ struct State {
 }
 
 impl State {
+    /// Shiraz 3.0: the pair's second half follows the first ([`second_half`]).
+    fn follow_second(&mut self, fx2: &AtomicU32) {
+        let now = fx2.load(Ordering::Relaxed);
+        let first = self.fx.map(|(_, mine)| mine).filter(|_| rain_pair());
+        let (write, owned) = second_half(first, self.fx2, now);
+        match write {
+            Some(bits) => {
+                if fx2.compare_exchange(now, bits, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                    if self.fx2.is_none() {
+                        tracing::info!(
+                            was = f32::from_bits(now),
+                            now = f32::from_bits(bits),
+                            "rain fix: the second half of the game's falling rain pair is set too (Shiraz 3.0; \
+                             SHIRAZ_RAIN_PAIR=0 leaves it to the game)"
+                        );
+                    }
+                    self.fx2 = owned;
+                }
+            }
+            None => self.fx2 = owned,
+        }
+    }
+
     fn release_fx(&mut self, fx: &AtomicU32) {
         if let Some((original, mine)) = self.fx.take() {
             let _ = fx.compare_exchange(mine, original, Ordering::Relaxed, Ordering::Relaxed);
@@ -783,6 +814,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     table: None,
     patches: [None; 2],
     fx: None,
+    fx2: None,
     logged_active: None,
     logged_weather: None,
     game_held: None,
@@ -798,6 +830,42 @@ static ORIG_UPDATE_DYNAMIC: AtomicUsize = AtomicUsize::new(0);
 fn rain_in_missions() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| switch_on(std::env::var("SHIRAZ_RAIN_IN_MISSIONS").ok().as_deref()))
+}
+
+/// Whether the pair's second half follows the first (`SHIRAZ_RAIN_PAIR`, on unless `0` or `off`).
+fn rain_pair() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| switch_on(std::env::var("SHIRAZ_RAIN_PAIR").ok().as_deref()))
+}
+
+/// The second half of the falling rain pair, given the first half's bits the fix wrote
+/// (`first`, none when it drives none), what it wrote to the second (`owned`: the
+/// original and its own bits) and the second half now (`now`): the bits to write (none:
+/// leave it) and what the fix owns after. The second half is taken over only from the
+/// game's inactive value (finite and below 0) or from the fix's own last write, and given
+/// its original back when the first is let go, unless the game wrote it meanwhile.
+fn second_half(first: Option<u32>, owned: Option<(u32, u32)>, now: u32) -> (Option<u32>, Option<(u32, u32)>) {
+    let ours = owned.filter(|&(_, mine)| mine == now);
+    match first {
+        Some(bits) => {
+            let original = match ours {
+                Some((original, _)) => original,
+                None => {
+                    let v = f32::from_bits(now);
+                    if !(v.is_finite() && v < 0.0) {
+                        // The game set it itself: left as it is.
+                        return (None, None);
+                    }
+                    now
+                }
+            };
+            if now == bits { (None, Some((original, bits))) } else { (Some(bits), Some((original, bits))) }
+        }
+        None => match ours {
+            Some((original, _)) => (Some(original), None),
+            None => (None, None),
+        },
+    }
 }
 
 fn switch_on(value: Option<&str>) -> bool {
@@ -819,7 +887,7 @@ fn valid_image(base: usize, size: usize, w: &Weather) -> bool {
         (PREV_TYPE_IDX, 4),
         (NEXT_TYPE_IDX, 4),
         (INTERP, 4),
-        (RAIN_FX_OVERRIDE, 4),
+        (RAIN_FX_OVERRIDE, 8),
         (g.on_mission_flag, 1),
         (g.atmos_preset_mgr_ptr, 8),
         (g.force_type_idx, 4),
@@ -961,6 +1029,9 @@ pub(crate) unsafe fn tick() {
         // that sets its own falling rain keeps it (`SHIRAZ_RAIN_IN_MISSIONS=0` is 2.3).
         state.strength = larp_hle::settings::rain_strength().unwrap_or(1.0);
         state.update_with(types, blend, fx, !mission || rain_in_missions());
+        // Shiraz 3.0: and the pair's second half with it.
+        let fx2 = AtomicU32::from_ptr((base + RAIN_FX_SECOND) as *mut u32);
+        state.follow_second(fx2);
         // Shiraz 2.4: say when rainy weather meets a falling rain value the game set itself
         // (a script's own rain, or none), which the fix leaves alone, so a log of wet roads
         // with no drops shows whether this is why.
@@ -1095,6 +1166,28 @@ pub(crate) fn install(hash: &str, base: usize, size: usize, weather_hooked: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_half_follows_the_first_and_gives_the_game_its_own_back() {
+        let off = (-1.0f32).to_bits();
+        let rain = 0.8f32.to_bits();
+        // Taken over from the game's inactive value.
+        assert_eq!(second_half(Some(rain), None, off), (Some(rain), Some((off, rain))));
+        // Kept while ours, a new strength written over our own.
+        assert_eq!(second_half(Some(rain), Some((off, rain)), rain), (None, Some((off, rain))));
+        let more = 1.0f32.to_bits();
+        assert_eq!(second_half(Some(more), Some((off, rain)), rain), (Some(more), Some((off, more))));
+        // A value the game set itself is left alone.
+        let script = 0.3f32.to_bits();
+        assert_eq!(second_half(Some(rain), None, script), (None, None));
+        assert_eq!(second_half(Some(rain), Some((off, rain)), script), (None, None));
+        // Released: the original back, unless the game wrote it meanwhile.
+        assert_eq!(second_half(None, Some((off, rain)), rain), (Some(off), None));
+        assert_eq!(second_half(None, Some((off, rain)), script), (None, None));
+        assert_eq!(second_half(None, None, off), (None, None));
+        // Not a number is never taken over.
+        assert_eq!(second_half(Some(rain), None, f32::NAN.to_bits()), (None, None));
+    }
 
     #[test]
     fn patched_kinds_name_the_type_its_kind_and_base() {

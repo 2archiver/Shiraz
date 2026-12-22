@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (3.0 work)
+
+- **Falling rain: the game's rain value is a pair, and the rain fix now sets both halves.** The
+  game reads its falling rain override as one 16-byte load and rains the mean of the pair's two
+  halves; the rain fix (since 2.0) set only the first, so a full rain came to half at most. This
+  was found by davetheshrew for Darner's trainer (TrustNo1/Darner c4a14761, GPL-3.0-or-later);
+  only the finding is used, no trainer code. The second half is taken over only from the game's
+  own inactive value and given back when the rain stops. In the 2.8 rain log the fix drove the
+  rain at 0.8, so the game rained about 0.4. Not certain this alone brings rain like the console:
+  only a log in rain on this build shows it. `SHIRAZ_RAIN_PAIR=0` leaves the second half to the
+  game.
+
 ## 2.9.0 — Shiraz 2.9: less sent to the card each frame, XeSS frame generation live in F10, a brighter phone in dim rooms, and two new launcher options
 
 Builds on 2.8. The 2.4 lighting and shadows, the phone curve and the 1.9.7 phone look in sunlight,
