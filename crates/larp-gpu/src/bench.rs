@@ -9,7 +9,9 @@
 //! for waits and stalls:
 //!
 //! - G1: every draw and dispatch waits for its pipeline, depth-tested world geometry, shadows and
-//!   quad mask variants included, and quick start is off (`crate::pipeline`).
+//!   quad mask variants included, however long it takes (since 2.9 the in-world 4 s and 10 s caps
+//!   and the slow mark that cut later waits to the frame's budget are off here), and quick start
+//!   is off (`crate::pipeline`). A pipeline the driver refuses is still not drawn, and counted.
 //! - G2: unbuilt top levels are not dropped on any vendor (`crate::rt`). On a card below DXR
 //!   tier 1.1 the run cannot pass: the receipt says so at the start and in every receipt.
 //! - G3: a present waits for the queues to run what they hold by their own fences and memory

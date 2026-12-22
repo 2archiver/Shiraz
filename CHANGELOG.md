@@ -11,6 +11,13 @@
 - **The uploads line now says what stays on the copy queue and why**: the fed graphics heap,
   buffer objects, taken buffers and pieces, and whether a drain was too large, not a plain buffer
   or had no prelude.
+- **Benchmark mode: every draw and dispatch now really waits for its pipeline (G1).** A tester's
+  review found that in Benchmark mode a wait for a pipeline still ran out after 4 s (10 s for
+  lasting work) in the world, and the pipeline was then marked slow, so its later draws waited only
+  the frame's 500 ms budget and could be skipped. Both are off in Benchmark mode now; the "still
+  waiting" warnings keep saying a long wait in the log. Normal play is unchanged. Frame
+  generation's re-arm grace never runs in Benchmark mode (frame generation is off there), so it is
+  left as is. The GTX 1650 still cannot pass G2 (it has no DXR 1.1).
 - **The log now shows other apps' use of the card.** In the 2.8 log of the Discord case, frames went
   from 16 to 3 fps while Windows' budget for Shiraz stayed at 3344 MB, so the log could not show
   whether Discord took card memory. Every 30 s, and at once when other apps take 300 MB or more,

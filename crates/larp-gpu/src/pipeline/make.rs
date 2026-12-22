@@ -1121,7 +1121,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
 fn wait_until_ready(p: &Arc<Pending>, frame: u64) {
     if p.culls() {
         wait_for(p, frame);
-    } else if p.slow.load(Ordering::Relaxed) {
+    } else if slow_cuts_wait(p.slow.load(Ordering::Relaxed), crate::bench::on()) {
         wait(p, frame);
     } else if waits_for_all() {
         // Non-lasting quad mask variants seamlessly fall back to their base
@@ -1516,11 +1516,25 @@ fn warning_due(elapsed: Duration, next: &mut Duration) -> bool {
 }
 
 fn worker_wait_limit(p: &Pending, startup: bool) -> Option<Duration> {
+    worker_wait_limit_for(startup, p.culls(), p.lasting(), crate::bench::on())
+}
+
+/// [`worker_wait_limit`] by its inputs. Shiraz 2.9: none in Benchmark mode
+/// (G1: every draw and dispatch waits for its pipeline however long it
+/// takes; the "still waiting" lines go on saying the wait).
+fn worker_wait_limit_for(startup: bool, culls: bool, lasting: bool, bench: bool) -> Option<Duration> {
     // Missing a cull leaves indirect draws reading another frame's counts.
-    if startup || p.culls() {
+    if startup || culls || bench {
         return None;
     }
-    Some(Duration::from_secs(if p.lasting() { 10 } else { 4 }))
+    Some(Duration::from_secs(if lasting { 10 } else { 4 }))
+}
+
+/// Whether a pipeline marked slow (a wait that ran out, [`wait_for_worker`])
+/// gets only the frame's budget at its next draws ([`wait`]). Shiraz 2.9: not
+/// in Benchmark mode, where it waits in full as every other (G1).
+fn slow_cuts_wait(slow: bool, bench: bool) -> bool {
+    slow && !bench
 }
 
 fn wait_for_worker(p: &Pending, frame: u64, started: Instant, limit: Option<Duration>) {
@@ -4484,6 +4498,23 @@ mod tests {
         assert_eq!(worker_wait_limit(&compute, false), Some(Duration::from_secs(10)));
         wait_for_worker(&compute, 44, Instant::now(), Some(Duration::ZERO));
         assert!(compute.slow.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn benchmark_waits_are_unbounded_and_slow_does_not_cut_them() {
+        // Normal play: as before.
+        assert_eq!(worker_wait_limit_for(false, false, false, false), Some(Duration::from_secs(4)));
+        assert_eq!(worker_wait_limit_for(false, false, true, false), Some(Duration::from_secs(10)));
+        assert_eq!(worker_wait_limit_for(true, false, false, false), None);
+        assert_eq!(worker_wait_limit_for(false, true, false, false), None);
+        assert!(slow_cuts_wait(true, false));
+        assert!(!slow_cuts_wait(false, false));
+        // Benchmark mode (G1): no cap, and a slow mark never shortens a wait.
+        for (startup, culls, lasting) in [(false, false, false), (false, false, true), (true, true, true)] {
+            assert_eq!(worker_wait_limit_for(startup, culls, lasting, true), None);
+        }
+        assert!(!slow_cuts_wait(true, true));
+        assert!(!slow_cuts_wait(false, true));
     }
 
     #[test]
