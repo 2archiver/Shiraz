@@ -45,7 +45,7 @@ struct Entry {
 
 #[derive(Default)]
 struct Shard {
-    gen: u32,
+    round: u32,
     map: HashMap<usize, Entry>,
 }
 
@@ -73,12 +73,12 @@ pub fn raining(on: bool) {
 }
 
 fn with_entry(pipeline: usize, name: impl FnOnce() -> Box<str>, add: impl FnOnce(&mut Entry)) {
-    let gen = GEN.load(Relaxed);
+    let round = GEN.load(Relaxed);
     let _ = MINE.try_with(|shard| {
         let mut s = shard.lock().unwrap_or_else(|e| e.into_inner());
-        if s.gen != gen {
+        if s.round != round {
             s.map.clear();
-            s.gen = gen;
+            s.round = round;
         }
         let e = s.map.entry(pipeline).or_insert_with(|| Entry { name: name(), ..Entry::default() });
         add(e);
@@ -138,13 +138,13 @@ pub(crate) fn tick() {
     if now.duration_since(win.began) < WINDOW {
         return;
     }
-    let gen = GEN.fetch_add(1, Relaxed);
+    let round = GEN.fetch_add(1, Relaxed);
     let mut all: HashMap<Box<str>, Entry> = HashMap::new();
     let shards = SHARDS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for shard in shards {
         let taken = {
             let mut s = shard.lock().unwrap_or_else(|e| e.into_inner());
-            if s.gen != gen {
+            if s.round != round {
                 continue;
             }
             std::mem::take(&mut s.map)
