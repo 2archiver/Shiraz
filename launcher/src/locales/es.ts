@@ -1154,6 +1154,8 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Din. FPS 1 abajo/FPS 2 derecha",
   "Dyn FPS 1 Right/FPS 2 Down": "Din. FPS 1 derecha/FPS 2 abajo",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Desactivado: el lanzador se queda donde está al iniciar el juego. Activado: se minimiza y vuelve al salir del juego.",
+  "Keep 10 fps": "Mantener 10 fps",
+  "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "Si el juego se queda por debajo de 10 fps durante unos segundos, baja la distancia de dibujado al 20% hasta que vuelva a ir fluido. Los objetos lejanos y la hierba tienen menos detalle mientras está activo.",
   "Sharper focus slow-motion": "Cámara lenta de enfoque más nítida",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Mantiene la cámara lenta de enfoque sin bloques. Desactivarlo libera unos 680 MB de memoria gráfica, lo que puede dar menos tirones en una tarjeta de 4 GB, pero los bloques pueden volver.",
   "HUD placement": "Posición del HUD",

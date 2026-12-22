@@ -1413,6 +1413,8 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Дин. FPS 1 вниз/FPS 2 вправо",
   "Dyn FPS 1 Right/FPS 2 Down": "Дин. FPS 1 вправо/FPS 2 вниз",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Выкл.: лаунчер остаётся на месте при запуске игры. Вкл.: он сворачивается и возвращается, когда вы выходите из игры.",
+  "Keep 10 fps": "Держать 10 fps",
+  "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "Если игра несколько секунд держится ниже 10 fps, дальность прорисовки снижается до 20%, пока игра снова не пойдёт плавно. Пока это включено, у дальних объектов и травы меньше деталей.",
   "Sharper focus slow-motion": "Более чёткое замедление фокуса",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Убирает блоки в замедлении фокуса. Если выключить, освободится около 680 МБ видеопамяти, что может уменьшить подтормаживания на карте с 4 ГБ, но блоки могут вернуться.",
   "HUD placement": "Расположение HUD",

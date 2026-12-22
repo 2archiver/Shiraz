@@ -1154,6 +1154,8 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Din. FPS 1 aşağı/FPS 2 sağ",
   "Dyn FPS 1 Right/FPS 2 Down": "Din. FPS 1 sağ/FPS 2 aşağı",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Kapalı: oyun başladığında başlatıcı olduğu yerde kalır. Açık: simge durumuna küçülür ve oyundan çıkınca geri gelir.",
+  "Keep 10 fps": "10 fps'yi koru",
+  "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "Oyun birkaç saniye 10 fps'nin altında kalırsa, yeniden akıcı olana kadar çizim mesafesini %20'ye düşürür. Açıkken uzak nesneler ve çimen daha az ayrıntılı görünür.",
   "Sharper focus slow-motion": "Daha net odak ağır çekimi",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Odak ağır çekimini bloksuz tutar. Kapatmak yaklaşık 680 MB grafik belleği boşaltır; bu 4 GB kartta daha az takılma demek olabilir, ama bloklar geri gelebilir.",
   "HUD placement": "HUD konumu",

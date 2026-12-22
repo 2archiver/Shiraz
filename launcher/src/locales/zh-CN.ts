@@ -1354,6 +1354,8 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "动态 FPS 1 向下/FPS 2 向右",
   "Dyn FPS 1 Right/FPS 2 Down": "动态 FPS 1 向右/FPS 2 向下",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "关：游戏启动时启动器保持原位。开：启动器最小化，退出游戏后恢复。",
+  "Keep 10 fps": "保持 10 fps",
+  "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "游戏连续数秒低于 10 fps 时，会将绘制距离降到 20%，直到再次流畅为止。开启期间远处物体和草地的细节会减少。",
   "Sharper focus slow-motion": "更清晰的专注慢动作",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "让专注慢动作不出现方块。关闭后可释放约 680 MB 显存，在 4 GB 显卡上可能减少卡顿，但方块可能再次出现。",
   "HUD placement": "HUD 位置",

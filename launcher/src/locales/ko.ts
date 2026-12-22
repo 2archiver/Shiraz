@@ -1369,6 +1369,8 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "동적 FPS 1 아래/FPS 2 오른쪽",
   "Dyn FPS 1 Right/FPS 2 Down": "동적 FPS 1 오른쪽/FPS 2 아래",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "끄기: 게임이 시작돼도 런처가 그대로 있습니다. 켜기: 최소화되었다가 게임을 종료하면 돌아옵니다.",
+  "Keep 10 fps": "10 fps 유지",
+  "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "게임이 몇 초 동안 10 fps 아래로 떨어지면 다시 부드러워질 때까지 그리기 거리를 20%로 낮춥니다. 켜져 있는 동안 먼 물체와 풀의 디테일이 줄어듭니다.",
   "Sharper focus slow-motion": "더 선명한 포커스 슬로 모션",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "포커스 슬로 모션에 블록이 생기지 않게 합니다. 끄면 그래픽 메모리를 약 680MB 확보해 4GB 카드에서 끊김이 줄 수 있지만, 블록이 다시 생길 수 있습니다.",
   "HUD placement": "HUD 위치",
