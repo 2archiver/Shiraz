@@ -432,6 +432,10 @@ fn place(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<Where> {
                 s.refused.push((range.0, range.1, placement));
                 return None;
             }
+            Err(Why::Dry(_)) => {
+                COUNT[BUSY].fetch_add(1, Relaxed);
+                return None;
+            }
         }
     }
     let layout = s.layouts.iter().find(|l| l.range == range && l.placement == placement)?;
@@ -564,6 +568,21 @@ pub(crate) fn send(host: &crate::host::Host) {
 enum Why {
     Busy,
     NoHeap,
+    /// A layout only worked out, not made: the bytes its heaps would hold
+    /// ([`lay_out`] compares the strict tiles with the placed heaps).
+    Dry(u64),
+}
+
+/// How a reservation's members are laid out ([`try_layout`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    /// Placed resources under the common-byte limit (Shiraz 1.8.1 on).
+    Placed,
+    /// VODKA's tiles (`LARP_ALIAS_TILED=1`).
+    Tiled,
+    /// Shiraz 2.8: tiles, where two members share a heap tile only if on
+    /// every console page they share they cover the same bytes of it.
+    Strict,
 }
 
 /// Adapted from ka1qux/clancy-larp adae0edb. Even a whole-page overlap
@@ -698,7 +717,8 @@ fn kind(desc: &D3D12_RESOURCE_DESC) -> usize {
 /// `members` (module comment).
 fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: u64) -> Result<Layout, Why> {
     let policy = AliasPolicy::current();
-    match try_layout(members, range, placement, policy) {
+    let mode = choose_mode(members, range, placement, policy);
+    match try_layout(members, range, placement, policy, mode, false) {
         Err(Why::NoHeap) if policy.automatic
             && members.range(range.0..range.1).any(|(_, m)| policy.own.contains(&m.desc.Format.0)) =>
         {
@@ -706,10 +726,66 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
             // a committed allocation for *every* member on an 8 GiB card.
             tracing::warn!("alias pool: retrying without automatic R11G11B10 isolation");
             let fallback = AliasPolicy { own: Vec::new(), automatic: false, ..policy.clone() };
-            try_layout(members, range, placement, &fallback)
+            try_layout(members, range, placement, &fallback, mode, false)
         }
         result => result,
     }
+}
+
+/// Shiraz 2.8: the layout to make. `LARP_ALIAS_TILED=1` (the launcher's
+/// "Sharper focus slow-motion" off) is VODKA's tiles. Otherwise the strict
+/// tiles ([`Mode::Strict`]) and the placed heaps of 1.8.1 are both worked
+/// out, nothing made, and the one that holds less card memory is made: a
+/// 2.7 session held 1109 MB in placed heaps where VODKA 0.9's tiles held
+/// 555 MB, on a card that was 2 GB over its budget all session. Both keep
+/// the focus fix's rule (no member loses console bytes outside the ones it
+/// shares). `SHIRAZ_ALIAS_STRICT_TILES=0` keeps the placed heaps.
+fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: u64, policy: &AliasPolicy) -> Mode {
+    if alias_tiled() {
+        return Mode::Tiled;
+    }
+    if !alias_strict_tiles() {
+        return Mode::Placed;
+    }
+    let bytes = |mode| match try_layout(members, range, placement, policy, mode, true) {
+        Err(Why::Dry(bytes)) => Some(bytes),
+        _ => None,
+    };
+    let (strict, placed) = (bytes(Mode::Strict), bytes(Mode::Placed));
+    let mode = match (strict, placed) {
+        (Some(s), Some(p)) if s < p => Mode::Strict,
+        (Some(_), None) => Mode::Strict,
+        _ => Mode::Placed,
+    };
+    tracing::info!(
+        strict_tiles_mb = strict.map(|b| b >> 20),
+        placed_mb = placed.map(|b| b >> 20),
+        chosen = ?mode,
+        "alias pool: strict tiles against placed heaps, the smaller is made (Shiraz 2.8; SHIRAZ_ALIAS_STRICT_TILES=0 keeps \
+         the placed heaps)"
+    );
+    mode
+}
+
+/// Whether the strict tiles are tried against the placed heaps
+/// (`SHIRAZ_ALIAS_STRICT_TILES`: unset or anything but `0`/`off`/`false` is on).
+fn alias_strict_tiles() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("SHIRAZ_ALIAS_STRICT_TILES")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"));
+        tracing::info!(on, "alias pool: strict tiles tried against the placed heaps (SHIRAZ_ALIAS_STRICT_TILES)");
+        on
+    })
+}
+
+/// Whether two members cover the same bytes of every console page they
+/// share (spans: page, first byte, end).
+fn same_spans(a: &[([usize; 2], usize, usize)], b: &[([usize; 2], usize, usize)]) -> bool {
+    let within = |x: &[([usize; 2], usize, usize)], y: &[([usize; 2], usize, usize)]| {
+        x.iter().all(|&(page, lo, hi)| y.iter().filter(|s| s.0 == page).all(|&(_, l, h)| l == lo && h == hi))
+    };
+    within(a, b) && within(b, a)
 }
 
 fn try_layout(
@@ -717,6 +793,8 @@ fn try_layout(
     range: (usize, usize),
     placement: u64,
     policy: &AliasPolicy,
+    mode: Mode,
+    dry: bool,
 ) -> Result<Layout, Why> {
     let host = crate::host::host().ok_or(Why::NoHeap)?;
     let pages = crate::regions::pool_pages(range.0, range.1).ok_or(Why::Busy)?;
@@ -753,7 +831,16 @@ fn try_layout(
     let tier = options.TiledResourcesTier.0;
     // (Measured on Windows NVIDIA only: AMD and Wine keep the placed layout
     // until they are tried, CONTRIBUTING.md Rule 2.)
-    let tiled = alias_tiled() && one_heap && tier >= D3D12_TILED_RESOURCES_TIER_2.0 && !host.is_amd() && !crate::host::on_wine();
+    let tiled = mode != Mode::Placed
+        && one_heap
+        && tier >= D3D12_TILED_RESOURCES_TIER_2.0
+        && !host.is_amd()
+        && !crate::host::on_wine();
+    // A dry run of the strict tiles on a host without them: nothing to compare.
+    if dry && mode == Mode::Strict && !tiled {
+        return Err(Why::NoHeap);
+    }
+    let strict = tiled && mode == Mode::Strict;
     let mut ones: Vec<One> = Vec::new();
     let mut by_page: HashMap<[usize; 2], Vec<usize>> = HashMap::new();
     // Each member's pages, in address order, each once.
@@ -833,9 +920,27 @@ fn try_layout(
         }
         total
     };
-    let mut isolated = 0usize;
+    let mut tiled_conflicts = Vec::new();
     let mut disjoint = 0usize;
     let keep_disjoint = tiled && tiled_disjoint_apart();
+    // Strict tiles: a member placed whole (depth and stencil, a 3D texture
+    // under the third tier) takes tiles by offset, not by page, so it
+    // shares none.
+    let whole_of = |o: &One| {
+        (o.desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL).0 != 0
+            || (o.desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D && tier < D3D12_TILED_RESOURCES_TIER_3.0)
+    };
+    if strict {
+        for i in 0..ones.len() {
+            if whole_of(&ones[i]) && !pages_of[i].is_empty() {
+                pages_of[i].clear();
+                for k in 0..shares.len() {
+                    shares[i][k] = false;
+                    shares[k][i] = false;
+                }
+            }
+        }
+    }
     for i in 0..ones.len() {
         for j in (i + 1)..ones.len() {
             if !shares[i][j] {
@@ -858,7 +963,8 @@ fn try_layout(
                 continue;
             }
             let conflict = if tiled {
-                incompatible_tiled_2d_pair((&a.desc, a.bytes), (&b.desc, b.bytes), || common_bytes(a, b))
+                (strict && !same_spans(&a.spans, &b.spans))
+                    || incompatible_tiled_2d_pair((&a.desc, a.bytes), (&b.desc, b.bytes), || common_bytes(a, b))
             } else {
                 is_shoreline_float_pair(&a.desc, &b.desc)
                     && incompatible_float_alias((&a.desc, a.bytes), (&b.desc, b.bytes), common_bytes(a, b))
@@ -866,23 +972,28 @@ fn try_layout(
             if !conflict {
                 continue;
             }
-            shares[i][j] = false;
-            shares[j][i] = false;
             if tiled {
-                // Detach the smaller partner from the shared page indices.
-                // Later comparisons use spans, so we can clear its pages once here.
-                let smaller = if a.size <= b.size { i } else { j };
-                if !pages_of[smaller].is_empty() {
-                    pages_of[smaller].clear();
-                    isolated += 1;
-                }
+                tiled_conflicts.push((i, j));
+            } else {
+                shares[i][j] = false;
+                shares[j][i] = false;
             }
         }
     }
-    if isolated != 0 {
-        tracing::info!(isolated, "alias pool: separated partially overlapping HDR textures in the tiled heap");
+    let isolated = if tiled && !tiled_conflicts.is_empty() {
+        let sizes: Vec<u64> = ones.iter().map(|o| o.size).collect();
+        isolate_tiled_conflicts(&sizes, &mut tiled_conflicts, &mut pages_of, &mut shares)
+    } else {
+        0
+    };
+    if isolated != 0 && !dry {
+        if strict {
+            tracing::info!(isolated, "alias pool: strict tiles: members given tiles of their own (partial overlaps)");
+        } else {
+            tracing::info!(isolated, "alias pool: separated partially overlapping HDR textures in the tiled heap");
+        }
     }
-    if disjoint != 0 {
+    if disjoint != 0 && !dry {
         tracing::info!(disjoint, "alias pool: kept apart textures that share a console page but no bytes");
     }
     let mut geo: HashMap<(usize, usize), Shared> = HashMap::new();
@@ -929,7 +1040,7 @@ fn try_layout(
             })
             .collect();
         let sizes: Vec<(u64, u64)> = ones.iter().map(|o| (o.size, o.alignment)).collect();
-        let (offsets, maps, top) = tile_layout(&sizes, &whole, &pages_of, &shares);
+        let (offsets, maps, top) = tile_layout_with(&sizes, &whole, &pages_of, &shares, strict);
         let mut placed: Vec<(u64, u64, usize)> =
             (0..ones.len()).filter(|&i| whole[i]).map(|i| (offsets[i], offsets[i] + ones[i].size, i)).collect();
         for (i, map) in maps.into_iter().enumerate() {
@@ -974,6 +1085,9 @@ fn try_layout(
             there.iter().map(|p| ones.get(p.2).map_or(PAGE as u64, |o| o.alignment)).max().unwrap_or(PAGE as u64);
         (top.next_multiple_of(alignment), alignment)
     };
+    if dry {
+        return Err(Why::Dry(placed.iter().map(|there| heap_size(there).0).sum()));
+    }
     let protected_bytes = ones.iter().filter(|o| policy.own.contains(&o.desc.Format.0)).map(|o| o.size).sum::<u64>();
     if protected_bytes != 0 && policy.automatic {
         let bytes = placed.iter().map(|there| heap_size(there).0).sum::<u64>();
@@ -1043,7 +1157,7 @@ fn try_layout(
         own >> 20,
         held >> 20,
         heaps.len(),
-        if tiled { "tiles" } else { "placed resources" },
+        if strict { "strict tiles" } else if tiled { "tiles" } else { "placed resources" },
         (by_page.len() * PAGE) >> 20,
     );
     let places = ones
@@ -1077,6 +1191,19 @@ fn tile_layout(
     whole: &[bool],
     pages_of: &[Vec<[usize; 2]>],
     shares: &[Vec<bool>],
+) -> (Vec<u64>, Vec<Option<Vec<u32>>>, u64) {
+    tile_layout_with(sizes, whole, pages_of, shares, false)
+}
+
+/// [`tile_layout`]; `strict` (Shiraz 2.8, [`Mode::Strict`]): a member's tiles
+/// past its pages (its host copy larger than the title's) go only on tiles
+/// no other member is on, since on the console it has no bytes there.
+fn tile_layout_with(
+    sizes: &[(u64, u64)],
+    whole: &[bool],
+    pages_of: &[Vec<[usize; 2]>],
+    shares: &[Vec<bool>],
+    strict: bool,
 ) -> (Vec<u64>, Vec<Option<Vec<u32>>>, u64) {
     let tile = PAGE as u64;
     let n = sizes.len();
@@ -1154,7 +1281,9 @@ fn tile_layout(
     for i in (0..n).filter(|&i| !whole[i]) {
         maps[i] = Some(pages_of[i].iter().take(tiles_of(i)).map(|p| index[p]).collect());
     }
-    let takes = |on: &[Vec<usize>], t: usize, i: usize| on.get(t).is_none_or(|there| fits(there, i));
+    let takes = |on: &[Vec<usize>], t: usize, i: usize| {
+        on.get(t).is_none_or(|there| fits(there, i) && (!strict || there.is_empty()))
+    };
     for i in 0..n {
         let Some(map) = maps[i].as_mut() else { continue };
         let mut t = 0;
@@ -1523,6 +1652,39 @@ fn incompatible_tiled_2d_pair(
     is_hdr_float_rw(a) && is_hdr_float_rw(b) && (bytes_a != bytes_b || common() < bytes_a)
 }
 
+/// Resolves incompatible tiled HDR pairs by detaching the smaller partner
+/// from shared guest pages. Processing conflicts in descending order of the
+/// smaller member's size and skipping already-detached members avoids
+/// cascading detachments onto compatible smaller textures, while clearing
+/// the detached member's row/column in `shares` keeps `shares` consistent
+/// with `pages_of`. (VODKA 0.9 16437d323, skuza-oss/vodka#4803 by
+/// yadavsachinX, GPL-3.0; Shiraz 2.8 also sends its strict tiles' partial
+/// overlaps through it.)
+fn isolate_tiled_conflicts(
+    sizes: &[u64],
+    conflicts: &mut [(usize, usize)],
+    pages_of: &mut [Vec<[usize; 2]>],
+    shares: &mut [Vec<bool>],
+) -> usize {
+    conflicts.sort_by_key(|&(i, j)| (std::cmp::Reverse(sizes[i].min(sizes[j])), i, j));
+    let mut isolated = 0usize;
+    for &(i, j) in conflicts.iter() {
+        if pages_of[i].is_empty() || pages_of[j].is_empty() {
+            shares[i][j] = false;
+            shares[j][i] = false;
+            continue;
+        }
+        let smaller = if sizes[i] <= sizes[j] { i } else { j };
+        pages_of[smaller].clear();
+        for k in 0..shares.len() {
+            shares[smaller][k] = false;
+            shares[k][smaller] = false;
+        }
+        isolated += 1;
+    }
+    isolated
+}
+
 /// Maximum host byte overlap allowed between two alias-pool members that share `common`
 /// console bytes, scaled to the smaller of each member's host size fraction.
 fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b: u64) -> u64 {
@@ -1701,7 +1863,67 @@ mod reset_tests {
 
 #[cfg(test)]
 mod overlap_tests {
-    use super::{allowed_overlap, incompatible_float_alias, incompatible_tiled_2d_pair, tile_layout, PAGE};
+    use super::{
+        allowed_overlap, incompatible_float_alias, incompatible_tiled_2d_pair, isolate_tiled_conflicts, same_spans,
+        tile_layout, tile_layout_with, PAGE,
+    };
+
+    #[test]
+    fn same_spans_only_where_every_shared_page_has_the_same_bytes() {
+        let (p, q) = ([0, 1], [0, 2]);
+        assert!(same_spans(&[(p, 0, PAGE), (q, 0, 0x8000)], &[(p, 0, PAGE), (q, 0, 0x8000)]));
+        // Pages the other does not have do not count.
+        assert!(same_spans(&[(p, 0, PAGE)], &[(p, 0, PAGE), (q, 0, 0x100)]));
+        // Half of a page each: the focus slow-motion's blocks.
+        assert!(!same_spans(&[(p, 0, 0x8000)], &[(p, 0x8000, PAGE)]));
+        assert!(!same_spans(&[(p, 0, PAGE)], &[(p, 0, 0x8000)]));
+    }
+
+    #[test]
+    fn strict_tiles_past_the_pages_go_on_empty_tiles() {
+        // Member 0 has one page and two tiles; member 1 shares that page.
+        let sizes = [(2 * PAGE as u64, PAGE as u64), (PAGE as u64, PAGE as u64)];
+        let whole = [false, false];
+        let pages_of = vec![vec![[0, 0]], vec![[0, 0]]];
+        let shares = vec![vec![false, true], vec![true, false]];
+        let (_, maps, top) = tile_layout_with(&sizes, &whole, &pages_of, &shares, true);
+        let m0 = maps[0].as_ref().unwrap();
+        let m1 = maps[1].as_ref().unwrap();
+        assert_eq!(m0[0], m1[0], "the shared page is one tile");
+        assert!(!m1.contains(&m0[1]), "the extra tile is member 0's alone");
+        assert_eq!(top, 2);
+        let (_, maps, _) = tile_layout(&sizes, &whole, &pages_of, &shares);
+        assert_eq!(maps[0].as_ref().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn isolate_tiled_conflicts_prevents_cascading_detachments_and_clears_shares() {
+        // VODKA 16437d323 (#4803)'s test.
+        let sizes = [8 << 20, 4 << 20, 16 << 20, 4 << 20];
+        let mut conflicts = [(0, 1), (0, 2)];
+        let mut pages_of = vec![
+            vec![[0, 0], [0, 1]],
+            vec![[0, 0]],
+            vec![[0, 0], [0, 1], [0, 2], [0, 3]],
+            vec![[0, 0]],
+        ];
+        let mut shares = vec![vec![false; 4]; 4];
+        for i in 0..4 {
+            for j in 0..4 {
+                shares[i][j] = i != j;
+            }
+        }
+        let isolated = isolate_tiled_conflicts(&sizes, &mut conflicts, &mut pages_of, &mut shares);
+        assert_eq!(isolated, 1);
+        assert!(pages_of[0].is_empty(), "intermediate texture B should be detached");
+        assert!(!pages_of[1].is_empty(), "smaller texture C must not be detached by B");
+        assert!(!pages_of[2].is_empty(), "largest texture A remains shared");
+        assert!(!pages_of[3].is_empty(), "compatible texture D remains shared");
+        for k in 0..4 {
+            assert!(!shares[0][k] && !shares[k][0], "detached B row/col must be cleared");
+        }
+        assert!(shares[1][3] && shares[3][1], "compatible C/D pair stays shared");
+    }
 
     #[test]
     fn shoreline_float_views_cannot_share_a_partial_allocation() {
