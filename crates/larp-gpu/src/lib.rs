@@ -115,6 +115,7 @@ pub mod streamline;
 pub mod regions;
 mod residency;
 mod residency_priority;
+mod rrb;
 pub mod resource;
 pub mod root;
 pub mod rootsize;

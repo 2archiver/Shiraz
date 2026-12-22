@@ -58,6 +58,7 @@ export interface LaunchOptions {
   zeroDiscarded: boolean
   focusFix: boolean
   fpsFloor: boolean
+  reverseRebar: boolean
   askEarly: boolean
   hideNotResponding: boolean
   driverCompiles: string

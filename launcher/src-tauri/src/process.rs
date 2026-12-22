@@ -770,6 +770,12 @@ fn prepare_command_for_adapter(
     } else {
         child.env_remove("SHIRAZ_FPS_FLOOR");
     }
+    // Shiraz 2.9: Darner's Reverse ReBAR, off unless asked for. Runtime only.
+    if launch.reverse_rebar {
+        child.env("SHIRAZ_RRB", "1");
+    } else {
+        child.env_remove("SHIRAZ_RRB");
+    }
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
         child.env("LARP_PATCH_WAITS", "0");
@@ -4037,6 +4043,15 @@ mod tests {
             .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_FPS_FLOOR"))
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
         assert_eq!(floor.as_deref(), Some("10"));
+        // Reverse ReBAR is off by default and set only when on.
+        assert_eq!(get("SHIRAZ_RRB"), None);
+        config.launch.reverse_rebar = true;
+        let rrb = prepare_command(&config, &root, Kind::Play)
+            .unwrap()
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_RRB"))
+            .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
+        assert_eq!(rrb.as_deref(), Some("1"));
     }
 
     #[test]

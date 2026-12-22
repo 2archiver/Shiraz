@@ -33,6 +33,15 @@
   the phone's own brightness; the phone curve, the 1.9.7 look in sunlight and the TVs are as they
   were. The log names the first 40 things drawn between the body and the screen, so the next log
   shows whether that was the cause. `SHIRAZ_PHONE_SCREEN_REACH=1` is the old rule.
+- **Reverse ReBAR in the launcher (Advanced > Shiraz), off by default**, ported from Darner
+  (TrustNo1/Darner c517a0ae9, f34ae33ed, d27106884, 4c824de5b, 1e2244339, GPL-3.0-or-later). Past a
+  line under the card's budget (a tenth of it, at least 512 MB), streamed textures, texture objects
+  that are no targets or depth, copies of game memory and then geometry are made in the PC's memory
+  instead of the card's, while the PC keeps 2 GB free. Render targets, depth and the focus pool stay
+  on the card. The long 2.8 session ran 4.2 to 5.6 GB on the card against Windows' 3344 MB budget,
+  so on the GTX 1650 it may hold the card under its limit, or cost fps where textures are read over
+  the bus. Not measured anywhere on a small card, Darner's included. `SHIRAZ_RRB=1` is the same
+  switch; `SHIRAZ_RRB_MB`, `SHIRAZ_RRB_KEEP_MB` and `SHIRAZ_RRB_MARGIN_MB` tune it.
 
 ## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 

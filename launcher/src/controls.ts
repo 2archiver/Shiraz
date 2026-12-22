@@ -390,6 +390,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'reverseRebar',
+    label: 'Reverse ReBAR',
+    description: 'For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC\'s memory instead, so the card stays under its limit. Leave it off if your card has room.',
+    control: 'toggle',
+  },
+  {
     key: 'hideNotResponding',
     label: 'Hide "Not responding"',
     description: 'Stops Windows covering the game with a "Not responding" window while a shader is built. The game can still pause.',
@@ -731,6 +737,7 @@ export const shirazFields: string[] = [
   'zeroDiscarded',
   'focusFix',
   'fpsFloor',
+  'reverseRebar',
   'hideNotResponding',
   'submitAhead',
   'fineTimer',

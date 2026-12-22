@@ -57,6 +57,8 @@ unsafe extern "C" {
     ) -> HRESULT;
     fn larp_d3d12ma_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
     fn larp_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
+    fn larp_d3d12ma_ram_pool(heaps: *mut c_void, device: *mut c_void, ram_blocks: u32, way: *mut u32);
+    fn larp_d3d12ma_ram(heaps: *mut c_void, count: *mut u64, bytes: *mut u64, taken: *mut u64);
     // LarpCity PR #5691: heap compaction.
     fn larp_d3d12ma_where(heaps: *mut c_void, texture: *mut c_void, heap: *mut u64, taken: *mut u64, size: *mut u64);
     fn larp_d3d12ma_sparse(heaps: *mut c_void, most: u64, sparse: *mut u64, cap: u64, count: *mut u64, free: *mut u64);
@@ -155,6 +157,22 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
                         .EnumAdapterByLuid(host.device.GetAdapterLuid())?;
                     let mut allocator = std::ptr::null_mut();
                     larp_d3d12ma_create(host.device.as_raw(), adapter.as_raw(), block, allocator_flags(), &mut allocator).ok()?;
+                    // Darner's Reverse ReBAR (`crate::rrb`): its pool of heaps in the PC's memory.
+                    let ram_blocks = u32::try_from(rrb_mb().div_ceil(block >> 20)).unwrap_or(u32::MAX);
+                    if ram_blocks > 0 {
+                        let mut way = 0u32;
+                        larp_d3d12ma_ram_pool(allocator, host.device.as_raw(), ram_blocks, &mut way);
+                        match way {
+                            0 => tracing::warn!("Reverse ReBAR: the device takes no texture heap in the PC's memory: it is off"),
+                            w => tracing::info!(
+                                rrb = "on",
+                                most_mb = u64::from(ram_blocks) * (block >> 20),
+                                way = if w == 1 { "no CPU access" } else { "write-combined" },
+                                "Reverse ReBAR: streamed textures past its line go to the PC's memory, up to this much \
+                                 (SHIRAZ_RRB, SHIRAZ_RRB_MB)"
+                            ),
+                        }
+                    }
                     Ok(Allocator { raw: allocator, block })
                 })()
             };
@@ -189,7 +207,10 @@ pub(crate) fn texture(
     let allocator = allocator(host)?;
     let mut texture = std::ptr::null_mut();
     let (mut bytes, mut how, mut saved) = (0u64, 0u32, 0u64);
-    let grow = crate::cardmem::may_grow(allocator.block);
+    // Darner's Reverse ReBAR (`crate::rrb`): no new card heap past its line, so a texture that finds
+    // no room in the card's heaps goes to the PC's memory.
+    let grow = crate::cardmem::may_grow(allocator.block)
+        && (!crate::rrb::on() || crate::cardmem::rrb_room(allocator.block, false));
     // SAFETY: the allocator and the device are live; `desc` is a whole
     // description the caller holds; the out pointers are ours.
     let made = unsafe {
@@ -216,6 +237,13 @@ pub(crate) fn texture(
         });
         return None;
     }
+    if how & 8 != 0 {
+        let n = RRB_PLACED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if n == 1 || n.is_power_of_two() {
+            let [heaps, mb, taken] = rrb().unwrap_or_default();
+            tracing::info!(textures = n, heaps, heaps_mb = mb >> 20, in_use_mb = taken >> 20, "Reverse ReBAR: a texture placed in the PC's memory");
+        }
+    }
     match how & 3 {
         1 => crate::cardmem::add(crate::cardmem::PAST_TARGET, 1),
         2 => crate::cardmem::add(crate::cardmem::OWN_HEAP, 1),
@@ -237,6 +265,32 @@ pub(crate) fn texture(
 /// itself goes back to the system only when it is empty, so letting
 /// textures go lowers the second figure and, as a rule, not the card's
 /// memory in use.
+/// Darner's Reverse ReBAR (`crate::rrb`): the most of the PC's memory, MB, its streamed textures
+/// take (`SHIRAZ_RRB_MB`, 8192 by default, 64 to 16384); 0 with it off. Past it, textures take the
+/// card's heaps as without it.
+fn rrb_mb() -> u64 {
+    static MB: OnceLock<u64> = OnceLock::new();
+    *MB.get_or_init(|| {
+        if !crate::rrb::on() {
+            return 0;
+        }
+        std::env::var("SHIRAZ_RRB_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(8192).clamp(64, 16384)
+    })
+}
+
+/// Textures Reverse ReBAR placed in the PC's memory, for its lines.
+static RRB_PLACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Reverse ReBAR's heaps in the PC's memory: their count, bytes and bytes in pieces taken; `None`
+/// before the first texture (all zero with it off).
+pub(crate) fn rrb() -> Option<[u64; 3]> {
+    let allocator = ALLOCATOR.get()?.as_ref()?;
+    let (mut count, mut bytes, mut taken) = (0u64, 0u64, 0u64);
+    // SAFETY: the allocator is live for the run; the out pointers are ours.
+    unsafe { larp_d3d12ma_ram(allocator.raw, &mut count, &mut bytes, &mut taken) };
+    Some([count, bytes, taken])
+}
+
 pub(crate) fn bytes() -> Option<[u64; 2]> {
     let allocator = ALLOCATOR.get()?.as_ref()?;
     let (mut heaps, mut taken) = (0u64, 0u64);

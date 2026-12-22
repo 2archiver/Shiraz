@@ -121,6 +121,11 @@ pub struct LaunchOptions {
     /// the draw distance scale goes down to 20% until 15 fps for 30 s. Off
     /// by default: it changes the picture. Runtime only, no rebuild.
     pub fps_floor: bool,
+    /// Shiraz 2.9: Darner's Reverse ReBAR (`SHIRAZ_RRB=1`): past a line under
+    /// the card's budget, streamed textures, texture objects that are no
+    /// targets or depth, copies of title memory and then geometry are made in
+    /// the PC's memory. Off by default. Runtime only, no rebuild.
+    pub reverse_rebar: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
     pub ask_early: bool,
@@ -223,6 +228,7 @@ impl Default for LaunchOptions {
             zero_discarded: true,
             focus_fix: true,
             fps_floor: false,
+            reverse_rebar: false,
             ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),

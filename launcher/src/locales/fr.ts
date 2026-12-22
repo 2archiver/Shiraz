@@ -1403,6 +1403,8 @@ export default {
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Désactivé : le lanceur reste où il est au lancement du jeu. Activé : il se réduit et revient quand vous quittez le jeu.",
   "Keep 10 fps": "Garder 10 fps",
   "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "Quand le jeu reste sous 10 fps pendant quelques secondes, la distance d'affichage descend à 20% jusqu'à ce qu'il redevienne fluide. Les objets lointains et l'herbe ont moins de détails pendant ce temps.",
+  "Reverse ReBAR": "Reverse ReBAR",
+  "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "Pour une carte avec peu de mémoire vidéo : quand elle est presque pleine, les textures et les copies de la mémoire du jeu restent dans la mémoire du PC, pour que la carte reste sous sa limite. Laisse-le désactivé si ta carte a de la place.",
   "Sharper focus slow-motion": "Ralenti de visée plus net",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "Garde le ralenti de visée sans blocs. Le désactiver libère environ 680 Mo de mémoire graphique, ce qui peut réduire les saccades sur une carte de 4 Go, mais les blocs peuvent revenir.",
   "HUD placement": "Position du HUD",

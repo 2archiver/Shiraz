@@ -1371,6 +1371,8 @@ export default {
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "끄기: 게임이 시작돼도 런처가 그대로 있습니다. 켜기: 최소화되었다가 게임을 종료하면 돌아옵니다.",
   "Keep 10 fps": "10 fps 유지",
   "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "게임이 몇 초 동안 10 fps 아래로 떨어지면 다시 부드러워질 때까지 그리기 거리를 20%로 낮춥니다. 켜져 있는 동안 먼 물체와 풀의 디테일이 줄어듭니다.",
+  "Reverse ReBAR": "Reverse ReBAR",
+  "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "비디오 메모리가 적은 그래픽카드용: 거의 가득 차면 텍스처와 게임 메모리 사본을 PC 메모리에 두어 그래픽카드가 한도를 넘지 않게 합니다. 그래픽카드에 여유가 있으면 끄세요.",
   "Sharper focus slow-motion": "더 선명한 포커스 슬로 모션",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "포커스 슬로 모션에 블록이 생기지 않게 합니다. 끄면 그래픽 메모리를 약 680MB 확보해 4GB 카드에서 끊김이 줄 수 있지만, 블록이 다시 생길 수 있습니다.",
   "HUD placement": "HUD 위치",

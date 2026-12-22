@@ -1156,6 +1156,8 @@ export default {
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "إيقاف: يبقى المشغّل في مكانه عند بدء اللعبة. تشغيل: يُصغَّر ويعود عند الخروج من اللعبة.",
   "Keep 10 fps": "الحفاظ على 10 إطارات",
   "When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.": "عندما تبقى اللعبة أقل من 10 إطارات في الثانية لبضع ثوانٍ، تُخفَّض مسافة الرسم إلى 20% حتى تعود سلسة. تقل تفاصيل الأجسام البعيدة والعشب أثناء تشغيله.",
+  "Reverse ReBAR": "Reverse ReBAR",
+  "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "لبطاقات الرسوميات ذات الذاكرة القليلة: عندما تمتلئ تقريبًا، تُحفظ الخامات ونسخ ذاكرة اللعبة في ذاكرة الكمبيوتر بدلًا منها، لتبقى البطاقة تحت حدها. اتركه مطفأً إن كان في بطاقتك متسع.",
   "Sharper focus slow-motion": "حركة بطيئة أوضح عند التركيز",
   "Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.": "يُبقي الحركة البطيئة عند التركيز خالية من المربعات. إيقافه يحرر نحو 680 ميغابايت من ذاكرة الرسوميات، ما قد يقلل التقطيع على بطاقة 4 غيغابايت، لكن المربعات قد تعود.",
   "HUD placement": "موضع واجهة HUD",

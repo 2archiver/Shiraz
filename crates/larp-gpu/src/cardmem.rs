@@ -195,6 +195,7 @@ fn refresh_look(l: &mut Look) {
     l.figures = fresh_figures();
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     l.placed = 0;
+    RRB_SINCE.store(0, Relaxed);
     (l.frame, l.at) = (frame, Some(Instant::now()));
     add(LOOKS, 1);
     if pressure_figures(l.figures).is_some_and(|f| f.used > f.target()) {
@@ -650,6 +651,10 @@ fn fits_growth(target: u64, used: u64, placed: u64, grown: u64, bytes: u64) -> b
 /// With no figures, it may. What was allowed since the frame's look is
 /// counted with the use: a load makes many copies between two looks.
 pub(crate) fn may_place(bytes: u64) -> bool {
+    // Darner's Reverse ReBAR (`crate::rrb`): on the card only while it stays under the line.
+    if crate::rrb::on() && !rrb_room(bytes, true) {
+        return false;
+    }
     let mut look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut look);
     let Some(f) = look.figures else { return true };
@@ -658,6 +663,31 @@ pub(crate) fn may_place(bytes: u64) -> bool {
     }
     look.placed += bytes;
     true
+}
+
+/// The bytes [`rrb_room`] let onto the card since the last look.
+static RRB_SINCE: AtomicU64 = AtomicU64::new(0);
+
+/// Darner's Reverse ReBAR (`crate::rrb`): whether `bytes` more on the card keep its use under the
+/// line, the target less `crate::rrb::margin`. What the streamed textures' heaps grew by and what
+/// was let on since the look are counted with the use; `count` adds `bytes` to the latter when it
+/// may. With no figures, it may.
+pub(crate) fn rrb_room(bytes: u64, count: bool) -> bool {
+    let (figures, at_look, _) = look();
+    let Some(f) = figures else { return true };
+    let grown = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps.saturating_sub(at_look));
+    let line = f.target().saturating_sub(crate::rrb::margin(f.budget));
+    let room = f.used + grown + RRB_SINCE.load(Relaxed) + bytes <= line;
+    if room && count {
+        RRB_SINCE.fetch_add(bytes, Relaxed);
+    }
+    room
+}
+
+/// Reverse ReBAR's line in bytes, for its lines; `None` with no figures.
+pub(crate) fn rrb_line() -> Option<u64> {
+    let f = figures()?;
+    Some(f.target().saturating_sub(crate::rrb::margin(f.budget)))
 }
 
 fn placement_room_since(f: Figures, placed: u64, upscaler: bool) -> u64 {

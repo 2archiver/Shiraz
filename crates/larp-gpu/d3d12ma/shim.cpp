@@ -127,6 +127,11 @@ struct Heaps {
     // In compact mode the xlarge pool still covers a full 4K BC7 mip chain (~21 MiB).
     // With larger blocks, non-RT textures above 16 MiB use dedicated heaps.
     D3D12MA::Pool* pools[5];
+    // Shiraz 2.9, Darner's Reverse ReBAR (`SHIRAZ_RRB`, off by default): a pool whose heaps are in the
+    // PC's memory, for textures that are no targets and find no room in the card's heaps while no new
+    // card heap may be made (`larp_d3d12ma_ram_pool`). Null when it is off or the device refused it.
+    // Its pieces are counted in no heap of `taken`: they are never moved (`crate::mips` `compact`).
+    D3D12MA::Pool* ram = nullptr;
     UINT64 block;
     // Each pool's heap size, by pool.
     UINT64 sizes[5];
@@ -390,6 +395,18 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
         in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY |
                    (grow ? D3D12MA::ALLOCATION_FLAG_NONE : D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE);
         hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
+        if (FAILED(hr) && !grow && !target && heaps->ram) {
+            // Reverse ReBAR: no room in the card's heaps and no new one may be made: the PC's memory.
+            D3D12MA::ALLOCATION_DESC ram = {};
+            ram.CustomPool = heaps->ram;
+            hr = heaps->allocator->AllocateMemory(&ram, info, &allocation);
+            if (SUCCEEDED(hr)) {
+                *how = 8;
+                Piece* piece = piece_for(heaps, allocation, -1);
+                if (!piece) return E_OUTOFMEMORY;
+                return made_at(heaps, device, piece, desc, state, texture);
+            }
+        }
         if (FAILED(hr) && !grow) {
             in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY;
             hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
@@ -639,6 +656,68 @@ extern "C" HRESULT larp_d3d12ma_relocate(Heaps* heaps, ID3D12Device* device, ID3
     last_refusal = refusal;
     if (FAILED(hr)) *bytes = 0;
     return hr;
+}
+
+// Darner's Reverse ReBAR (TrustNo1/Darner c517a0ae9, f34ae33ed, 4c824de5b, GPL-3.0-or-later):
+// heap properties in the PC's memory that the device takes for a heap of textures that are no
+// targets and a texture placed in it (a heap of 64 KiB and a small texture, made and let go).
+static bool ram_takes(ID3D12Device* device, const D3D12_HEAP_PROPERTIES& props) {
+    D3D12_HEAP_DESC hd = {};
+    hd.SizeInBytes = 64 << 10;
+    hd.Properties = props;
+    hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+    ID3D12Heap* heap = nullptr;
+    if (FAILED(device->CreateHeap(&hd, IID_PPV_ARGS(&heap)))) return false;
+    D3D12_RESOURCE_DESC rd = {};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = 64;
+    rd.Height = 64;
+    rd.DepthOrArraySize = 1;
+    rd.MipLevels = 1;
+    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    rd.SampleDesc.Count = 1;
+    ID3D12Resource* texture = nullptr;
+    const HRESULT hr = device->CreatePlacedResource(heap, 0, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&texture));
+    if (texture) texture->Release();
+    heap->Release();
+    return SUCCEEDED(hr);
+}
+
+// Reverse ReBAR's pool of at most `ram_blocks` heaps of the card pools' block size in the PC's memory;
+// `way`: 0 none made, 1 no CPU access, 2 write-combined (the first the device takes).
+extern "C" void larp_d3d12ma_ram_pool(Heaps* heaps, ID3D12Device* device, UINT32 ram_blocks, UINT32* way) {
+    *way = 0;
+    if (heaps->ram || ram_blocks == 0) return;
+    guarded([&]() -> HRESULT {
+        const D3D12_CPU_PAGE_PROPERTY ways[2] = {D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE};
+        for (int w = 0; w < 2 && !heaps->ram; ++w) {
+            D3D12_HEAP_PROPERTIES props = {};
+            props.Type = D3D12_HEAP_TYPE_CUSTOM;
+            props.CPUPageProperty = ways[w];
+            props.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+            if (!ram_takes(device, props)) continue;
+            D3D12MA::POOL_DESC pool = {};
+            pool.HeapProperties = props;
+            pool.HeapFlags = holds(0) | D3D12MA_RECOMMENDED_HEAP_FLAGS;
+            pool.BlockSize = heaps->block;
+            pool.MaxBlockCount = ram_blocks;
+            if (SUCCEEDED(heaps->allocator->CreatePool(&pool, &heaps->ram))) *way = (UINT32)(w + 1);
+        }
+        return S_OK;
+    });
+}
+
+// Reverse ReBAR's pool: its heaps' count and bytes and the bytes in pieces taken (zeros when it is off).
+extern "C" void larp_d3d12ma_ram(Heaps* heaps, UINT64* count, UINT64* bytes, UINT64* taken) {
+    *count = 0;
+    *bytes = 0;
+    *taken = 0;
+    if (!heaps->ram) return;
+    D3D12MA::Statistics s = {};
+    heaps->ram->GetStatistics(&s);
+    *count = s.BlockCount;
+    *bytes = s.BlockBytes;
+    *taken = s.AllocationBytes;
 }
 
 // The pools' heaps: their count and bytes (a pass over them, for a line said now and then). What
