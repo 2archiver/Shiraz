@@ -23,6 +23,25 @@ RTX-only.
   `SHIRAZ_SETTLE_DRIVER_CACHE=0` keeps them in.
 - **No warnings for the old rain rows.** The F10 rain rows 2.6 took out (`rain_fix`,
   `rain_strength`) are ignored quietly when an older settings file still has them.
+- **The card no longer stands idle waiting for the copy queue after each picture.** A 2.7 session
+  with `LARP_CARD_TIMES` on the GTX 1650 had the graphics queue idle 7.5 to 10.9 ms a frame
+  "behind a wait for the copy queue", nearly all of it right after the present's copy. VODKA 0.9
+  measured that on NVIDIA the copy queue runs on the same hardware queue as the graphics work, so a
+  submission that waits for its uploads waits for everything queued ahead of them. Small uploads
+  (the fed heap's, buffer objects' and taken buffers', under 2 MB a drain) now go in a list at the
+  front of the submission's own call on the graphics queue, as the readback objects' already did,
+  reworked from VODKA 0.9's upload prelude (8dfa9ed24). Geometry pieces, big transfers and anything
+  not in a plain buffer stay on the copy queue, which waits for the graphics queue before it writes
+  a buffer the prelude wrote. `SHIRAZ_PRELUDE_COPIES=0` sends everything to the copy queue as
+  before. Every 30 s the log says how many MB went each way.
+- **The focus fix holds less graphics memory where it can.** The focus fix's placed render-memory
+  pool held 1109 MB in a 2.7 session where VODKA 0.9's tiled one held 555 MB. Shiraz now also works
+  out a strict tiled layout, which lets two textures share memory only where they cover the same
+  bytes of every console page they share (the focus blocks came from textures that shared a page
+  but not all of it), and makes whichever of the two holds less. The log's "alias pool: strict
+  tiles against placed heaps" line shows both sizes. `SHIRAZ_ALIAS_STRICT_TILES=0` keeps the 2.7
+  layout. Also ported: VODKA's fix that stops one bad pair of tiled HDR textures from pushing other
+  textures out of shared memory (16437d323, skuza-oss/vodka#4803).
 - **The console keeps 9000 lines** (8000 before), and the log says the same with about half the
   lines. A 92 minute 2.7 session wrote 6,340 lines, so 8000 held under two hours; with the cuts
   below the same session comes to about 3,000, so 9000 lines should hold about four hours.
@@ -64,8 +83,13 @@ game's own one-handed driving pose seen through the first-person camera Shiraz s
 the game uses for the phone; nothing in Shiraz's drawing or timing was found that moves it, so
 nothing changed there.
 
+The no-RT lighting stand-in was measured in the same session: none of its 13 ray-walking programs
+was among the 40 heaviest kinds of card work (each under 0.42 ms a frame), against 72 to 108 ms of
+card work a frame, so it was left as it is.
+
 Not measured on the GTX 1650 yet: how much faster places load with the merge fix, whether freeing
-the RAM at the start of the world changes the frame rate, and the new log lines themselves.
+the RAM at the start of the world changes the frame rate, how much the uploads change and the
+strict tiles save, and the new log lines themselves.
 
 ## 2.7.0 — Shiraz 2.7: faster loading on a hard disk, VODKA 0.9.0 fixes, less driver work in the world
 

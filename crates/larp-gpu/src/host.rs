@@ -391,6 +391,11 @@ static COPY_WAITS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomi
 /// Since the last frame line: per [`CopyClass`], the copies the copy queue
 /// was sent and their bytes; then its lists (each an `ExecuteCommandLists`
 /// call of its own) and its fence signals.
+/// Shiraz 2.8: per [`CopyClass`], the copies recorded in submissions' own
+/// calls and their bytes ([`Host::prelude_copies`]); then the lists.
+static PRELUDE_COPY_COUNTS: [std::sync::atomic::AtomicU64; 2 * COPY_CLASSES + 1] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2 * COPY_CLASSES + 1];
+
 static COPY_COUNTS: [std::sync::atomic::AtomicU64; 2 * COPY_CLASSES + 2] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 2 * COPY_CLASSES + 2];
 const COPY_LIST_COUNT: usize = 2 * COPY_CLASSES;
@@ -676,6 +681,7 @@ mod copy_span_tests {
 pub(crate) fn copy_line(frames: f64) {
     let c: [u64; 2 * COPY_CLASSES + 2] = std::array::from_fn(|i| COPY_COUNTS[i].swap(0, Ordering::Relaxed));
     let waits = COPY_WAITS.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
+    prelude_copy_line(frames, &c, waits);
     if c.iter().all(|&v| v == 0) && waits == [0, 0] {
         return;
     }
@@ -700,6 +706,57 @@ pub(crate) fn copy_line(frames: f64) {
         n(waits[0]),
         n(waits[1]),
     );
+}
+
+/// Shiraz 2.8: every 30 s at info, where the uploads went
+/// ([`prelude_copies_on`]): in the submissions' own calls, or on the copy
+/// queue, and how many host submissions waited for the copy queue.
+fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 2]) {
+    struct Sum {
+        since: Option<std::time::Instant>,
+        frames: f64,
+        prelude: [u64; 2 * COPY_CLASSES + 1],
+        queue: [u64; 2 * COPY_CLASSES + 2],
+        waits: [u64; 2],
+    }
+    static SUM: Mutex<Sum> = Mutex::new(Sum {
+        since: None,
+        frames: 0.0,
+        prelude: [0; 2 * COPY_CLASSES + 1],
+        queue: [0; 2 * COPY_CLASSES + 2],
+        waits: [0; 2],
+    });
+    let p: [u64; 2 * COPY_CLASSES + 1] = std::array::from_fn(|i| PRELUDE_COPY_COUNTS[i].swap(0, Ordering::Relaxed));
+    let mut sum = SUM.lock().unwrap_or_else(|e| e.into_inner());
+    let since = *sum.since.get_or_insert_with(std::time::Instant::now);
+    sum.frames += frames;
+    for (a, b) in sum.prelude.iter_mut().zip(p) {
+        *a += b;
+    }
+    for (a, b) in sum.queue.iter_mut().zip(c) {
+        *a += *b;
+    }
+    sum.waits[0] += waits[0];
+    sum.waits[1] += waits[1];
+    if since.elapsed() < std::time::Duration::from_secs(30) {
+        return;
+    }
+    let f = sum.frames.max(1.0);
+    let mb = |v: u64| v as f64 / 1e6 / f;
+    let bytes = |a: &[u64]| (0..COPY_CLASSES).map(|k| a[2 * k + 1]).sum::<u64>();
+    tracing::info!(
+        "uploads per frame over {f:.0} frames: in the submissions' own calls {:.2} MB in {:.1} lists; on the copy queue \
+         {:.2} MB in {:.1} lists, of it geometry pieces {:.2} MB; host submissions put behind the copy queue {:.1}, \
+         of them {:.1} it had not reached (Shiraz 2.8, SHIRAZ_PRELUDE_COPIES=0 sends all to the copy queue)",
+        mb(bytes(&sum.prelude)),
+        sum.prelude[2 * COPY_CLASSES] as f64 / f,
+        mb(bytes(&sum.queue)),
+        sum.queue[COPY_LIST_COUNT] as f64 / f,
+        mb(sum.queue[2 * CopyClass::Pieces as usize + 1]),
+        sum.waits[0] as f64 / f,
+        sum.waits[1] as f64 / f,
+    );
+    *sum = Sum { since: Some(std::time::Instant::now()), frames: 0.0, prelude: [0; 2 * COPY_CLASSES + 1], queue: [0; 2 * COPY_CLASSES + 2], waits: [0; 2] };
 }
 
 /// A retired object, dropped on whatever thread finishes the submission.
@@ -4610,6 +4667,111 @@ fn heap_scatter_on() -> bool {
     })
 }
 
+/// Shiraz 2.8, after VODKA 0.9's upload prelude (8dfa9ed24,
+/// `LARP_PRELUDE_UPLOADS`, reworked for Shiraz's own preludes): the small
+/// uploads of a graphics submission (the fed heap's, buffer objects',
+/// taken buffers') are recorded in a list at the front of its own
+/// `ExecuteCommandLists` call, as the readback objects' already are
+/// ([`Host::readback_up_send`]), instead of a list on the copy queue that
+/// the submission then waits for.
+///
+/// On native NVIDIA both API queues were measured on one hardware queue
+/// (VODKA 0.9 `vendor.rs`, `copy_queue_parallel`): a copy list runs behind
+/// the graphics work already queued, and the submission behind it waits
+/// for it. A 2.7 session with `LARP_CARD_TIMES` on a GTX 1650 had the
+/// graphics queue idle 7.5 to 10.9 ms a frame "behind a wait for the copy
+/// queue", nearly all of it after the present's copy.
+///
+/// The copy queue keeps geometry pieces, drains of [`PRELUDE_COPY_BYTES`]
+/// or more (real transfers), destinations that are not plain buffers in a
+/// default heap ([`plain_buffer`]), and every submission with no prelude
+/// (the compute queue's, the layer's own). `SHIRAZ_PRELUDE_COPIES=0` sends
+/// everything to the copy queue as before.
+fn prelude_copies_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("SHIRAZ_PRELUDE_COPIES")
+            .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+        tracing::info!(
+            on,
+            "uploads: small uploads go in the graphics submission's own call, not the copy queue (SHIRAZ_PRELUDE_COPIES)"
+        );
+        on
+    })
+}
+
+/// A drain of this many bytes or more stays on the copy queue (VODKA's
+/// `EARLY_COPY_BYTES`).
+const PRELUDE_COPY_BYTES: u64 = 2 << 20;
+
+/// Whether `buffer` is a committed or placed buffer in a default heap: one
+/// whose copies a graphics list can take and hand to the lists behind it
+/// in the common state. Not a reserved buffer (the query fails for it) and
+/// not one in memory the CPU maps. (VODKA 8dfa9ed24.)
+fn plain_buffer(buffer: &ID3D12Resource) -> bool {
+    let mut heap = D3D12_HEAP_PROPERTIES::default();
+    // SAFETY: a plain query of a live resource.
+    unsafe { buffer.GetHeapProperties(Some(&mut heap), None) }.is_ok() && heap.Type == D3D12_HEAP_TYPE_DEFAULT
+}
+
+/// The graphics fence value behind the prelude copies sent last, and the
+/// value the copy queue was told to wait for: a buffer a prelude wrote may
+/// be written next on the copy queue (a drain too large for a prelude, or
+/// for a submission with none), and the copy queue runs beside the graphics
+/// queue, so it waits for this first ([`Host::copies_behind_prelude`]), as
+/// it does for a heap scatter ([`HeapScatter::before_heap_copy`]).
+struct PreludeMark {
+    fence: ID3D12Fence,
+    sent: AtomicU64,
+    waited: AtomicU64,
+}
+
+static PRELUDE_MARK: OnceLock<Option<PreludeMark>> = OnceLock::new();
+
+impl PreludeMark {
+    fn get(host: &Host) -> Option<&'static PreludeMark> {
+        PRELUDE_MARK
+            .get_or_init(|| {
+                // SAFETY: a plain creation.
+                let fence: windows::core::Result<ID3D12Fence> =
+                    unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) };
+                match fence {
+                    Ok(fence) => Some(PreludeMark { fence, sent: AtomicU64::new(0), waited: AtomicU64::new(0) }),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "uploads: no fence for the prelude copies; the copy queue keeps them");
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    /// On the graphics queue, behind the call that held the copies.
+    fn signal(&self, host: &Host) {
+        let value = self.sent.load(Ordering::Relaxed) + 1;
+        // SAFETY: our graphics queue and our fence.
+        if let Err(e) = unsafe { host.queues[crate::queues::GRAPHICS].Signal(&self.fence, value) } {
+            fail(format_args!("prelude copies could not be followed by a signal ({e})"));
+        }
+        self.sent.store(value, Ordering::Relaxed);
+    }
+
+    /// Under the submission lock: the copy queue behind the last signal.
+    fn before_copy(&self, host: &Host) {
+        let value = self.sent.load(Ordering::Relaxed);
+        if value <= self.waited.load(Ordering::Relaxed) {
+            return;
+        }
+        // SAFETY: the signal is already on the graphics queue before this wait.
+        if unsafe { self.fence.GetCompletedValue() } < value
+            && let Err(e) = unsafe { host.copy_queue.Wait(&self.fence, value) }
+        {
+            fail(format_args!("the copy queue could not wait for the prelude copies ({e})"));
+        }
+        self.waited.store(value, Ordering::Relaxed);
+    }
+}
+
 impl HeapScatter {
     fn init(host: &Host) -> Option<Self> {
         let made = (|| -> windows::core::Result<Self> {
@@ -8245,6 +8407,8 @@ struct PreludeSends {
     /// `crate::mips::sent` immediately after `ExecuteCommandLists`.
     mips_sent: Vec<u64>,
     heap_scatter: Option<&'static HeapScatter>,
+    /// Shiraz 2.8: `lists` holds copies of uploads ([`prelude_copies_on`]).
+    copies: Option<&'static PreludeMark>,
 }
 
 impl PreludeSends {
@@ -8259,6 +8423,9 @@ impl PreludeSends {
     fn finish(&mut self, host: &Host) {
         if let Some(scatter) = self.heap_scatter.take() {
             scatter.signal(host);
+        }
+        if let Some(mark) = self.copies.take() {
+            mark.signal(host);
         }
         crate::mips::sent(&self.mips_sent);
         self.mips_sent.clear();
@@ -8771,7 +8938,7 @@ impl Host {
     /// behind every compute flight the card may still run: the layer copies
     /// it back behind its writers, and no rule of the title's read so far
     /// orders a CPU write into it against that.
-    fn small_send(&self, number: u64, coalesce: Option<&mut PreludeSends>, batch: &mut CopyBatch) {
+    fn small_send(&self, number: u64, mut coalesce: Option<&mut PreludeSends>, batch: &mut CopyBatch) {
         let _zone = larp_tracy::zone!("small_send");
         let owned = if crate::shadow::owned_sends_waiting() { crate::shadow::owned_sends(number) } else { Vec::new() };
         if owned.is_empty() {
@@ -8784,17 +8951,47 @@ impl Host {
         // so it never writes into unmapped or still-in-flight aliased tiles.
         crate::poolheap::send(self);
         if !up.is_empty() {
-            let copies: Vec<_> = up
-                .iter()
-                .map(|send| CopyUp {
+            fn copy(send: &crate::shadow::OwnedSend) -> CopyUp<&ID3D12Resource> {
+                CopyUp {
                     class: if send.copy.uploaded() { CopyClass::Object } else { CopyClass::Taken },
                     to: &send.copy.buffer,
                     from: &send.upload,
                     offset: send.offset,
                     at: 0,
                     len: send.len,
-                })
-                .collect();
+                }
+            }
+            // Shiraz 2.8 ([`prelude_copies_on`]): those of plain destinations
+            // in the submission's own call. A destination is plain or not for
+            // good, so its uploads keep their order whichever way the others go.
+            let mut copies: Vec<_> = Vec::with_capacity(up.len());
+            let mut ahead: Vec<_> = Vec::new();
+            match coalesce.as_deref_mut().filter(|_| prelude_copies_on()) {
+                Some(prelude) => {
+                    for send in &up {
+                        let plain = send.upload.as_raw() != send.copy.buffer.as_raw() && plain_buffer(&send.copy.buffer);
+                        if plain { ahead.push(copy(send)) } else { copies.push(copy(send)) }
+                    }
+                    let bytes: u64 = ahead.iter().map(|c| c.len).sum();
+                    if ahead.is_empty()
+                        || !(bytes < PRELUDE_COPY_BYTES || prelude.copies.is_some())
+                        || !self.prelude_copies(number, &ahead, prelude, false)
+                    {
+                        copies.append(&mut ahead);
+                    }
+                }
+                None => copies.extend(up.iter().map(copy)),
+            }
+            if !copies.is_empty() {
+                // On the copy queue: behind what a prelude wrote before.
+                if let Some(prelude) = coalesce.as_deref_mut()
+                    && prelude.copies.is_some()
+                {
+                    batch.flush(self, number);
+                    self.flush_prelude_sends(prelude);
+                }
+                self.copies_behind_prelude();
+            }
             batch.record(self, &copies, true);
             // Until this submission has finished (it is counted started),
             // whose queue runs behind the copies: the copies they go into,
@@ -8891,8 +9088,24 @@ impl Host {
             if self.heap_scatter_send(number, copies, prelude.as_deref_mut(), batch) {
                 return;
             }
+            // Shiraz 2.8: a small drain into the fed heap, in the
+            // submission's own call ([`prelude_copies_on`]); one the prelude
+            // holds copies for already goes there too, to keep their order.
+            if let Some(sends) = prelude.as_deref_mut()
+                && prelude_copies_on()
+                && let Some(heap) = copies.first().map(|copy| copy.to)
+                && copies.iter().all(|copy| copy.to == heap)
+            {
+                let bytes: u64 = copies.iter().map(|copy| copy.len).sum();
+                if (bytes < PRELUDE_COPY_BYTES || sends.copies.is_some())
+                    && plain_buffer(heap)
+                    && self.prelude_copies(number, copies, sends, true)
+                {
+                    return;
+                }
+            }
             if let Some(sends) = prelude
-                && sends.heap_scatter.is_some()
+                && (sends.heap_scatter.is_some() || sends.copies.is_some())
             {
                 batch.flush(self, number);
                 self.flush_prelude_sends(sends);
@@ -8900,8 +9113,96 @@ impl Host {
             if let Some(scatter) = HEAP_SCATTER.get().and_then(Option::as_ref) {
                 scatter.before_heap_copy(self);
             }
+            self.copies_behind_prelude();
             batch.record(self, copies, false);
         });
+    }
+
+    /// Shiraz 2.8: the copy queue behind the prelude copies sent so far
+    /// ([`PreludeMark`]).
+    fn copies_behind_prelude(&self) {
+        if let Some(mark) = PRELUDE_MARK.get().and_then(Option::as_ref) {
+            mark.before_copy(self);
+        }
+    }
+
+    /// Shiraz 2.8 ([`prelude_copies_on`]): records `copies` in a list of
+    /// their own for the front of submission `number`'s own call, each
+    /// destination moved back to the common state behind its copies, so the
+    /// lists behind read the new bytes. `heap`: they write the fed graphics
+    /// heap, which later lists may read through a typed alias placed over
+    /// it (as after a heap scatter). The caller keeps the buffers until the
+    /// submission has finished, as for the copy queue. False (nothing
+    /// recorded) where no list or fence could be had.
+    fn prelude_copies<R: std::borrow::Borrow<ID3D12Resource>>(
+        &self,
+        number: u64,
+        copies: &[CopyUp<R>],
+        prelude: &mut PreludeSends,
+        heap: bool,
+    ) -> bool {
+        let _zone = larp_tracy::zone!("prelude copies");
+        let upload = |i: usize| copies[i].upload();
+        let plan = copy_stream::prepare(copies.len(), upload);
+        if plan.is_empty() {
+            return true;
+        }
+        let Some(mark) = PreludeMark::get(self) else {
+            return false;
+        };
+        let Some((lease, list)) = self.small_list() else {
+            return false;
+        };
+        // Compute queue submissions from here on go behind them
+        // ([`Host::sends_signal`]), as behind the copy queue before.
+        self.sends_made.store(true, Ordering::Relaxed);
+        crate::cardzones::layer(&list, false, "layer: uploads ahead of the lists");
+        // Each destination once, by the first copy into it.
+        let mut written: Vec<(usize, usize)> = Vec::new();
+        let mut counts = [0u64; 2 * COPY_CLASSES];
+        // SAFETY: the caller keeps both buffers until this submission
+        // finishes; the plan's copies write disjoint bytes.
+        let recorded = unsafe {
+            crate::submitzones::host(|| -> windows::core::Result<()> {
+                plan.emit(upload, |index, at, offset, len| {
+                    let copy = &copies[index];
+                    list.CopyBufferRegion(copy.to.borrow(), at, copy.from.borrow(), offset, len);
+                    counts[2 * copy.class as usize] += 1;
+                    counts[2 * copy.class as usize + 1] += len;
+                    let raw = copy.to.borrow().as_raw() as usize;
+                    if written.last().is_none_or(|w| w.0 != raw) && !written.iter().any(|w| w.0 == raw) {
+                        written.push((raw, index));
+                    }
+                });
+                let mut barriers: Vec<D3D12_RESOURCE_BARRIER> = written
+                    .iter()
+                    .map(|&(_, i)| {
+                        transition(copies[i].to.borrow(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)
+                    })
+                    .collect();
+                if heap {
+                    barriers.push(D3D12_RESOURCE_BARRIER { Type: D3D12_RESOURCE_BARRIER_TYPE_ALIASING, ..Default::default() });
+                }
+                list.ResourceBarrier(&barriers);
+                crate::cardzones::layer_close(&list);
+                list.Close()?;
+                prelude.push(list.cast()?);
+                Ok(())
+            })
+        };
+        if let Err(e) = recorded {
+            fail(format_args!("uploads could not be recorded ahead of a submission's lists ({e})"));
+        }
+        prelude.copies = Some(mark);
+        crate::cardzones::layer_prepend(&list, crate::queues::GRAPHICS);
+        keep_small(number, (lease, list), Vec::new());
+        for (counter, count) in PRELUDE_COPY_COUNTS.iter().zip(counts) {
+            if count != 0 {
+                counter.fetch_add(count, Ordering::Relaxed);
+            }
+        }
+        PRELUDE_COPY_COUNTS[2 * COPY_CLASSES].fetch_add(1, Ordering::Relaxed);
+        true
     }
 
     /// Keeps the surviving, disjoint bytes from the normal copy plan and
@@ -9902,7 +10203,7 @@ impl Host {
         if prelude.is_empty() {
             return;
         }
-        if prelude.heap_scatter.is_some() {
+        if prelude.heap_scatter.is_some() || prelude.copies.is_some() {
             self.behind_copies(crate::queues::GRAPHICS);
         }
         crate::cardzones::layers_flush_prepended(self, crate::queues::GRAPHICS);
