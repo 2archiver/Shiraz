@@ -1,11 +1,33 @@
 # Changelog
 
-## 2.8.0 — Shiraz 2.8: no more re-reading the hard disk's runs, RAM freed in the world, half the log lines and a 9000-line console
+## 2.8.0 — Shiraz 2.8: the card waits less for uploads, a smaller focus-fix memory pool, no more re-reading the hard disk, and a 9000-line console
 
 Builds on 2.7. The 2.4 lighting and shadows, the phone and TV screens, the focus fix and the High
 Contrast Shaders colours are as they were. The shader cache does not rebuild. No DLSS, nothing
 RTX-only.
 
+- **The card no longer stands idle waiting for the copy queue after each picture.** A 2.7 session
+  with `LARP_CARD_TIMES` on the GTX 1650 had the graphics queue idle 7.5 to 10.9 ms a frame
+  "behind a wait for the copy queue", nearly all of it right after the present's copy. VODKA 0.9
+  measured that on NVIDIA the copy queue runs on the same hardware queue as the graphics work, so a
+  submission that waits for its uploads waits for everything queued ahead of them. Small uploads
+  (the fed heap's, buffer objects' and taken buffers', under 2 MB a drain) now go in a list at the
+  front of the submission's own call on the graphics queue, as the readback objects' already did,
+  reworked from VODKA 0.9's upload prelude (8dfa9ed24). Geometry pieces, big transfers and anything
+  not in a plain buffer stay on the copy queue, which waits for the graphics queue before it writes
+  a buffer the prelude wrote. `SHIRAZ_PRELUDE_COPIES=0` sends everything to the copy queue as
+  before. Every 30 s the log says how many MB went each way.
+  Expected, not measured yet: most of that 7.5 to 10.9 ms back, so frames of about 82 ms in that
+  session would come to about 73 ms (about 12 fps to 13 or 14).
+- **The focus fix holds less graphics memory where it can.** The focus fix's placed render-memory
+  pool held 1109 MB in a 2.7 session where VODKA 0.9's tiled one held 555 MB. Shiraz now also works
+  out a strict tiled layout, which lets two textures share memory only where they cover the same
+  bytes of every console page they share (the focus blocks came from textures that shared a page
+  but not all of it), and makes whichever of the two holds less. The log's "alias pool: strict
+  tiles against placed heaps" line shows both sizes. `SHIRAZ_ALIAS_STRICT_TILES=0` keeps the 2.7
+  layout. Expected, not measured yet: 0 to about 550 MB less graphics memory; the focus fix
+  works by the same rule. Also ported: VODKA's fix that stops one bad pair of tiled HDR textures from pushing other
+  textures out of shared memory (16437d323, skuza-oss/vodka#4803).
 - **Merged hard disk reads no longer read the same bytes again and again.** In the first 2.7
   session the merged runs read 18,722 MB in the 12 minutes at the menu for 608 MB the game asked
   for, and 3 to 4 GB in single half minutes in the world: each read that lay inside a run just
@@ -23,25 +45,6 @@ RTX-only.
   `SHIRAZ_SETTLE_DRIVER_CACHE=0` keeps them in.
 - **No warnings for the old rain rows.** The F10 rain rows 2.6 took out (`rain_fix`,
   `rain_strength`) are ignored quietly when an older settings file still has them.
-- **The card no longer stands idle waiting for the copy queue after each picture.** A 2.7 session
-  with `LARP_CARD_TIMES` on the GTX 1650 had the graphics queue idle 7.5 to 10.9 ms a frame
-  "behind a wait for the copy queue", nearly all of it right after the present's copy. VODKA 0.9
-  measured that on NVIDIA the copy queue runs on the same hardware queue as the graphics work, so a
-  submission that waits for its uploads waits for everything queued ahead of them. Small uploads
-  (the fed heap's, buffer objects' and taken buffers', under 2 MB a drain) now go in a list at the
-  front of the submission's own call on the graphics queue, as the readback objects' already did,
-  reworked from VODKA 0.9's upload prelude (8dfa9ed24). Geometry pieces, big transfers and anything
-  not in a plain buffer stay on the copy queue, which waits for the graphics queue before it writes
-  a buffer the prelude wrote. `SHIRAZ_PRELUDE_COPIES=0` sends everything to the copy queue as
-  before. Every 30 s the log says how many MB went each way.
-- **The focus fix holds less graphics memory where it can.** The focus fix's placed render-memory
-  pool held 1109 MB in a 2.7 session where VODKA 0.9's tiled one held 555 MB. Shiraz now also works
-  out a strict tiled layout, which lets two textures share memory only where they cover the same
-  bytes of every console page they share (the focus blocks came from textures that shared a page
-  but not all of it), and makes whichever of the two holds less. The log's "alias pool: strict
-  tiles against placed heaps" line shows both sizes. `SHIRAZ_ALIAS_STRICT_TILES=0` keeps the 2.7
-  layout. Also ported: VODKA's fix that stops one bad pair of tiled HDR textures from pushing other
-  textures out of shared memory (16437d323, skuza-oss/vodka#4803).
 - **The console keeps 9000 lines** (8000 before), and the log says the same with about half the
   lines. A 92 minute 2.7 session wrote 6,340 lines, so 8000 held under two hours; with the cuts
   below the same session comes to about 3,000, so 9000 lines should hold about four hours.
@@ -86,6 +89,10 @@ nothing changed there.
 The no-RT lighting stand-in was measured in the same session: none of its 13 ray-walking programs
 was among the 40 heaviest kinds of card work (each under 0.42 ms a frame), against 72 to 108 ms of
 card work a frame, so it was left as it is.
+
+Off switches for what changed (set before starting the launcher): `SHIRAZ_PRELUDE_COPIES=0`,
+`SHIRAZ_ALIAS_STRICT_TILES=0`, `SHIRAZ_SETTLE_DRIVER_CACHE=0`, `SHIRAZ_FRAME_WAITS=0`,
+`SHIRAZ_LOG_EVERY=5`.
 
 Not measured on the GTX 1650 yet: how much faster places load with the merge fix, whether freeing
 the RAM at the start of the world changes the frame rate, how much the uploads change and the
