@@ -52,8 +52,13 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content -Raw launcher/package.json | ConvertFrom-Json).version
-          if ($env:TAG -ne "v$version") { throw "Tag $env:TAG does not match launcher version v$version." }
-          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # Shiraz 3.1: releases are numbered in two parts (v3.1, "Shiraz 3.1"); the
+          # crate and launcher versions keep three (3.1.0). A .0 patch is left off the
+          # tag, the title and the changelog heading; 3.1.2 stays as it is.
+          $shown = if ($version -match '^(\d+)\.(\d+)\.0$') { "$($Matches[1]).$($Matches[2])" } else { $version }
+          # Launchers up to 3.0.0 accept only three-part tags, so v3.1.0 is still taken.
+          if ($env:TAG -ne "v$shown" -and $env:TAG -ne "v$version") { throw "Tag $env:TAG does not match launcher version v$shown ($version)." }
+          "VERSION=$shown" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compile the built-in frame generation shaders
         shell: pwsh

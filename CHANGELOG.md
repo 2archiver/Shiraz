@@ -2,6 +2,17 @@
 
 ## Unreleased (3.1 work)
 
+- **Version numbers in two parts from 3.1 on:** the launcher, its updater, the game's log and the
+  release title say "3.1", not "3.1.0" (a patch is still shown when it is not 0, as in 3.1.2). The
+  crate and launcher files keep three parts inside. The updater takes a two-part tag (`v3.1`) as the
+  same release as `v3.1.0`; launchers up to 3.0.0 take only three-part tags, so 3.1 itself is still
+  tagged `v3.1.0` for them to find it.
+- **Fixed: Shiraz 3.0.0 stopped at launch once in a while** with the game's own breakpoint at
+  +0x31f50. A render thread asked one of the game's frame memory pools for room before the game's
+  set-up on another thread had made the pool, a race in the game's own start that VODKA has too.
+  Shiraz now waits for the set-up and lets the game go on, as Darner does (TrustNo1/Darner,
+  GPL-3.0). A pool that is set up and full still stops the game as before.
+  `SHIRAZ_POOL_RACE_FIX=0` turns it off.
 - **A log line for the card memory no pool names** (Tequila, GPL-3.0-or-later: recompdev's no-pool
   attribution aa28067ea, 8dc460009 and e62f0c219). Beside each card memory summary, "card memory: in
   no pool" splits what the card holds outside Shiraz's pools: the XeSS and XeSS frame generation

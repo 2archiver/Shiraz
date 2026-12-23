@@ -1525,7 +1525,7 @@ impl Runner {
             output.note(format!(
                 "{} • Shiraz {} • {}",
                 kind.label(),
-                env!("CARGO_PKG_VERSION"),
+                crate::updater::shown_version(env!("CARGO_PKG_VERSION")),
                 config.paths.larp_exe.display()
             ));
             let result = runner.run(first, &config, &root, nvidia, &mut output);

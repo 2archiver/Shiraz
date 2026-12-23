@@ -65,6 +65,23 @@ pub const UPDATE_ASSET_NAME: &str = "shiraz-update-win64.zip";
 const RUNTIME_PREFIX: &str = "runtime/";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Shiraz 3.1: a version as people see it. From 3.1 on Shiraz numbers its
+/// releases in two parts (tag `v3.1`, "Shiraz 3.1"); Cargo and Tauri still
+/// need three (`3.1.0`), so a `.0` patch is left off where it is shown.
+/// `3.1.0` and `v3.1` read `3.1`, `3.1.2` stays `3.1.2`, and anything else
+/// (a pre-release, build metadata, `dev`) is shown as it is.
+pub fn shown_version(raw: &str) -> String {
+    let v = raw.trim();
+    let v = v.strip_prefix('v').or_else(|| v.strip_prefix('V')).unwrap_or(v);
+    let parts: Vec<&str> = v.split('.').collect();
+    let numeric = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() == 3 && parts.iter().all(|p| numeric(p)) && parts[2] == "0" {
+        format!("{}.{}", parts[0], parts[1])
+    } else {
+        v.to_owned()
+    }
+}
+
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
 
@@ -970,6 +987,19 @@ mod tests {
         assert!(!is_newer("0.2.0", "0.1.9"));
         assert!(!is_newer("0.2.0", "0.2.0-rc.1"));
         assert!(!is_newer("0.2.0", "not-a-version"));
+        // Shiraz 3.1: two-part tags from 3.1 on, three-part crate versions.
+        assert!(is_newer("3.0.0", "v3.1"));
+        assert!(is_newer("3.0.0", "3.1"));
+        assert!(!is_newer("3.1.0", "v3.1"));
+        assert!(!is_newer("3.1.0", "3.1"));
+        assert!(is_newer("3.1.0", "v3.2"));
+        assert!(is_newer("3.1.0", "v3.1.1"));
+        assert_eq!(shown_version("3.1.0"), "3.1");
+        assert_eq!(shown_version("v3.1"), "3.1");
+        assert_eq!(shown_version("3.1.2"), "3.1.2");
+        assert_eq!(shown_version("3.0.0"), "3.0");
+        assert_eq!(shown_version("0.2.0-beta.1"), "0.2.0-beta.1");
+        assert_eq!(shown_version("dev"), "dev");
     }
 
     #[test]

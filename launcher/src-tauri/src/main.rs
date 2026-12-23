@@ -95,7 +95,7 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
     Ok(Bootstrap {
-        app_version: updater::CURRENT_VERSION.to_owned(),
+        app_version: updater::shown_version(updater::CURRENT_VERSION),
         system_language: config::system_language(),
         config,
         config_path: state.base.join("launcher-config.json"),

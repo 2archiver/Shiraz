@@ -167,7 +167,19 @@ fn shiraz_version() {
     let toml = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launcher/src-tauri/Cargo.toml");
     println!("cargo:rerun-if-changed={}", toml.display());
     let version = std::fs::read_to_string(&toml).ok().and_then(|text| package_version(&text));
-    println!("cargo:rustc-env=SHIRAZ_VERSION={}", version.as_deref().unwrap_or("dev"));
+    println!("cargo:rustc-env=SHIRAZ_VERSION={}", version.as_deref().map_or_else(|| "dev".to_owned(), shown_version));
+}
+
+/// Shiraz 3.1: the version as people see it, a `.0` patch left off (`3.1.0`
+/// reads `3.1`, `3.1.2` stays), as the launcher's `updater::shown_version`.
+fn shown_version(v: &str) -> String {
+    let parts: Vec<&str> = v.split('.').collect();
+    let numeric = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() == 3 && parts.iter().all(|p| numeric(p)) && parts[2] == "0" {
+        format!("{}.{}", parts[0], parts[1])
+    } else {
+        v.to_owned()
+    }
 }
 
 /// The `version = "..."` of a `Cargo.toml`'s `[package]` table.

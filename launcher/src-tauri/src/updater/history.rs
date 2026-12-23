@@ -8,7 +8,10 @@ const FIRST_PAIRED_BUILD: &str = "0.1.0";
 
 fn stable(tag: &str) -> Option<SemVer> {
     let version = parse_semver(tag)?;
-    (tag == format!("v{}.{}.{}", version.major, version.minor, version.patch)).then_some(version)
+    // Shiraz 3.1: a two-part tag (`v3.1`) is the same release as `v3.1.0`.
+    let three = tag == format!("v{}.{}.{}", version.major, version.minor, version.patch);
+    let two = version.patch == 0 && tag == format!("v{}.{}", version.major, version.minor);
+    (three || two).then_some(version)
 }
 
 fn rollback_version(tag: &str) -> Result<SemVer> {
@@ -111,9 +114,9 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
     }
     let latest_version = tag[1..].to_owned();
     Ok(UpdateInfo {
-        current_version: CURRENT_VERSION.to_owned(),
+        current_version: super::shown_version(CURRENT_VERSION),
         update_available: is_newer(CURRENT_VERSION, &latest_version),
-        latest_version,
+        latest_version: super::shown_version(&latest_version),
         release_name: release
             .name
             .filter(|n| !n.trim().is_empty())
@@ -256,7 +259,7 @@ mod tests {
     fn accepts_only_canonical_paired_older_versions() {
         for tag in [
             "0.5.0",
-            "v0.5",
+            "v0.05",
             "v00.5.0",
             "V0.5.0",
             "v0.5.0 ",
@@ -270,6 +273,12 @@ mod tests {
             assert!(rollback_version(tag).is_err(), "{tag}");
         }
         assert!(rollback_version("v0.4.15").is_ok());
+        // Shiraz 3.1: two-part tags are stable releases too, a patch of 0 only.
+        assert!(rollback_version("v0.5").is_ok());
+        assert_eq!(stable("v3.1"), stable("v3.1.0"));
+        assert!(stable("v3.1").is_some());
+        assert!(stable("v3").is_none());
+        assert!(stable("v3.1.").is_none());
     }
 
     #[test]
