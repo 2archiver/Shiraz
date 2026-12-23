@@ -62,6 +62,9 @@ pub(super) fn read(bytes: u64) {
     // Shiraz 2.7: what the decoded-result store on C: served of the BCPack
     // requests, did not hold (read from the game's disk) and took to keep.
     let (store_served, store_missing, store_kept) = super::store::brief();
+    // Shiraz 3.0 (VODKA 0.9.1 barrier priority): synchronous realtime reads
+    // started ahead of the streaming ring's oldest slot.
+    let sync_first = super::BARRIER_OVERRIDES.swap(0, Relaxed);
     tracing::info!(
         seconds = now.saturating_sub(said) / 1000,
         reads,
@@ -77,6 +80,7 @@ pub(super) fn read(bytes: u64) {
         store_served,
         store_missing,
         store_kept,
+        sync_first,
         "streaming reads: the title's reads in the last stretch, the most waiting at once and the longest a read waited for a worker"
     );
 }

@@ -193,6 +193,8 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_OWNED",
     "LARP_DSTORAGE_CACHE_GB",
     "LARP_DSTORAGE_PRIORITY",
+    // Shiraz 3.0 (VODKA 0.9.1): the streaming reads' order.
+    "LARP_DSTORAGE_BARRIER_PRIO",
     "LARP_INFLATE_CACHE_MB",
     "LARP_INFLATE_STATS",
     "LARP_ARENA_KEEP",
