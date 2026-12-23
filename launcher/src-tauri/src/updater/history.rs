@@ -116,7 +116,9 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
     Ok(UpdateInfo {
         current_version: super::shown_version(CURRENT_VERSION),
         update_available: is_newer(CURRENT_VERSION, &latest_version),
-        latest_version: super::shown_version(&latest_version),
+        // The tag's own version: the launcher installs a picked older
+        // release by `v` + this, so it stays as the tag has it (`v2.9.0`, `v3.1`).
+        latest_version,
         release_name: release
             .name
             .filter(|n| !n.trim().is_empty())
