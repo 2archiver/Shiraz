@@ -6486,11 +6486,84 @@ mod filled_tests {
 mod arena_tests {
     use super::{ARENA, SPARES, Short, ahead, short};
 
+    // VODKA 0.9.1's helper from `descriptor::stage`'s tests (skuzadev, GPL-3.0), here for
+    // the arena test that came with f68af5a0: the upload queue is a process global, so the
+    // test runs in a process of its own.
+    pub(crate) fn run_isolated(test: &str) -> bool {
+        run_isolated_with(test, |_| {})
+    }
+
+    pub(crate) fn run_isolated_with(test: &str, configure: impl FnOnce(&mut std::process::Command)) -> bool {
+        const CHILD: &str = "TEST_LARP_STAGE_ISOLATED";
+        if std::env::var_os(CHILD).is_none() {
+            use std::io::Read;
+            use std::process::{Command, Stdio};
+            use std::time::{Duration, Instant};
+
+            fn drain_pipe<R: Read + Send + 'static>(mut pipe: R) -> std::thread::JoinHandle<Vec<u8>> {
+                std::thread::spawn(move || {
+                    let mut out = Vec::new();
+                    let _ = pipe.read_to_end(&mut out);
+                    out
+                })
+            }
+
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            configure(&mut cmd);
+            let mut child = cmd
+                .args(["--exact", test])
+                .env(CHILD, "1")
+                .env("LARP_ENTRY_BUSY_DIRECT", "1")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("isolated GPU test subprocess started");
+            let read_stdout = drain_pipe(child.stdout.take().expect("piped child stdout"));
+            let read_stderr = drain_pipe(child.stderr.take().expect("piped child stderr"));
+            let timeout = Duration::from_secs(20);
+            let deadline = Instant::now() + timeout;
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Ok(Some(status)),
+                    Ok(None) if Instant::now() >= deadline => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break Ok(None);
+                    }
+                    Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                    Err(err) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break Err(err);
+                    }
+                }
+            };
+            let stdout_bytes = read_stdout.join().unwrap_or_default();
+            let stderr_bytes = read_stderr.join().unwrap_or_default();
+            let stdout = String::from_utf8_lossy(&stdout_bytes);
+            let stderr = String::from_utf8_lossy(&stderr_bytes);
+            match status {
+                Ok(Some(status)) => assert!(
+                    status.success() && (stdout.contains("1 passed;") || stderr.contains("1 passed;")),
+                    "isolated GPU test subprocess failed ({status})\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                ),
+                Ok(None) => panic!(
+                    "isolated GPU test subprocess timed out after {}s\nstdout:\n{stdout}\nstderr:\n{stderr}",
+                    timeout.as_secs()
+                ),
+                Err(err) => panic!(
+                    "waiting on isolated GPU test subprocess failed: {err}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                ),
+            }
+            return true;
+        }
+        false
+
     #[test]
     fn failed_arena_creation_rechecks_space_and_permission_once() {
         use super::{Made, PLACEMENT, Want, make_upload, upload_then_with, with_queue};
 
-        if crate::descriptor::stage::run_isolated(
+        if run_isolated(
             "texevents::arena_tests::failed_arena_creation_rechecks_space_and_permission_once",
         ) {
             return;
