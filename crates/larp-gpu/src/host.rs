@@ -757,13 +757,18 @@ fn prelude_copy_line(frames: f64, c: &[u64; 2 * COPY_CLASSES + 2], waits: [u64; 
     let bytes = |a: &[u64]| (0..COPY_CLASSES).map(|k| a[2 * k + 1]).sum::<u64>();
     let class = |k: CopyClass| mb(sum.queue[2 * k as usize + 1]);
     tracing::info!(
-        "uploads per frame over {f:.0} frames: in the submissions' own calls {:.2} MB in {:.1} lists; on the copy queue \
-         {:.2} MB in {:.1} lists (the fed graphics heap {:.2}, buffer objects {:.2}, taken buffers {:.2}, geometry \
-         pieces {:.2}; kept there as too large {:.2}, not plain buffers {:.2}, with no prelude {:.2}); host \
+        "uploads per frame over {f:.0} frames: in the submissions' own calls {:.2} MB in {:.1} lists (Shiraz 3.0, by \
+         kind: the fed graphics heap {:.2}, buffer objects {:.2}, taken buffers {:.2}, geometry pieces {:.2}); on the \
+         copy queue {:.2} MB in {:.1} lists (the fed graphics heap {:.2}, buffer objects {:.2}, taken buffers {:.2}, \
+         geometry pieces {:.2}; kept there as too large {:.2}, not plain buffers {:.2}, with no prelude {:.2}); host \
          submissions put behind the copy queue {:.1}, of them {:.1} it had not reached (Shiraz 2.9, \
          SHIRAZ_PRELUDE_COPIES=0 sends all to the copy queue)",
         mb(bytes(&sum.prelude)),
         sum.prelude[2 * COPY_CLASSES] as f64 / f,
+        mb(sum.prelude[2 * CopyClass::Heap as usize + 1]),
+        mb(sum.prelude[2 * CopyClass::Object as usize + 1]),
+        mb(sum.prelude[2 * CopyClass::Taken as usize + 1]),
+        mb(sum.prelude[2 * CopyClass::Pieces as usize + 1]),
         mb(bytes(&sum.queue)),
         sum.queue[COPY_LIST_COUNT] as f64 / f,
         class(CopyClass::Heap),
