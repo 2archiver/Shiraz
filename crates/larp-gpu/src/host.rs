@@ -13644,6 +13644,20 @@ impl HostList {
         if dirty & DIRTY_CARD_READS != 0 {
             self.card_reads.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
+        // Mothercore 9b385c7 (GPL-3.0-only): the host copies the submission's card copies named.
+        // They were let go only at the list's next submission: a list given back waits in a
+        // stack (`crate::list` `IDLE`), in a quiet scene for minutes, and one copy placed in the
+        // title's alias pool holds the pool's whole heap (`crate::poolheap`), so after an
+        // upscaler change the old render targets stayed on the card beside the new ones.
+        if dirty & DIRTY_CARD_FILLS != 0 {
+            self.card_fills.lock().unwrap_or_else(|e| e.into_inner()).reuse();
+        }
+        if dirty & DIRTY_CARD_DECLARED != 0 {
+            self.card_declared.lock().unwrap_or_else(|e| e.into_inner()).reuse();
+        }
+        if dirty & DIRTY_CARD_CLOSED != 0 {
+            self.card_closed.lock().unwrap_or_else(|e| e.into_inner()).reuse();
+        }
         self.rt_read.store(false, Ordering::Relaxed);
         self.rt_write.store(false, Ordering::Relaxed);
         self.repeat.store(0, Ordering::Relaxed);
