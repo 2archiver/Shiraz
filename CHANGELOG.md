@@ -19,6 +19,17 @@
   runtimes (Shiraz: measured as the card's use before and after each one's start, an estimate),
   descriptor and query heaps, the pipelines made, and what is left unnamed. In the 2.9 log that part
   grew from 356 MB at the menu to 1.0 to 1.6 GB in play. `SHIRAZ_NOPOOL_LINE=0` turns it off.
+- **From VODKA 0.9.2** (skuza/vodka, GPL-3.0):
+  - The game's 185 MB graphics heap below 4 GB is reserved first of all, before the log thread, mods
+    and drivers can take its addresses (VODKA 090fd416, from VODKA PR #19 by @twinsticks). The old
+    reservation before the card is made stays as the second try. When something holds the
+    addresses anyway, the log names what does (sizes, kinds and file names only). VODKA's launcher
+    crash text for it is not taken.
+  - Read-back copies wait for the shader writes they follow (VODKA c73e2333, VODKA PR #9 by
+    @lighterme): the old barrier did not order a copy behind a shader's write, so a copy could read
+    the buffer's old contents.
+  - Setting `LARP_DLSS_INT8_DIR`, `LARP_STREAMLINE_DIR` or `LARP_DUALSENSE` no longer throws away
+    the warm pipeline list (VODKA d00d4e7b, GTA Hub VODKA PR #136 by @hombagay).
 
 ## 3.0.0 — Shiraz 3.0: Max FPS, cutscenes that keep their detail, VODKA 0.9.1 streaming work, the Reverse ReBAR start fix and a rain fix
 
