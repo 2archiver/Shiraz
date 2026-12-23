@@ -359,15 +359,47 @@ fn unaligned_blocks() -> bool {
 /// Shapes by description key, first level shown and whether the texture is
 /// a mip handle's (`crate::mips`); `None`: the layout library does not know
 /// the description.
-static SHAPES: Mutex<BTreeMap<([u32; 14], u32, bool), Option<Arc<Shape>>>> = Mutex::new(BTreeMap::new());
+type ShapeKey = ([u32; 14], u32, bool);
+
+// Shiraz 3.0, from Tequila 0f20cf2 (recompdev): keep hits read-only. A
+// stream of distinct descriptions (including failed layouts) must not
+// retain every layout for the run. Live textures own their own Arc and
+// survive FIFO eviction.
+const MAX_SHAPES: usize = 4096;
+#[derive(Default)]
+struct ShapeCache {
+    entries: BTreeMap<ShapeKey, Option<Arc<Shape>>>,
+    order: VecDeque<ShapeKey>,
+}
+
+static SHAPES: Mutex<ShapeCache> = Mutex::new(ShapeCache { entries: BTreeMap::new(), order: VecDeque::new() });
+
+fn cache_shape(cache: &Mutex<ShapeCache>, key: ShapeKey, made: Option<Arc<Shape>>) -> Option<Arc<Shape>> {
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    // A concurrent miss may have populated this key while we built it.
+    if let Some(hit) = cache.entries.get(&key) {
+        return hit.clone();
+    }
+    let retired = if cache.order.len() == MAX_SHAPES {
+        let oldest = cache.order.pop_front().unwrap();
+        cache.entries.remove(&oldest)
+    } else {
+        None
+    };
+    cache.order.push_back(key);
+    cache.entries.insert(key, made.clone());
+    drop(cache);
+    // The evicted shape is let go outside the lock.
+    drop(retired);
+    made
+}
 
 fn shape(key: &[u32; 14], first: u32, handle: bool) -> Option<Arc<Shape>> {
-    if let Some(s) = SHAPES.lock().unwrap_or_else(|e| e.into_inner()).get(&(*key, first, handle)) {
+    let id = (*key, first, handle);
+    if let Some(s) = SHAPES.lock().unwrap_or_else(|e| e.into_inner()).entries.get(&id) {
         return s.clone();
     }
-    let made = make_shape(key, first, handle).map(Arc::new);
-    SHAPES.lock().unwrap_or_else(|e| e.into_inner()).insert((*key, first, handle), made.clone());
-    made
+    cache_shape(&SHAPES, id, make_shape(key, first, handle).map(Arc::new))
 }
 
 /// The shape of a texture of description `key` whose view shows the levels
@@ -6340,6 +6372,24 @@ mod registry_tests {
         assert!(lift_streaming(8, Some("1")));
         assert!(!lift_streaming(12, Some(" 0 ")));
         assert!(!lift_streaming(16, None));
+    }
+
+    // Tequila 0f20cf2.
+    #[test]
+    fn shape_churn_bounds_negative_entries_and_releases_only_cache_ownership() {
+        let cache = Mutex::new(ShapeCache::default());
+        let key = [3, 0, 0, 0, 64, 0, 64, 0x70001, 28, 1, 0, 1, 0, 0];
+        let id = (key, 0, true);
+        let live = cache_shape(&cache, id, make_shape(&key, 0, true).map(Arc::new)).unwrap();
+        assert!(Arc::ptr_eq(&live, &cache_shape(&cache, id, None).unwrap()));
+        for first in 1..=MAX_SHAPES as u32 {
+            assert!(cache_shape(&cache, (key, first, true), None).is_none());
+        }
+        let cache = cache.lock().unwrap();
+        assert_eq!(cache.entries.len(), MAX_SHAPES);
+        assert_eq!(cache.order.len(), MAX_SHAPES);
+        assert!(!cache.entries.contains_key(&id));
+        assert_eq!(Arc::strong_count(&live), 1);
     }
 
     #[test]
