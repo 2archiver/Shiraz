@@ -1108,6 +1108,27 @@ mod tests {
         assert!(SOURCE.contains("void keep_near("));
     }
 
+    /// Every pass of ours compiles (fxc, no card needed): a pass that does not
+    /// leaves the whole ray tracing off ambient light out at run time.
+    #[test]
+    fn every_pass_compiles() {
+        for (part, entry) in [
+            ("KEEP", s!("keep")),
+            ("KEEP", s!("keep_near")),
+            ("KEEP", s!("mean")),
+            ("PLACE", s!("place")),
+            ("GATHER", s!("gather")),
+            ("RAISE", s!("raise")),
+            ("AIR", s!("clear_air")),
+            ("REFLECT", s!("cap_reflect")),
+        ] {
+            let source = format!("#define {part}\n{SOURCE}");
+            // SAFETY: a static entry name.
+            let name = unsafe { entry.to_string() }.unwrap_or_default();
+            assert!(crate::host::compile(&source, entry, s!("cs_5_1")).is_ok(), "{part} {name}");
+        }
+    }
+
     #[test]
     fn parse_ambient_modes() {
         assert_eq!(parse(""), Set::Off);
