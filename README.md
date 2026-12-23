@@ -144,6 +144,8 @@ Starting points, not measured results:
 | `SHIRAZ_FORCE_NO_RT` (Advanced → Hardware ray tracing) | off | Use Shiraz's no-RT lighting even on a DXR 1.1 card. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
 | `SHIRAZ_CUTSCENE_DETAIL` | on | In cutscenes the game's own draw distance and vehicle detail, whatever the draw distance or Max FPS asks. `0` keeps the chosen ones. |
+| `LARP_DSTORAGE_BARRIER_PRIO` | on | Streaming reads drain oldest first, a polled synchronous read goes first (VODKA 0.9.1). `0` restores the old order. |
+| `LARP_TEXEVENTS_DEFER_BLOCKED` | on | A texture whose data is not in place yet holds only reads of its own address (VODKA #2796). `0` keeps the old reader. |
 | `SHIRAZ_MAX_FPS` (Advanced → Max FPS) | off | The game's own lower settings for draw distance, people, cars, render size, shadows, fog and particles; cutscenes keep the game's own draw distance. Changes the picture; lighting, focus fix and phone stay. Took the place of 2.9's Keep 10 fps. |
 | `SHIRAZ_RRB` (Advanced → Reverse ReBAR) | off | Near the card's budget, textures, copies and then geometry go in the PC's memory (from Darner). |
 | `SHIRAZ_UPLOAD_CHANGED` | on | Buffers send only the pages that changed; `0` sends them whole. |

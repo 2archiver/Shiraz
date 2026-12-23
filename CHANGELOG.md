@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased (3.0 work)
+## 3.0.0 — Shiraz 3.0: Max FPS, cutscenes that keep their detail, VODKA 0.9.1 streaming work, the Reverse ReBAR start fix and a rain fix
+
+Builds on 2.9. The 2.4 lighting and shadows, the phone curve and the 1.9.7 phone look, the TV
+screens, the focus fix and the High Contrast Shaders colours are as they were. The shader cache
+does not rebuild. No DLSS, nothing RTX-only.
+
+- **Streaming reads in order** (VODKA 0.9.0/0.9.1, GPL-3.0: 8c9925930 by skuzadev after nvdw1's
+  #3791, and e06be485). The game streams textures through a ring of 16 realtime queues that it
+  empties strictly oldest first; Shiraz served them in turns, so a newer slot could hold up the
+  oldest one the game was waiting on. They now drain in the order they were sent, and a
+  synchronous archive read the game is polling goes first, up to three times in a row. VODKA
+  measured less late texture detail and fewer load stalls with it. On by default as in VODKA;
+  `LARP_DSTORAGE_BARRIER_PRIO=0` restores the old order. The "streaming reads" line counts
+  `sync_first`. VODKA's land protection from the same commit is left out (it builds on a read
+  boost Shiraz does not have).
+- **Texture reads no longer wait behind one blocked texture** (VODKA 949b7592 by skuzadev,
+  adapting #2796 by lixonik and the wake gate by andrewpozdnakov7-jpg; on by default as in VODKA
+  0.9.0). A texture whose data was not in place yet held every texture behind it on the same
+  reader; now only the reads of that same address wait. `LARP_TEXEVENTS_DEFER_BLOCKED=0` keeps the
+  old reader.
+- **The texture shape cache is bounded** (Tequila 0.5.2, 0f20cf2 by recompdev, GPL-3.0-or-later):
+  at most 4096 entries, so a long session no longer keeps every texture layout it ever saw.
 
 - **Max FPS** (launcher, Advanced; off by default) takes the place of Keep 10 fps. It uses the
   game's own lower settings for draw distance, people and cars, render size, shadows, fog and
@@ -42,8 +63,7 @@
 - **Draw distance stays where you set it after a load** (VODKA 0.9.1 95f17e2f, GPL-3.0; gtahub
   issue #26 by Lucaslenny22, the world scale found by ToLIManl/VIctory-Hydra). The game's own
   world start puts the object draw distance back to full after a load, so a lower draw distance
-  only held until the first load. Shiraz now puts your draw distance back right after it (also
-  while the fps floor holds it down). The log says what it found: "settings: LOD init world_lod=".
+  only held until the first load. Shiraz now puts your draw distance back right after it. The log says what it found: "settings: LOD init world_lod=".
 
 - **From VODKA 0.9.1** (now at git.gtahub.st/skuza/vodka, GPL-3.0): when TAA or another change lays
   the focus-fix memory pool out again, the old pool's heaps go back to normal priority with
@@ -54,6 +74,9 @@
   and idle mip read buffers given back when RAM runs low (2dbcfc52). The rest of 0.9.1's memory
   work builds on 0.9.0 parts Shiraz does not have; its shadow and road shader changes are left out
   so the lighting stays as it is.
+
+Not measured yet on a GTX 1650: the fps gain of this version, the rain pair fix in real rain, and
+Reverse ReBAR on a 4 GB card (still off by default).
 
 ## 2.9.0 — Shiraz 2.9: less sent to the card each frame, XeSS frame generation live in F10, a brighter phone in dim rooms, and two new launcher options
 
