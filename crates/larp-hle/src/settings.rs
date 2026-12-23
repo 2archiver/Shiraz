@@ -150,8 +150,9 @@ struct State {
     /// update is hooked (changes at once).
     manager: Option<&'static SettingsManager>,
     live: bool,
-    /// The title's first apply was seen.
-    applied: bool,
+    /// The last block seen by the apply hook, before any later F10 edits
+    /// (VODKA 0.9.1 95f17e2f); `None` before the title's first apply.
+    applied: Option<AppliedDraw>,
 }
 
 /// Shiraz: keys of the DLSS-only rows that `f70f4af` took out (the DLSS
@@ -682,7 +683,7 @@ fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
         menu: menu::Menu::default(),
         manager: None,
         live: false,
-        applied: false,
+        applied: None,
     });
 }
 
@@ -924,6 +925,66 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
     }
 }
 
+// VODKA 0.9.1 95f17e2f (skuzadev, GPL-3.0; gtahub issue #26 by Lucaslenny22, world scale by
+// ToLIManl/VIctory-Hydra, earlier diagnosis by Proudnoob4): the settings manager and the world
+// have separate copies of object distance. Record the final f32s, including per-field overrides
+// and floors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AppliedDraw {
+    lod_scale: f32,
+    grass_lod: f32,
+    small_cull_threshold: f32,
+}
+
+impl AppliedDraw {
+    /// # Safety
+    /// A readable settings block of BLOCK_SIZE bytes.
+    unsafe fn read(block: *const u8) -> Self {
+        let field = |key: &str| {
+            let def = SETTINGS.iter().find(|s| s.key == key).expect("draw field");
+            // SAFETY: the caller's block and a field from the settings table.
+            unsafe { get(block, def.target).expect("draw field in block") as f32 }
+        };
+        Self {
+            lod_scale: field("lod_scale"),
+            grass_lod: field("grass_lod"),
+            small_cull_threshold: field("small_cull_threshold"),
+        }
+    }
+
+    #[allow(clippy::float_cmp)]
+    fn restore(self, opts: &[Opt], world: &mut f32) {
+        // Releasing an override can leave the block byte-identical. Check
+        // ownership now, even when that edit never triggered another apply.
+        // Shiraz: the fps floor (`SHIRAZ_FPS_FLOOR`) owns it too while it holds the scale down.
+        let owned = opts.iter().any(|o| matches!(o.def.key, "draw_scale" | "lod_scale") && o.written().is_some())
+            || (floor_setting().is_some() && FLOOR_ACTIVE.load(Ordering::Acquire));
+        if owned && *world == 1.0 && self.lod_scale != *world && self.lod_scale > 0.0 && self.lod_scale <= 4.0 {
+            *world = self.lod_scale;
+        }
+    }
+}
+
+static CHECK_DRAW: AtomicBool = AtomicBool::new(false);
+
+/// The title just initialized its world LOD independently of the settings
+/// manager. A second set of the same block would be discarded as unchanged.
+///
+/// # Safety
+/// `world` is the first float owned exclusively by this initializer.
+pub unsafe fn lod_initialized(world: *mut f32) {
+    let guard = state();
+    let Some(s) = guard.as_ref() else { return };
+    // SAFETY: the caller owns this float until the initializer returns.
+    let world = unsafe { &mut *world };
+    let before = *world;
+    if let Some(draw) = s.applied {
+        draw.restore(&s.opts, world);
+    }
+    tracing::info!("settings: LOD init world_lod={before} -> {world}, last apply={:?}", s.applied);
+    CHECK_DRAW.store(true, Ordering::Release);
+}
+
 fn is_draw_scale_controlled(key: &str) -> bool {
     matches!(key, "lod_scale" | "grass_lod" | "small_cull_threshold")
 }
@@ -1068,8 +1129,7 @@ pub unsafe fn applying(block: *mut u8) {
     crate::modules::gameinput::set_feedback_strength(strength);
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return };
-    let first = !s.applied;
-    s.applied = true;
+    let first = s.applied.is_none();
     let draw_scale = draw_scale_value(&s.opts);
     let mut ours = Vec::new();
     for o in &mut s.opts {
@@ -1114,6 +1174,12 @@ pub unsafe fn applying(block: *mut u8) {
         if first {
             ours.push(format!("draw_scale {}%", (scale * 100.0).round() as u32));
         }
+    }
+    // SAFETY: all distance fields in the caller's block are final now.
+    let draw = unsafe { AppliedDraw::read(block) };
+    if s.applied.replace(draw) != Some(draw) {
+        tracing::info!("settings: draw apply {draw:?}");
+        CHECK_DRAW.store(true, Ordering::Release);
     }
     // SAFETY: the caller's block, writable.
     unsafe { ui_layout(block, first) };
@@ -1309,8 +1375,25 @@ pub unsafe fn updating(manager: usize) {
 ///
 /// # Safety
 /// `manager` must be the title's settings manager, at the entry of its
-/// update's condition.
-pub unsafe fn asking(manager: usize) {
+/// update's condition. `world_lod` points to the title's readable world
+/// scale at this frame boundary.
+pub unsafe fn asking(manager: usize, world_lod: *const f32) {
+    // VODKA 0.9.1 95f17e2f: one line of the object distance the world draws with after a load or
+    // an apply (VODKA waits for 2 s of world frames; Shiraz for the player in play).
+    if CHECK_DRAW.load(Ordering::Acquire) && crate::vehicle::in_world() {
+        let guard = state();
+        if let Some(s) = guard.as_ref()
+            && let Some(m) = s.manager
+            && s.applied.is_some()
+        {
+            CHECK_DRAW.store(false, Ordering::Release);
+            // SAFETY: current is stable at the condition, as for the copy below.
+            let current = unsafe { AppliedDraw::read((manager + m.current_at) as *const u8) };
+            // SAFETY: the checked image's world scale at the same boundary.
+            let live = unsafe { world_lod.read() };
+            tracing::info!("settings: world draw current={current:?} world_lod={live}");
+        }
+    }
     #[cfg(feature = "diagnostics")]
     count::asked();
     floor_tick();
@@ -1427,6 +1510,74 @@ fn thread() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // VODKA 0.9.1 95f17e2f's tests, with Shiraz's draw scale (objects scale down to 0.15 with
+    // it; VODKA floors them at 0.5) and Shiraz's way of picking a choice (`parse`).
+    #[test]
+    fn world_init_restores_only_the_applied_object_distance() {
+        let mut opts = options(Path::new("settings.ini"), &file::File::parse("draw_scale = 50%\n"));
+        let mut block = [0u8; BLOCK_SIZE];
+        for o in &mut opts {
+            o.env = None;
+            if is_draw_scale_controlled(o.def.key) {
+                o.title = Some(if o.def.key == "small_cull_threshold" { 0.0 } else { 1.0 });
+            }
+        }
+        for (choice, objects, grass, cull) in [("50%", 0.5, 0.5, 1.25), ("20%", 0.2, 0.2, 2.0), ("50%", 0.5, 0.5, 1.25)] {
+            let scale = opts.iter_mut().find(|o| o.def.key == "draw_scale").unwrap();
+            scale.running = parse(scale.def, choice).unwrap();
+            // SAFETY: a full block with the same fields as the title's.
+            let draw = unsafe {
+                apply_draw_scale(block.as_mut_ptr(), &opts, draw_scale_value(&opts));
+                AppliedDraw::read(block.as_ptr())
+            };
+            assert_eq!((draw.lod_scale, draw.grass_lod, draw.small_cull_threshold), (objects, grass, cull));
+            let mut lanes = [1.0; 4];
+            draw.restore(&opts, &mut lanes[0]);
+            assert_eq!(lanes, [objects, 1.0, 1.0, 1.0]);
+        }
+
+        let scale = opts.iter_mut().find(|o| o.def.key == "draw_scale").unwrap();
+        scale.running = None;
+        // SAFETY: the same block, initially carrying a previous override.
+        let default = unsafe { AppliedDraw::read(block.as_ptr()) };
+        let mut live = 1.0;
+        default.restore(&opts, &mut live);
+        assert_eq!(live, 1.0);
+        let lod = opts.iter_mut().find(|o| o.def.key == "lod_scale").unwrap();
+        lod.running = parse(lod.def, "4").unwrap();
+        // SAFETY: the explicit field is in this block and wins over scaling.
+        let explicit = unsafe {
+            put(block.as_mut_ptr(), lod.def.target, lod.written().unwrap());
+            apply_draw_scale(block.as_mut_ptr(), &opts, Some(0.5));
+            AppliedDraw::read(block.as_ptr())
+        };
+        explicit.restore(&opts, &mut live);
+        assert_eq!(live, 4.0);
+        live = 0.75;
+        explicit.restore(&opts, &mut live);
+        assert_eq!(live, 0.75);
+        opts.iter_mut().find(|o| o.def.key == "lod_scale").unwrap().running = None;
+        live = 1.0;
+        explicit.restore(&opts, &mut live);
+        assert_eq!(live, 1.0);
+    }
+
+    #[test]
+    fn world_init_honors_an_environment_scale_and_rejects_invalid_lod() {
+        let mut opts = options(Path::new("settings.ini"), &file::File::parse(""));
+        for o in &mut opts {
+            o.env = None;
+        }
+        let scale = opts.iter_mut().find(|o| o.def.key == "draw_scale").unwrap();
+        scale.env = Some(("75%".into(), 0.75));
+        for (lod_scale, expected) in [(0.75, 0.75), (0.0, 1.0), (f32::NAN, 1.0), (5.0, 1.0)] {
+            let draw = AppliedDraw { lod_scale, grass_lod: 1.0, small_cull_threshold: 0.0 };
+            let mut live = 1.0;
+            draw.restore(&opts, &mut live);
+            assert_eq!(live, expected);
+        }
+    }
 
     #[test]
     fn frame_rate_uses_the_effective_setting_and_keeps_the_title_default_separate() {

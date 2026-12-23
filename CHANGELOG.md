@@ -25,6 +25,12 @@
   own, so the ones that show in every rain line are the ones to look at. `SHIRAZ_RAIN_DRAWS=0`
   turns it off.
 
+- **Draw distance stays where you set it after a load** (VODKA 0.9.1 95f17e2f, GPL-3.0; gtahub
+  issue #26 by Lucaslenny22, the world scale found by ToLIManl/VIctory-Hydra). The game's own
+  world start puts the object draw distance back to full after a load, so a lower draw distance
+  only held until the first load. Shiraz now puts your draw distance back right after it (also
+  while the fps floor holds it down). The log says what it found: "settings: LOD init world_lod=".
+
 - **From VODKA 0.9.1** (now at git.gtahub.st/skuza/vodka, GPL-3.0): when TAA or another change lays
   the focus-fix memory pool out again, the old pool's heaps go back to normal priority with
   Windows (7ace602e, by hand): in a 2.8 log the old pool was still held beside the new one for up

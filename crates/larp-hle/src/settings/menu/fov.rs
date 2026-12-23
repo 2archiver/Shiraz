@@ -219,7 +219,7 @@ mod tests {
             },
             manager: None,
             live: false,
-            applied: false,
+            applied: None,
         };
         ours(def.target, s.opts[0].written());
         assert_eq!(first_person_fov(), Some(91.0));
