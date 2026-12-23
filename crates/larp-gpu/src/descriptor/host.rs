@@ -805,6 +805,8 @@ impl HostHeap {
         .inspect_err(|e| tracing::warn!(error = %e, size, "host view heap: CPU shadow unavailable"))
         .ok()?;
         tracing::debug!(count, sampler, "host descriptor heap: made");
+        // Shiraz 3.1: counted in the no-pool line (Tequila e62f0c219).
+        crate::hostmem::descriptor_heap(&host.device, &heap);
         // SAFETY: a live shader-visible heap.
         let gpu = unsafe { heap.GetGPUDescriptorHandleForHeapStart().ptr };
         GPU_RANGES.lock().unwrap_or_else(|e| e.into_inner()).push((

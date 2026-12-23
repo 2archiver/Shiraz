@@ -457,6 +457,7 @@ pub(crate) fn swap_chain(
         ui_mode: UI_MODE_BACKBUFFER_HUDLESS,
     };
     let mut chain = null_mut();
+    let before = crate::hostmem::card_in_use();
     // SAFETY: live handles; the description, factory and queue outlive the call.
     let code = unsafe {
         (api.set_logging)(fg, LOG_WARNING, log, null_mut());
@@ -468,6 +469,7 @@ pub(crate) fn swap_chain(
         tracing::warn!(code, "XeSS frame generation: its swap chain could not be made; presenting without it");
         return None;
     }
+    crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSSFrameGeneration, before);
     let mut props = Properties::default();
     // SAFETY: a made context and room for the answer.
     unsafe { (api.properties)(fg, &mut props) };

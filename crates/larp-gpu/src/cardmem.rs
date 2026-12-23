@@ -538,6 +538,13 @@ fn host_memory_mb() -> [Option<u64>; 4] {
     ]
 }
 
+/// `SHIRAZ_NOPOOL_LINE=0` leaves out the line of what the card holds
+/// outside the pools (Shiraz 3.1).
+fn nopool_line_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::enabled_by_default("SHIRAZ_NOPOOL_LINE"))
+}
+
 /// The card's memory in one line, in every build: the use against the
 /// budget and target, the streamed textures' heaps and what they hold, the
 /// compaction (`crate::mips` `compact`), the pool and the pressure. The
@@ -600,6 +607,13 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         },
         "card memory summary"
     );
+    // Shiraz 3.1 (Tequila's no-pool attribution): what the card holds
+    // outside the pools, named where the layer can name it.
+    if nopool_line_on() {
+        let pipelines = { let [made, loaded, ..] = crate::pipeline::host_counts(); made + loaded };
+        let hint = crate::hostmem::nopool_hint(&a, f.used, pipelines);
+        tracing::info!(no_pool_mb = hint.no_pool_bytes / (1 << 20), "card memory: in no pool{}", hint.format_summary());
+    }
     // Shiraz 2.9: other apps' use of the card, and the alias pool's
     // replaced placements still held.
     crate::gpucounters::start();

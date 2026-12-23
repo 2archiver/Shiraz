@@ -354,6 +354,7 @@ impl Drop for Runtime {
             // with it is still to run (each held a share).
             unsafe { (api.destroy)(self.handle) };
             DESTROYED.fetch_add(1, Relaxed);
+            crate::hostmem::runtime_gone(crate::hostmem::Runtime::XeSS);
         }
     }
 }
@@ -555,10 +556,12 @@ pub(crate) fn dispatch(
                 }
             };
             memory("right before the XeSS context is initialised");
+            let before = crate::hostmem::card_in_use();
             // SAFETY: a context the runtime made and parameters alive for
             // the call.
             let result = unsafe { (api.init)(runtime.handle, &params) };
             memory("right after the XeSS context is initialised");
+            crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSS, before);
             if result < SUCCESS {
                 once_failed("initialising", result);
                 return Err(());

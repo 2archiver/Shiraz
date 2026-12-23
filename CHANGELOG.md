@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (3.1 work)
+
+- **A log line for the card memory no pool names** (Tequila, GPL-3.0-or-later: recompdev's no-pool
+  attribution aa28067ea, 8dc460009 and e62f0c219). Beside each card memory summary, "card memory: in
+  no pool" splits what the card holds outside Shiraz's pools: the XeSS and XeSS frame generation
+  runtimes (Shiraz: measured as the card's use before and after each one's start, an estimate),
+  descriptor and query heaps, the pipelines made, and what is left unnamed. In the 2.9 log that part
+  grew from 356 MB at the menu to 1.0 to 1.6 GB in play. `SHIRAZ_NOPOOL_LINE=0` turns it off.
+
 ## 3.0.0 — Shiraz 3.0: Max FPS, cutscenes that keep their detail, VODKA 0.9.1 streaming work, the Reverse ReBAR start fix and a rain fix
 
 Builds on 2.9. The 2.4 lighting and shadows, the phone curve and the 1.9.7 phone look, the TV
