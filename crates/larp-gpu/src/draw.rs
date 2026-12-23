@@ -3141,8 +3141,8 @@ fn table_constants(
     Ok(Some(Constants::At(buffer.to_owned(), offset)))
 }
 
-/// Diagnostics: the hash of the program of `pipeline` translated as `t`.
-#[cfg(feature = "diagnostics")]
+/// The hash of the program of `pipeline` translated as `t` (diagnostics, and
+/// Shiraz's note of constant views read past their size).
 fn program_of(pipeline: usize, t: &crate::pipeline::Translated) -> String {
     crate::pipeline::peek_host_pipeline(pipeline as This)
         .and_then(|p| p.stages.iter().find(|s| std::ptr::eq(s.translated(), t)))
