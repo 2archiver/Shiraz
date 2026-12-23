@@ -1785,11 +1785,47 @@ fn promoted_mirror_source(list: &HostList, address: u64, len: u64) -> PromotedSo
     })
 }
 
-/// Shiraz: `SHIRAZ_CBV_READ_BOUND=0` turns [`fixed_cbv_padding`] off and binds
-/// the view as before.
+/// Shiraz: off unless `SHIRAZ_CBV_READ_BOUND=1` (it can change what a shader reads,
+/// so the current look stays by default). Off, such a view is bound as before and
+/// [`note_cbv_read_past`] says which ones in the log.
 fn cbv_read_bound() -> bool {
+    // The unit tests check Tequila's padding itself.
+    if cfg!(test) {
+        return true;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::perf_flags::env_bool(&ON, "SHIRAZ_CBV_READ_BOUND", "fixed constant reads past a view read zeros")
+    *ON.get_or_init(|| {
+        let on = std::env::var("SHIRAZ_CBV_READ_BOUND").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(on, "constant views: fixed reads past a view's size read zeros (SHIRAZ_CBV_READ_BOUND=1)");
+        on
+    })
+}
+
+/// Shiraz: says once per program and view, for the first 24, that a program
+/// reads a table's constant view at a fixed offset past its size, so a log
+/// can show whether [`cbv_read_bound`] would change anything.
+#[cold]
+fn note_cbv_read_past(table_slot: u8, entry: u32, size: u32, need: u64, bound: bool, program: impl FnOnce() -> String) {
+    static SAID: std::sync::Mutex<Vec<(String, u8, u32, u32)>> = std::sync::Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.len() >= 24 {
+        return;
+    }
+    let program = program();
+    let key = (program, table_slot, entry, size);
+    if said.contains(&key) {
+        return;
+    }
+    tracing::info!(
+        program = %key.0,
+        table = table_slot,
+        entry,
+        size,
+        read_to = need,
+        zeros_past_the_size = bound,
+        "constant views: a program reads a view past its size"
+    );
+    said.push(key);
 }
 
 /// A fixed offset can be inside the 64 KiB root window but outside this
@@ -6123,8 +6159,10 @@ impl State {
                 } else {
                     for &(table_slot, entry, param) in &stage.promoted_cbvs {
                         let mut steady = true;
+                        let pipeline = self.pipeline;
                         let Ok(gpu) = self.promoted_cbv_gpu_tracked(
                             list, compute, table_slot, entry, &t.host.constant_reads, &mut steady,
+                            || program_of(pipeline, t),
                         ) else {
                             return false;
                         };
@@ -8307,7 +8345,7 @@ impl State {
     #[cfg(test)]
     fn promoted_cbv_gpu(&mut self, list: &HostList, compute: bool, table_slot: u8, entry: u32) -> Result<u64, UploadUnavailable> {
         let mut steady = true;
-        self.promoted_cbv_gpu_tracked(list, compute, table_slot, entry, &[], &mut steady)
+        self.promoted_cbv_gpu_tracked(list, compute, table_slot, entry, &[], &mut steady, String::new)
     }
 
     fn promoted_cbv_gpu_tracked(
@@ -8318,6 +8356,7 @@ impl State {
         entry: u32,
         reads: &[(u8, u32, u32, u32)],
         steady_out: &mut bool,
+        program: impl FnOnce() -> String,
     ) -> Result<u64, UploadUnavailable> {
         let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(table_slot)) else {
             return Ok(crate::shadow::zeros().unwrap_or(0));
@@ -8333,10 +8372,12 @@ impl State {
         };
         // Check before direct binding or looking up (address, size). A
         // different shader may have cached a shorter copy of the same view.
-        if address != 0
-            && size != 0
-            && cbv_read_bound()
-            && let Some(need) = fixed_cbv_padding(reads, table_slot, entry, size) {
+        let past = if address != 0 && size != 0 { fixed_cbv_padding(reads, table_slot, entry, size) } else { None };
+        let bound = past.is_some() && cbv_read_bound();
+        if let Some(need) = past {
+            note_cbv_read_past(table_slot, entry, size, need, bound, program);
+        }
+        if bound && let Some(need) = past {
             *steady_out = false;
             let len = u64::from(size);
             if let Some(shadow) = self.promoted_constant_shadow(list, address, len)? {
@@ -8509,7 +8550,7 @@ impl State {
                 if u64::from(size) >= need {
                     self.prepare_cbv_cache(list.refresh_key(), list.indirect_epoch(), crate::descriptor::stage::seq());
                     inc_promoted_srv(7);
-                    return Ok((self.promoted_cbv_gpu_tracked(list, compute, table_slot, entry, steady_out)?, 0));
+                    return Ok((self.promoted_cbv_gpu_tracked(list, compute, table_slot, entry, &[], steady_out, String::new)?, 0));
                 }
                 if let Some(shadow) = self.promoted_constant_shadow(list, address, u64::from(size))? {
                     let gpu = list.card_srv_padded(shadow, address, u64::from(size), need).ok_or(UploadUnavailable)?;
@@ -12578,7 +12619,7 @@ mod tests {
         // A different shader reading this same 16-byte descriptor through
         // byte 260 cannot reuse the first shader's 256-byte scratch block.
         let mut steady = true;
-        let padded = state.promoted_cbv_gpu_tracked(&list, false, 0, 0, &[(0, 0, 260, 0)], &mut steady).unwrap();
+        let padded = state.promoted_cbv_gpu_tracked(&list, false, 0, 0, &[(0, 0, 260, 0)], &mut steady, String::new).unwrap();
         assert_ne!(padded, first);
         assert_ne!(padded, 0);
         assert_eq!(padded % 256, 0);
