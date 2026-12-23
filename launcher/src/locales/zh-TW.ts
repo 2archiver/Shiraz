@@ -1330,6 +1330,7 @@ export default {
   "Neural": "神經網路",
   "Ditto": "Ditto",
   "Brightness (EV)": "亮度 (EV)",
+  "Bounce light": "反射光照",
   "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "調亮或調暗昏暗的室內。0 為關閉。選單和 HUD 保持不變。",
   "Shader compiles at once": "同時編譯著色器數",
   "How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.": "顯示卡驅動程式同時編譯的新著色器數量。數量越少，每個完成得越快，場景需要的著色器就越早出現。預設為 4。",

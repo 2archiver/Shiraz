@@ -1301,6 +1301,7 @@ export default {
   "Neural": "신경망",
   "Ditto": "Ditto",
   "Brightness (EV)": "밝기 (EV)",
+  "Bounce light": "반사광",
   "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "어두운 실내를 밝게 하거나 어둡게 합니다. 0은 끔입니다. 메뉴와 HUD는 그대로입니다.",
   "Shader compiles at once": "동시 셰이더 컴파일",
   "How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.": "그래픽 드라이버가 한 번에 만드는 새 셰이더 수입니다. 적을수록 각각이 빨리 끝나서 장면에 필요한 셰이더가 더 빨리 나타납니다. 기본값은 4입니다.",

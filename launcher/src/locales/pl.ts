@@ -1086,6 +1086,7 @@ export default {
   "Neural": "Neuronowe",
   "Ditto": "Ditto",
   "Brightness (EV)": "Jasność (EV)",
+  "Bounce light": "Światło odbite",
   "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "Rozjaśnia lub przyciemnia ciemne pomieszczenia. 0 to wyłączone. Menu i HUD pozostają bez zmian.",
   "Shader compiles at once": "Jednoczesne kompilacje shaderów",
   "How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.": "Ile nowych shaderów sterownik grafiki buduje naraz. Mniej oznacza, że każdy kończy się szybciej, więc shadery potrzebne scenie pojawiają się prędzej. Domyślnie 4.",

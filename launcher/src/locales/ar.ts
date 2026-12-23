@@ -1086,6 +1086,7 @@ export default {
   "Neural": "عصبي",
   "Ditto": "Ditto",
   "Brightness (EV)": "السطوع (EV)",
+  "Bounce light": "الإضاءة المرتدة",
   "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "يزيد سطوع الغرف المظلمة أو يخفضه. 0 يعني إيقاف. القوائم والواجهة لا تتغير.",
   "Shader compiles at once": "تجميع المظللات في وقت واحد",
   "How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.": "عدد المظللات الجديدة التي يبنيها برنامج تشغيل الرسوميات في الوقت نفسه. العدد الأقل يُنهي كل واحد أسرع، فتظهر المظللات التي يحتاجها المشهد أسرع. القيمة الافتراضية 4.",

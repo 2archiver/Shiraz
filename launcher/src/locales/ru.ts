@@ -1345,6 +1345,7 @@ export default {
   "Neural": "Нейросетевая",
   "Ditto": "Ditto",
   "Brightness (EV)": "Яркость (EV)",
+  "Bounce light": "Отражённый свет",
   "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "Осветляет или затемняет тёмные помещения. 0 — выключено. Меню и HUD не меняются.",
   "Shader compiles at once": "Одновременная компиляция шейдеров",
   "How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.": "Сколько новых шейдеров драйвер видеокарты собирает одновременно. Чем меньше, тем быстрее готов каждый, и нужные сцене шейдеры появляются раньше. По умолчанию 4.",

@@ -1086,6 +1086,7 @@ export default {
   "Neural": "Nöral",
   "Ditto": "Ditto",
   "Brightness (EV)": "Parlaklık (EV)",
+  "Bounce light": "Yansıyan ışık",
   "Brightens or darkens dark rooms. 0 is off. Menus and HUD stay the same.": "Karanlık odaları aydınlatır veya karartır. 0 kapalıdır. Menüler ve HUD aynı kalır.",
   "Shader compiles at once": "Aynı anda gölgelendirici derleme",
   "How many new shaders the graphics driver builds at the same time. Fewer finishes each one sooner, so the shaders a scene needs show up faster. 4 is the default.": "Grafik sürücüsünün aynı anda kaç yeni gölgelendirici derlediği. Daha az olunca her biri daha erken biter, böylece sahnenin ihtiyaç duyduğu gölgelendiriciler daha hızlı gelir. Varsayılan 4.",
