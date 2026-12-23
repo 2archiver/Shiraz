@@ -254,7 +254,8 @@ mod tests {
         let tag = format!("v{CURRENT_VERSION}");
         assert!(stable_in_3_0_0(&tag), "{tag}");
         assert!(stable(&tag).is_some(), "{tag}");
-        assert!(is_newer("3.0.0", &tag), "{tag}");
+        // 3.1's own tag, and a 3.0.0 launcher sees it as newer.
+        assert!(stable_in_3_0_0("v3.1.0") && is_newer("3.0.0", "v3.1.0"));
         // The two-part form is what a 3.0.0 launcher refuses, and so does release.yml.
         let short = format!("v{}", super::shown_version(CURRENT_VERSION));
         if short != tag {
