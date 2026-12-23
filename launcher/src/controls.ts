@@ -384,15 +384,9 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
-    key: 'fpsFloor',
-    label: 'Keep 10 fps',
-    description: 'When the game stays under 10 fps for a few seconds, it lowers the draw distance to 20% until it runs smoothly again. Distant objects and grass get less detail while it is on.',
-    control: 'toggle',
-  },
-  {
     key: 'maxFps',
     label: 'Max FPS',
-    description: 'Trades picture for speed: the game\'s own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.',
+    description: 'Trades picture for speed: the game\'s own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game\'s own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.',
     control: 'toggle',
   },
   {
@@ -742,7 +736,6 @@ export const shirazFields: string[] = [
   'clampHdr',
   'zeroDiscarded',
   'focusFix',
-  'fpsFloor',
   'maxFps',
   'reverseRebar',
   'hideNotResponding',

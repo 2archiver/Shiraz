@@ -117,10 +117,6 @@ pub struct LaunchOptions {
     /// sets `LARP_ALIAS_TILED=1`: about 680 MB less card memory, but the
     /// focus slow-motion can show blocks again. Runtime only, no rebuild.
     pub focus_fix: bool,
-    /// Shiraz 2.9: an fps floor (`SHIRAZ_FPS_FLOOR=10`): under 10 fps for 3 s
-    /// the draw distance scale goes down to 20% until 15 fps for 30 s. Off
-    /// by default: it changes the picture. Runtime only, no rebuild.
-    pub fps_floor: bool,
     /// Shiraz 2.9: Darner's Reverse ReBAR (`SHIRAZ_RRB=1`): past a line under
     /// the card's budget, streamed textures, texture objects that are no
     /// targets or depth, copies of title memory and then geometry are made in
@@ -232,7 +228,6 @@ impl Default for LaunchOptions {
             benchmark: false,
             zero_discarded: true,
             focus_fix: true,
-            fps_floor: false,
             reverse_rebar: false,
             max_fps: false,
             ask_early: true,

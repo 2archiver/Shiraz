@@ -57,7 +57,6 @@ export interface LaunchOptions {
   benchmark: boolean
   zeroDiscarded: boolean
   focusFix: boolean
-  fpsFloor: boolean
   reverseRebar: boolean
   maxFps: boolean
   askEarly: boolean

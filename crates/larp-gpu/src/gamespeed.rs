@@ -63,6 +63,15 @@ impl Window {
 
 static WINDOW: Mutex<Option<Window>> = Mutex::new(None);
 
+/// Shiraz 3.0: the game's clock since the start, added up from its steps, in microseconds.
+static GAME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The game's clock since the start, in microseconds; `None` where the step is not read (another
+/// build, or `SHIRAZ_GAME_SPEED_LOG=0`). For the cutscene line (`larp_hle::screentimes`).
+pub fn game_time_us() -> Option<u64> {
+    (STEP_AT.load(Relaxed) != 0).then(|| GAME_US.load(Relaxed))
+}
+
 /// At each of the game's presents.
 pub(crate) fn frame() {
     let at = STEP_AT.load(Relaxed);
@@ -72,6 +81,9 @@ pub(crate) fn frame() {
     // SAFETY: an aligned f32 global in the title's mapped image, at the offset
     // this build's hook table names; read only.
     let step = unsafe { (at as *const f32).read_volatile() };
+    if step.is_finite() && (0.0..1.0).contains(&step) {
+        GAME_US.fetch_add((f64::from(step) * 1e6) as u64, Relaxed);
+    }
     let now = Instant::now();
     let mut slot = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
     let window = slot.get_or_insert_with(Window::default);

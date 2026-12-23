@@ -17,8 +17,15 @@
 //! is told apart from the pause menu only when the map hooks are in (mouse
 //! and keyboard with native aim); otherwise the map reads as the pause menu.
 //!
-//! Only for build 1.0.2.1. It only reads: nothing in the game changes.
-//! `SHIRAZ_SCREEN_TIMES=0` turns it off.
+//! Only for build 1.0.2.1. `SHIRAZ_SCREEN_TIMES=0` turns the lines off.
+//!
+//! Shiraz 3.0: the same watch tells the settings when a cutscene starts and when the gameplay
+//! camera has held for `crate::settings::CUTSCENE_BACK_MS` after one, so that cutscenes take the
+//! title's own draw distance (`crate::settings::cutscene`, `SHIRAZ_CUTSCENE_DETAIL=0` off), and it
+//! says one line at each cutscene's end: how long it was, the game's own clock over it (behind
+//! real time where the game's step was capped), its frames, and how long its oldest streaming
+//! read waited, with the stretches where that was over [`STALLED_MS`]: a shot that waits for its
+//! models and textures, the camera standing still meanwhile.
 
 use std::time::{Duration, Instant};
 
@@ -34,6 +41,48 @@ const EVERY: Duration = Duration::from_millis(50);
 const CUT_AWAY_MS: u64 = 3_000;
 /// Most lines in a minute; past it one note, then quiet to the minute's end.
 const MOST_PER_MINUTE: u32 = 40;
+/// A cutscene's oldest read past this is a stretch where it waited on the disk.
+const STALLED_MS: u64 = 1_000;
+
+/// What one cutscene (one scripted camera stretch, cut-aways included) came to.
+#[derive(Default)]
+struct Cutscene {
+    started: Option<Instant>,
+    game_us_at_start: Option<u64>,
+    most_waiting: usize,
+    oldest_ms: u64,
+    /// Stretches with the oldest read over [`STALLED_MS`]: their count, the longest and all of
+    /// them, in milliseconds, and when the current one began.
+    stalls: u32,
+    longest_stall_ms: u64,
+    stalled_ms: u64,
+    stall_since: Option<Instant>,
+    frames: u64,
+    longest_frame_ms: u64,
+}
+
+impl Cutscene {
+    /// One read of the reads waiting at `at`.
+    fn sample(&mut self, waiting: usize, oldest_ms: u64, at: Instant) {
+        self.most_waiting = self.most_waiting.max(waiting);
+        self.oldest_ms = self.oldest_ms.max(oldest_ms);
+        match (oldest_ms > STALLED_MS, self.stall_since) {
+            (true, None) => {
+                self.stall_since = Some(at);
+                self.stalls += 1;
+            }
+            (false, Some(since)) => self.end_stall(since, at),
+            _ => {}
+        }
+    }
+
+    fn end_stall(&mut self, since: Instant, at: Instant) {
+        let ms = u64::try_from(at.duration_since(since).as_millis()).unwrap_or(u64::MAX);
+        self.longest_stall_ms = self.longest_stall_ms.max(ms);
+        self.stalled_ms = self.stalled_ms.saturating_add(ms);
+        self.stall_since = None;
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
@@ -118,15 +167,15 @@ fn switched_on(asked: Option<&str>) -> bool {
 /// Starts the screen times for the image `blake3_hex` at `base`, if it is
 /// build 1.0.2.1 and the switch is on. Call before the title runs.
 pub fn install_for(blake3_hex: &str, base: usize) {
-    if !switched_on(std::env::var("SHIRAZ_SCREEN_TIMES").ok().as_deref()) {
-        tracing::info!("screen times: off (SHIRAZ_SCREEN_TIMES=0)");
-        return;
+    let lines = switched_on(std::env::var("SHIRAZ_SCREEN_TIMES").ok().as_deref());
+    if !lines {
+        tracing::info!("screen times: off (SHIRAZ_SCREEN_TIMES=0); cutscenes still take the title's own draw distance");
     }
     if blake3_hex != crate::mouselook::BUILD || base == 0 {
         tracing::info!("screen times: not for this build");
         return;
     }
-    let started = std::thread::Builder::new().name("shiraz-screen-times".into()).spawn(move || watch(base));
+    let started = std::thread::Builder::new().name("shiraz-screen-times".into()).spawn(move || watch(base, lines));
     match started {
         Ok(_) => tracing::info!(
             "screen times: a line each time the screen changes (world, scripted camera, pause menu, map, loading), \
@@ -197,15 +246,52 @@ impl Watch {
     }
 }
 
-fn watch(base: usize) {
+fn watch(base: usize, lines: bool) {
     let mut w = Watch::new(Instant::now());
+    let mut cut: Option<Cutscene> = None;
+    let mut world_since: Option<Instant> = None;
     loop {
         std::thread::sleep(EVERY);
         // SAFETY: `base` is the mapped image of build 1.0.2.1 (`install_for`).
         let screen = screen_of(unsafe { read(base) });
         let at = Instant::now();
+        // Shiraz 3.0: the title's own detail in cutscenes, back once the gameplay camera holds.
+        match screen {
+            Screen::ScriptedCamera => {
+                world_since = None;
+                let c = cut.get_or_insert_with(|| {
+                    crate::settings::cutscene(true);
+                    Cutscene { started: Some(at), game_us_at_start: larp_gpu::gamespeed::game_time_us(), ..Cutscene::default() }
+                });
+                let (waiting, oldest) = larp_gpu::screentimes::reads_waiting();
+                c.sample(waiting, oldest, at);
+            }
+            Screen::World | Screen::Loading | Screen::Frontend => {
+                let since = *world_since.get_or_insert(at);
+                let held = u64::try_from(at.duration_since(since).as_millis()).unwrap_or(u64::MAX);
+                if screen != Screen::World || held >= crate::settings::CUTSCENE_BACK_MS {
+                    if let Some(c) = cut.take() {
+                        crate::settings::cutscene(false);
+                        if lines {
+                            say_cutscene(c, since);
+                        }
+                    }
+                }
+            }
+            // Pauses and the map keep whatever was up.
+            _ => {}
+        }
         let Some((was, for_ms, said)) = w.step(screen, at) else { continue };
         let (frames, longest_frame_ms) = larp_gpu::screentimes::take();
+        if was == Screen::ScriptedCamera
+            && let Some(c) = cut.as_mut()
+        {
+            c.frames += frames;
+            c.longest_frame_ms = c.longest_frame_ms.max(longest_frame_ms);
+        }
+        if !lines {
+            continue;
+        }
         let (reads_waiting, oldest_read_ms) = larp_gpu::screentimes::reads_waiting();
         for line in said {
             match w.may_say(at) {
@@ -234,9 +320,53 @@ fn watch(base: usize) {
     }
 }
 
+/// The line at a cutscene's end (`ended`: when the scripted camera last gave way).
+fn say_cutscene(mut c: Cutscene, ended: Instant) {
+    if let Some(since) = c.stall_since {
+        c.end_stall(since, ended);
+    }
+    let Some(started) = c.started else { return };
+    let ms = u64::try_from(ended.saturating_duration_since(started).as_millis()).unwrap_or(u64::MAX);
+    let game_ms = c
+        .game_us_at_start
+        .zip(larp_gpu::gamespeed::game_time_us())
+        .map(|(a, b)| b.saturating_sub(a) / 1000);
+    tracing::info!(
+        ms,
+        game_clock_ms = game_ms,
+        frames = c.frames,
+        longest_frame_ms = c.longest_frame_ms,
+        most_reads_waiting = c.most_waiting,
+        oldest_read_ms = c.oldest_ms,
+        read_waits_over_1s = c.stalls,
+        longest_read_wait_stretch_ms = c.longest_stall_ms,
+        read_wait_stretches_ms = c.stalled_ms,
+        title_detail = crate::settings::cutscene_detail_on_for_log(),
+        "screen times: a cutscene ended (game_clock_ms under ms: the game's step was capped and its clock, \
+         and any sound tied to it, fell behind; read wait stretches: shots waiting on the disk)"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cutscene_counts_its_waits_on_the_disk() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut c = Cutscene { started: Some(t), ..Cutscene::default() };
+        c.sample(10, 200, ms(0));
+        c.sample(40, 1_500, ms(100));
+        c.sample(30, 2_400, ms(1_000));
+        c.sample(5, 100, ms(1_600));
+        c.sample(80, 1_200, ms(3_000));
+        assert_eq!((c.most_waiting, c.oldest_ms, c.stalls), (80, 2_400, 2));
+        assert_eq!(c.longest_stall_ms, 1_500);
+        let since = c.stall_since.unwrap();
+        c.end_stall(since, ms(3_200));
+        assert_eq!((c.stalled_ms, c.longest_stall_ms), (1_700, 1_500));
+    }
 
     const A: u64 = 0x1_0000_0000;
     const B: u64 = 0x2_0000_0000;

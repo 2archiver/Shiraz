@@ -2,6 +2,20 @@
 
 ## Unreleased (3.0 work)
 
+- **Max FPS** (launcher, Advanced; off by default) takes the place of Keep 10 fps. It uses the
+  game's own lower settings for draw distance, people and cars, render size, shadows, fog and
+  particles, so things look plainer and softer while it is on. Lighting, the focus fix and the
+  phone are not touched. A saved Keep 10 fps setting does not turn it on.
+- **Cutscenes keep the game's own detail.** At a low draw distance people and props a few metres
+  from the camera took their far, low-detail models in cutscenes. Now a cutscene gets the game's
+  own draw distance and vehicle detail, whatever the draw distance or Max FPS asks, and the chosen
+  ones come back once the gameplay camera has held for 3 seconds. `SHIRAZ_CUTSCENE_DETAIL=0` keeps
+  the chosen ones in cutscenes too. The car's cinematic camera counts as a cutscene here.
+- **New log lines** to compare against 2.9: one at each cutscene's end (its length, the game's own
+  clock over it, frames, the longest frame, and how long its streaming reads waited, with the
+  stretches over a second), what Windows moved from the card to the PC's memory, and what kind of
+  data goes up in the submissions' own calls.
+
 - **Fixed: Shiraz 2.9.0 stopped at launch with Reverse ReBAR on.** The game sat at 0% CPU after
   "host device: wave lanes" and never opened. Reverse ReBAR's start line read the card's memory
   figures while the card was still being set up, and that waited on itself. The line with the

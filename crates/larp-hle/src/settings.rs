@@ -1017,9 +1017,7 @@ impl AppliedDraw {
     fn restore(self, opts: &[Opt], world: &mut f32) {
         // Releasing an override can leave the block byte-identical. Check
         // ownership now, even when that edit never triggered another apply.
-        // Shiraz: the fps floor (`SHIRAZ_FPS_FLOOR`) owns it too while it holds the scale down.
-        let owned = opts.iter().any(|o| matches!(o.def.key, "draw_scale" | "lod_scale") && o.written().is_some())
-            || (floor_setting().is_some() && FLOOR_ACTIVE.load(Ordering::Acquire));
+        let owned = opts.iter().any(|o| matches!(o.def.key, "draw_scale" | "lod_scale") && o.written().is_some());
         if owned && *world == 1.0 && self.lod_scale != *world && self.lod_scale > 0.0 && self.lod_scale <= 4.0 {
             *world = self.lod_scale;
         }
@@ -1050,78 +1048,76 @@ fn is_draw_scale_controlled(key: &str) -> bool {
     matches!(key, "lod_scale" | "grass_lod" | "small_cull_threshold")
 }
 
+/// The draw scale chosen (the file, F10, a variable or Max FPS).
+fn chosen_draw_scale(opts: &[Opt]) -> Option<f64> {
+    opts.iter().find(|o| o.def.target == Target::DrawScale).and_then(Opt::written)
+}
+
+/// The draw scale to apply now: none in a cutscene ([`cutscene`]), else the chosen one.
 fn draw_scale_value(opts: &[Opt]) -> Option<f64> {
-    let chosen = opts.iter().find(|o| o.def.target == Target::DrawScale).and_then(Opt::written);
-    match floor_setting() {
-        Some((_, scale)) if FLOOR_ACTIVE.load(Ordering::Acquire) => Some(chosen.unwrap_or(1.0).min(scale)),
-        _ => chosen,
+    if cutscene_detail() {
+        return None;
     }
+    chosen_draw_scale(opts)
 }
 
-/// Shiraz 2.9, off unless asked for: an fps floor. `SHIRAZ_FPS_FLOOR=10`:
-/// after [`FLOOR_BELOW_S`] seconds in a row under 10 fps, the draw distance
-/// scale goes down to `SHIRAZ_FPS_FLOOR_SCALE` (percent, 20 to 100, default
-/// 20) unless the chosen one is lower already; after [`FLOOR_ABOVE_S`]
-/// seconds in a row at half again the floor or more, the chosen scale comes
-/// back. It changes the picture (object and grass detail distances), so it
-/// is the player's choice. A first 2.8 session on a GTX 1650 had busy
-/// scenes at 80 to 98 ms a frame at 20% and 97 to 124 ms at 60%.
-fn floor_setting() -> Option<(f32, f64)> {
-    static FLOOR: std::sync::OnceLock<Option<(f32, f64)>> = std::sync::OnceLock::new();
-    *FLOOR.get_or_init(|| {
-        let fps: f32 = std::env::var("SHIRAZ_FPS_FLOOR").ok()?.trim().parse().ok().filter(|f: &f32| (1.0..=60.0).contains(f))?;
-        let scale = std::env::var("SHIRAZ_FPS_FLOOR_SCALE")
-            .ok()
-            .and_then(|v| v.trim().trim_end_matches('%').parse::<f64>().ok())
-            .map_or(0.20, |p| (p / 100.0).clamp(0.20, 1.0));
-        println!(
-            "settings       fps floor: under {fps} fps for {FLOOR_BELOW_S} s, the draw distance scale goes to {:.0}% \
-             until {:.1} fps for {FLOOR_ABOVE_S} s (SHIRAZ_FPS_FLOOR, SHIRAZ_FPS_FLOOR_SCALE)",
-            scale * 100.0,
-            fps * 1.5
-        );
-        Some((fps, scale))
-    })
+/// Shiraz 3.0: in a cutscene (the title's scripted camera, `crate::screentimes`) the draw
+/// distance and the high-detail vehicle count are the title's own, whatever the player's draw
+/// scale or Max FPS asks: at a 20% draw scale people and props a few metres from the camera took
+/// their far, low-detail models in cutscenes. Back to the chosen values once the gameplay camera
+/// has held for [`CUTSCENE_BACK_MS`] (a cutscene that cuts away for a moment keeps them).
+/// `SHIRAZ_CUTSCENE_DETAIL=0` leaves the chosen values in cutscenes too. The car's cinematic
+/// camera is a scripted camera as well, so it takes the title's distance too.
+static CUTSCENE: AtomicBool = AtomicBool::new(false);
+static CUTSCENE_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// How long the gameplay camera holds before the chosen values come back.
+pub const CUTSCENE_BACK_MS: u64 = 3_000;
+
+/// Options a cutscene gives back to the title, besides the draw scale's fields.
+const CUTSCENE_TITLE_OWN: &[&str] = &["vehicle_hd_count"];
+
+fn cutscene_detail_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("SHIRAZ_CUTSCENE_DETAIL").is_ok_and(|v| v.trim() == "0"))
 }
 
-const FLOOR_BELOW_S: u32 = 3;
-const FLOOR_ABOVE_S: u32 = 30;
-static FLOOR_ACTIVE: AtomicBool = AtomicBool::new(false);
-static FLOOR_CHANGED: AtomicBool = AtomicBool::new(false);
+/// Whether cutscenes take the title's own detail this run (`SHIRAZ_CUTSCENE_DETAIL`), for the log.
+pub fn cutscene_detail_on_for_log() -> bool {
+    cutscene_detail_on()
+}
 
-/// Seconds in a row under the floor and at half again over it, and the last
-/// second counted.
-static FLOOR_COUNT: Mutex<(u32, u32, u64)> = Mutex::new((0, 0, 0));
+/// Whether the title's own detail is up now (a cutscene, [`cutscene`]).
+pub fn cutscene_detail() -> bool {
+    CUTSCENE.load(Ordering::Acquire)
+}
 
-/// The floor's step ([`floor_setting`]): once per measured second, from the
-/// update's condition, so a change is given at the next update.
-fn floor_tick() {
-    let Some((floor, scale)) = floor_setting() else { return };
-    let (fps, second) = larp_gpu::frame::last_second_fps();
-    let mut count = FLOOR_COUNT.lock().unwrap_or_else(|e| e.into_inner());
-    if second == 0 || second == count.2 {
+/// A cutscene began (`true`) or the gameplay camera held after one (`false`), from
+/// `crate::screentimes`. The change is given at the settings manager's next update.
+pub fn cutscene(on: bool) {
+    if !cutscene_detail_on() || CUTSCENE.swap(on, Ordering::AcqRel) == on {
         return;
     }
-    count.2 = second;
-    if fps < floor {
-        (count.0, count.1) = (count.0 + 1, 0);
-    } else if fps >= floor * 1.5 {
-        (count.0, count.1) = (0, count.1 + 1);
-    } else {
-        (count.0, count.1) = (0, 0);
+    let guard = state();
+    let lowered = guard.as_ref().is_some_and(|s| {
+        chosen_draw_scale(&s.opts).is_some_and(|v| v < 1.0)
+            || s.opts.iter().any(|o| CUTSCENE_TITLE_OWN.contains(&o.def.key) && o.written().is_some())
+    });
+    drop(guard);
+    if !lowered {
+        return;
     }
-    let active = FLOOR_ACTIVE.load(Ordering::Acquire);
-    let next = if active { count.1 < FLOOR_ABOVE_S } else { count.0 >= FLOOR_BELOW_S };
-    if next != active {
-        (count.0, count.1) = (0, 0);
-        FLOOR_ACTIVE.store(next, Ordering::Release);
-        FLOOR_CHANGED.store(true, Ordering::Release);
-        QUEUED.store(true, Ordering::Release);
-        println!(
-            "settings       fps floor: {} at {fps:.1} fps",
-            if next { format!("draw distance scale down to {:.0}%", scale * 100.0) } else { "the chosen draw distance scale back".to_owned() }
-        );
-    }
+    CUTSCENE_CHANGED.store(true, Ordering::Release);
+    QUEUED.store(true, Ordering::Release);
+    tracing::info!(
+        cutscene = on,
+        "settings: {}",
+        if on {
+            "a cutscene: the title's own draw distance and vehicle detail while it lasts (SHIRAZ_CUTSCENE_DETAIL=0 keeps the chosen ones)"
+        } else {
+            "the cutscene is over: the chosen draw distance and vehicle detail again"
+        }
+    );
 }
 
 /// Scales un-overridden draw-distance fields (`lod_scale`, `grass_lod`,
@@ -1192,6 +1188,10 @@ pub unsafe fn applying(block: *mut u8) {
     let Some(s) = guard.as_mut() else { return };
     let first = s.applied.is_none();
     let draw_scale = draw_scale_value(&s.opts);
+    // Shiraz 3.0: the chosen scale owns the distance fields even while a cutscene gives the
+    // title's own back (the block then carries the title's values, which are not taken as new).
+    let scale_chosen = chosen_draw_scale(&s.opts).is_some();
+    let cutscene = cutscene_detail();
     let mut ours = Vec::new();
     for o in &mut s.opts {
         // SAFETY: the caller's block.
@@ -1202,7 +1202,7 @@ pub unsafe fn applying(block: *mut u8) {
             None => {
                 if first
                     || o.title.is_none()
-                    || !(draw_scale.is_some() && is_draw_scale_controlled(o.def.key))
+                    || !(scale_chosen && is_draw_scale_controlled(o.def.key))
                 {
                     o.title = Some(was);
                 }
@@ -1211,6 +1211,8 @@ pub unsafe fn applying(block: *mut u8) {
                 if first {
                     o.title = Some(was);
                 }
+                // In a cutscene the title's own value for these (Shiraz 3.0, [`cutscene`]).
+                let v = if cutscene && CUTSCENE_TITLE_OWN.contains(&o.def.key) { o.title.unwrap_or(v) } else { v };
                 // SAFETY: as above, and writable (the caller).
                 unsafe { put(block, o.def.target, v) };
                 if first {
@@ -1235,6 +1237,10 @@ pub unsafe fn applying(block: *mut u8) {
         if first {
             ours.push(format!("draw_scale {}%", (scale * 100.0).round() as u32));
         }
+    } else if scale_chosen {
+        // A cutscene: the title's own distance fields.
+        // SAFETY: as above.
+        unsafe { apply_draw_scale(block, &s.opts, None) };
     }
     // SAFETY: all distance fields in the caller's block are final now.
     let draw = unsafe { AppliedDraw::read(block) };
@@ -1457,7 +1463,6 @@ pub unsafe fn asking(manager: usize, world_lod: *const f32) {
     }
     #[cfg(feature = "diagnostics")]
     count::asked();
-    floor_tick();
     if !QUEUED.load(Ordering::Acquire) {
         return;
     }
@@ -1512,12 +1517,17 @@ pub unsafe fn asking(manager: usize, world_lod: *const f32) {
             }
         }
     }
-    if FLOOR_CHANGED.swap(false, Ordering::AcqRel) {
+    if CUTSCENE_CHANGED.swap(false, Ordering::AcqRel) {
+        let up = cutscene_detail();
         recalc_draw_scale = true;
-        given.push(format!(
-            "draw_scale floor {}",
-            if FLOOR_ACTIVE.load(Ordering::Acquire) { "on" } else { "off" }
-        ));
+        given.push(format!("cutscene detail {}", if up { "on" } else { "off" }));
+        for o in s.opts.iter().filter(|o| CUTSCENE_TITLE_OWN.contains(&o.def.key) && o.def.target.in_block()) {
+            let v = if up { o.title } else { o.written().or(o.title) };
+            if let Some(v) = v {
+                // SAFETY: our copy, BLOCK_SIZE bytes.
+                unsafe { put(block, o.def.target, v) };
+            }
+        }
     }
     if recalc_draw_scale {
         let scale = draw_scale_value(&s.opts);

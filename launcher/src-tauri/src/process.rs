@@ -764,12 +764,9 @@ fn prepare_command_for_adapter(
     if !launch.focus_fix {
         child.env("LARP_ALIAS_TILED", "1");
     }
-    // Shiraz 2.9: the fps floor, off unless asked for. Runtime only.
-    if launch.fps_floor {
-        child.env("SHIRAZ_FPS_FLOOR", "10");
-    } else {
-        child.env_remove("SHIRAZ_FPS_FLOOR");
-    }
+    // Shiraz 3.0: Max FPS took the place of 2.9's fps floor ("Keep 10 fps"); a saved setting of
+    // it is no longer read, and nothing of it is passed on.
+    child.env_remove("SHIRAZ_FPS_FLOOR");
     // Shiraz 2.9: Darner's Reverse ReBAR, off unless asked for. Runtime only.
     if launch.reverse_rebar {
         child.env("SHIRAZ_RRB", "1");
@@ -4040,15 +4037,8 @@ mod tests {
             .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("LARP_ALIAS_TILED"))
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
         assert_eq!(tiled.as_deref(), Some("1"));
-        // Shiraz 2.9: the fps floor is off by default and set only when on.
+        // Shiraz 3.0: 2.9's fps floor is gone: never passed on.
         assert_eq!(get("SHIRAZ_FPS_FLOOR"), None);
-        config.launch.fps_floor = true;
-        let floor = prepare_command(&config, &root, Kind::Play)
-            .unwrap()
-            .get_envs()
-            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_FPS_FLOOR"))
-            .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
-        assert_eq!(floor.as_deref(), Some("10"));
         // Reverse ReBAR is off by default and set only when on.
         assert_eq!(get("SHIRAZ_RRB"), None);
         config.launch.reverse_rebar = true;
