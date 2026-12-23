@@ -63,6 +63,36 @@ in the README and CHANGELOG.
   still gets into the world quickly.
 - Update the "Last looked at" column when a source is checked.
 
+## 2026-12-23 check (for Shiraz 3.0)
+
+- VODKA 0.9.1 (git.gtahub.st/skuza/vodka, b97d1a94d): see its row. Also taken by hand: the
+  object draw distance kept after the world LOD init (95f17e2f, gtahub issue #26). Its shadow
+  tile fix (2d978926, PR #2460 by hodenbaer) changes five replacements that trace host ray
+  tracing structures; with RT off those are not used on this laptop, so it changes nothing here.
+  Its concrete road ring fix (1951ae2f, 31f7b409) needs VODKA 0.9's inline pipeline cache
+  (`inline_v2`) and its texture_sharpness / manual_mip_bias settings, which Shiraz lacks; rings
+  not reported in Shiraz, left out. Stall report and crash card work (1f8a69f5, ba00b67c,
+  dc7162e2, e97062a5), binding edit guard (83a1de67) and frame generation input trim (340bb9d0,
+  opt-in upstream) sit on code Shiraz does not have; left out.
+- Darner `main` 03af1b4 (2026-12-22): since the 2.9 check only key-cap prompts at the wheel.
+- LarpCity `main` 27ca307 (2026-12-23), 40 commits since 5b93652c7: the turn limit removal
+  (98cf5b3) is already in Shiraz (on by default); the streaming pause room (e7b350e) is for
+  LarpCity's pager, which Shiraz's (an arena of its own) does not share; the cable mesh change
+  (da72b5c) is for one AMD generation; barrier batching and indexing (cdc256b, 1ca7252),
+  submission lock split (37f309a), staging tails (5256100) and driver cache trims (cfb1298) are
+  on LarpCity's own list and barrier code; RR, Linux, launcher and language work left out.
+  Nothing taken.
+- LarpCity Neo `main` 6659b1c: frame deadline spin, C++; nothing taken.
+- clancy-larp `main` 56905c6 (2.0.0): its rain fix (bf3d968) is the same lineage as Shiraz's
+  (VODKA's, Enlil, KetcappDev) and also sets the sky; it does not mention falling drops. Its 30
+  fps default cap and neural rendering are not for Shiraz. Nothing taken.
+- Revive `main` 629f4dd: water order, volume textures, RDNA 4 foliage and window barrier, each a
+  port of older VODKA or LarpCity work (Shiraz has the window barrier from LarpCity #142); its
+  own runtime differs. Nothing taken.
+- funk-larp `main` f31278f, DarlingLucia `main` 7f58f97 (v2.5.0), Tequila d2f9bf1,
+  larp-more-better 82a3657, Kelvaroq, SHADDER, Dagorhir, Bandaid: nothing new that fits a GTX 1650
+  with RT off. vodka-rdna could not be fetched from the build machine this time.
+
 ## 2026-12-22 check (for Shiraz 2.8)
 
 Every source fetched again and its commits since the last look read; nothing ported.
