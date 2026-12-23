@@ -206,6 +206,135 @@ fn parse_bound(raw: Option<&str>) -> f32 {
         .map_or(2.5, |v| v.min(16.0))
 }
 
+/// Shiraz 3.1 bounce light (F10 Picture, `SHIRAZ_BOUNCE_LIGHT`): the strength of the
+/// light nearby surfaces seen on screen give each other, 0 (off, the default) to 1.5.
+/// Written for Shiraz, on the inputs this stand-in already has (the light the
+/// surfaces seen send out, kept at 320x180, and the depth): no other fork has
+/// it. Off, the passes run exactly as before and the 320x180 copy is not made.
+static BOUNCE: AtomicU32 = AtomicU32::new(0);
+
+/// How far a bounce reaches, in metres.
+const BOUNCE_RADIUS: f32 = 1.5;
+
+/// The furthest the bounce light's strength goes.
+pub const BOUNCE_MOST: f32 = 1.5;
+
+fn bounce() -> f32 {
+    f32::from_bits(BOUNCE.load(Ordering::Relaxed))
+}
+
+fn clamp_bounce(v: f64) -> f32 {
+    if v.is_finite() { (v as f32).clamp(0.0, BOUNCE_MOST) } else { 0.0 }
+}
+
+/// Sets the bounce light's strength (0 off), from F10 or `SHIRAZ_BOUNCE_LIGHT`.
+pub fn ask_bounce(v: f64) {
+    let v = clamp_bounce(v);
+    let was = f32::from_bits(BOUNCE.swap(v.to_bits(), Ordering::Relaxed));
+    if was != v {
+        tracing::info!(strength = v, "bounce light: strength set (0 is off)");
+    }
+}
+
+/// For the settings menu: whether it runs, and what the ambient light's last
+/// pass took on the card with it as it stands.
+pub fn bounce_status() -> String {
+    let us = TIMED_US.load(Ordering::Relaxed);
+    let took = if us == 0 { String::new() } else { format!(" The light's last pass took {:.2} ms on the card.", us as f32 / 1000.0) };
+    if !on() {
+        "Unavailable: Shiraz's ray tracing off ambient light is not running.".to_owned()
+    } else if bounce() <= 0.0 {
+        format!("Off: the ambient light as before.{took}")
+    } else {
+        format!("{:.2}: nearby surfaces light each other, up to {BOUNCE_RADIUS} m.{took}", bounce())
+    }
+}
+
+/// The card's time for the ambient light's last pass (`raise`), timed every 16th
+/// frame so turning the bounce light on and off shows what it costs. A
+/// timestamp pair read back a frame or more later; microseconds, 0 not yet.
+static TIMED_US: AtomicU32 = AtomicU32::new(0);
+
+struct Timer {
+    heap: ID3D12QueryHeap,
+    back: ID3D12Resource,
+    ptr: *const u64,
+    freq: u64,
+}
+
+// SAFETY: the heap and the mapped read-back buffer are only used under `TIMER`'s lock.
+unsafe impl Send for Timer {}
+
+static TIMER: Mutex<(Option<Timer>, u64, bool)> = Mutex::new((None, 0, false));
+
+fn make_timer() -> Option<Timer> {
+    let h = host()?;
+    let freq = h.graphics_timestamp_frequency()?;
+    let desc = D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 2, NodeMask: 0 };
+    let mut heap: Option<ID3D12QueryHeap> = None;
+    // SAFETY: a valid device and query heap description.
+    unsafe { h.device.CreateQueryHeap(&desc, &mut heap) }.ok()?;
+    let back = h.read_back_buffer(crate::hostmem::Pool::Diagnostics, 256)?;
+    let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: a read-back buffer, mapped for its life.
+    unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 16 }), Some(&mut ptr)) }.ok()?;
+    Some(Timer { heap: heap?, back, ptr: ptr.cast(), freq })
+}
+
+/// Starts timing this frame's `raise` (every 16th one); whether it did.
+fn timer_begin(list: &ID3D12GraphicsCommandList) -> bool {
+    let mut t = TIMER.lock().unwrap_or_else(|e| e.into_inner());
+    t.1 += 1;
+    if t.1 % 16 != 0 {
+        return false;
+    }
+    if t.0.is_none() {
+        t.0 = make_timer();
+    }
+    let has = t.2;
+    let Some(timer) = t.0.as_ref() else { return false };
+    if has {
+        // SAFETY: the mapped buffer holds the two stamps resolved 16 frames ago.
+        let (a, b) = unsafe { (*timer.ptr, *timer.ptr.add(1)) };
+        if b > a && timer.freq > 0 {
+            let us = ((b - a) as f64 * 1e6 / timer.freq as f64).round();
+            if us < 50_000.0 {
+                TIMED_US.store(us as u32, Ordering::Relaxed);
+                log_time(us as u32);
+            }
+        }
+    }
+    // SAFETY: an open list and a live query heap.
+    unsafe { list.EndQuery(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 0) };
+    true
+}
+
+fn timer_end(list: &ID3D12GraphicsCommandList) {
+    let mut t = TIMER.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(timer) = t.0.as_ref() else { return };
+    // SAFETY: an open list, a live query heap and read-back buffer.
+    unsafe {
+        list.EndQuery(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+        list.ResolveQueryData(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, &timer.back, 0);
+    }
+    t.2 = true;
+}
+
+/// Says the pass's time every 30 s, with the bounce light's strength.
+fn log_time(us: u32) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|t| t.elapsed().as_secs() < 30) {
+        return;
+    }
+    *last = Some(Instant::now());
+    tracing::info!(
+        ms = format_args!("{:.2}", us as f32 / 1000.0),
+        bounce = bounce(),
+        "RT-off ambient light: its last pass on the card (with the bounce light at this strength; 0 is off)"
+    );
+}
+
 /// Clock-based settling so walking from bright outdoors into a dark room snaps
 /// immediately (`jump = 3.0`) and adapts smoothly regardless of FPS (250 ms tau).
 fn frame_ms(role: Role) -> f32 {
@@ -247,21 +376,26 @@ fn shade() -> [f32; 2] {
 
 const SOURCE: &str = r#"
 // Depth SRV is VOLATILE: keep/mean/air/reflect do not bind a depth SRV.
-#define RS "RootConstants(num32BitConstants=15, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
+#define RS "RootConstants(num32BitConstants=17, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3)"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
 #define PX 160
 #define PY 90
+// Shiraz 3.1 bounce light: the light the surfaces seen send out, at 320x180.
+#define NX 320
+#define NY 180
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
     float follow; float most; float air; float jump;
     float fresh; float dt; float detail;
+    float bounce; float bounce_radius;
 };
 Texture2D<float> depth : register(t0);
 RWStructuredBuffer<float4> cells : register(u1);
 RWStructuredBuffer<float4> points : register(u2);
+RWStructuredBuffer<float4> nearby : register(u3);
 static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
 
 float3 seen(int2 p, float2 size) {
@@ -291,6 +425,23 @@ void keep(uint3 at : SV_DispatchThreadID) {
         sum += c / (1.0 + lum / 18.0);
     }
     cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
+}
+// Shiraz 3.1 bounce light: the same compressed light as `keep`, at NX x NY.
+[RootSignature(RS)]
+[numthreads(8, 4, 1)]
+void keep_near(uint3 at : SV_DispatchThreadID) {
+    if (at.x >= NX || at.y >= NY) return;
+    uint w, h;
+    radiance.GetDimensions(w, h);
+    float3 sum = 0;
+    for (uint y = 0; y < 2; y++) for (uint x = 0; x < 2; x++) {
+        uint2 p = min(uint2((float2(at.xy) + (float2(x, y) + 0.5) / 2.0) * float2(w, h) / float2(NX, NY)), uint2(w, h) - 1);
+        float3 c = max(radiance[p], 0.0);
+        c = any(isnan(c)) || any(isinf(c)) ? 0.0 : c;
+        float lum = dot(c, LUMA);
+        sum += c / (1.0 + lum / 18.0);
+    }
+    nearby[at.y * NX + at.x] = float4(sum / 4.0, 1.0);
 }
 groupshared float3 gs_mean[64];
 [RootSignature(RS)]
@@ -570,6 +721,39 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = clamp(found, 0.25 * all, 2.2 * all);
     found = lerp(found, cells[CELLS].rgb, lerp(0.22, 0.16, detail)) * level * open;
     found = scrub3(found);
+    // Shiraz 3.1 bounce light (`SHIRAZ_BOUNCE_LIGHT`, off unless set): light from the
+    // surfaces seen within `bounce_radius` metres that face this point, each sample's
+    // light weighted by the cosine at this point and by distance, with the same
+    // silhouette rejection as the creases. Nearby walls and floors tint each other.
+    // Bounded by a share of the estimate so a sunlit wall cannot flood a dark room.
+    if (bounce > 0.0 && c.z < 180.0) {
+        float bpx = min(bounce_radius * size.y / (2.0 * tan_y * c.z), 64.0);
+        if (bpx >= 2.0) {
+            float3 got = 0;
+            const int M = 8;
+            float inv_b2 = rcp(bounce_radius * bounce_radius);
+            [unroll]
+            for (int i = 0; i < M; i++) {
+                float a = (i + bayer + 0.5) * (6.2831853 / M);
+                float sa, ca;
+                sincos(a, sa, ca);
+                int2 q = p + int2(round(float2(ca, sa) * (sqrt((i + 0.5) / M) * bpx)));
+                float3 sp = seen(q, size);
+                if (sp.z >= 180.0) continue;
+                float3 v = sp - c;
+                float vv = dot(v, v);
+                float cosr = dot(n, v) * rsqrt(vv + 1e-6);
+                if (cosr <= 0.05) continue;
+                float w = saturate(1.0 - vv * inv_b2) * smoothstep(1.0, 0.0, abs(v.z) / max(0.08 * c.z, 0.2));
+                int2 nq = clamp(int2((float2(q) + 0.5) / size * float2(NX, NY)), int2(0, 0), int2(NX, NY) - 1);
+                got += nearby[nq.y * NX + nq.x].rgb * (cosr * w);
+            }
+            float3 add = scrub3(got / M) * (bounce * level * open);
+            float most_add = 0.75 * max(dot(found, LUMA), 0.02);
+            add *= min(1.0, most_add / max(dot(add, LUMA), 1e-6));
+            found += add;
+        }
+    }
     // Soft shadow fill so shadowed architectural undersides (bridges, awnings, canopies) stay readable.
     found = max(found, float3(0.028, 0.030, 0.033) * open);
     float3 was = scrub3(unpack(light[p]));
@@ -588,6 +772,8 @@ void raise(uint3 at : SV_DispatchThreadID) {
 const CELLS: u64 = 64 * 36;
 const CELL_BYTES: u64 = (2 * CELLS + 1) * 16;
 const POINT_BYTES: u64 = 160 * 90 * 48;
+/// Shiraz 3.1 bounce light: 320 x 180 float4.
+const NEAR_BYTES: u64 = 320 * 180 * 16;
 
 struct Pass {
     root: ID3D12RootSignature,
@@ -600,6 +786,9 @@ struct Pass {
     reflect: ID3D12PipelineState,
     cells: ID3D12Resource,
     points: ID3D12Resource,
+    /// Shiraz 3.1 bounce light: `keep_near` and its NX x NY light.
+    keep_near: ID3D12PipelineState,
+    nearby: ID3D12Resource,
 }
 
 // SAFETY: D3D12 pipeline states, root signatures, and default-heap resources are thread-safe.
@@ -626,6 +815,7 @@ fn make() -> windows::core::Result<Pass> {
         }
     };
     let keep = pipeline("KEEP", s!("keep"))?;
+    let keep_near = pipeline("KEEP", s!("keep_near"))?;
     let mean = pipeline("KEEP", s!("mean"))?;
     let place = pipeline("PLACE", s!("place"))?;
     let gather = pipeline("GATHER", s!("gather"))?;
@@ -634,6 +824,7 @@ fn make() -> windows::core::Result<Pass> {
     let reflect = pipeline("REFLECT", s!("cap_reflect"))?;
     let cells = h.uav_buffer(crate::hostmem::Pool::Copies, CELL_BYTES).ok_or_else(windows::core::Error::empty)?;
     let points = h.uav_buffer(crate::hostmem::Pool::Copies, POINT_BYTES).ok_or_else(windows::core::Error::empty)?;
+    let nearby = h.uav_buffer(crate::hostmem::Pool::Copies, NEAR_BYTES).ok_or_else(windows::core::Error::empty)?;
     Ok(Pass {
         root: root.ok_or_else(windows::core::Error::empty)?,
         keep,
@@ -645,6 +836,8 @@ fn make() -> windows::core::Result<Pass> {
         reflect,
         cells,
         points,
+        keep_near,
+        nearby,
     })
 }
 
@@ -693,7 +886,7 @@ fn pack_constants(
     dt_ms: f32,
     air_mult: f32,
     reflect_mult: f32,
-) -> [u32; 15] {
+) -> [u32; 17] {
     let safe_dt = if dt_ms > 0.0 && dt_ms.is_finite() { dt_ms } else { 33.0 };
     let follow = if role == Role::Radiance { 1.0 - (-safe_dt / 250.0).exp() } else { 0.04 };
     // Shiraz 2.2: the bound on the title's own probe light over the estimate is
@@ -719,6 +912,8 @@ fn pack_constants(
         0.5f32.to_bits(),
         (safe_dt / 1000.0).to_bits(),
         ambient_detail().to_bits(),
+        if role == Role::Resolve { bounce() } else { 0.0f32 }.to_bits(),
+        BOUNCE_RADIUS.to_bits(),
     ]
 }
 
@@ -784,6 +979,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     }
     list.keep(&pass.cells);
     list.keep(&pass.points);
+    list.keep(&pass.nearby);
     let [strength, radius] = shade();
     let dt_ms = frame_ms(role);
     let cpp_role = role;
@@ -806,13 +1002,14 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     // views belong to that heap and buffers are kept alive by `list.keep`.
     unsafe {
         l.SetComputeRootSignature(&pass.root);
-        l.SetComputeRoot32BitConstants(0, 15, words.as_ptr().cast(), 0);
+        l.SetComputeRoot32BitConstants(0, 17, words.as_ptr().cast(), 0);
         if let Some(depth) = views.depth {
             l.SetComputeRootDescriptorTable(1, depth);
         }
         l.SetComputeRootDescriptorTable(2, views.image);
         l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
         l.SetComputeRootUnorderedAccessView(4, pass.points.GetGPUVirtualAddress());
+        l.SetComputeRootUnorderedAccessView(5, pass.nearby.GetGPUVirtualAddress());
         let run_scoped = |pso: &ID3D12PipelineState, x: u32, y: u32, z: u32, buf: &ID3D12Resource| {
             l.SetPipelineState(pso);
             l.Dispatch(x, y, z);
@@ -827,6 +1024,10 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
             Role::Radiance => {
                 run_scoped(&pass.keep, dx, dy, dz, &pass.cells);
                 run_scoped(&pass.mean, 1, 1, 1, &pass.cells);
+                if bounce() > 0.0 {
+                    // 320x180 at 8x4 a group.
+                    run_scoped(&pass.keep_near, 40, 45, 1, &pass.nearby);
+                }
                 KEPT.store(true, Ordering::Relaxed);
             }
             Role::Air | Role::Alpha => run_global(&pass.air, dx, dy, dz),
@@ -837,7 +1038,11 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                     // LDS-tiled 8x8 threadgroups covering 160x90 -> 20x12 groups
                     run_scoped(&pass.gather, 20, 12, 1, &pass.points);
                 }
+                let timed = timer_begin(l);
                 run_global(&pass.raise, dx, dy, dz);
+                if timed {
+                    timer_end(l);
+                }
             }
         }
     }
@@ -882,10 +1087,25 @@ mod tests {
         assert_eq!(parse_detail(Some("-1")), 0.0);
         assert_eq!(parse_detail(Some("x")), 1.0);
         let words = pack_constants(Role::Resolve, 0.92, 0.0, 1.0, 0.6, 1280, 720, 33.0, 1.5, 1.5);
-        assert_eq!(words.len(), 15);
+        assert_eq!(words.len(), 17);
         assert_eq!(f32::from_bits(words[14]), ambient_detail());
-        assert!(SOURCE.contains("num32BitConstants=15"));
+        assert!(SOURCE.contains("num32BitConstants=17"));
         assert!(SOURCE.contains("float fresh; float dt; float detail;"));
+    }
+
+    #[test]
+    fn the_bounce_light_is_off_unless_asked_and_bounded() {
+        assert_eq!(bounce(), 0.0);
+        let words = pack_constants(Role::Resolve, 0.92, 0.0, 1.0, 0.6, 1280, 720, 33.0, 1.5, 1.5);
+        assert_eq!(f32::from_bits(words[15]), 0.0);
+        assert_eq!(f32::from_bits(words[16]), BOUNCE_RADIUS);
+        assert_eq!(clamp_bounce(1.0), 1.0);
+        assert_eq!(clamp_bounce(9.0), BOUNCE_MOST);
+        assert_eq!(clamp_bounce(-1.0), 0.0);
+        assert_eq!(clamp_bounce(f64::NAN), 0.0);
+        assert!(SOURCE.contains("float bounce; float bounce_radius;"));
+        assert!(SOURCE.contains("UAV(u3)"));
+        assert!(SOURCE.contains("void keep_near("));
     }
 
     #[test]

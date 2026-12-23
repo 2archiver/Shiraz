@@ -20,6 +20,17 @@
   runtimes (Shiraz: measured as the card's use before and after each one's start, an estimate),
   descriptor and query heaps, the pipelines made, and what is left unnamed. In the 2.9 log that part
   grew from 356 MB at the menu to 1.0 to 1.6 GB in play. `SHIRAZ_NOPOOL_LINE=0` turns it off.
+- **Bounce light (F10 Picture, off by default):** with ray tracing off, nearby walls, floors and
+  objects now can light each other in their own colour, up to 1.5 m apart, from the light seen on
+  screen: off, low, medium or high, live in F10 (`SHIRAZ_BOUNCE_LIGHT` sets it at start). Written
+  for Shiraz on top of its ray tracing off ambient light (AURA, Larp-Fall and Victory's lineage); no
+  other fork has it. Off, the lighting is exactly as in 3.0. The ambient light's last pass is timed
+  on the card every 16th frame: F10 shows it and the log says it every 30 s, so turning the bounce
+  light on and off shows what it costs.
+- **Constant view reads past their size, logged** (Tequila 24d0938 by recompdev,
+  GPL-3.0-or-later): the log names, for the first 24, the programs that read a constant view at a
+  fixed offset past its size. Tequila's fix, which gives such reads zeros as on the console, is in
+  but off for 3.1 (`SHIRAZ_CBV_READ_BOUND=1` turns it on), so the lighting stays as it is.
 - **From VODKA 0.9.2** (skuza/vodka, GPL-3.0):
   - The game's 185 MB graphics heap below 4 GB is reserved first of all, before the log thread, mods
     and drivers can take its addresses (VODKA 090fd416, from VODKA PR #19 by @twinsticks). The old

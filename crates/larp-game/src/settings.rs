@@ -98,6 +98,9 @@ pub enum Target {
     /// shows. The menu offers no separate "default" entry. From VODKA PR
     /// #3337 by QuickWick1 (GPL-3.0).
     HudPlacement,
+    /// Shiraz 3.1 bounce light (`larp_gpu::ask_bounce`): the strength of the
+    /// light nearby surfaces give each other with ray tracing off, 0 off to 1.5.
+    BounceLight,
 }
 
 impl Target {
@@ -111,6 +114,7 @@ impl Target {
             Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("off"),
+            Target::BounceLight => Some("off"),
             Target::RayReconstruction => Some("off"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
@@ -143,6 +147,7 @@ impl Target {
             | Target::Upscaler
             | Target::Sharpening
             | Target::Exposure
+            | Target::BounceLight
             | Target::Sharpener
             | Target::RayReconstruction
             | Target::FrameGeneration
@@ -547,6 +552,16 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Now,
         env: Some("LARP_EXPOSURE"),
+    },
+    Setting {
+        key: "bounce_light",
+        page: Page::Picture,
+        label: "Bounce light",
+        about: "Shiraz: with ray tracing off, nearby walls, floors and objects light each other in their own colour, up to 1.5 m apart, from the light seen on screen. Off by default; this menu and the log say what the light's pass costs on the card.",
+        target: Target::BounceLight,
+        choices: &[c("off", 0.0), c("low", 0.5), c("medium", 1.0), c("high", 1.5)],
+        when: When::Now,
+        env: Some("SHIRAZ_BOUNCE_LIGHT"),
     },
     // Shiraz: no DLSS 5 Neural Rendering rows (vodka 0.7.2); DLSS stays out of Shiraz.
     Setting {
