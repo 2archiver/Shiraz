@@ -7059,7 +7059,11 @@ impl<'a> Lower<'a> {
     /// (0, 32, 64, ...). A GPU need not give a host wave consecutive thread indices (NVIDIA's
     /// 8 x 8 groups), so each wave takes the next 32 from an LDS counter instead: every thread
     /// zeroes it, the group meets, each wave's first lane adds 32 and the wave takes what it
-    /// found. Branch-free, in the entry block, which every thread runs.
+    /// found. A group whose size is no multiple of 32 ends in a short tail wave: it must not
+    /// ticket a whole block (its threads would sit past where the console puts them), so it
+    /// adds nothing and, after the group meets again, reads the counter the full waves left —
+    /// exactly the multiple of 32 the console gives it. Branch-free, in the entry block, which
+    /// every thread runs. (The tail wave: Mothercore 20b9ee3, GPL-3.0-only, by ERROR890.)
     fn wave_base(&mut self) -> Option<V> {
         let slot = self.halves?;
         if let Some(v) = self.wave_base {
@@ -7074,11 +7078,22 @@ impl<'a> Lower<'a> {
         self.group_sync(e);
         let lane = self.s.op(e, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[]);
         let first = self.s.m.cmp(e, pred::EQ, lane, zero);
+        // how many lanes this host wave really has: the tail wave of a group whose size is
+        // no multiple of 32 holds fewer than 32 and must not ticket a whole block
+        let (zero8, one8) = (self.s.m.i8(0), self.s.m.i8(1));
+        let ones = self.s.m.i32(1);
+        let held = self.s.op(e, "waveActiveOp.i32", Attr::NoUnwind, i32t, 119, &[ones, zero8, one8]);
         let k32 = self.s.m.i32(32);
-        let add = self.s.m.select(e, first, k32, zero);
+        let full = self.s.m.cmp(e, pred::IUGE, held, k32);
+        let block = self.s.m.select(e, full, k32, zero);
+        let add = self.s.m.select(e, first, block, zero);
         let ptr = self.s.m.element(e, lds, k);
         let old = self.s.m.atomic(e, Rmw::Add, ptr, add);
-        let base = self.s.op(e, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[old]);
+        let ticket = self.s.op(e, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[old]);
+        // every full wave's ticket is in by now, so the counter holds the short wave's base
+        self.group_sync(e);
+        let total = self.s.m.load(e, ptr);
+        let base = self.s.m.select(e, full, ticket, total);
         self.s.flags |= flags::WAVE_OPS;
         self.wave_base = Some(base);
         Some(base)
