@@ -2124,6 +2124,12 @@ fn vkd3d_reports_faults() -> Option<String> {
 // GPU work, but the title cannot run its mandatory texture readbacks.
 static HOST: OnceLock<Result<Host, String>> = OnceLock::new();
 
+/// The host device if it is made already; never makes it (for threads of the
+/// layer's own, such as `crate::gpucounters`, that must not start the device).
+pub(crate) fn made_host() -> Option<&'static Host> {
+    HOST.get().and_then(|h| h.as_ref().ok())
+}
+
 #[cfg(test)]
 pub(crate) fn hardware_host_attempted() -> bool {
     HOST.get().is_some()

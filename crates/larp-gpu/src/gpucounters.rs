@@ -136,12 +136,19 @@ fn run() {
             n += 1;
             if jump || n % EVERY == 1 {
                 let mb = |v: i64| v >> 20;
+                // Shiraz 3.0: what Shiraz made for the card's memory (the system's own count for
+                // the process, DXGI's local segment) against what Windows keeps on the card: the
+                // rest Windows has moved to the PC's memory, which the card then reads over the
+                // bus or Windows moves back and forth, the cost this line is to show.
+                let asked = crate::host::made_host().and_then(|h| h.video_memory()).map(|[_, used, ..]| used as i64);
                 tracing::info!(
                     card_in_use_mb = mb(s.all),
                     shiraz_mb = mb(s.ours),
                     other_apps_mb = mb(others),
                     shiraz_in_pc_memory_mb = mb(s.ours_shared),
                     other_apps_grew_mb = last_others.map(|l| mb(others - l)),
+                    shiraz_made_for_card_mb = asked.map(mb),
+                    moved_off_the_card_by_windows_mb = asked.map(|a| mb((a - s.ours).max(0))),
                     "card memory by Windows' counters (every 30 s, and at once when other apps take {JUMP_MB} MB or more; \
                      SHIRAZ_GPU_COUNTERS=0 turns it off)"
                 );
