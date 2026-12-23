@@ -6558,6 +6558,7 @@ mod arena_tests {
             return true;
         }
         false
+    }
 
     #[test]
     fn failed_arena_creation_rechecks_space_and_permission_once() {
