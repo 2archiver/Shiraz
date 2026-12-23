@@ -56,8 +56,15 @@ jobs:
           # crate and launcher versions keep three (3.1.0). A .0 patch is left off the
           # tag, the title and the changelog heading; 3.1.2 stays as it is.
           $shown = if ($version -match '^(\d+)\.(\d+)\.0$') { "$($Matches[1]).$($Matches[2])" } else { $version }
-          # Launchers up to 3.0.0 accept only three-part tags, so v3.1.0 is still taken.
-          if ($env:TAG -ne "v$shown" -and $env:TAG -ne "v$version") { throw "Tag $env:TAG does not match launcher version v$shown ($version)." }
+          # Launchers up to 3.0.0 take only a three-part tag (v3.1.0), and each of them
+          # reads only the latest release, so every 3.x release keeps a three-part tag:
+          # one who skips 3.1 still finds 3.2. Two-part tags (v4.0) from 4.0 at the earliest.
+          $major = [int]($version.Split('.')[0])
+          if ($major -lt 4) {
+            if ($env:TAG -ne "v$version") {
+              throw "Tag $env:TAG refused: Shiraz $shown is tagged v$version, because Shiraz 3.0.0 and older launchers take only three-part tags. The release title still says Shiraz $shown."
+            }
+          } elseif ($env:TAG -ne "v$shown" -and $env:TAG -ne "v$version") { throw "Tag $env:TAG does not match launcher version v$shown ($version)." }
           "VERSION=$shown" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compile the built-in frame generation shaders

@@ -239,6 +239,47 @@ pub(super) fn verify_pair(tag: &str, core: &[u8], launcher: &[u8]) -> Result<()>
 mod tests {
     use super::*;
 
+    /// Shiraz 3.0.0's own rule, as it shipped (`updater/history.rs` at v3.0.0): a
+    /// release counts only when its tag is `vMAJOR.MINOR.PATCH`. Installed 3.0.0
+    /// launchers read only the latest release, so every 3.x tag must pass it.
+    fn stable_in_3_0_0(tag: &str) -> bool {
+        parse_semver(tag).is_some_and(|v| tag == format!("v{}.{}.{}", v.major, v.minor, v.patch))
+    }
+
+    #[test]
+    fn a_3_0_0_launcher_takes_this_releases_tag() {
+        let version = parse_semver(CURRENT_VERSION).unwrap();
+        assert!(version.major < 4, "two-part tags may start at 4.0: check this test");
+        // The tag release.yml asks for 3.x: the three-part version.
+        let tag = format!("v{CURRENT_VERSION}");
+        assert!(stable_in_3_0_0(&tag), "{tag}");
+        assert!(stable(&tag).is_some(), "{tag}");
+        assert!(is_newer("3.0.0", &tag), "{tag}");
+        // The two-part form is what a 3.0.0 launcher refuses, and so does release.yml.
+        let short = format!("v{}", super::shown_version(CURRENT_VERSION));
+        if short != tag {
+            assert!(!stable_in_3_0_0(&short), "{short}");
+        }
+        let release = include_str!("../../../../.github/workflows/release.yml");
+        assert!(release.contains("if ($major -lt 4)"), "release.yml no longer keeps 3.x tags in three parts");
+        assert!(release.contains("if ($env:TAG -ne \"v$version\")"));
+    }
+
+    #[test]
+    fn a_two_part_title_keeps_the_three_part_tags_links() {
+        // GitHub builds the release page and download links from the tag alone; the
+        // title ("Shiraz 3.1") is only shown.
+        let mut release = fixture(Source::GitHub, "v3.1.0");
+        release.name = Some("Shiraz 3.1".into());
+        let info = info(Source::GitHub, release, None).unwrap();
+        assert_eq!(info.release_name, "Shiraz 3.1");
+        assert_eq!(info.release_url, format!("{}/tag/v3.1.0", Source::GitHub.page()));
+        let link = |name: &str| Some(format!("{}/download/v3.1.0/{name}", Source::GitHub.page()));
+        assert_eq!(info.asset_url, link(ASSET_NAME));
+        assert_eq!(info.checksums_url, link(CHECKSUMS_NAME));
+        assert_eq!(info.latest_version, "3.1.0");
+    }
+
     fn fixture(source: Source, tag: &str) -> GitHubRelease {
         GitHubRelease {
             tag_name: tag.into(),

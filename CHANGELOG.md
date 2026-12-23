@@ -5,8 +5,9 @@
 - **Version numbers in two parts from 3.1 on:** the launcher, its updater, the game's log and the
   release title say "3.1", not "3.1.0" (a patch is still shown when it is not 0, as in 3.1.2). The
   crate and launcher files keep three parts inside. The updater takes a two-part tag (`v3.1`) as the
-  same release as `v3.1.0`; launchers up to 3.0.0 take only three-part tags, so 3.1 itself is still
-  tagged `v3.1.0` for them to find it.
+  same release as `v3.1.0`. Launchers up to 3.0.0 take only three-part tags and read only the
+  latest release, so every 3.x release stays tagged in three parts (`v3.1.0`), and the release
+  workflow refuses a two-part tag before 4.0.
 - **Fixed: Shiraz 3.0.0 stopped at launch once in a while** with the game's own breakpoint at
   +0x31f50. A render thread asked one of the game's frame memory pools for room before the game's
   set-up on another thread had made the pool, a race in the game's own start that VODKA has too.
