@@ -19,6 +19,16 @@
   own, so the ones that show in every rain line are the ones to look at. `SHIRAZ_RAIN_DRAWS=0`
   turns it off.
 
+- **From VODKA 0.9.1** (now at git.gtahub.st/skuza/vodka, GPL-3.0): when TAA or another change lays
+  the focus-fix memory pool out again, the old pool's heaps go back to normal priority with
+  Windows (7ace602e, by hand): in a 2.8 log the old pool was still held beside the new one for up
+  to two minutes, at high priority. Also taken whole: a texture no longer dropped when its upload
+  memory ran out once (f68af5a0), storage wait samples no longer pile up when their log lines are
+  off (3336f7ce), the pad library polled every 16 ms only while no pad is connected (6c92d6c0),
+  and idle mip read buffers given back when RAM runs low (2dbcfc52). The rest of 0.9.1's memory
+  work builds on 0.9.0 parts Shiraz does not have; its shadow and road shader changes are left out
+  so the lighting stays as it is.
+
 ## 2.9.0 — Shiraz 2.9: less sent to the card each frame, XeSS frame generation live in F10, a brighter phone in dim rooms, and two new launcher options
 
 Builds on 2.8. The 2.4 lighting and shadows, the phone curve and the 1.9.7 phone look in sunlight,

@@ -84,7 +84,8 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_FEATURE_D3D12_OPTIONS, D3D12_FEATURE_DATA_D3D12_OPTIONS, D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
     D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES, D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES, D3D12_HEAP_FLAG_NONE,
-    D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESOURCE_DESC,
+    D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_NORMAL,
+    D3D12_RESOURCE_DESC,
     D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE3D, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
     D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_HEAP_TIER_2, D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE,
     D3D12_TILE_MAPPING_FLAG_NONE, D3D12_TILE_REGION_SIZE, D3D12_TILED_RESOURCE_COORDINATE,
@@ -137,6 +138,33 @@ struct Layout {
     /// Object-view keys (index AND generation), never host pointers or COM
     /// references. The layout and its heaps can still drop immediately.
     released: Vec<u64>,
+}
+
+/// After VODKA 0.9.1 7ace602e (skuzadev, GPL-3.0): a layout's heaps go back to NORMAL
+/// residency priority when the layout is retired (a frame reset lays the pool out again).
+/// Lists and title objects of the old placement can keep its heaps for a while (2.8 log4:
+/// 861 MB held beside the new 789 MB pool for up to two minutes); at HIGH they outranked
+/// the live pool and every other heap when Windows chose what to move to the PC's memory.
+/// VODKA lowers them outside its layout lock; here the layout drops in `place` under
+/// `STATE`, which only adds the driver's priority call there, once a reset.
+impl Drop for Layout {
+    fn drop(&mut self) {
+        if self.heaps.is_empty() || !alias_pool_high() {
+            return;
+        }
+        let Some(host) = crate::host::host() else { return };
+        let Ok(dev1) = host.device.cast::<ID3D12Device1>() else { return };
+        for heap in &self.heaps {
+            if let Ok(pageable) = heap.cast::<ID3D12Pageable>() {
+                let objects = [Some(pageable)];
+                let priorities = [D3D12_RESIDENCY_PRIORITY_NORMAL];
+                // SAFETY: one live heap's pageable and a matching priority.
+                let _ = unsafe { dev1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) };
+            }
+        }
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::info!("alias pool: a replaced layout's heaps back at NORMAL residency priority (after VODKA 0.9.1)"));
+    }
 }
 
 #[derive(Default)]
