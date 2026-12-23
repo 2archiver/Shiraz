@@ -4549,14 +4549,22 @@ impl<'a> Lower<'a> {
                     _ => (3, 0),
                 };
                 let (k, u) = (self.s.m.i8(code), self.s.m.i8(unsigned));
-                self.s.op(
+                let r = self.s.op(
                     c,
                     &format!("waveActiveOp.{sfx}"),
                     Attr::NoUnwind,
                     ty,
                     119,
                     &[arg, k, u],
-                )
+                );
+                // "Next distinct value" loops take the wave's minimum (or maximum) and run the
+                // lanes that hold it: with only helper lanes left the host's result comes
+                // from no lane, none matches, and the loop never ends (`helper_reads_own`).
+                // From Mothercore 4b6d143 (GPL-3.0-only), by ERROR890.
+                match op {
+                    Op::AddU | Op::AddF => r,
+                    _ => self.helper_reads_own(arg, r),
+                }
             }
         };
         // two host waves of 32 hold the console's 64 lanes: their results combine
