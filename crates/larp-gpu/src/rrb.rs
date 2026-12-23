@@ -196,17 +196,33 @@ pub(crate) fn refused_by_device(kind: Kind, error: &windows::core::Error) {
 }
 
 /// The start line: what RRB moves with it on (`crate::texheap` says its own).
+/// Reads the card's figures, so it is said once the host device is in `crate::host`'s `HOST`
+/// (from `host_for`), never while the device is made: Shiraz 2.9.0 said it there and hung at
+/// launch with RRB on. Said once; a call made while it is being said returns.
 pub(crate) fn say_on() {
-    static SAID: std::sync::Once = std::sync::Once::new();
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if on() && !SAID.swap(true, Relaxed) {
+        tracing::info!(
+            keep_mb = keep(),
+            line_mb = crate::cardmem::rrb_line().map_or(0, |l| l >> 20),
+            "Reverse ReBAR: on: past its line under the card's budget, streamed textures, texture objects that are \
+             no targets or depth, copies of title memory and then geometry go to the PC's memory while it keeps \
+             this much free; targets, depth and ray tracing stay on the card"
+        );
+    }
+}
+
+/// Whether RRB is on, said as the host device is made, before any figures are read (they ask
+/// for the device). Reads only the switches.
+pub(crate) fn say_state() {
     if on() {
-        SAID.call_once(|| {
-            tracing::info!(
-                keep_mb = keep(),
-                line_mb = crate::cardmem::rrb_line().map_or(0, |l| l >> 20),
-                "Reverse ReBAR: on: past its line under the card's budget, streamed textures, texture objects that are \
-                 no targets or depth, copies of title memory and then geometry go to the PC's memory while it keeps \
-                 this much free; targets, depth and ray tracing stay on the card"
-            );
-        });
+        let margin_mb = std::env::var("SHIRAZ_RRB_MARGIN_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+        tracing::info!(
+            keep_mb = keep(),
+            margin_mb = margin_mb.map_or_else(|| "a tenth of the budget, at least 512".to_owned(), |m| m.min(65536).to_string()),
+            "Reverse ReBAR: on (the launcher's Reverse ReBAR, SHIRAZ_RRB=1); its line follows once the device is made"
+        );
+    } else {
+        tracing::info!("Reverse ReBAR: off (SHIRAZ_RRB=1, the launcher's Reverse ReBAR, turns it on)");
     }
 }

@@ -2282,7 +2282,7 @@ impl DeviceFailure {
 }
 
 fn host_for(usage: HostUse) -> Result<&'static Host, &'static str> {
-    initialize_once(&HOST, || {
+    let host = initialize_guarded(&HOST, || {
         let host = create(usage).inspect_err(|e| {
             if usage == HostUse::Gameplay {
                 stop_without_device(&e.error);
@@ -2291,7 +2291,62 @@ fn host_for(usage: HostUse) -> Result<&'static Host, &'static str> {
         if usage == HostUse::Gameplay {
             sample_shadow_ram(false);
         }
+        MADE_NOW.store(true, Ordering::Relaxed);
         Ok(host)
+    });
+    // Lines that read the card's figures wait until the device is in HOST (Shiraz 2.9.0 hung
+    // at launch with Reverse ReBAR on: its start line asked for the device while it was made).
+    if host.is_ok() && MADE_NOW.load(Ordering::Relaxed) && MADE_NOW.swap(false, Ordering::Relaxed) {
+        crate::rrb::say_on();
+    }
+    host
+}
+
+/// Set once the device is made, for the lines said after it is in [`HOST`].
+static MADE_NOW: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// Whether this thread is making the host device ([`initialize_guarded`]).
+    static MAKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Times a thread asked for the host device while it was making it.
+static REENTERED: AtomicU64 = AtomicU64::new(0);
+
+/// [`initialize_once`], except that a thread asking for the device again while it makes it gets
+/// no device, with an error line, instead of waiting on itself for ever: `OnceLock` does not
+/// support that, and in Shiraz 2.9.0 the process stopped there with no line (Reverse ReBAR's
+/// start line read the card's memory figures, which ask for the device). Other threads still
+/// wait for the device as before.
+fn initialize_guarded<T>(
+    slot: &OnceLock<Result<T, String>>,
+    initialize: impl FnOnce() -> Result<T, DeviceFailure>,
+) -> Result<&T, &str> {
+    if let Some(made) = slot.get() {
+        return made.as_ref().map_err(String::as_str);
+    }
+    if MAKING.with(std::cell::Cell::get) {
+        let n = REENTERED.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_power_of_two() {
+            tracing::error!(
+                times = n,
+                caller = %std::backtrace::Backtrace::force_capture(),
+                "host device: asked for while it is being made, on the thread making it: no device for this call \
+                 (it would wait on itself)"
+            );
+        }
+        return Err("the host device is being made on this thread");
+    }
+    initialize_once(slot, || {
+        struct Making;
+        impl Drop for Making {
+            fn drop(&mut self) {
+                MAKING.with(|m| m.set(false));
+            }
+        }
+        MAKING.with(|m| m.set(true));
+        let _making = Making;
+        initialize()
     })
 }
 
@@ -2340,6 +2395,32 @@ mod device_startup_tests {
 
     fn failure(code: u32) -> DeviceFailure {
         windows::core::Error::from_hresult(windows::core::HRESULT(code as i32)).into()
+    }
+
+    #[test]
+    fn asking_again_while_making_gets_no_device_instead_of_hanging() {
+        // Shiraz 2.9.0 with Reverse ReBAR on: the start line asked for the device from inside
+        // its own creation, and the process stopped there.
+        static SLOT: OnceLock<Result<u32, String>> = OnceLock::new();
+        let before = REENTERED.load(Ordering::Relaxed);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let inner = std::cell::Cell::new(None);
+            let made = initialize_guarded(&SLOT, || {
+                inner.set(Some(initialize_guarded(&SLOT, || Ok(2)).is_err()));
+                Ok(1)
+            })
+            .copied();
+            let _ = tx.send((made, inner.get(), MAKING.with(std::cell::Cell::get)));
+        });
+        let (made, inner_refused, still_making) =
+            rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the guarded creation hung");
+        assert_eq!(made, Ok(1));
+        assert_eq!(inner_refused, Some(true));
+        assert!(!still_making);
+        assert!(REENTERED.load(Ordering::Relaxed) > before);
+        // Once made, the same thread gets it.
+        assert_eq!(initialize_guarded(&SLOT, || Ok(3)).copied(), Ok(1));
     }
 
     #[test]
@@ -2870,7 +2951,7 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host device: wave lanes");
             larp_shader::emit::set_host_max_wave(o1.WaveLaneCountMax);
         }
-        crate::rrb::say_on();
+        crate::rrb::say_state();
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())
             .flatten();
