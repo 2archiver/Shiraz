@@ -31,6 +31,15 @@
   GPL-3.0-or-later): the log names, for the first 24, the programs that read a constant view at a
   fixed offset past its size. Tequila's fix, which gives such reads zeros as on the console, is in
   but off for 3.1 (`SHIRAZ_CBV_READ_BOUND=1` turns it on), so the lighting stays as it is.
+- **From Mothercore** (motherforge/mothercore by ERROR890, GPL-3.0-only):
+  - A command list given back now lets go of the host copies its last submission named (9b385c7).
+    An idle list could hold one for minutes, and one copy in the alias pool holds the pool's whole
+    heap, so old render targets could stay on the card after an upscaler change.
+  - Fixed a possible GPU hang (DEVICE_HUNG): in pixel shaders, helper lanes now take their own value
+    from a wave minimum or maximum, so a loop over the next lowest value always ends (4b6d143).
+  - On NVIDIA, a short last wave in a group whose size is no multiple of 32 now gets the threads the
+    console gives it (20b9ee3).
+  - The translator changed, so the shader cache is translated again on the first start of 3.1.
 - **From VODKA 0.9.2** (skuza/vodka, GPL-3.0):
   - The game's 185 MB graphics heap below 4 GB is reserved first of all, before the log thread, mods
     and drivers can take its addresses (VODKA 090fd416, from VODKA PR #19 by @twinsticks). The old
