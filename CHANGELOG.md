@@ -2,6 +2,12 @@
 
 ## Unreleased (3.0 work)
 
+- **Fixed: Shiraz 2.9.0 stopped at launch with Reverse ReBAR on.** The game sat at 0% CPU after
+  "host device: wave lanes" and never opened. Reverse ReBAR's start line read the card's memory
+  figures while the card was still being set up, and that waited on itself. The line with the
+  figures now comes once the card is ready, the log says early whether Reverse ReBAR is on, and
+  anything that asks for the card from inside its own setup gets an error line instead of a hang.
+
 - **Falling rain: the game's rain value is a pair, and the rain fix now sets both halves.** The
   game reads its falling rain override as one 16-byte load and rains the mean of the pair's two
   halves; the rain fix (since 2.0) set only the first, so a full rain came to half at most. This
