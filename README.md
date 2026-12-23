@@ -144,6 +144,7 @@ Starting points, not measured results:
 | `SHIRAZ_FORCE_NO_RT` (Advanced → Hardware ray tracing) | off | Use Shiraz's no-RT lighting even on a DXR 1.1 card. |
 | `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Real frame rate under which frame generation steps aside. |
 | `SHIRAZ_FPS_FLOOR` (Advanced → Keep 10 fps) | off | Under 10 fps for 3 s, the draw distance scale drops to 20% until 15 fps holds for 30 s. |
+| `SHIRAZ_MAX_FPS` (Advanced → Max FPS) | off | The game's own lower settings for draw distance, people, cars, render size, shadows, fog and particles. Changes the picture; lighting, focus fix and phone stay. |
 | `SHIRAZ_RRB` (Advanced → Reverse ReBAR) | off | Near the card's budget, textures, copies and then geometry go in the PC's memory (from Darner). |
 | `SHIRAZ_UPLOAD_CHANGED` | on | Buffers send only the pages that changed; `0` sends them whole. |
 | `SHIRAZ_BENCHMARK` (Advanced → Benchmark mode) | off | For testers on DXR cards who send runs to activity.wtf. See [Benchmarking](#benchmarking). |

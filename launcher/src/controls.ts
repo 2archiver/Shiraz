@@ -390,6 +390,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'maxFps',
+    label: 'Max FPS',
+    description: 'Trades picture for speed: the game\'s own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.',
+    control: 'toggle',
+  },
+  {
     key: 'reverseRebar',
     label: 'Reverse ReBAR',
     description: 'For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC\'s memory instead, so the card stays under its limit. Leave it off if your card has room.',
@@ -737,6 +743,7 @@ export const shirazFields: string[] = [
   'zeroDiscarded',
   'focusFix',
   'fpsFloor',
+  'maxFps',
   'reverseRebar',
   'hideNotResponding',
   'submitAhead',

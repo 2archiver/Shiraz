@@ -776,6 +776,12 @@ fn prepare_command_for_adapter(
     } else {
         child.env_remove("SHIRAZ_RRB");
     }
+    // Shiraz 3.0: Max FPS, off unless asked for (it changes the picture). Runtime only.
+    if launch.max_fps {
+        child.env("SHIRAZ_MAX_FPS", "1");
+    } else {
+        child.env_remove("SHIRAZ_MAX_FPS");
+    }
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
         child.env("LARP_PATCH_WAITS", "0");
@@ -4052,6 +4058,15 @@ mod tests {
             .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_RRB"))
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
         assert_eq!(rrb.as_deref(), Some("1"));
+        // Shiraz 3.0: Max FPS is off by default and set only when on.
+        assert_eq!(get("SHIRAZ_MAX_FPS"), None);
+        config.launch.max_fps = true;
+        let max = prepare_command(&config, &root, Kind::Play)
+            .unwrap()
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_MAX_FPS"))
+            .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
+        assert_eq!(max.as_deref(), Some("1"));
     }
 
     #[test]

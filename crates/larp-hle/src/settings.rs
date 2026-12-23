@@ -633,7 +633,62 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
     for o in &mut opts {
         o.running = o.wanted;
     }
+    max_fps(&mut opts, max_fps_on());
     opts
+}
+
+/// Shiraz 3.0's Max FPS (`SHIRAZ_MAX_FPS=1`, the launcher's "Max FPS", off by default): the
+/// game's own lower settings for what costs the most on a small card, in place of the file's
+/// values while it is on, as a variable would fix them (a variable the player set still wins).
+/// It changes the picture (shorter object and grass distance, fewer people and cars, a lower
+/// render size, plainer shadows and fog), so it is the player's choice; nothing here touches the
+/// lighting settings, the focus fix or the phone. Each value is one of the option's own.
+const MAX_FPS: &[(&str, &str)] = &[
+    ("draw_scale", "20%"),
+    ("crowd_density", "10%"),
+    ("traffic_density", "10%"),
+    ("upscaler_mode", "ultra performance"),
+    ("directional_shadow_quality", "low"),
+    ("local_shadow_quality", "low"),
+    ("shadow_soft_shadows", "low"),
+    ("shadow_grass_shadows", "low"),
+    ("shadow_long_shadows", "off"),
+    ("shadow_particle_shadows", "off"),
+    ("volumetrics_quality", "low"),
+    ("volumetrics_lighting_quality", "low"),
+    ("volumetrics_raymarch_resolution_unclamped", "off"),
+    ("particle_quality", "low"),
+    ("decal_quality", "low"),
+    ("pom_quality", "low"),
+    ("tree_quality", "low"),
+    ("vehicle_hd_count", "1"),
+];
+
+/// The text shown where Max FPS fixes an option.
+pub(super) const MAX_FPS_TEXT: &str = "Max FPS";
+
+fn max_fps_on() -> bool {
+    std::env::var("SHIRAZ_MAX_FPS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"))
+}
+
+fn max_fps(opts: &mut [Opt], on: bool) {
+    if !on {
+        return;
+    }
+    let mut put = Vec::new();
+    for (key, text) in MAX_FPS {
+        let Some(o) = opts.iter_mut().find(|o| o.def.key == *key) else { continue };
+        if o.env.is_some() {
+            continue;
+        }
+        let Some(choice) = o.def.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text)) else { continue };
+        o.env = Some((MAX_FPS_TEXT.to_owned(), choice.value));
+        put.push(format!("{key} {text}"));
+    }
+    println!(
+        "settings       Max FPS (SHIRAZ_MAX_FPS, the launcher): the game's lower settings in place of the file's: {}",
+        put.join(", ")
+    );
 }
 
 fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
@@ -647,7 +702,13 @@ fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
         .filter_map(|o| {
             o.env
                 .as_ref()
-                .map(|(t, _)| format!("{}={t} ({})", o.def.key, o.def.env.unwrap_or_default()))
+                .map(|(t, v)| {
+                    if t == MAX_FPS_TEXT {
+                        format!("{}={} (Max FPS)", o.def.key, o.number(*v))
+                    } else {
+                        format!("{}={t} ({})", o.def.key, o.def.env.unwrap_or_default())
+                    }
+                })
         })
         .collect();
     println!(
@@ -1561,6 +1622,31 @@ mod tests {
         live = 1.0;
         explicit.restore(&opts, &mut live);
         assert_eq!(live, 1.0);
+    }
+
+    #[test]
+    fn max_fps_values_are_the_options_own_and_leave_lighting_alone() {
+        let opts = options(Path::new("settings.ini"), &file::File::parse(""));
+        for (key, text) in MAX_FPS {
+            let o = opts.iter().find(|o| o.def.key == *key).unwrap_or_else(|| panic!("no option {key}"));
+            assert!(o.def.choices.iter().any(|c| c.text.eq_ignore_ascii_case(text)), "{key} has no choice {text}");
+            assert!(!key.contains("lighting_quality") || key.starts_with("volumetrics"), "{key} is lighting");
+            assert!(!matches!(*key, "global_illumination_quality" | "subsurface_scatter_quality" | "reflection_quality"));
+        }
+        let mut opts = opts;
+        for o in &mut opts {
+            o.env = None;
+        }
+        let draw = opts.iter().position(|o| o.def.key == "draw_scale").unwrap();
+        opts[draw].env = Some(("75%".into(), 0.75));
+        max_fps(&mut opts, true);
+        // A variable the player set stays; the rest take Max FPS's value.
+        assert_eq!(opts[draw].written(), Some(0.75));
+        let shadows = opts.iter().find(|o| o.def.key == "local_shadow_quality").unwrap();
+        assert_eq!(shadows.env.as_ref().map(|(t, v)| (t.as_str(), *v)), Some((MAX_FPS_TEXT, 0.0)));
+        let mode = opts.iter().find(|o| o.def.key == "upscaler_mode").unwrap();
+        assert!(mode.written().is_some_and(|v| (v - 1.0 / 3.0).abs() < 1e-9));
+        assert!(opts.iter().find(|o| o.def.key == "lighting_quality").unwrap().env.is_none());
     }
 
     #[test]

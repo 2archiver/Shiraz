@@ -126,6 +126,11 @@ pub struct LaunchOptions {
     /// targets or depth, copies of title memory and then geometry are made in
     /// the PC's memory. Off by default. Runtime only, no rebuild.
     pub reverse_rebar: bool,
+    /// Shiraz 3.0: Max FPS (`SHIRAZ_MAX_FPS=1`): the game's own lower
+    /// settings for draw distance, people, cars, render size, shadows, fog
+    /// and particles while it is on. Off by default: it changes the picture.
+    /// Lighting, the focus fix and the phone stay as they are. Runtime only.
+    pub max_fps: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
     pub ask_early: bool,
@@ -229,6 +234,7 @@ impl Default for LaunchOptions {
             focus_fix: true,
             fps_floor: false,
             reverse_rebar: false,
+            max_fps: false,
             ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),

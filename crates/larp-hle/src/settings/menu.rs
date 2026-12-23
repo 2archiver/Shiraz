@@ -690,7 +690,12 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = (page + 1) % PAGE_COUNT;
     } else if act & CONFIRM != 0 {
-        match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
+        // Shiraz 3.0: an option Max FPS fixes says so, whether or not it has a variable.
+        let fixed_by = match &s.opts[o].env {
+            Some((text, _)) if text == super::MAX_FPS_TEXT => Some("Max FPS (the launcher)"),
+            _ => s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()),
+        };
+        match fixed_by {
             Some(var) => {
                 s.menu.note = Some(format!(
                     "Fixed by {var} in the environment: not changed here."
@@ -1093,6 +1098,11 @@ fn show(s: &mut State) {
     }
     let (effect, effect_tone, state_line) = match selected {
         Some(o) => match (&o.env, o.def.env) {
+            (Some((text, _)), _) if text == super::MAX_FPS_TEXT => (
+                "Fixed by Max FPS in the launcher; the file's value comes back when it is off.".to_owned(),
+                Tone::Fixed,
+                String::new(),
+            ),
             (Some((text, _)), Some(var)) => (
                 format!("Fixed by {var}={text} in the environment; the file's value is not used."),
                 Tone::Fixed,
