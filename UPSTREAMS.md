@@ -30,6 +30,9 @@ licence, and the upstream notices stay with the code.
 | SHADDER | https://github.com/shadder6/SHADDER | GPL-3.0-or-later (its LICENSE and CREDITS.md) | Build on the larpcity 1.2.4 / dilih line (not VODKA), tuned for RTX cards with DLSS; publishes squashed source snapshots. Added at the Shiraz author's request, 2026-12-19. | `main` e138276c (v10.0), 2026-12-19: nothing ported for 2.3. Its longest-first recording order (`subrender_order.rs`) covers what Shiraz's subrender.rs already does with the LPT scheduler from larp-more-better, and both hook the same calls; its fp16 clamp in sharpening is looser than Shiraz's neighbourhood ceiling; its BMI2 BC7 decoder (from LarpCeption, off by default there) fits a different decoder layout; its edge fringe scrub is for DLSS outlines; its DLC unlock and trainer menu are not taken. |
 | Dagorhir | https://github.com/dagorhir-larpiest/dagorhir | AGPL-3.0-or-later for its own changes (LICENSE-AGPL-3.0); GPL-3.0-or-later for the upstream files it carries | VIctory-line build for NVIDIA. Added at the Shiraz author's request, 2026-12-18. | `main` 0c936088, 2026-12-18: no code taken. 03af73832 pointed out that an alias pool texture taken into use waits for nothing; Shiraz's alias wait (`SHIRAZ_ALIAS_SYNC`) is its own code for one side of that, written after the finding. Its own changes are AGPL, so porting them would put Shiraz's combined work under AGPL-3.0. Ask the Shiraz author before taking any. |
 | DarlingLucia | https://github.com/Praisser/DarlingLucia | GPL-3.0-or-later | VODKA-family build. Thin-thread setting ported in Shiraz 1.6 (bcbb4b0). Added as a regular upstream at the Shiraz author's request, 2026-12-18. | `main` afe7199e (v2.4.19), 2026-12-18: nothing taken for 1.9.9. Since bcbb4b0 it adds XeSS 3, Frame Warp, PGO, launcher work and RTX fast paths. Its RT-off indoor specular clamp (4e99d9a8b) changes indoor lighting, which the Shiraz author asked to keep as in 1.6.1, so it was left out.; checked 2026-12-21 for Shiraz 2.5: its mesh_prune threshold and null-PS shadow/depth mesh pruning (159b996f5) builds on a mesh_prune pass Shiraz does not have and changes shadow programs, not taken |
+| Vertex | https://git.gtahub.st/proneon/Vertex (code on its `source` branch; `main` holds release files) | GPL-3.0-or-later | Build by proneon on an older larp/CNF/Gimzzy engine copy (`engine/`), one squashed commit per release. Names GTX 16 cards with ray tracing off as supported. Added at the Shiraz author's request, 2026-12-25. | 3.3.0 (2026-12-21), read through another session's notes on 2026-12-25 for Shiraz 3.4: nothing taken yet |
+| LarpRTX | https://github.com/cixxwastaken/larp-rtx | GPL-3.0-or-later (its LICENSE) | LarpCity-based build by cixxwastaken (whysoparasocial), tuned for RTX, one small commit per fix, each with its source in FORK.md. Added at the Shiraz author's request, 2026-12-25. | `main` c5d6ac5, 2026-12-25, for Shiraz 3.4: its upload room wake (14e2c6b, after LarpCity #6855) ported into `pieces.rs`, adapted to Shiraz's `take()`; its loose window leak fix (9ad24cb) not needed (Shiraz's `loose` already refuses before making) |
+| VIvidia | https://github.com/RedLightDOWN/VIvidia | GPL-3.0 (its LICENSE) | VIctory-line build by RedLightDOWN for NVIDIA (tuned on an RTX 4090), with Gimzzy v5 ports, for the same game build as Shiraz. Added at the Shiraz author's request, 2026-12-25. | `main` cc11220 (5.0.0), 2026-12-25, for Shiraz 3.4: nothing taken. Its vehicle buffer list freeze guard and lock (`vehfree.rs`, `vehlock.rs`, f3841ff) and full pool guard (`poolfull.rs`) guard against a 30 s freeze and an end of the game that no Shiraz log shows (the only crash in the logs is the 3.0.0 start-up race, already fixed); candidates if either shows up. Its join wake (`joinwake.rs`, 651 lines) wakes job threads while the main thread waits, a CPU-side gain where the GTX 1650 is the limit, left out; its card memory guard acts only on 7 to 17 GB cards |
 
 Also looked at once (GTX 10/16 forks of VODKA, GPL-3.0): gleb4456/LARP-no-rtx-fix,
 CheatoOfficial/pascalvodka, Viztay/vodka-Copia, null-pointer-it/vodka-gtx10.
@@ -67,6 +70,16 @@ in the README and CHANGELOG.
 - A port may rebuild the shader cache when it has to, as long as quick start
   still gets into the world quickly.
 - Update the "Last looked at" column when a source is checked.
+
+## 2026-12-25 check (for Shiraz 3.4)
+
+New on the list at the Shiraz author's request: Vertex, LarpRTX and VIvidia (rows above). Another session read the
+NVIDIA Windows builds listed on activity.wtf (38 builds, 35 for NVIDIA); its notes are in the project files
+(`shiraz/upstreams/2026-12-25-activity-wtf-check.md`). Taken: LarpRTX 14e2c6b (upload room wake). Read, not taken:
+qfv (lewisdoesstuff/qfv, GPL-3.0-or-later; Vulkan in place of D3D12, so nothing ports as is). Its notes in
+`crates/victory-vk/src/mem/wddm.rs` agree with Shiraz 3.4's far textures: Windows moves the lowest priority card
+memory to the PC's first, brings it back by itself within 6 to 20 s once there is room, and moving blocks back by
+hand did not help there. Shiraz moves nothing back.
 
 ## 2026-12-24 third check (for Shiraz 3.2)
 
