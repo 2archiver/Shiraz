@@ -621,8 +621,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         // Shiraz 3.4: the title's reservations (`crate::regions::counts`): told, in the list,
         // found given back, and 2 MiB-page commits.
         reservations = %{
-            let [told, held, gone, small] = crate::regions::counts();
-            format!("told {told}, held {held}, given back {gone}, small texture commits {small}")
+            let [told, held, gone, small, refused] = crate::regions::counts();
+            format!("told {told}, held {held}, given back {gone}, small textures' own 2 MiB pages {small} ({refused} refused)")
         },
         "card memory summary"
     );

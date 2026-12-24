@@ -270,6 +270,29 @@ fn allocate_with_cushion(
     result
 }
 
+/// Shiraz 3.4, from OceanDrive b2366c6 (SpaYco/OceanDrive, GPL-3.0-or-later): a commit of a 2 MiB
+/// page of its own for a texture under 64 KiB, as the title's `0x14193e220` asks for one
+/// (`flags == 0x283`, `protect == 0x2004`). OceanDrive found these never given back, about 65 a
+/// second there, each taking 2 MiB of address space.
+fn small_texture_commit(size: usize, kind: u32, flags: u64, protect: u32) -> bool {
+    size < 64 << 10 && kind & PAGES_64K == PAGES_2M && kind & MEM_COMMIT != 0 && flags == 0x283 && protect == 0x2004
+}
+
+/// Shiraz 3.4 (`SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES=1`, off by default): [`small_texture_commit`]s
+/// are refused (null), and the title, by OceanDrive's account, takes the texture from its GPU heap
+/// and gives it back with the texture. Off, they are counted only (the card memory summary's
+/// `reservations`).
+fn refuse_small_texture_pages() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES")
+            .ok()
+            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)));
+        tracing::info!(on, "xmem: small textures' own 2 MiB pages refused (SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, off by default)");
+        on
+    })
+}
+
 pub extern "system" fn XMemVirtualAlloc(
     base: *mut c_void,
     size: usize,
@@ -277,6 +300,13 @@ pub extern "system" fn XMemVirtualAlloc(
     flags: u64,
     protect: u32,
 ) -> *mut c_void {
+    if base.is_null() && small_texture_commit(size, kind, flags, protect) {
+        let refuse = refuse_small_texture_pages();
+        larp_gpu::regions::small_texture_commit(refuse);
+        if refuse {
+            return std::ptr::null_mut();
+        }
+    }
     let (asked_kind, asked_protect) = (kind, protect);
     let alignment = if kind & (PAGES_2M | PAGES_64K_BIT) == PAGES_2M {
         2 * MIB
@@ -1779,6 +1809,24 @@ pub(crate) fn module() -> HleModule {
             hle_export!(XMemGetWorkingSetStatistics),
             hle_export!(XMemTransferMemory),
         ],
+    }
+}
+
+/// Shiraz 3.4 (OceanDrive b2366c6's test): only a small texture's own 2 MiB commit is told apart.
+#[test]
+fn only_a_small_textures_own_2_mib_commit_is_told_apart() {
+    let commit = MEM_RESERVE | MEM_COMMIT;
+    for (size, kind, flags, protect, small) in [
+        (4096, PAGES_2M | commit, 0x283, 0x2004, true),
+        (16384, PAGES_2M | commit, 0x283, 0x2004, true),
+        (64 << 10, PAGES_2M | commit, 0x283, 0x2004, false),
+        (4096, PAGES_64K | commit, 0x283, 0x2004, false),
+        (4096, commit, 0x283, 0x2004, false),
+        (4096, PAGES_2M | commit, 0x283, 0x2404, false),
+        (4096, PAGES_2M | commit, 0x183, 0x2004, false),
+        (4096, PAGES_2M | MEM_RESERVE, 0x283, 0x2004, false),
+    ] {
+        assert_eq!(small_texture_commit(size, kind, flags, protect), small, "{size:#x} {kind:#x} {flags:#x} {protect:#x}");
     }
 }
 

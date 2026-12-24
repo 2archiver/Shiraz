@@ -26,7 +26,15 @@
   waiting to zero, losing those of copies still being read. From LarpRTX 14e2c6b (whysoparasocial,
   GPL-3.0-or-later, after LarpCity #6855), adapted to Shiraz. A wait that still gives up after 1 s
   is now said in the normal log (at the first and at each doubling).
-- **Upstream list:** Vertex, LarpRTX and VIvidia added.
+- **The list of the game's memory reservations no longer only grows.** The game gives reservations
+  back with Windows' own call, which Shiraz never sees, so the list kept every reservation of the
+  session and each new one walked all of it. A reservation Windows hands out where an old one was
+  now takes its place. The card memory summary gives `reservations` (told, held, given back).
+- **`SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES=1` (off by default):** the game's 2 MiB page commits for
+  textures under 64 KiB, which OceanDrive (SpaYco, b2366c6, GPL-3.0-or-later) found it never gives
+  back, are refused, so it takes those textures from its own graphics heap. Counted in
+  `reservations` whether on or off, so a log shows whether they come on your PC.
+- **Upstream list:** Vertex, LarpRTX, VIvidia and OceanDrive added.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 

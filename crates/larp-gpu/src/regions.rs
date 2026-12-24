@@ -1335,9 +1335,6 @@ pub fn reserved(base: usize, len: usize, kind: u32, flags: u64, protect: u32, ti
     wc_heap(base, len, kind, flags, protect);
     coherent(base, len, protect);
     committed_heap(base, len, kind, flags, protect);
-    if small_commit(kind) && !title_placed {
-        SMALL_COMMITS.fetch_add(1, Relaxed);
-    }
     let mut regions = REGIONS.write().unwrap_or_else(|e| e.into_inner());
     // Shiraz 3.4: the title gives its reservations back with the system's `VirtualFree`, which the
     // layer does not see, so the list only grew, and every call here and every lookup on the slow
@@ -1510,30 +1507,24 @@ pub(crate) fn told() -> u64 {
 /// Shiraz 3.4: reservations of the list found given back ([`reserved`]) since the start.
 static GONE: AtomicU64 = AtomicU64::new(0);
 
-/// Shiraz 3.4: an `XMemVirtualAlloc` kind with 2 MiB pages, committed at once (counted when the host
-/// chooses the address): the commits OceanDrive b2366c6 (SpaYco, GPL-3.0-or-later) found the title
-/// makes for small textures and never gives back. `MEM_COMMIT` (0x1000) and the console's 2 MiB
-/// pages (0x2000_0000 without the 64 KiB bit 0x40_0000, as `larp_hle`'s `xmem` reads them).
-fn small_commit(kind: u32) -> bool {
-    kind & (0x2000_0000 | 0x40_0000) == 0x2000_0000 && kind & 0x1000 != 0
-}
+/// Shiraz 3.4: the title's commits of a 2 MiB page of its own for a texture under 64 KiB
+/// (`larp_hle`'s `xmem`, after OceanDrive b2366c6) since the start: seen, and of them refused.
+static SMALL_COMMITS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 
-#[test]
-fn a_commit_of_2_mib_pages_is_told_apart() {
-    assert!(small_commit(0x2000_3000));
-    assert!(!small_commit(0x2000_2000), "a reservation only");
-    assert!(!small_commit(0x2040_3000), "64 KiB pages");
-    assert!(!small_commit(0x3000));
+/// Shiraz 3.4: one such commit, `refused` or let through.
+pub fn small_texture_commit(refused: bool) {
+    SMALL_COMMITS[0].fetch_add(1, Relaxed);
+    if refused {
+        SMALL_COMMITS[1].fetch_add(1, Relaxed);
+    }
 }
-
-/// Shiraz 3.4: such commits since the start ([`small_commit`]).
-static SMALL_COMMITS: AtomicU64 = AtomicU64::new(0);
 
 /// Shiraz 3.4, for the card memory summary: reservations told since the start, those in the list
-/// now, those found given back, and the commits of [`small_commit`]'s kind.
-pub(crate) fn counts() -> [u64; 4] {
+/// now, those found given back, and the small textures' commits seen and refused
+/// ([`small_texture_commit`]).
+pub(crate) fn counts() -> [u64; 5] {
     let held = REGIONS.read().unwrap_or_else(|e| e.into_inner()).len() as u64;
-    [RESERVED.load(Relaxed), held, GONE.load(Relaxed), SMALL_COMMITS.load(Relaxed)]
+    [RESERVED.load(Relaxed), held, GONE.load(Relaxed), SMALL_COMMITS[0].load(Relaxed), SMALL_COMMITS[1].load(Relaxed)]
 }
 
 /// The reservations made with these XMem flags, as (base, bytes).
