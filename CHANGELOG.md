@@ -30,8 +30,8 @@
   rest of the pad path, which already matched GameInput: sticks and triggers are passed raw with
   no dead zone of Shiraz's own (the game applies its own, as on the console), in GameInput's
   ranges (sticks -1 to 1, triggers 0 to 1), the grip motors take the game's levels unchanged, and
-  the buttons map one to one. The user's PowerA Advantage wired pad (XBGP0180-02) has impulse
-  triggers by PowerA's own page, so on USB its trigger motors are driven when the setting is on.
+  the buttons map one to one. PowerA's Advantage wired pad (XBGP0180-02) has impulse triggers by
+  PowerA's own page, so on USB its trigger motors are driven when the setting is on.
   Accurate Xbox Vibration stays off by default, as since 1.7.2.
 - **Launcher: a tidier Advanced tab.** Its rows are now grouped by what they are for: Speed &
   picture (Max FPS, Reverse ReBAR, the focus fix, the galaxy eyes fix, async compute, mip bias,
@@ -92,8 +92,13 @@
   - Read-back copies wait for the shader writes they follow (VODKA c73e2333, VODKA PR #9 by
     @lighterme): the old barrier did not order a copy behind a shader's write, so a copy could read
     the buffer's old contents.
-  - Setting `LARP_DLSS_INT8_DIR`, `LARP_STREAMLINE_DIR` or `LARP_DUALSENSE` no longer throws away
-    the warm pipeline list (VODKA d00d4e7b, GTA Hub VODKA PR #136 by @hombagay).
+  - Changing an SDK folder or the pad mode no longer throws away the warm pipeline list (VODKA
+    d00d4e7b, VODKA #136 by @hombagay).
+
+Not measured on a GTX 1650 yet: how much card memory the 256 KB geometry chunks give back and
+what that does for fps over a session, the bounce light's look and cost, and how the game's own
+trigger rumble feels. There is no fix for falling rain in 3.1; its new log line is for the next
+attempt.
 
 ## 3.0.0 — Shiraz 3.0: Max FPS, cutscenes that keep their detail, VODKA 0.9.1 streaming work, the Reverse ReBAR start fix and a rain fix
 
