@@ -32,6 +32,9 @@
   while the memory summaries a minute either side showed about 9 GB free and 32 GB of commit room;
   the check reads the same two Windows figures as the summary, so this tells a short dip from
   something else.
+- **The game's window says Shiraz:** its title is the game's own name followed by "| Shiraz" and
+  the fps figures (it said "| larp"), and the program carries "Shiraz" as its description and
+  product name, which Task Manager shows. The file is still vodka.exe.
 - **The card's engines in the log:** the "card memory by Windows' counters" line now also says
   how busy the card's 3D and copy engines were for Shiraz over the last 10 s (Task Manager's GPU
   graphs). In the first 3.1 log fps fell by about a third after 45 minutes with the same card

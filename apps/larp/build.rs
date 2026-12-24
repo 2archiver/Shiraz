@@ -55,6 +55,11 @@ fn main() {
         if icon.is_file() {
             println!("cargo:rustc-link-arg-bins={}", icon.display());
         }
+        // Shiraz 3.2: "Shiraz" as the program's description and product name, so Task
+        // Manager and the taskbar say Shiraz, not the file name. The file stays vodka.exe.
+        if let Some(res) = version_resource() {
+            println!("cargo:rustc-link-arg-bins={}", res.display());
+        }
     }
     replacements();
     build_id();
@@ -153,6 +158,93 @@ fn runtimes() {
 /// and a per-build nonce; `dev` otherwise) as `BUILD_ID` in `main.rs`. The
 /// release script looks for that exact text in the executable it packages,
 /// so it cannot ship an executable left over from an earlier build.
+/// Shiraz 3.2: writes a resource file with the program's version information (RT_VERSION):
+/// FileDescription and ProductName "Shiraz", the launcher's version. Built here from bytes, as
+/// the icon is prebuilt, so no resource compiler is needed.
+fn version_resource() -> Option<PathBuf> {
+    let toml = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launcher/src-tauri/Cargo.toml");
+    let version = std::fs::read_to_string(&toml).ok().and_then(|text| package_version(&text)).unwrap_or_default();
+    let out = PathBuf::from(std::env::var_os("OUT_DIR")?).join("shiraz-version.res");
+    std::fs::write(&out, version_res(&version)).ok()?;
+    Some(out)
+}
+
+fn wide(text: &str) -> Vec<u8> {
+    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+fn pad4(bytes: &mut Vec<u8>) {
+    while bytes.len() % 4 != 0 {
+        bytes.push(0);
+    }
+}
+
+/// One block of a VS_VERSIONINFO tree: length, value length, type, key, value, children.
+fn version_block(key: &str, value: &[u8], value_length: u16, kind: u16, children: &[Vec<u8>]) -> Vec<u8> {
+    let mut b = vec![0, 0];
+    b.extend(value_length.to_le_bytes());
+    b.extend(kind.to_le_bytes());
+    b.extend(wide(key));
+    pad4(&mut b);
+    b.extend(value);
+    for child in children {
+        pad4(&mut b);
+        b.extend(child);
+    }
+    let length = b.len() as u16;
+    b[..2].copy_from_slice(&length.to_le_bytes());
+    b
+}
+
+/// The bytes of a .res file holding one RT_VERSION resource for `version` ("3.2.0").
+fn version_res(version: &str) -> Vec<u8> {
+    let mut n = version.split('.').map(|p| p.parse::<u16>().unwrap_or(0)).chain(std::iter::repeat(0));
+    let [a, b, c, d] = [(); 4].map(|_| u32::from(n.next().unwrap_or(0)));
+    let (ms, ls) = ((a << 16) | b, (c << 16) | d);
+    let mut fixed = Vec::new();
+    for word in [0xFEEF_04BDu32, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0] {
+        fixed.extend(word.to_le_bytes());
+    }
+    let shown = if version.is_empty() { "dev".to_owned() } else { shown_version(version) };
+    let string = |key: &str, value: &str| {
+        let v = wide(value);
+        version_block(key, &v, (v.len() / 2) as u16, 1, &[])
+    };
+    let strings = [
+        string("CompanyName", "2archiver"),
+        string("FileDescription", "Shiraz"),
+        string("FileVersion", &shown),
+        string("InternalName", "Shiraz"),
+        string("LegalCopyright", "GPL-3.0; see the licence and credits that come with it"),
+        string("OriginalFilename", "vodka.exe"),
+        string("ProductName", "Shiraz"),
+        string("ProductVersion", &shown),
+    ];
+    let table = version_block("040904b0", &[], 0, 1, &strings);
+    let string_info = version_block("StringFileInfo", &[], 0, 1, &[table]);
+    let translation = version_block("Translation", &0x04B0_0409u32.to_le_bytes(), 4, 0, &[]);
+    let var_info = version_block("VarFileInfo", &[], 0, 1, &[translation]);
+    let mut data = version_block("VS_VERSION_INFO", &fixed, 52, 0, &[string_info, var_info]);
+    pad4(&mut data);
+    // A .res file: an empty first entry, then the resource's header and data.
+    let mut res = Vec::new();
+    for word in [0u32, 32, 0xFFFF, 0xFFFF, 0, 0, 0, 0] {
+        res.extend(word.to_le_bytes());
+    }
+    res.extend((data.len() as u32).to_le_bytes());
+    res.extend(32u32.to_le_bytes());
+    for half in [0xFFFFu16, 16, 0xFFFF, 1] {
+        res.extend(half.to_le_bytes());
+    }
+    res.extend(0u32.to_le_bytes());
+    res.extend(0x0030u16.to_le_bytes());
+    res.extend(0x0409u16.to_le_bytes());
+    res.extend(0u32.to_le_bytes());
+    res.extend(0u32.to_le_bytes());
+    res.extend(data);
+    res
+}
+
 fn build_id() {
     println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
     let id = std::env::var("VODKA_BUILD_ID").ok().filter(|v| !v.is_empty());
