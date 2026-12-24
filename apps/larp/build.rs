@@ -32,6 +32,8 @@ mod shader_output;
 #[path = "build_support/replacement_digest.rs"]
 mod replacement_digest;
 
+include!("../../crates/larp-gpu/src/retired_shaders.rs");
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
@@ -490,7 +492,13 @@ fn replacements() {
     compile_pending(jobs, &mut failed);
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));
     stage_replacements(&out, &built);
-    // Shiraz: what Benchmark mode's receipt compares the folder in use with (G0).
+    // Shiraz: what Benchmark mode's receipt compares the folder in use with (G0). Releases leave
+    // the retired ones out and the loader does not read them, so they are not in it.
+    println!("cargo:rerun-if-changed=../../crates/larp-gpu/src/retired_shaders.rs");
+    built.retain(|file| {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        !RETIRED.iter().any(|r| name.strip_prefix(r).is_some_and(|rest| rest.starts_with('.')))
+    });
     match replacement_digest::of_files(&built) {
         Ok(digest) => println!("cargo:rustc-env=SHIRAZ_REPLACEMENTS={digest}"),
         Err(e) => println!("cargo:warning=replacement shaders' digest: {e}"),

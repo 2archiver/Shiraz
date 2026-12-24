@@ -50,6 +50,14 @@
   all four of the above (`SHIRAZ_FAR_TEXTURES`, `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES`,
   `SHIRAZ_BUFFER_AHEAD`, `SHIRAZ_LAZY_TWINS`). Off, it sets none of them. The log says at launch
   which are on. None of the four works with Benchmark mode on.
+- **Benchmark mode follows the reviewers' v2 gates (G0 to G6).** Off, nothing changes. On, the run
+  is locked to a declared Series S or Series X preset: no launcher option, variable, `settings.ini`
+  row, F10 row, memory budget or mod can loosen a gate. `SHIRAZ_BENCH_SETTLE_MS` is gone. The phone
+  is drawn as the game draws it, no shader is left out on AMD cards, textures are not made coarser
+  when the card is full, and indirect dispatches have no budget. Refused ray tracing structures,
+  draws made with another pipeline and cut dispatches are counted now. The receipt has a line for
+  each gate, says N/A-CARD below DXR 1.1 and never claims a full pass. Prepare Shaders prepares for
+  it while it is on. Shiraz's own; not run on a DXR 1.1 card yet. See `docs/BENCHMARK.md`.
 - **Upstream list:** Vertex, LarpRTX, VIvidia and OceanDrive added.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
