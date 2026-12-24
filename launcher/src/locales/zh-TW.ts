@@ -1427,4 +1427,9 @@ export default {
   "Join the Shiraz Discord": "加入 Shiraz Discord",
   "Join Discord": "加入 Discord",
   "Shiraz community": "Shiraz 社群",
+  "Speed & picture": "速度與畫面",
+  "Startup & shaders": "啟動與著色器",
+  "Memory & streaming": "記憶體與串流載入",
+  "Testing & troubleshooting": "測試與疑難排解",
+  "For testers and for finding faults: most players never need these": "供測試人員與排查故障使用：多數玩家用不到",
 } satisfies Record<string, string>

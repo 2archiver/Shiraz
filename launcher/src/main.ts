@@ -10,12 +10,11 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   advancedEngineFields,
+  advancedSections,
   allowsNative,
   renderDimensions,
   advancedGroup,
   advancedGroups,
-  advancedOverrideFields,
-  shirazFields,
   autoCenterOptions,
   autoPadLayoutControl,
   automaticSwitchOptions,
@@ -190,6 +189,8 @@ let autoScroll = true
 let search = ''
 let settingsTab: SettingsTab = 'graphics'
 let untestedOpen = false
+/** Shiraz 3.1: which folded Advanced groups are open (by their details id). */
+const foldedOpen = new Set<string>()
 let paletteOpen = false
 let tokensOpen = false
 let colorSaveTimer: number | undefined
@@ -2463,12 +2464,6 @@ function drawSettingsTabContent(): void {
       })
       .join('')
 
-  const engineHtml = filterKeys(advancedEngineFields, 'Engine & Performance Tuning', 'engine performance tuning')
-  const shirazHtml = filterKeys(shirazFields, 'Shiraz', 'shiraz shaders ram startup')
-  const overridesHtml =
-    filterKeys(advancedOverrideFields, 'Overrides & Entitlements', 'overrides entitlements') +
-    (matches('shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder')) ? renderPathSettingRow('shaderReplace') : '')
-
   const advancedDefs = [...definitions.values()].filter(def => def.advanced)
   let untestedCount = 0
   const untestedGroupsHtml = advancedGroups
@@ -2486,26 +2481,34 @@ function drawSettingsTabContent(): void {
     .join('')
 
   let sections = ''
-  if (engineHtml) {
-    sections += `
+  for (const section of advancedSections) {
+    const rows =
+      filterKeys(section.keys, section.title, section.keys.join(' ')) +
+      (section.shaderFolder && matches(section.title, 'shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder'))
+        ? renderPathSettingRow('shaderReplace')
+        : '')
+    if (!rows) continue
+    if (section.folded) {
+      const id = 'advanced-folded-' + section.keys[0]
+      const isOpen = words.length > 0 || foldedOpen.has(id)
+      sections += `
+      <details class="card adv-disclosure" id="${id}" data-folded="1"${isOpen ? ' open' : ''}>
+        <summary>
+          <span class="card-head-left">
+            <span class="card-title">${tx(section.title)}</span>
+            <span class="card-subtitle">${tx(section.folded)}</span>
+          </span>
+          <span class="chevron">${icons.chevron}</span>
+        </summary>
+        <div class="flat-rows inset">${rows}</div>
+      </details>`
+    } else {
+      sections += `
       <div class="adv-section">
-        <h3 class="adv-section-title">${tx('Performance')}</h3>
-        <div class="flat-rows">${engineHtml}</div>
+        <h3 class="adv-section-title">${tx(section.title)}</h3>
+        <div class="flat-rows">${rows}</div>
       </div>`
-  }
-  if (shirazHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">${tx('Shiraz')}</h3>
-        <div class="flat-rows">${shirazHtml}</div>
-      </div>`
-  }
-  if (overridesHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">${tx('Overrides & Entitlements')}</h3>
-        <div class="flat-rows">${overridesHtml}</div>
-      </div>`
+    }
   }
   if (untestedGroupsHtml) {
     const isOpen = words.length > 0 || untestedOpen
@@ -3620,8 +3623,6 @@ async function resetActiveSettingsTab(): Promise<void> {
     tabLabel = 'Advanced'
     const allAdv = [
       ...advancedEngineFields,
-      ...shirazFields,
-      ...advancedOverrideFields,
       ...[...definitions.values()].filter(d => d.advanced).map(d => d.key),
     ]
     launchChanged = resetKeys(allAdv)
@@ -4715,7 +4716,13 @@ function wireEvents(): void {
       // Invalidate older checks as soon as typing resumes, before the next blur.
       cacheEdit = { value: target.value }
     } else if (target.id === 'setting-search') {
-      if (!search.trim()) untestedOpen = !!el<HTMLDetailsElement>('advanced-disclosure')?.open
+      if (!search.trim()) {
+        untestedOpen = !!el<HTMLDetailsElement>('advanced-disclosure')?.open
+        for (const folded of document.querySelectorAll<HTMLDetailsElement>('details[data-folded]')) {
+          if (folded.open) foldedOpen.add(folded.id)
+          else foldedOpen.delete(folded.id)
+        }
+      }
       search = target.value
       drawSettingsTabContent()
     } else if (target.dataset.slider) {
@@ -4768,6 +4775,9 @@ function wireEvents(): void {
         tokensOpen = (target as HTMLDetailsElement).open
       } else if (target.id === 'advanced-disclosure') {
         untestedOpen = (target as HTMLDetailsElement).open
+      } else if (target.dataset.folded && !search.trim()) {
+        if ((target as HTMLDetailsElement).open) foldedOpen.add(target.id)
+        else foldedOpen.delete(target.id)
       } else if (target.id === 'kb-look-disclosure') {
         lookKeysOpen = (target as HTMLDetailsElement).open
       }

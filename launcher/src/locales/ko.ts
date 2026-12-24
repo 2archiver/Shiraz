@@ -1398,4 +1398,9 @@ export default {
   "Join the Shiraz Discord": "Shiraz Discord 참여하기",
   "Join Discord": "Discord 참여",
   "Shiraz community": "Shiraz 커뮤니티",
+  "Speed & picture": "속도 및 화면",
+  "Startup & shaders": "시작 및 셰이더",
+  "Memory & streaming": "메모리 및 스트리밍",
+  "Testing & troubleshooting": "테스트 및 문제 해결",
+  "For testers and for finding faults: most players never need these": "테스터와 문제 확인용: 대부분의 플레이어에게는 필요 없습니다",
 } satisfies Record<string, string>

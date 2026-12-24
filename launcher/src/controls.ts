@@ -702,49 +702,78 @@ export const upscalingTabFields: string[] = [
 export const gameTabLaunchFields: string[] = ['gameLanguage', 'minimizeWhilePlaying', 'skipIntro', 'weatherFix', 'rainFix']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
-/** Advanced tuning fields moved cleanly out of everyday tabs. */
-// Shiraz: no DLSS preset, INT8, sharpener, Ray Reconstruction or MFG rows.
-export const advancedEngineFields: string[] = [
-  'asyncCompute',
-  'hardwareRt',
-  'benchmark',
-  'prepareMode',
-  'quickStart',
-  'lazyPipelines',
-  'gpuCrashDiagnostics',
-  'subrenderWorkers',
-  'mipBias',
-  'streamBudget',
-  'cardBudget',
-  'keptMipsMb',
-  'dstorageCacheGb',
-  'scaling_mode',
-  'taa',
-  'motion_blur_limit',
-  'motion_blur_scale',
-  'sync_interval',
+/** One group of the Advanced tab: its title and its rows, in order. */
+export interface AdvancedSection {
+  title: string
+  keys: string[]
+  /** Shown folded, with this line under its title (open while filtering). */
+  folded?: string
+  /** Also shows the shader replacements folder row. */
+  shaderFolder?: boolean
+}
+
+/**
+ * Shiraz 3.1: the Advanced tab by what each row is for (it was Performance, Shiraz and
+ * Overrides, 35 rows open at once). Every row of 3.0 is still here, with the same key,
+ * saved value and default; rows for testers and for finding faults are folded away.
+ * No DLSS preset, INT8, sharpener, Ray Reconstruction or MFG rows.
+ */
+export const advancedSections: AdvancedSection[] = [
+  {
+    title: 'Speed & picture',
+    keys: [
+      'maxFps',
+      'reverseRebar',
+      'focusFix',
+      'clampHdr',
+      'asyncCompute',
+      'mipBias',
+      'taa',
+      'scaling_mode',
+      'sync_interval',
+      'motion_blur_limit',
+      'motion_blur_scale',
+    ],
+  },
+  {
+    title: 'Startup & shaders',
+    keys: [
+      'quickStart',
+      'prepareMode',
+      'lazyPipelines',
+      'waitWorldShaders',
+      'driverCompiles',
+      'askEarly',
+      'adaptiveWorkers',
+      'hideNotResponding',
+    ],
+  },
+  {
+    title: 'Memory & streaming',
+    keys: ['useSpareRam', 'streamBudget', 'cardBudget', 'keptMipsMb', 'dstorageCacheGb'],
+  },
+  {
+    title: 'Testing & troubleshooting',
+    folded: 'For testers and for finding faults: most players never need these',
+    shaderFolder: true,
+    keys: [
+      'benchmark',
+      'gpuCrashDiagnostics',
+      'zeroDiscarded',
+      'submitAhead',
+      'fineTimer',
+      'patchWaits',
+      'thinThreads',
+      'subrenderWorkers',
+      'hardwareRt',
+      'ultimateEdition',
+      'viceCityPack',
+    ],
+  },
 ]
 
-/** Shiraz switches, in the launcher instead of `setx` commands. */
-export const shirazFields: string[] = [
-  'driverCompiles',
-  'askEarly',
-  'adaptiveWorkers',
-  'thinThreads',
-  'useSpareRam',
-  'waitWorldShaders',
-  'clampHdr',
-  'zeroDiscarded',
-  'focusFix',
-  'maxFps',
-  'reverseRebar',
-  'hideNotResponding',
-  'submitAhead',
-  'fineTimer',
-  'patchWaits',
-]
-
-export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPack']
+/** Every row of the Advanced tab's groups (its reset, and tests). */
+export const advancedEngineFields: string[] = advancedSections.flatMap(section => section.keys)
 
 /** Friendly player-facing description overrides for common settings.ini fields. */
 export const friendlyDescriptions: Record<string, string> = {

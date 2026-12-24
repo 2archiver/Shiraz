@@ -20,6 +20,18 @@
   runtimes (Shiraz: measured as the card's use before and after each one's start, an estimate),
   descriptor and query heaps, the pipelines made, and what is left unnamed. In the 2.9 log that part
   grew from 356 MB at the menu to 1.0 to 1.6 GB in play. `SHIRAZ_NOPOOL_LINE=0` turns it off.
+- **Launcher: a tidier Advanced tab.** Its rows are now grouped by what they are for: Speed &
+  picture (Max FPS, Reverse ReBAR, the focus fix, the galaxy eyes fix, async compute, mip bias,
+  TAA, scaling, sync interval and motion blur limits), Startup & shaders (Quick Start, shader
+  preparation, lazy pipelines, waiting for world shaders, compiles at once, on-screen shaders
+  first, spare CPU for shaders, the "Not responding" fix) and Memory & streaming (spare RAM,
+  stream budget, video memory limit, texture cache, DirectStorage cache). The rows for testers
+  and for finding faults (benchmark mode, GPU crash details, clearing discarded textures, submit
+  ahead, the fine timer, the Intel wait fix, translation and rendering threads, hardware ray
+  tracing, the two edition switches and the shader replacements folder) are folded under
+  Testing & troubleshooting, with Experimental graphics below as before. No row was removed:
+  every one still reads and writes the same saved value with the same default, and the filter
+  box still finds all of them.
 - **Geometry chunks: what smaller ones would hold, logged, and 256 or 512 KB to try.** In the 3.0
   log of Dec 24 fps fell from about 12 to 7 over 45 minutes at like draws while the card's memory
   over its budget grew, and Windows moved 0.4 to 1.9 GB of it to the PC's memory. The streamed

@@ -1183,4 +1183,9 @@ export default {
   "Join the Shiraz Discord": "Dem Shiraz-Discord beitreten",
   "Join Discord": "Discord beitreten",
   "Shiraz community": "Shiraz-Community",
+  "Speed & picture": "Tempo & Bild",
+  "Startup & shaders": "Start & Shader",
+  "Memory & streaming": "Speicher & Streaming",
+  "Testing & troubleshooting": "Testen & Fehlersuche",
+  "For testers and for finding faults: most players never need these": "Für Tester und die Fehlersuche: die meisten Spieler brauchen sie nie",
 } satisfies Record<string, string>
