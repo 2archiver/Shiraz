@@ -250,10 +250,21 @@ pub fn bounce_status() -> String {
     }
 }
 
-/// The card's time for the ambient light's last pass (`raise`), timed every 16th
-/// frame so turning the bounce light on and off shows what it costs. A
-/// timestamp pair read back a frame or more later; microseconds, 0 not yet.
+/// The card's time for the ambient light's last pass, timed every 16th frame so
+/// turning the bounce light on and off shows what it costs. A timestamp pair read
+/// back a frame or more later; microseconds, 0 not yet. Shiraz 3.2: the whole pass
+/// after the title's probe resolve (`place`, `gather` and `raise`; 3.1 timed `raise`
+/// alone), with the bounce light's own copy of the screen's light (`keep_near`) timed
+/// apart.
 static TIMED_US: AtomicU32 = AtomicU32::new(0);
+static NEAR_US: AtomicU32 = AtomicU32::new(0);
+
+/// What is timed: the pass after the probe resolve, and `keep_near`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Timed {
+    Pass = 0,
+    Near = 1,
+}
 
 struct Timer {
     heap: ID3D12QueryHeap,
@@ -265,74 +276,174 @@ struct Timer {
 // SAFETY: the heap and the mapped read-back buffer are only used under `TIMER`'s lock.
 unsafe impl Send for Timer {}
 
-static TIMER: Mutex<(Option<Timer>, u64, bool)> = Mutex::new((None, 0, false));
+/// The timer, and for each of [`Timed`]: frames seen, and whether a pair was resolved.
+/// Then the bounce light's last tally read and whether one was copied.
+struct Timing {
+    timer: Option<Timer>,
+    made: bool,
+    frames: [u64; 2],
+    has: [bool; 2],
+    tally: [u32; 3],
+    tallied: bool,
+}
+
+static TIMER: Mutex<Timing> =
+    Mutex::new(Timing { timer: None, made: false, frames: [0; 2], has: [false; 2], tally: [0; 3], tallied: false });
+
+/// Where the bounce light's tally is copied in the read-back buffer, after the two stamp pairs.
+const TALLY_AT: u64 = 32;
 
 fn make_timer() -> Option<Timer> {
     let h = host()?;
     let freq = h.graphics_timestamp_frequency()?;
-    let desc = D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 2, NodeMask: 0 };
+    let desc = D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 4, NodeMask: 0 };
     let mut heap: Option<ID3D12QueryHeap> = None;
     // SAFETY: a valid device and query heap description.
     unsafe { h.device.CreateQueryHeap(&desc, &mut heap) }.ok()?;
     let back = h.read_back_buffer(crate::hostmem::Pool::Diagnostics, 256)?;
     let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
     // SAFETY: a read-back buffer, mapped for its life.
-    unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 16 }), Some(&mut ptr)) }.ok()?;
+    unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 48 }), Some(&mut ptr)) }.ok()?;
     Some(Timer { heap: heap?, back, ptr: ptr.cast(), freq })
 }
 
-/// Starts timing this frame's `raise` (every 16th one); whether it did.
-fn timer_begin(list: &ID3D12GraphicsCommandList) -> bool {
+/// Microseconds between two stamps, if they make sense.
+fn stamp_us(a: u64, b: u64, freq: u64) -> Option<u32> {
+    if b <= a || freq == 0 {
+        return None;
+    }
+    let us = ((b - a) as f64 * 1e6 / freq as f64).round();
+    (us < 50_000.0).then_some(us as u32)
+}
+
+/// Starts timing `what` this frame (every 16th one); whether it did.
+fn timer_begin(list: &ID3D12GraphicsCommandList, what: Timed) -> bool {
     let mut t = TIMER.lock().unwrap_or_else(|e| e.into_inner());
-    t.1 += 1;
-    if t.1 % 16 != 0 {
+    let i = what as usize;
+    t.frames[i] += 1;
+    if t.frames[i] % 16 != 0 {
         return false;
     }
-    if t.0.is_none() {
-        t.0 = make_timer();
+    if !t.made {
+        t.made = true;
+        t.timer = make_timer();
     }
-    let has = t.2;
-    let Some(timer) = t.0.as_ref() else { return false };
+    let has = t.has[i];
+    let tallied = t.tallied;
+    let Some(timer) = t.timer.as_ref() else { return false };
+    let (ptr, freq, heap) = (timer.ptr, timer.freq, timer.heap.clone());
+    let mut said = None;
     if has {
-        // SAFETY: the mapped buffer holds the two stamps resolved 16 frames ago.
-        let (a, b) = unsafe { (*timer.ptr, *timer.ptr.add(1)) };
-        if b > a && timer.freq > 0 {
-            let us = ((b - a) as f64 * 1e6 / timer.freq as f64).round();
-            if us < 50_000.0 {
-                TIMED_US.store(us as u32, Ordering::Relaxed);
-                log_time(us as u32);
+        // SAFETY: the mapped buffer holds the pair resolved 16 frames ago.
+        let (a, b) = unsafe { (*ptr.add(2 * i), *ptr.add(2 * i + 1)) };
+        if let Some(us) = stamp_us(a, b, freq) {
+            if what == Timed::Pass {
+                TIMED_US.store(us, Ordering::Relaxed);
+                said = Some(us);
+            } else {
+                NEAR_US.store(us, Ordering::Relaxed);
             }
         }
     }
+    let mut tally = None;
+    if what == Timed::Pass && tallied {
+        // SAFETY: the mapped buffer holds the tally copied 16 frames ago, three u32s.
+        let now: [u32; 3] = unsafe {
+            let at = ptr.cast::<u8>().add(TALLY_AT as usize).cast::<u32>();
+            [*at, *at.add(1), *at.add(2)]
+        };
+        tally = tally_since(t.tally, now);
+        t.tally = now;
+    }
     // SAFETY: an open list and a live query heap.
-    unsafe { list.EndQuery(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 0) };
+    unsafe { list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i as u32) };
+    drop(t);
+    if let Some(us) = said {
+        log_time(us, tally);
+    }
     true
 }
 
-fn timer_end(list: &ID3D12GraphicsCommandList) {
+fn timer_end(list: &ID3D12GraphicsCommandList, what: Timed) {
     let mut t = TIMER.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(timer) = t.0.as_ref() else { return };
+    let i = what as usize;
+    let Some(timer) = t.timer.as_ref() else { return };
     // SAFETY: an open list, a live query heap and read-back buffer.
     unsafe {
-        list.EndQuery(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
-        list.ResolveQueryData(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, &timer.back, 0);
+        list.EndQuery(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i as u32 + 1);
+        list.ResolveQueryData(&timer.heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i as u32, 2, &timer.back, 16 * i as u64);
     }
-    t.2 = true;
+    t.has[i] = true;
 }
 
-/// Says the pass's time every 30 s, with the bounce light's strength.
-fn log_time(us: u32) {
+/// Shiraz 3.2: copies the bounce light's tally into the read-back buffer, on a frame whose
+/// pass was timed. `raise` wrote it as an unordered access view just before.
+fn copy_tally(list: &HostList, tally: &ID3D12Resource) {
+    let mut t = TIMER.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(timer) = t.timer.as_ref() else { return };
+    let global = |sync: [D3D12_BARRIER_SYNC; 2], access: [D3D12_BARRIER_ACCESS; 2]| D3D12_GLOBAL_BARRIER {
+        SyncBefore: sync[0],
+        SyncAfter: sync[1],
+        AccessBefore: access[0],
+        AccessAfter: access[1],
+    };
+    let before = global(
+        [D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_SYNC_COPY],
+        [D3D12_BARRIER_ACCESS_UNORDERED_ACCESS, D3D12_BARRIER_ACCESS_COPY_SOURCE],
+    );
+    let after = global(
+        [D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_SYNC_COMPUTE_SHADING],
+        [D3D12_BARRIER_ACCESS_COPY_SOURCE, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS],
+    );
+    let group = |g: &D3D12_GLOBAL_BARRIER| D3D12_BARRIER_GROUP {
+        Type: D3D12_BARRIER_TYPE_GLOBAL,
+        NumBarriers: 1,
+        Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: g },
+    };
+    // SAFETY: an open list; the tally is kept alive by `list.keep` and the read-back
+    // buffer by `TIMER`; the barriers live through each call.
+    unsafe {
+        list.list7.Barrier(&[group(&before)]);
+        list.list.CopyBufferRegion(&timer.back, TALLY_AT, tally, 0, 16);
+        list.list7.Barrier(&[group(&after)]);
+    }
+    t.tallied = true;
+}
+
+/// The tally's counts since the last one read (they wrap), as the share of the pixels
+/// looked at that the bounce light added light to, and that it made brighter in the end.
+fn tally_since(was: [u32; 3], now: [u32; 3]) -> Option<[f32; 2]> {
+    let [seen, added, shows] = [0, 1, 2].map(|i| now[i].wrapping_sub(was[i]));
+    (seen > 0).then(|| [added as f32 / seen as f32, shows as f32 / seen as f32])
+}
+
+/// Says the pass's time every 30 s, with the bounce light's strength and, with it on,
+/// its cost and how much of the picture it reaches.
+fn log_time(us: u32, tally: Option<[f32; 2]>) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if last.is_some_and(|t| t.elapsed().as_secs() < 30) {
         return;
     }
     *last = Some(Instant::now());
-    tracing::info!(
-        ms = format_args!("{:.2}", us as f32 / 1000.0),
-        bounce = bounce(),
-        "RT-off ambient light: its last pass on the card (with the bounce light at this strength; 0 is off)"
-    );
+    let near = NEAR_US.load(Ordering::Relaxed);
+    if bounce() > 0.0 {
+        let [added, shows] = tally.unwrap_or([0.0; 2]).map(|v| v * 100.0);
+        tracing::info!(
+            ms = format_args!("{:.2}", us as f32 / 1000.0),
+            bounce = bounce(),
+            near_ms = format_args!("{:.2}", near as f32 / 1000.0),
+            added_pct = format_args!("{added:.0}"),
+            brighter_pct = format_args!("{shows:.0}"),
+            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%)"
+        );
+    } else {
+        tracing::info!(
+            ms = format_args!("{:.2}", us as f32 / 1000.0),
+            bounce = bounce(),
+            "RT-off ambient light: its whole last pass on the card (with the bounce light at this strength; 0 is off)"
+        );
+    }
 }
 
 /// Clock-based settling so walking from bright outdoors into a dark room snaps
@@ -376,7 +487,7 @@ fn shade() -> [f32; 2] {
 
 const SOURCE: &str = r#"
 // Depth SRV is VOLATILE: keep/mean/air/reflect do not bind a depth SRV.
-#define RS "RootConstants(num32BitConstants=17, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3)"
+#define RS "RootConstants(num32BitConstants=17, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3), UAV(u4)"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
@@ -396,6 +507,9 @@ Texture2D<float> depth : register(t0);
 RWStructuredBuffer<float4> cells : register(u1);
 RWStructuredBuffer<float4> points : register(u2);
 RWStructuredBuffer<float4> nearby : register(u3);
+// Shiraz 3.2: a tally of every 256th pixel (16 x 16) of `raise` with the bounce light on: those
+// looked at, those it added light to, and those it made brighter in the end (see `log_time`).
+RWByteAddressBuffer tally : register(u4);
 static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
 
 float3 seen(int2 p, float2 size) {
@@ -723,11 +837,19 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = scrub3(found);
     // Shiraz 3.1 bounce light (`SHIRAZ_BOUNCE_LIGHT`, off unless set): light from the
     // surfaces seen within `bounce_radius` metres that face this point, each sample's
-    // light weighted by the cosine at this point and by distance, with the same
-    // silhouette rejection as the creases. Nearby walls and floors tint each other.
-    // Bounded by a share of the estimate so a sunlit wall cannot flood a dark room.
+    // light weighted by the cosine at this point and by distance. Nearby walls and floors
+    // tint each other. Bounded by a share of the estimate so a sunlit wall cannot flood a
+    // dark room.
+    // Shiraz 3.2: made strong enough to see. 3.1 capped the reach at 64 pixels (about 30 cm
+    // at 3 m), dropped samples more than about 20 cm apart in depth (most of a corner's other
+    // wall), and was then mostly lost in the `max` with the title's own light below. Now: up to
+    // 160 pixels, the distance weight alone rejects far samples, twice the weight, and up to
+    // `bounce` times the estimate (High 1.5: a corner can reach 2.5 times the room's light).
+    // Still raised to with `max`, never added on top of the title's light, so a frame's
+    // result fed back as the next frame's history cannot build up.
+    float3 alone = found;
     if (bounce > 0.0 && c.z < 180.0) {
-        float bpx = min(bounce_radius * size.y / (2.0 * tan_y * c.z), 64.0);
+        float bpx = min(bounce_radius * size.y / (2.0 * tan_y * c.z), 160.0);
         if (bpx >= 2.0) {
             float3 got = 0;
             const int M = 8;
@@ -744,27 +866,38 @@ void raise(uint3 at : SV_DispatchThreadID) {
                 float vv = dot(v, v);
                 float cosr = dot(n, v) * rsqrt(vv + 1e-6);
                 if (cosr <= 0.05) continue;
-                float w = saturate(1.0 - vv * inv_b2) * smoothstep(1.0, 0.0, abs(v.z) / max(0.08 * c.z, 0.2));
+                float w = saturate(1.0 - vv * inv_b2);
                 int2 nq = clamp(int2((float2(q) + 0.5) / size * float2(NX, NY)), int2(0, 0), int2(NX, NY) - 1);
                 got += nearby[nq.y * NX + nq.x].rgb * (cosr * w);
             }
-            float3 add = scrub3(got / M) * (bounce * level * open);
-            float most_add = 0.75 * max(dot(found, LUMA), 0.02);
+            float3 add = scrub3(got * (2.0 / M)) * (bounce * level * open);
+            float most_add = bounce * max(dot(found, LUMA), 0.02);
             add *= min(1.0, most_add / max(dot(add, LUMA), 1e-6));
             found += add;
         }
     }
     // Soft shadow fill so shadowed architectural undersides (bridges, awnings, canopies) stay readable.
-    found = max(found, float3(0.028, 0.030, 0.033) * open);
+    float3 floor_light = float3(0.028, 0.030, 0.033) * open;
+    found = max(found, floor_light);
+    alone = max(alone, floor_light);
     float3 was = scrub3(unpack(light[p]));
     if (is_probe_garbage(was)) was = 0.0;
     float bound = fresh > 0.0 ? lerp(1.0, most, saturate(cells[CELLS].a / fresh)) : most;
     // Scene-adaptive HDR bound (no hardcoded low ceiling): keeps outdoor bright
     // daylight & metallic white car paint crisp while capping indoor rooms cleanly.
-    float top = max(dot(found, LUMA) * bound, 1e-6);
+    // Shiraz 3.2: bound by the estimate without the bounce light (the same as
+    // `found` with it off), so the bounce light does not let the title's own go higher.
+    float top = max(dot(alone, LUMA) * bound, 1e-6);
     float has = dot(was, LUMA);
     was *= min(1.0, top / max(has, 1e-6));
-    light[p] = pack(max(was, found));
+    float3 result = max(was, found);
+    light[p] = pack(result);
+    if (bounce > 0.0 && ((p.x | p.y) & 15) == 0) {
+        uint _t;
+        tally.InterlockedAdd(0, 1, _t);
+        if (dot(found - alone, LUMA) > 0.01 * dot(alone, LUMA)) tally.InterlockedAdd(4, 1, _t);
+        if (dot(result, LUMA) > 1.05 * dot(max(was, alone), LUMA)) tally.InterlockedAdd(8, 1, _t);
+    }
 }
 #endif
 "#;
@@ -789,6 +922,8 @@ struct Pass {
     /// Shiraz 3.1 bounce light: `keep_near` and its NX x NY light.
     keep_near: ID3D12PipelineState,
     nearby: ID3D12Resource,
+    /// Shiraz 3.2: the bounce light's tally (`raise`, u4), 16 bytes.
+    tally: ID3D12Resource,
 }
 
 // SAFETY: D3D12 pipeline states, root signatures, and default-heap resources are thread-safe.
@@ -825,6 +960,7 @@ fn make() -> windows::core::Result<Pass> {
     let cells = h.uav_buffer(crate::hostmem::Pool::Copies, CELL_BYTES).ok_or_else(windows::core::Error::empty)?;
     let points = h.uav_buffer(crate::hostmem::Pool::Copies, POINT_BYTES).ok_or_else(windows::core::Error::empty)?;
     let nearby = h.uav_buffer(crate::hostmem::Pool::Copies, NEAR_BYTES).ok_or_else(windows::core::Error::empty)?;
+    let tally = h.uav_buffer(crate::hostmem::Pool::Copies, 16).ok_or_else(windows::core::Error::empty)?;
     Ok(Pass {
         root: root.ok_or_else(windows::core::Error::empty)?,
         keep,
@@ -838,6 +974,7 @@ fn make() -> windows::core::Result<Pass> {
         points,
         keep_near,
         nearby,
+        tally,
     })
 }
 
@@ -980,6 +1117,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     list.keep(&pass.cells);
     list.keep(&pass.points);
     list.keep(&pass.nearby);
+    list.keep(&pass.tally);
     let [strength, radius] = shade();
     let dt_ms = frame_ms(role);
     let cpp_role = role;
@@ -1010,6 +1148,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
         l.SetComputeRootUnorderedAccessView(4, pass.points.GetGPUVirtualAddress());
         l.SetComputeRootUnorderedAccessView(5, pass.nearby.GetGPUVirtualAddress());
+        l.SetComputeRootUnorderedAccessView(6, pass.tally.GetGPUVirtualAddress());
         let run_scoped = |pso: &ID3D12PipelineState, x: u32, y: u32, z: u32, buf: &ID3D12Resource| {
             l.SetPipelineState(pso);
             l.Dispatch(x, y, z);
@@ -1026,22 +1165,29 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 run_scoped(&pass.mean, 1, 1, 1, &pass.cells);
                 if bounce() > 0.0 {
                     // 320x180 at 8x4 a group.
+                    let timed = timer_begin(l, Timed::Near);
                     run_scoped(&pass.keep_near, 40, 45, 1, &pass.nearby);
+                    if timed {
+                        timer_end(l, Timed::Near);
+                    }
                 }
                 KEPT.store(true, Ordering::Relaxed);
             }
             Role::Air | Role::Alpha => run_global(&pass.air, dx, dy, dz),
             Role::Reflect => run_global(&pass.reflect, dx, dy, dz),
             Role::Resolve => {
+                let timed = timer_begin(l, Timed::Pass);
                 if constant == 0.0 {
                     run_scoped(&pass.place, 8, 9, 1, &pass.cells);
                     // LDS-tiled 8x8 threadgroups covering 160x90 -> 20x12 groups
                     run_scoped(&pass.gather, 20, 12, 1, &pass.points);
                 }
-                let timed = timer_begin(l);
                 run_global(&pass.raise, dx, dy, dz);
                 if timed {
-                    timer_end(l);
+                    timer_end(l, Timed::Pass);
+                    if bounce() > 0.0 && constant == 0.0 {
+                        copy_tally(list, &pass.tally);
+                    }
                 }
             }
         }
@@ -1106,6 +1252,34 @@ mod tests {
         assert!(SOURCE.contains("float bounce; float bounce_radius;"));
         assert!(SOURCE.contains("UAV(u3)"));
         assert!(SOURCE.contains("void keep_near("));
+    }
+
+    /// Shiraz 3.2: the bounce light reaches far enough to see, keeps the title's light bound
+    /// by the estimate without it (so off is 3.1's picture exactly), and tallies what it does.
+    #[test]
+    fn the_bounce_light_reaches_and_tallies() {
+        assert!(SOURCE.contains("UAV(u3), UAV(u4)"));
+        assert!(SOURCE.contains("RWByteAddressBuffer tally : register(u4);"));
+        assert!(SOURCE.contains("min(bounce_radius * size.y / (2.0 * tan_y * c.z), 160.0)"));
+        assert!(SOURCE.contains("float most_add = bounce * max(dot(found, LUMA), 0.02);"));
+        assert!(SOURCE.contains("float3 alone = found;"));
+        assert!(SOURCE.contains("float top = max(dot(alone, LUMA) * bound, 1e-6);"));
+        assert!(SOURCE.contains("float3 result = max(was, found);"));
+        // The bounce loop no longer drops samples by their depth alone.
+        let bounce = &SOURCE[SOURCE.find("float3 alone = found;").unwrap()..SOURCE.find("float3 floor_light").unwrap()];
+        assert!(!bounce.contains("smoothstep"));
+    }
+
+    #[test]
+    fn stamps_and_tallies_read_back() {
+        assert_eq!(stamp_us(1_000, 1_000 + 190, 1_000_000), Some(190));
+        assert_eq!(stamp_us(5, 5, 1_000_000), None);
+        assert_eq!(stamp_us(9, 5, 1_000_000), None);
+        assert_eq!(stamp_us(0, 10, 0), None);
+        assert_eq!(stamp_us(0, 60_000_000, 1_000_000), None);
+        assert_eq!(tally_since([0; 3], [200, 50, 20]), Some([0.25, 0.1]));
+        assert_eq!(tally_since([u32::MAX - 99, 0, 0], [100, 50, 20]), Some([0.25, 0.1]));
+        assert_eq!(tally_since([7, 7, 7], [7, 7, 7]), None);
     }
 
     /// Every pass of ours compiles (fxc, no card needed): a pass that does not

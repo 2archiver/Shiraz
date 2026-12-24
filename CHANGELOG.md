@@ -9,6 +9,20 @@
   until Windows resets it; and an emitter's alive count below 0 (an emitter whose update did not
   run) is read as 0 rather than asking for millions of groups the next frame. No count the game
   makes changes. Only this program is translated again on the first start.
+- **The bounce light now shows** (F10 Picture, Bounce light; still off unless you pick it). In
+  3.1 it reached only about 30 cm at 3 m, dropped most of a corner's other wall by depth, and the
+  game's own light usually won over it, so High looked the same as off. It now reaches the full
+  1.5 m at most distances, counts every surface within that reach that faces the point, is twice as
+  strong, and can raise a corner by up to its own strength times the room's light (High: up to 2.5
+  times). In a test model of a room corner beside a sunlit wall, High lifts the floor within half a
+  metre of the wall by about 85% to 140% where the game's own light is near Shiraz's estimate (3.1:
+  12% to 31%), and by about 20% where the game's own light is twice the estimate (3.1: 1%). With it
+  off the picture is exactly 3.1's. It still raises the light toward its own figure and never adds
+  on top of the game's light, so the game's result being used again next frame cannot make it build
+  up.
+- **The ambient light's time in the log covers the whole pass** (3.1 timed one of its three
+  programs), and with the bounce light on the log line also gives its own copy of the screen's
+  light, the share of the picture it added light to, and the share it made more than 5% brighter.
 - **The card's engines in the log:** the "card memory by Windows' counters" line now also says
   how busy the card's 3D and copy engines were for Shiraz over the last 10 s (Task Manager's GPU
   graphs). In the first 3.1 log fps fell by about a third after 45 minutes with the same card
