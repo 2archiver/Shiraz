@@ -173,6 +173,11 @@ $versions = [ordered]@{
     'launcher/package.json' = (Get-Content -Raw -LiteralPath (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
     'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'CHANGELOG.md')), '(?m)^## (\d\S*)')).Groups[1].Value
 }
+# Shiraz 3.1: from 3.1 on a .0 patch is left off the changelog heading ("## 3.1"), as off the
+# release title; the launcher files keep three parts.
+if ($version -match '^(\d+)\.(\d+)\.0$' -and $versions['CHANGELOG.md'] -ceq "$($Matches[1]).$($Matches[2])") {
+    $versions['CHANGELOG.md'] = $version
+}
 $mismatches = @($versions.Values | Where-Object { $_ -isnot [string] -or $_ -cne $version })
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $mismatches.Count) {
     throw "Versions disagree: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')."

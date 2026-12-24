@@ -188,6 +188,21 @@ try {
     Set-FixtureFile 'launcher/package.json' '{}'
     Assert-PackageFailure 'Versions disagree'
     Set-FixtureFile 'launcher/package.json' '{"version":"1.2.3"}'
+    # Shiraz 3.1: a .0 release's changelog heading has two parts (## 1.2); another fails.
+    $zero = $package -replace '1\.2\.3', '1.2.0'
+    Set-FixtureFile 'launcher/src-tauri/Cargo.toml' "[package]`n$zero"
+    Set-FixtureFile $lock "version = 4`n[[package]]`n$zero"
+    Set-FixtureFile 'launcher/package.json' '{"version":"1.2.0"}'
+    Set-FixtureFile 'launcher/src-tauri/tauri.conf.json' '{"version":"1.2.0"}'
+    Set-FixtureFile 'CHANGELOG.md' "## Unreleased`n## 1.2 - Example"
+    & $packager -TargetDir $target -SkipBuild -SkipInstaller
+    Set-FixtureFile 'CHANGELOG.md' "## Unreleased`n## 1.3 - Example"
+    Assert-PackageFailure 'Versions disagree: .*CHANGELOG\.md=1\.3'
+    Set-FixtureFile 'launcher/src-tauri/Cargo.toml' "[package]`n$package"
+    Set-FixtureFile $lock "version = 4`n[[package]]`n$package"
+    Set-FixtureFile 'launcher/package.json' '{"version":"1.2.3"}'
+    Set-FixtureFile 'launcher/src-tauri/tauri.conf.json' '{"version":"1.2.3"}'
+    Set-FixtureFile 'CHANGELOG.md' "## Unreleased`n## 1.2.3 - Example"
     foreach ($bad in 'missing', "$list];", ($list + '"aaaaaaaaaaaaaaaa.pixel", UNKNOWN];')) {
         Set-FixtureFile $rust $bad
         Assert-PackageFailure 'RETIRED'
