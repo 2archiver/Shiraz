@@ -290,17 +290,20 @@ mod tests {
     #[test]
     fn a_two_part_v3_5_release_is_found_listed_installed_and_rolled_back_from() {
         let page = Source::GitHub.page();
-        let mut latest = fixture(Source::GitHub, "v3.5");
-        latest.assets.push(GitHubAsset {
-            name: UPDATE_ASSET_NAME.into(),
-            size: 42,
-            browser_download_url: format!("{page}/download/v3.5/{UPDATE_ASSET_NAME}"),
-        });
-        latest.name = Some("Shiraz 3.5".into());
+        let latest = || {
+            let mut release = fixture(Source::GitHub, "v3.5");
+            release.assets.push(GitHubAsset {
+                name: UPDATE_ASSET_NAME.into(),
+                size: 42,
+                browser_download_url: format!("{page}/download/v3.5/{UPDATE_ASSET_NAME}"),
+            });
+            release.name = Some("Shiraz 3.5".into());
+            release
+        };
         // Found as the latest (`/latest`) and by its tag (`/tags/v3.5`, a rollback).
-        let found = info(Source::GitHub, latest.clone(), None).unwrap();
-        assert!(info(Source::GitHub, latest.clone(), Some("v3.5")).is_ok());
-        assert!(info(Source::GitHub, latest.clone(), Some("v3.5.0")).is_err(), "the tag must be the one asked for");
+        let found = info(Source::GitHub, latest(), None).unwrap();
+        assert!(info(Source::GitHub, latest(), Some("v3.5")).is_ok());
+        assert!(info(Source::GitHub, latest(), Some("v3.5.0")).is_err(), "the tag must be the one asked for");
         assert_eq!(found.latest_version, "3.5");
         assert_eq!(found.release_name, "Shiraz 3.5");
         assert_eq!(found.release_url, format!("{page}/tag/v3.5"));
