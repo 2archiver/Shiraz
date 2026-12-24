@@ -92,7 +92,10 @@ pub(crate) fn geometry_tight() -> bool {
 }
 
 fn geometry_heap_size(chunk: u64, tight: bool) -> u64 {
-    chunk * if tight { 4 } else { 8 }
+    // Shiraz 3.1: chunks under 1 MB (`LARP_GEOMETRY_CHUNK_MB=0.25` or
+    // `0.5`) share heaps of 4 MB, as 1 MB chunks do on a tight card, and do
+    // not make four times as many heaps.
+    (chunk * if tight { 4 } else { 8 }).max(if chunk < (1 << 20) { 4 << 20 } else { 0 })
 }
 
 /// Where a buffer's memory is and how it is reached.
@@ -1013,6 +1016,9 @@ mod tests {
 
         assert_eq!(geometry_heap_size(CHUNK_TIGHT, true), 8 << 20);
         assert_eq!(geometry_heap_size(CHUNK_NORMAL, false), 32 << 20);
+        assert_eq!(geometry_heap_size(256 << 10, true), 4 << 20);
+        assert_eq!(geometry_heap_size(512 << 10, false), 4 << 20);
+        assert_eq!(geometry_heap_size(crate::pieces::CHUNK_SMALL, true), 4 << 20);
         for chunk in [1 << 20, CHUNK_TIGHT, CHUNK_NORMAL] {
             let kind = fixed_kind_with(Kind::Card, Geometry, chunk, || chunk);
             assert_eq!(kind, Kind::CardGeometryTiles);

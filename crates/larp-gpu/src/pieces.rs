@@ -148,6 +148,10 @@ const REACH: usize = 1 << 16;
 
 fn parse_chunk_override(raw: &str) -> Option<u64> {
     match raw.trim() {
+        // Shiraz 3.1: chunks under 1 MB, to try against the summary's figures
+        // of what they would hold ([`held_at_smaller_chunks`]). Not the default.
+        "0.25" => Some(256 << 10),
+        "0.5" => Some(512 << 10),
         "1" => Some(1 << 20),
         "2" => Some(2 << 20),
         "4" => Some(4 << 20),
@@ -169,7 +173,7 @@ pub(crate) fn geometry_sizing() -> (u64, bool) {
     let override_bytes = std::env::var("LARP_GEOMETRY_CHUNK_MB").ok().and_then(|raw| {
         let parsed = parse_chunk_override(&raw);
         if parsed.is_none() {
-            tracing::warn!("LARP_GEOMETRY_CHUNK_MB expects 1, 2 or 4, using automatic sizing");
+            tracing::warn!("LARP_GEOMETRY_CHUNK_MB expects 0.25, 0.5, 1, 2 or 4, using automatic sizing");
         }
         parsed
     });
@@ -1124,20 +1128,33 @@ mod tests {
     fn chunk_size_for_selects_1mib_on_tight_and_honors_valid_overrides() {
         for (tight, default) in [(true, 1 << 20), (false, 4 << 20)] {
             assert_eq!(chunk_size_for(tight, None), default);
-            for (raw, mib) in [("1", 1), ("2", 2), ("4", 4), (" 2 ", 2)] {
+            for (raw, kib) in [("0.25", 256), ("0.5", 512), ("1", 1024), ("2", 2048), ("4", 4096), (" 2 ", 2048)] {
                 let chunk = chunk_size_for(tight, parse_chunk_override(raw));
-                assert_eq!(chunk, mib << 20);
+                assert_eq!(chunk, kib << 10);
                 assert!(chunk.is_multiple_of(64 << 10) && LARGE.is_multiple_of(chunk));
                 let space = Space::new(chunk);
                 let last = space.chunk_used.len() - 1;
                 assert_eq!(space.chunk_cap(last), ((chunk - TAIL) / UNIT) as u32);
                 assert_eq!(space.chunk_range(last).1, UNITS);
             }
-            for invalid in ["", "0", "3", "8", "16", "-1", "2MB"] {
+            for invalid in ["", "0", "3", "8", "16", "-1", "2MB", ".25", "0.75"] {
                 assert_eq!(parse_chunk_override(invalid), None);
                 assert_eq!(chunk_size_for(tight, parse_chunk_override(invalid)), default);
             }
         }
+    }
+
+    #[test]
+    fn smaller_chunks_count_each_step_once_per_buffer() {
+        const K: u64 = 1 << 10;
+        // Two pieces on one 256 KiB step, one straddling into the next, and
+        // the same offsets in another buffer.
+        let pieces = [(0, 0, 4 * K), (0, 8 * K, 4 * K), (0, 250 * K, 10 * K), (1, 0, 4 * K)];
+        assert_eq!(held_on_step(pieces.into_iter(), 256 * K), 3 * 256 * K);
+        assert_eq!(held_on_step(pieces.into_iter(), 512 * K), 2 * 512 * K);
+        assert_eq!(held_on_step(std::iter::empty(), 256 * K), 0);
+        // A piece far along the buffer holds only its own step.
+        assert_eq!(held_on_step([(0, 0, K), (0, 100 << 20, K)].into_iter(), 256 * K), 2 * 256 * K);
     }
 
     fn pick(s: &Space, n: u32, now_ms: u64) -> Option<u32> {
@@ -1458,6 +1475,43 @@ pub fn alias_source(object: usize, size: u64) -> Option<u64> {
 /// holds for them; a chunk with one small piece left counts whole), the pieces' bytes in
 /// buffers of their own, and the releases waiting for their submissions. Held well above
 /// live is chunks kept by a few pieces each; both growing together is more geometry alive.
+/// Shiraz 3.1: the bytes pieces lying in large buffers would hold were the
+/// chunks `step` bytes: every step any of them lies on, counted once.
+/// `pieces` (slot, offset, bytes) in address order: by slot, then offset.
+fn held_on_step(pieces: impl Iterator<Item = (u32, u64, u64)>, step: u64) -> u64 {
+    let mut held = 0;
+    let mut next: Option<(u32, u64)> = None;
+    for (slot, offset, len) in pieces {
+        let first = match next {
+            Some((s, n)) if s == slot => (offset / step).max(n),
+            _ => offset / step,
+        };
+        let end = (offset + len.max(1)).div_ceil(step);
+        if end > first {
+            held += (end - first) * step;
+            next = Some((slot, end));
+        }
+    }
+    held
+}
+
+/// Shiraz 3.1, for the card memory summary: what the live pieces of the
+/// large buffers would hold in chunks of 256 KiB and of 512 KiB
+/// (`LARP_GEOMETRY_CHUNK_MB=0.25`, `0.5`), beside what the chunks in use
+/// hold ([`occupancy`]). In the 3.0 log of Dec 24 (GTX 1650) 1 MB chunks
+/// held 830-965 MB for 364-790 MB of pieces late in the session, and the
+/// card's memory over its budget grew with them; whether smaller chunks
+/// would hold much less was not known.
+pub(crate) fn held_at_smaller_chunks() -> [u64; 2] {
+    let g = state();
+    let Some(s) = g.as_ref() else {
+        return [0; 2];
+    };
+    let large = |p: &&Piece| s.buffers.get(&p.slot).is_some_and(|b| b.space.is_some());
+    let pieces = || s.pieces.values().filter(large).map(|p| (p.slot, p.offset, p.len));
+    [held_on_step(pieces(), 256 << 10), held_on_step(pieces(), 512 << 10)]
+}
+
 pub(crate) fn occupancy() -> [u64; 5] {
     let g = state();
     let Some(s) = g.as_ref() else {
