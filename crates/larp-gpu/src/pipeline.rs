@@ -235,6 +235,22 @@ impl Translated {
     }
 }
 
+/// Shiraz 3.4: whether `LARP_SHADER_SAVE` saves the shader of `hash`: every one unless
+/// `SHIRAZ_SHADER_SAVE_ONLY` lists hash prefixes, then those only.
+fn save_only_allows(hash: &str) -> bool {
+    static ONLY: OnceLock<Vec<String>> = OnceLock::new();
+    let only = ONLY.get_or_init(|| parse_save_only(std::env::var("SHIRAZ_SHADER_SAVE_ONLY").ok().as_deref()));
+    only.is_empty() || only.iter().any(|p| hash.to_ascii_lowercase().starts_with(p.as_str()))
+}
+
+fn parse_save_only(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or("")
+        .split([',', ' ', ';'])
+        .map(|p| p.trim().to_ascii_lowercase())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
 impl Shader {
     /// Returns whether this compute shader has a spilled user-data table
     /// (console ray-tracing structure builder), caching the result (#1700).
@@ -343,7 +359,11 @@ impl Shader {
                 }
                 // `LARP_SHADER_SAVE=<dir>`: each shader as the title gave it (`.cdxil`) and as
                 // translated (`.dxil`), by the hash crash reports name it with
-                if let Some(dir) = std::env::var_os("LARP_SHADER_SAVE") {
+                // Shiraz 3.4: `SHIRAZ_SHADER_SAVE_ONLY=<hash>,<hash>...` saves only the shaders whose
+                // hash starts with one of them (the rain draws line's pipelines, say), not every one.
+                if let Some(dir) = std::env::var_os("LARP_SHADER_SAVE")
+                    && save_only_allows(&self.hash.to_string())
+                {
                     let dir = std::path::PathBuf::from(dir);
                     let _ = std::fs::create_dir_all(&dir);
                     let stem = format!("{}.{}", self.hash, self.stage);
@@ -2078,5 +2098,15 @@ mod shed_tests {
         };
         assert_eq!(r.shed_unreplaced_if_safe_with(true, &persisted), Some(1));
         rebalance(r.translated().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod save_only_tests {
+    #[test]
+    fn save_only_lists_hash_prefixes_in_lower_case() {
+        assert!(super::parse_save_only(None).is_empty());
+        assert!(super::parse_save_only(Some(" , ")).is_empty());
+        assert_eq!(super::parse_save_only(Some("E8867658F35EA322, 9e542b2c;x")), ["e8867658f35ea322", "9e542b2c", "x"]);
     }
 }

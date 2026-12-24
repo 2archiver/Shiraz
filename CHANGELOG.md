@@ -7,6 +7,9 @@
   runs from the phone's body first drawn after 3 s without it, so a phone held up with its screen
   off, or in a call, counts too; the line now also gives how often the body was drawn meanwhile
   and its longest gap (`body_sets`, `longest_body_gap_ms`).
+- **`SHIRAZ_SHADER_SAVE_ONLY=<hash>,<hash>`** keeps `LARP_SHADER_SAVE` to the shaders named
+  (prefixes of their hashes), so the few pipelines the rain draws line points at can be saved and
+  read without saving every shader the game has.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 
