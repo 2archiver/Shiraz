@@ -411,12 +411,12 @@ static HRESULT made_at(Heaps* heaps, ID3D12Device* device, Piece* piece, const D
 // A texture of `desc` in `state`, placed in a piece of `info`'s size and alignment (what the device
 // answered for `desc`) of a heap, of the pool of the textures on 4 KiB with `on_small`; `how` as
 // `larp_d3d12ma_texture`'s, without the 4.
-// Shiraz 3.4: with `far` and the far twins made, the texture is placed in its pool's twin's heaps,
+// Shiraz 3.4: with `distant` and the far twins made, the texture is placed in its pool's twin's heaps,
 // else in the free space of its own pool's heaps, and only then in a new heap, which is the twin's:
 // no heap is made that would not be made without the twins.
 static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* desc,
                      const D3D12_RESOURCE_ALLOCATION_INFO* info, bool on_small, D3D12_RESOURCE_STATES state, BOOL grow,
-                     bool far, ID3D12Resource** texture, UINT32* how) {
+                     bool distant, ID3D12Resource** texture, UINT32* how) {
     *texture = nullptr;
     *how = 0;
     const bool target = (desc->Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
@@ -434,7 +434,7 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
         *how = 2;
     } else {
         pool = pool_for(target, on_small, info->SizeInBytes);
-        const int twin = far ? far_twin(pool) : -1;
+        const int twin = distant ? far_twin(pool) : -1;
         D3D12MA::ALLOCATION_DESC in = {};
         if (twin >= 0 && heaps->pools[twin]) {
             in.CustomPool = heaps->pools[twin];
@@ -495,7 +495,7 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
 // 4 KiB, and `saved` is what that took less than the default alignment would have. A texture the
 // device said it places on 4 KiB and then does not is placed at the default alignment.
 static HRESULT texture_placed(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* asked,
-                              D3D12_RESOURCE_STATES state, BOOL grow, bool far, ID3D12Resource** texture,
+                              D3D12_RESOURCE_STATES state, BOOL grow, bool distant, ID3D12Resource** texture,
                               UINT64* bytes, UINT32* how, UINT64* saved) {
     D3D12_RESOURCE_DESC desc = *asked;
     const D3D12_RESOURCE_ALLOCATION_INFO whole = allocation_info(heaps, device, &desc);
@@ -503,7 +503,7 @@ static HRESULT texture_placed(Heaps* heaps, ID3D12Device* device, const D3D12_RE
     D3D12_RESOURCE_ALLOCATION_INFO info = whole;
     if (on_4k(heaps, device, &desc, &info)) {
         *bytes = info.SizeInBytes;
-        if (SUCCEEDED(place(heaps, device, &desc, &info, true, state, grow, far, texture, how))) {
+        if (SUCCEEDED(place(heaps, device, &desc, &info, true, state, grow, distant, texture, how))) {
             *how += 4;
             *saved = whole.SizeInBytes - info.SizeInBytes;
             return S_OK;
@@ -511,18 +511,18 @@ static HRESULT texture_placed(Heaps* heaps, ID3D12Device* device, const D3D12_RE
         desc.Alignment = 0;
     }
     *bytes = whole.SizeInBytes;
-    return place(heaps, device, &desc, &whole, false, state, grow, far, texture, how);
+    return place(heaps, device, &desc, &whole, false, state, grow, distant, texture, how);
 }
 
-// Shiraz 3.4: `far` asks for a far twin's heaps (`place`); without the twins it changes nothing.
+// Shiraz 3.4: `distant` asks for a far twin's heaps (`place`); without the twins it changes nothing.
 extern "C" HRESULT larp_d3d12ma_texture(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* asked,
-                                           D3D12_RESOURCE_STATES state, BOOL grow, BOOL far, ID3D12Resource** texture,
+                                           D3D12_RESOURCE_STATES state, BOOL grow, BOOL distant, ID3D12Resource** texture,
                                            UINT64* bytes, UINT32* how, UINT64* saved) {
     *texture = nullptr;
     *how = 0;
     *saved = 0;
     *bytes = 0;
-    return guarded([&] { return texture_placed(heaps, device, asked, state, grow, far != 0, texture, bytes, how, saved); });
+    return guarded([&] { return texture_placed(heaps, device, asked, state, grow, distant != 0, texture, bytes, how, saved); });
 }
 
 // Shiraz 3.4: the far twins' heaps, their bytes and the bytes of pieces taken in them, and the same
