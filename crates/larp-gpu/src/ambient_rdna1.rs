@@ -1331,3 +1331,341 @@ mod tests {
         assert_eq!(role_of(b"unrelated_shader"), None);
     }
 }
+
+/// Shiraz 3.3: the bounce light's own pass (`raise`, the shader as it ships) run on WARP, the
+/// software card, over a made-up room: a floor 1.5 m below the eye meeting a wall 4 m ahead, the
+/// surfaces' light (`nearby`) bright everywhere and the title's own light (`light`) at nothing.
+/// The first long 3.2 log said 0% added on every line, and the user saw no effect in 3.1 and 3.2:
+/// this says whether the shader adds light where floor meets wall, and whether its tally counts.
+#[cfg(all(test, windows))]
+mod warp_bounce {
+    use super::*;
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+    use windows::Win32::Graphics::Dxgi::Common::*;
+    use windows::Win32::Graphics::Dxgi::*;
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+    use windows::core::Interface;
+
+    const W: u32 = 64;
+    const H: u32 = 64;
+
+    fn device() -> Option<ID3D12Device> {
+        // SAFETY: a standalone WARP device.
+        unsafe {
+            let factory = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+            let adapter: IDXGIAdapter = factory.EnumWarpAdapter().ok()?;
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
+            device
+        }
+    }
+
+    fn buffer(d: &ID3D12Device, kind: D3D12_HEAP_TYPE, len: u64, uav: bool) -> ID3D12Resource {
+        let mut r: Option<ID3D12Resource> = None;
+        let state = match kind {
+            D3D12_HEAP_TYPE_UPLOAD => D3D12_RESOURCE_STATE_GENERIC_READ,
+            D3D12_HEAP_TYPE_READBACK => D3D12_RESOURCE_STATE_COPY_DEST,
+            _ => D3D12_RESOURCE_STATE_COMMON,
+        };
+        // SAFETY: a plain buffer on a live device.
+        unsafe {
+            d.CreateCommittedResource(
+                &D3D12_HEAP_PROPERTIES { Type: kind, ..Default::default() },
+                D3D12_HEAP_FLAG_NONE,
+                &D3D12_RESOURCE_DESC {
+                    Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                    Width: len,
+                    Height: 1,
+                    DepthOrArraySize: 1,
+                    MipLevels: 1,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                    Flags: if uav { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
+                    ..Default::default()
+                },
+                state,
+                None,
+                &mut r,
+            )
+            .expect("buffer");
+        }
+        r.expect("buffer")
+    }
+
+    fn texture(d: &ID3D12Device, format: DXGI_FORMAT, uav: bool) -> ID3D12Resource {
+        let mut r: Option<ID3D12Resource> = None;
+        // SAFETY: a plain 2D texture on a live device.
+        unsafe {
+            d.CreateCommittedResource(
+                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                D3D12_HEAP_FLAG_NONE,
+                &D3D12_RESOURCE_DESC {
+                    Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                    Width: W as u64,
+                    Height: H,
+                    DepthOrArraySize: 1,
+                    MipLevels: 1,
+                    Format: format,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Flags: if uav { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
+                    ..Default::default()
+                },
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                None,
+                &mut r,
+            )
+            .expect("texture");
+        }
+        r.expect("texture")
+    }
+
+    fn upload(d: &ID3D12Device, bytes: &[u8]) -> ID3D12Resource {
+        let b = buffer(d, D3D12_HEAP_TYPE_UPLOAD, bytes.len() as u64, false);
+        let mut p = std::ptr::null_mut();
+        // SAFETY: an upload buffer of `bytes.len()` bytes, mapped for the copy.
+        unsafe {
+            b.Map(0, None, Some(&mut p)).expect("map");
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), p.cast::<u8>(), bytes.len());
+            b.Unmap(0, None);
+        }
+        b
+    }
+
+    fn footprint(r: &ID3D12Resource, buffer: &ID3D12Resource, format: DXGI_FORMAT) -> [D3D12_TEXTURE_COPY_LOCATION; 2] {
+        [
+            D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::ManuallyDrop::new(Some(r.clone())),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+            },
+            D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::ManuallyDrop::new(Some(buffer.clone())),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                        Offset: 0,
+                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: W, Height: H, Depth: 1, RowPitch: W * 4 },
+                    },
+                },
+            },
+        ]
+    }
+
+    fn transition(r: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_RESOURCE_STATES) -> D3D12_RESOURCE_BARRIER {
+        D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+            Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+            Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                    pResource: std::mem::ManuallyDrop::new(Some(r.clone())),
+                    Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                    StateBefore: from,
+                    StateAfter: to,
+                }),
+            },
+        }
+    }
+
+    /// The made-up room's depth as the title writes it (reversed, `near / z`).
+    fn room_depth() -> Vec<f32> {
+        let tan_y = 0.45f32;
+        let mut d = Vec::with_capacity((W * H) as usize);
+        for y in 0..H {
+            for _x in 0..W {
+                let ndc_y = (y as f32 + 0.5) / H as f32 * 2.0 - 1.0;
+                let wall = 4.0f32;
+                // Below the middle the eye's ray reaches the floor 1.5 m down at this distance.
+                let floor = if ndc_y > 0.0 { 1.5 / (ndc_y * tan_y) } else { f32::INFINITY };
+                d.push(0.1 / wall.min(floor));
+            }
+        }
+        d
+    }
+
+    /// The light `raise` leaves (unpacked, as luminance) and its tally, with the bounce light at
+    /// `bounce`.
+    fn run(d: &ID3D12Device, bounce: f32) -> (Vec<f32>, [u32; 3]) {
+        let code = crate::host::compile(&format!("#define RAISE\n{SOURCE}"), s!("raise"), s!("cs_5_1")).expect("raise compiles");
+        // SAFETY: plain D3D12 calls on a live WARP device, the pass's own root signature (in its
+        // code) and resources made here, waited for with a fence before they are read or dropped.
+        unsafe {
+            let root: ID3D12RootSignature = d.CreateRootSignature(0, &code).expect("root");
+            let pso: ID3D12PipelineState = d
+                .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                    pRootSignature: std::mem::transmute_copy(&root),
+                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                    ..Default::default()
+                })
+                .expect("pipeline");
+            let queue: ID3D12CommandQueue = d
+                .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() })
+                .expect("queue");
+            let alloc: ID3D12CommandAllocator = d.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).expect("allocator");
+            let list: ID3D12GraphicsCommandList =
+                d.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).expect("list");
+
+            let depth = texture(d, DXGI_FORMAT_R32_FLOAT, false);
+            let light = texture(d, DXGI_FORMAT_R32_UINT, true);
+            let to_bytes = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+            let depth_up = upload(d, &to_bytes(&room_depth()));
+            let light_up = upload(d, &vec![0u8; (W * H * 4) as usize]);
+            // The probe estimate: 0.5 of light everywhere, with no direction; the room's mean too.
+            let mut cells = vec![0f32; (CELL_BYTES / 4) as usize];
+            let at = (CELLS * 4) as usize;
+            cells[at..at + 4].copy_from_slice(&[0.5, 0.5, 0.5, 1.0]);
+            let mut points = vec![0f32; (POINT_BYTES / 4) as usize];
+            for p in points.chunks_mut(4) {
+                p[3] = 0.5;
+            }
+            let nearby = vec![1.0f32; (NEAR_BYTES / 4) as usize];
+            let bufs: Vec<(ID3D12Resource, ID3D12Resource)> = [to_bytes(&cells), to_bytes(&points), to_bytes(&nearby), vec![0u8; 16]]
+                .iter()
+                .map(|b| (buffer(d, D3D12_HEAP_TYPE_DEFAULT, b.len() as u64, true), upload(d, b)))
+                .collect();
+            for (to, from) in &bufs {
+                list.CopyResource(to, from);
+            }
+            let [dst, src] = footprint(&depth, &depth_up, DXGI_FORMAT_R32_FLOAT);
+            list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            let [dst, src] = footprint(&light, &light_up, DXGI_FORMAT_R32_UINT);
+            list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            let mut barriers = vec![
+                transition(&depth, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
+                transition(&light, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+            ];
+            for (b, _) in &bufs {
+                barriers.push(transition(b, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
+            }
+            list.ResourceBarrier(&barriers);
+
+            let heap: ID3D12DescriptorHeap = d
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: 2,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                })
+                .expect("descriptors");
+            let step = d.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+            let cpu = heap.GetCPUDescriptorHandleForHeapStart();
+            let gpu = heap.GetGPUDescriptorHandleForHeapStart();
+            d.CreateShaderResourceView(
+                &depth,
+                Some(&D3D12_SHADER_RESOURCE_VIEW_DESC {
+                    Format: DXGI_FORMAT_R32_FLOAT,
+                    ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+                }),
+                cpu,
+            );
+            d.CreateUnorderedAccessView(
+                &light,
+                None,
+                Some(&D3D12_UNORDERED_ACCESS_VIEW_DESC {
+                    Format: DXGI_FORMAT_R32_UINT,
+                    ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
+                    ..Default::default()
+                }),
+                D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + step },
+            );
+            list.SetDescriptorHeaps(&[Some(heap.clone())]);
+            list.SetComputeRootSignature(&root);
+            let words = [
+                1.0f32.to_bits(),
+                0.0f32.to_bits(),
+                0.0f32.to_bits(),
+                0.6f32.to_bits(),
+                0.1f32.to_bits(),
+                0.45f32.to_bits(),
+                W,
+                H,
+                0.1f32.to_bits(),
+                2.5f32.to_bits(),
+                1.5f32.to_bits(),
+                3.0f32.to_bits(),
+                0.5f32.to_bits(),
+                0.033f32.to_bits(),
+                0.0f32.to_bits(),
+                bounce.to_bits(),
+                BOUNCE_RADIUS.to_bits(),
+            ];
+            list.SetComputeRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
+            list.SetComputeRootDescriptorTable(1, gpu);
+            list.SetComputeRootDescriptorTable(2, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu.ptr + step as u64 });
+            for (i, (b, _)) in bufs.iter().enumerate() {
+                list.SetComputeRootUnorderedAccessView(3 + i as u32, b.GetGPUVirtualAddress());
+            }
+            list.SetPipelineState(&pso);
+            list.Dispatch(W.div_ceil(8), H.div_ceil(8), 1);
+
+            let back = buffer(d, D3D12_HEAP_TYPE_READBACK, (W * H * 4) as u64 + 16, false);
+            let tally_back = buffer(d, D3D12_HEAP_TYPE_READBACK, 16, false);
+            list.ResourceBarrier(&[
+                transition(&light, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                transition(&bufs[3].0, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
+            ]);
+            let [src, dst] = footprint(&light, &back, DXGI_FORMAT_R32_UINT);
+            list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            list.CopyBufferRegion(&tally_back, 0, &bufs[3].0, 0, 16);
+            list.Close().expect("close");
+            queue.ExecuteCommandLists(&[Some(list.cast().expect("command list"))]);
+            let fence: ID3D12Fence = d.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("fence");
+            let event = CreateEventW(None, false, false, None).expect("event");
+            queue.Signal(&fence, 1).expect("signal");
+            fence.SetEventOnCompletion(1, event).expect("fence event");
+            WaitForSingleObject(event, INFINITE);
+            let _ = windows::Win32::Foundation::CloseHandle(event);
+            assert!(d.GetDeviceRemovedReason().is_ok(), "device removed: {:?}", d.GetDeviceRemovedReason());
+
+            let mut p = std::ptr::null_mut();
+            back.Map(0, None, Some(&mut p)).expect("map");
+            let words = std::slice::from_raw_parts(p.cast::<u32>(), (W * H) as usize);
+            let unpack = |v: u32| {
+                let s = 2f32.powi((v >> 27) as i32 - 24);
+                let rgb = [(v & 511) as f32 * s, ((v >> 9) & 511) as f32 * s, ((v >> 18) & 511) as f32 * s];
+                0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+            };
+            let lum: Vec<f32> = words.iter().map(|&v| unpack(v)).collect();
+            back.Unmap(0, None);
+            tally_back.Map(0, None, Some(&mut p)).expect("map");
+            let t = std::slice::from_raw_parts(p.cast::<u32>(), 3);
+            let tally = [t[0], t[1], t[2]];
+            tally_back.Unmap(0, None);
+            (lum, tally)
+        }
+    }
+
+    #[test]
+    fn the_bounce_light_adds_light_where_the_floor_meets_the_wall_on_warp() {
+        let Some(d) = device() else {
+            eprintln!("no WARP device: skipped");
+            return;
+        };
+        let (off, tally_off) = run(&d, 0.0);
+        let (on, tally_on) = run(&d, 1.5);
+        let brighter = off.iter().zip(&on).filter(|(a, b)| **b > **a * 1.05).count();
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        // The corner's rows: the floor's last rows before the wall, in the middle columns.
+        let row_of_corner = (0..H as usize)
+            .find(|&y| {
+                let ndc_y = (y as f32 + 0.5) / H as f32 * 2.0 - 1.0;
+                ndc_y > 0.0 && 1.5 / (ndc_y * 0.45) < 4.0
+            })
+            .unwrap_or(0);
+        let at = |v: &[f32], y: usize| v[y * W as usize + W as usize / 2];
+        println!(
+            "bounce on WARP: mean light {:.4} off, {:.4} on; {brighter} of {} pixels 5% brighter; at the corner (row \
+             {row_of_corner}) {:.4} off, {:.4} on; tally off {tally_off:?}, on {tally_on:?} (looked, added, brighter)",
+            mean(&off),
+            mean(&on),
+            W * H,
+            at(&off, row_of_corner),
+            at(&on, row_of_corner)
+        );
+        assert_eq!(tally_off, [0, 0, 0], "the tally counts only with the bounce light on");
+        assert!(tally_on[0] > 0, "the tally looked at no pixel: {tally_on:?}");
+        assert!(brighter > 0, "the bounce light made no pixel brighter in a corner");
+        assert!(tally_on[1] > 0, "the tally counted no added light though pixels got brighter: {tally_on:?}");
+    }
+}

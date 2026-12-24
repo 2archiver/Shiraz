@@ -14,6 +14,7 @@ mod inspect;
 mod mips;
 mod mods;
 mod pieces;
+mod queue_put;
 mod rage_opt;
 mod rain;
 mod run;

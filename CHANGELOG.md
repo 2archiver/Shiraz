@@ -34,6 +34,25 @@
   UPSTREAMS.md. Kept: VODKA's GPL-3.0 licence, copyright notices and the credit that Shiraz is
   built on VODKA, and the credits in the code for what came from it.
 
+- **Geometry memory the card can give back.** In the first long 3.2 log the heaps of streamed
+  geometry held 24 MB free at 02:32 and 327 MB in 251 heaps by 03:23, on a card over its budget:
+  the geometry held had gone from 937 to about 650 MB, but each 4 MB heap kept a chunk or two still
+  in use, so none could go. Now, while those heaps have 64 MB or more free, up to four live chunks a
+  quarter second are moved out of heaps at least half empty into fuller ones (a copy on the card,
+  then the chunk's tiles mapped to its new place; its addresses stay the same), so the emptied heaps
+  go. The copy waits for the geometry copies already sent and for the compute work in flight, and
+  the old memory goes back only after the frame that moved it has finished. No new heap is made for
+  it. A log line every 30 s gives the chunks and MB moved and the heaps released.
+  `SHIRAZ_GEOMETRY_COMPACT=0` turns it off.
+- **A thread waiting for its turn in one of the game's queues gives up its core and is woken by the
+  one ahead** (clancy-larp, ka1qux, GPL-3.0-or-later: its `queue_put` module, clancy 2.0 and 2.1
+  032c9cd, ported whole). The game's own wait spins with no pause, so when the thread ahead loses
+  its core the ones behind it spin on the cores it needs; clancy's players saw up to eight of the
+  game's workers stuck there in frames of over 100 ms. `SHIRAZ_QUEUE_PUT_YIELD=0` leaves the game's
+  own wait.
+- **A test runs the bounce light's shader on Windows' software card** over a made-up corner of a
+  room and checks that it adds light where the floor meets the wall, and that its tally counts it.
+
 ## 3.2 — Shiraz 3.2: a bounce light you can see, the galaxy eyes and focus fixes always on, a card hang guard from Suspect, and heat and clocks in the log
 
 - **The bounce light now shows** (F10 Picture, Bounce light; still off unless you pick it). In

@@ -450,6 +450,7 @@ struct Op {
 /// [`IDLE_US`], and every mapped chunk of a buffer that ended, mapped to NULL, its piece going
 /// back once this submission has finished (and an ended buffer with it).
 pub(crate) fn send(host: &crate::host::Host) {
+    moves(host);
     let urgent = URGENT.load(Ordering::Acquire);
     let now = if urgent {
         crate::host::now_us()
@@ -544,6 +545,217 @@ pub(crate) fn send(host: &crate::host::Host) {
     // The buffers before their pieces: no buffer left maps a piece given back.
     if !back.is_empty() || !ended.is_empty() {
         crate::host::retire((ended, back));
+    }
+}
+
+/// Shiraz 3.3: whether live chunks of the pieces' buffers are moved out of nearly empty heaps
+/// ([`moves`]); `SHIRAZ_GEOMETRY_COMPACT=0` leaves them where they are (3.2).
+fn moves_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("SHIRAZ_GEOMETRY_COMPACT").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(
+            on,
+            "geometry chunks: live ones are moved out of heaps that are at least half empty, so that \
+             those heaps can go (SHIRAZ_GEOMETRY_COMPACT=0 leaves them)"
+        );
+        on
+    })
+}
+
+/// Shiraz 3.3: the least free room in the pieces' heaps for chunks to be moved: under it the
+/// room is what the heaps keep for the next pieces anyway.
+const MOVE_FROM_FREE: u64 = 64 << 20;
+/// Shiraz 3.3: the most chunks moved in one submission, and how often a submission moves any.
+/// 4 of 256 KiB four times a second is 4 MB a second of copies on the card.
+const MOVES_AT_ONCE: usize = 4;
+const MOVE_EVERY_MS: u64 = 250;
+
+/// Shiraz 3.3: the moves since the start: chunks and their bytes, and when they were last said.
+static MOVED: AtomicU64 = AtomicU64::new(0);
+static MOVED_BYTES: AtomicU64 = AtomicU64::new(0);
+static MOVES_SAID_MS: AtomicU64 = AtomicU64::new(0);
+static NEXT_MOVE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 3.3: a chunk to move and where to.
+struct Move {
+    resource: ID3D12Resource,
+    at: u64,
+    len: u64,
+    to: ID3D12Resource,
+}
+
+/// Shiraz 3.3: live chunks of the pieces' buffers ([`Class::Geometry`]) moved out of heaps that
+/// are at least half empty into fuller ones, a few each time (`send`, under the submission lock).
+///
+/// In the first long 3.2 log the pieces' heaps held 24 MB free at 02:32 and 327 MB in 251 heaps
+/// of 4 MB by 03:23, with the card over its budget: the pieces had gone from 937 to about 650 MB
+/// held, but each heap kept a chunk or two that is still used, so none could go. A buffer's
+/// addresses are its own whatever memory its tiles are mapped to, so a chunk can move without
+/// anything that names it knowing: on the graphics queue, behind the copies already sent (the
+/// pieces' bytes going up) and behind every compute flight in the air (both as for an unmap,
+/// [`crate::host::Host::tiles_send`]), its bytes are copied into its new piece (through a
+/// placed buffer there; "the synchronization definition of ExecuteCommandLists is equivalent to
+/// an aliasing barrier"), then its tiles are mapped to the new piece, and the copy queue waits
+/// for that before any later copy into it ([`crate::host::Host::geometry_tiles_sent`]). The old
+/// piece goes back only once this submission has finished (`crate::host::retire`), so what reads
+/// the chunk before the mapping changes, on either queue, reads the old piece with the same
+/// bytes. A chunk is moved only while it is mapped, used and not waiting to be unmapped, and only
+/// into a heap that had less room than its own, so heaps empty and go
+/// (`crate::heaps::put_back`). Never a new heap.
+fn moves(host: &crate::host::Host) {
+    if !moves_on() || TIER.load(Ordering::Relaxed) < Class::Geometry.tier() {
+        return;
+    }
+    let now = crate::host::now_ms();
+    if now < NEXT_MOVE_MS.load(Ordering::Relaxed) {
+        return;
+    }
+    NEXT_MOVE_MS.store(now + MOVE_EVERY_MS, Ordering::Relaxed);
+    let kind = crate::heaps::Kind::CardGeometryTiles;
+    let heaps = crate::heaps::free_by_heap(kind);
+    let free: u64 = heaps.iter().flatten().map(|&(f, _)| f).sum();
+    if free < MOVE_FROM_FREE {
+        say_moves(now, free);
+        return;
+    }
+    let free_of = |n: usize| heaps.get(n).copied().flatten();
+    let mut chosen: Vec<(u64, u64, u32)> = Vec::new();
+    let mut ops = Vec::new();
+    let mut copies = Vec::new();
+    let mut back: Vec<crate::heaps::Tiles> = Vec::new();
+    {
+        let mut r = registry();
+        let Registry { buffers, to_map, .. } = &mut *r;
+        // The chunks in the emptiest heaps first.
+        let mut candidates: Vec<(u64, u64, u32)> = Vec::new();
+        for (&id, e) in buffers.iter() {
+            if e.dead || e.class != Class::Geometry {
+                continue;
+            }
+            for (&c, k) in &e.chunks {
+                if !k.mapped || k.users == 0 || k.idle_at.is_some() || to_map.contains(&(id, c)) {
+                    continue;
+                }
+                if k.tiles.kind() != kind {
+                    continue;
+                }
+                let Some((f, size)) = free_of(k.tiles.number()) else { continue };
+                if 2 * f >= size && f < size {
+                    candidates.push((f, id, c));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, id, c) in candidates {
+            if chosen.len() >= MOVES_AT_ONCE {
+                break;
+            }
+            let Some(e) = buffers.get_mut(&id) else { continue };
+            let (len, resource) = (e.chunk, e.resource.clone());
+            let Some(k) = e.chunks.get_mut(&c) else { continue };
+            let (number, pool) = (k.tiles.number(), e.class.pool());
+            // Its heap's room now: earlier moves of this round may have changed it.
+            let Some((f, _)) = crate::heaps::free_by_heap(kind).get(number).copied().flatten() else { continue };
+            let Some(new) = crate::heaps::tiles_in_fuller(kind, pool, len, f, number) else { break };
+            let Some(to) = placed(host, &new, len) else {
+                drop(new);
+                break;
+            };
+            let tiles = (len / TILE) as u32;
+            ops.push(Op { resource: resource.clone(), tile: c * tiles, tiles, heap: Some((new.heap().clone(), (new.at() / TILE) as u32)) });
+            copies.push(Move { resource, at: c as u64 * len, len, to });
+            back.push(std::mem::replace(&mut k.tiles, new));
+            chosen.push((len, id, c));
+        }
+    }
+    if ops.is_empty() {
+        say_moves(now, free);
+        return;
+    }
+    let Some(list) = copy_list(host, &copies) else {
+        // Nothing was sent: the chunks keep their new pieces, which still hold none of their
+        // bytes, so they are put back where they were. Only a failed list creation comes here.
+        let mut r = registry();
+        for ((_, id, c), old) in chosen.iter().zip(back.drain(..)) {
+            if let Some(k) = r.buffers.get_mut(id).and_then(|e| e.chunks.get_mut(c)) {
+                drop(std::mem::replace(&mut k.tiles, old));
+            }
+        }
+        return;
+    };
+    let lists = [Some(list.1.cast::<ID3D12CommandList>().expect("a graphics command list is a command list"))];
+    host.tiles_send(true, |queue| {
+        // SAFETY: our queue and a closed list of ours; the copies, then the mappings, in its order.
+        unsafe { queue.ExecuteCommandLists(&lists) };
+        update(queue, &mut ops);
+    });
+    host.geometry_tiles_sent();
+    let bytes: u64 = chosen.iter().map(|c| c.0).sum();
+    MOVED.fetch_add(chosen.len() as u64, Ordering::Relaxed);
+    MOVED_BYTES.fetch_add(bytes, Ordering::Relaxed);
+    let tos: Vec<ID3D12Resource> = copies.into_iter().map(|m| m.to).collect();
+    crate::host::retire((list, lists, tos, back));
+    say_moves(now, free);
+}
+
+/// Shiraz 3.3: every 30 s with moves since the start, what they gave back.
+fn say_moves(now: u64, free: u64) {
+    let moved = MOVED.load(Ordering::Relaxed);
+    if moved == 0 || now < MOVES_SAID_MS.load(Ordering::Relaxed) + 30_000 {
+        return;
+    }
+    MOVES_SAID_MS.store(now, Ordering::Relaxed);
+    let [_, _, _, held, released] = crate::heaps::counts();
+    tracing::info!(
+        chunks = moved,
+        moved_mb = MOVED_BYTES.load(Ordering::Relaxed) >> 20,
+        free_in_geometry_heaps_mb = free >> 20,
+        heaps_held = held,
+        heaps_released_since_start = released,
+        "geometry chunks moved out of half-empty heaps since the start (SHIRAZ_GEOMETRY_COMPACT=0 turns it off)"
+    );
+}
+
+/// Shiraz 3.3: a buffer of `len` bytes placed over `tiles`, for a move's copy.
+fn placed(host: &crate::host::Host, tiles: &crate::heaps::Tiles, len: u64) -> Option<ID3D12Resource> {
+    let desc = D3D12_RESOURCE_DESC {
+        Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+        Width: len,
+        Height: 1,
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+        ..Default::default()
+    };
+    let mut made: Option<ID3D12Resource> = None;
+    // SAFETY: a live heap of buffers and a range of it (whole tiles) no other buffer holds.
+    let r = unsafe {
+        host.device.CreatePlacedResource(tiles.heap(), tiles.at(), &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut made)
+    };
+    if let Err(e) = r {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::warn!(error = %e, "geometry chunks: a buffer for a move could not be made (said once)"));
+        return None;
+    }
+    made
+}
+
+/// Shiraz 3.3: a closed direct list of the moves' copies, with its allocator.
+fn copy_list(host: &crate::host::Host, moves: &[Move]) -> Option<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)> {
+    // SAFETY: plain creations on our device, then copies between live buffers: a reserved
+    // buffer's mapped range (promoted to a copy source) into a buffer placed for it (to a copy
+    // destination), both buffers, so their states decay back at the end of the list.
+    unsafe {
+        let allocator: ID3D12CommandAllocator = host.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).ok()?;
+        let list: ID3D12GraphicsCommandList =
+            host.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).ok()?;
+        for m in moves {
+            list.CopyBufferRegion(&m.to, 0, &m.resource, m.at, m.len);
+        }
+        list.Close().ok()?;
+        Some((allocator, list))
     }
 }
 

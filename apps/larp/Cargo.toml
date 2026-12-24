@@ -34,7 +34,7 @@ iced-x86.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 # The CAS lever's test runs the original and patched bytes (`rage_opt.rs`).
-windows-sys = { workspace = true, features = ["Win32_System_Memory"] }
+windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_Threading"] }
 
 [features]
 replay = ["larp-gpu/replay"]

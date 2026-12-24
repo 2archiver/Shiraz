@@ -328,6 +328,9 @@ pub fn run(
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::turn_limit(&hash, image.base());
     crate::hooks::population(&hash, image.base());
+    // Shiraz 3.3: a thread waiting for its turn to put into a queue of the game gives up its core
+    // and is woken by the one ahead (clancy-larp's `queue_put`, ka1qux, GPL-3.0-or-later).
+    crate::queue_put::install(&hash, image.base());
     crate::hooks::aim_vignette(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::weather::install(&hash, image.base());

@@ -1338,6 +1338,60 @@ fn fixed_kind_with(kind: Kind, pool: crate::hostmem::Pool, len: u64, geometry_ch
     }
 }
 
+impl Tiles {
+    /// Shiraz 3.3: the number of the heap it lies in (of its kind).
+    pub(crate) fn number(&self) -> usize {
+        self.number
+    }
+
+    /// Shiraz 3.3: the kind of heap it lies in.
+    pub(crate) fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// Shiraz 3.3: its bytes.
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+}
+
+/// Shiraz 3.3: each heap of `kind`, by number: its free bytes and its size (`None`: no heap there).
+pub(crate) fn free_by_heap(kind: Kind) -> Vec<Option<(u64, u64)>> {
+    pool(kind).heaps.iter().map(|h| h.as_ref().map(|h| (h.free_bytes, h.size))).collect()
+}
+
+/// Shiraz 3.3: a piece of `len` bytes for `pool` of a heap of `kind` there is already, other than
+/// heap `not`, that has fewer than `than` bytes free (the fullest such that has room), so that a
+/// chunk moved into it leaves a heap with more room for one with less (`crate::sparse`'s moves).
+/// Never a new heap: `None` where no such heap has room.
+pub(crate) fn tiles_in_fuller(kind: Kind, pool_of: crate::hostmem::Pool, len: u64, than: u64, not: usize) -> Option<Tiles> {
+    if len == 0 || !len.is_multiple_of(STEP) || len > MOST {
+        return None;
+    }
+    let (heap, number, at) = {
+        let mut pool = pool(kind);
+        let (_, i, at, n) = pool
+            .heaps
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != not)
+            .filter_map(|(i, h)| {
+                let h = h.as_ref()?;
+                if h.free_bytes >= than {
+                    return None;
+                }
+                let (at, n) = h.first_fit(len)?;
+                Some((h.free_bytes, i, at, n))
+            })
+            .min_by_key(|&(free, ..)| free)?;
+        let h = pool.heaps[i].as_mut()?;
+        h.cut(at, n, len);
+        (h.heap.clone(), i, at)
+    };
+    crate::hostmem::piece(pool_of, kind.place(), len);
+    Some(Tiles { heap, number, at, len, kind, pool: pool_of })
+}
+
 /// Shiraz 3.2: for the card memory summary, the free room in each kind of the layer's card heaps
 /// and how many heaps of the kind there are, as "buffers 120 MB free in 14 heaps, ...". In the
 /// 3.1 logs the free room in the layer's card heaps grew from about 150 to 600 MB over two hours,
