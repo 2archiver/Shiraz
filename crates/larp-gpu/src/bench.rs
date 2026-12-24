@@ -65,7 +65,8 @@ impl Count {
 pub(crate) static NOT_READY_SKIPS: Count = Count::new();
 /// Draws and dispatches not run for any reason (no pipeline, no bind, invalid set-up).
 pub(crate) static NOT_RUN: Count = Count::new();
-/// Indirect executions dropped.
+/// Indirect executions dropped, or drawn in part (rectangles without vertex inputs, whose second
+/// triangles are lost).
 pub(crate) static INDIRECT_DROPPED: Count = Count::new();
 /// Draws made with another pipeline than their own (a quad mask variant that could not be made is
 /// drawn with its base pipeline, whole).

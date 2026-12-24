@@ -11280,6 +11280,7 @@ impl State {
             && p.inputs.is_empty();
         if made_rects {
             once!("rectangles: indirect ones without vertex inputs drawn as their first triangle");
+            crate::bench::INDIRECT_DROPPED.one();
         }
         let matches_kind = match kind {
             DRAW | INDEXED => {

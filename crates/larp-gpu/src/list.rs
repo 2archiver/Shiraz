@@ -2689,6 +2689,7 @@ fn execute_indirect_with(
     count_offset: u64,
 ) {
     let Some((stride, args)) = crate::signature::layout(signature) else {
+        crate::bench::INDIRECT_DROPPED.one();
         return;
     };
     let buffer = |resource, offset| {
