@@ -1,0 +1,45 @@
+# Credits
+
+Shiraz is built on **VODKA** by skuza (`skuza-oss/vodka` on GitHub, now discontinued). It branched at v0.5.5 and carries VODKA up to v0.7.4 in full, plus chosen fixes from later versions. VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls and the launcher.
+
+## Code brought into Shiraz
+
+The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.md](../UPSTREAMS.md) keeps the full record.
+
+- **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard.
+- **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures.
+- **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix.
+- **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
+- **funk-larp** (funkyraptorzz): the hair shadow tile fix, from **larp-frontier** (CuddlyBlanket), and the weather fix guard.
+- **Tequila** (recompdev; nerofrizzy), **larp-more-better** and **VODKA PR #1850** (motixo): hair shadow masks, tree tessellation.
+- **Suspect** (DKSuspect): the particle emitter hang guard.
+- **Mothercore** (ERROR890): shader and memory fixes in 3.1.
+- **Bandaid** (dasidk) and **LarpCeption**: two speed-ups to the game's render code.
+- **vodka-rdna** (VGLALALA) and jaxe: the first version of the memory priorities.
+- **DarlingLucia** (Praisser): the command translation thread setting.
+- **VODKA PR #3337** (QuickWick1): HUD placement.
+- **AURA** and **Larp-Fall**: the ideas behind the lighting without ray tracing.
+- **Veshiru** (2archiver): the optical flow frame generator and frame pacer.
+- **DittoSR** (Vancete, MIT), **AMD FidelityFX / FSR 3.1** (MIT) and **Intel XeSS 3.0.2**, shipped with their licences.
+
+## Carried through VODKA
+
+Through VODKA, Shiraz also carries work from:
+
+- **VIctory** (Marvisak and contributors)
+- **XCL** (ivall)
+- **larp (CNF)**
+- **Community Enhanced larp** (gamingwithhomie)
+- **VI-Ultrawide** (outcome)
+- **Universal MFG-Unlocker** (dashdogy)
+- **OceanDrive** (SpaYco)
+- **GIMZZY**
+- **DropItLikeItsHot** (RicerBoy)
+- **MiniXS** (Androtim)
+- **Boxon** (CaullenOmdahl)
+
+Their notices stay with their code.
+
+## Licence
+
+Shiraz is licensed under **GPL-3.0-or-later**, like VODKA. See [LICENSE](../LICENSE). Third-party code keeps its own licence and notices.
