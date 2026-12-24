@@ -1047,6 +1047,7 @@ fn try_layout(
             }
         }
     }
+    let had_pages: Vec<bool> = pages_of.iter().map(|p| !p.is_empty()).collect();
     let isolated = if tiled && !tiled_conflicts.is_empty() {
         let sizes: Vec<u64> = ones.iter().map(|o| o.size).collect();
         isolate_tiled_conflicts(&sizes, &mut tiled_conflicts, &mut pages_of, &mut shares)
@@ -1055,7 +1056,25 @@ fn try_layout(
     };
     if isolated != 0 && !dry {
         if strict {
-            tracing::info!(isolated, "alias pool: strict tiles: members given tiles of their own (partial overlaps)");
+            // Shiraz 3.2: what the members given tiles of their own take, and at most how much
+            // of it could be shared among them again: members of one format and size with the
+            // same bytes on a console page they both have (so the title never has both alive),
+            // each group needing only its largest. An upper bound for a later change, not a
+            // layout: nothing is shared by it.
+            let mine: Vec<usize> = (0..ones.len()).filter(|&i| had_pages[i] && pages_of[i].is_empty()).collect();
+            let [own, could] = isolated_could_share(&mine, |i| ones[i].size, |i, j| {
+                let (a, b) = (&ones[i], &ones[j]);
+                a.desc.Format == b.desc.Format
+                    && a.size == b.size
+                    && same_spans(&a.spans, &b.spans)
+                    && a.spans.iter().any(|s| b.spans.iter().any(|t| t.0 == s.0))
+            });
+            tracing::info!(
+                isolated,
+                own_mb = own >> 20,
+                at_most_shared_again_mb = could >> 20,
+                "alias pool: strict tiles: members given tiles of their own (partial overlaps)"
+            );
         } else {
             tracing::info!(isolated, "alias pool: separated partially overlapping HDR textures in the tiled heap");
         }
@@ -1752,6 +1771,24 @@ fn isolate_tiled_conflicts(
     isolated
 }
 
+/// Shiraz 3.2: the bytes the members `mine` take, and at most how many of them could go if
+/// members that `pair` says may share were grouped, each group keeping only its largest
+/// (greedy: each member joins the first group whose first member it may share with).
+fn isolated_could_share(mine: &[usize], size: impl Fn(usize) -> u64, pair: impl Fn(usize, usize) -> bool) -> [u64; 2] {
+    let mut groups: Vec<(usize, u64, u64)> = Vec::new();
+    for &i in mine {
+        match groups.iter_mut().find(|g| pair(g.0, i)) {
+            Some(g) => {
+                g.1 += size(i);
+                g.2 = g.2.max(size(i));
+            }
+            None => groups.push((i, size(i), size(i))),
+        }
+    }
+    let own = groups.iter().map(|g| g.1).sum();
+    [own, groups.iter().map(|g| g.1 - g.2).sum()]
+}
+
 /// Maximum host byte overlap allowed between two alias-pool members that share `common`
 /// console bytes, scaled to the smaller of each member's host size fraction.
 fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b: u64) -> u64 {
@@ -1934,6 +1971,16 @@ mod overlap_tests {
         allowed_overlap, incompatible_float_alias, incompatible_tiled_2d_pair, isolate_tiled_conflicts, same_spans,
         tile_layout, tile_layout_with, PAGE,
     };
+
+    #[test]
+    fn isolated_members_that_may_share_count_only_beyond_their_largest() {
+        let sizes = [10u64, 10, 4, 10];
+        // 0, 1 and 3 may share; 2 shares with none.
+        let pair = |a: usize, b: usize| a != 2 && b != 2;
+        assert_eq!(isolated_could_share(&[0, 1, 2, 3], |i| sizes[i], pair), [34, 20]);
+        assert_eq!(isolated_could_share(&[2], |i| sizes[i], pair), [4, 0]);
+        assert_eq!(isolated_could_share(&[], |i| sizes[i], pair), [0, 0]);
+    }
 
     #[test]
     fn same_spans_only_where_every_shared_page_has_the_same_bytes() {

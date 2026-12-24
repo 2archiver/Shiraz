@@ -65,6 +65,30 @@ in the README and CHANGELOG.
   still gets into the world quickly.
 - Update the "Last looked at" column when a source is checked.
 
+## 2026-12-24 third check (for Shiraz 3.2)
+
+- Darner `main` 632723e: since 03af1b4 its work is a native renderer of its own (Hustler's
+  converter, "the pack" of ready programs, a native start, NIS sharpening) and a temperature panel
+  read from NVIDIA's own library (c6172f2a). None of it fits Shiraz's translator; Shiraz 3.2 reads
+  the card's heat from the same library in its own code (`heat.rs`), nothing of Darner's taken.
+- LarpCity `main` de284c5, since 27ca307: cold texture heaps demoted to WDDM LOW residency under
+  pressure (b98f4e3d, #786, 953 lines across its D3D12MA fork, mips maintenance and texheap) and
+  idle uploaded buffer copies shed under pressure (82f50d73, #756), both opt-in and unmeasured
+  upstream, both on code that has moved apart from Shiraz's; on the list for 3.3, where Shiraz's
+  card memory overflow is the first lead for the late slowdown. Barrier, launcher, input, Linux
+  and test work left out.
+- Tequila `main` 520ac57 (0.6.0 and after): its measurement for letting cold pipelines go (e9f7699:
+  723 let go on an 8 GB card, no card memory given back, more stutters; its driver held 570 MB more
+  after 20 minutes) matches the untracked card memory growth in Shiraz's 3.1 logs and says that
+  letting pipelines go would not cut it, so nothing of that is taken. Lamp shadow blocks (2339fcd)
+  change the shadow look and are left for a question. Presets, DLSS, Ray Reconstruction and
+  launcher work left out.
+- DarlingLucia, Kelvaroq, kaixabank, mothercore 40ca958, Suspect d0ef59b, VIctory Bogdy 2318db0,
+  clancy-larp 9d0e073, funk-larp f31278f, Revive 629f4dd, larp-more-better 82a3657, SHADDER,
+  Bandaid, VODKA 330ec304, AURA: no commits since the 3.1 checks, or none for a GTX 1650 with
+  ray tracing off.
+- Not reached: vodka-rdna (GitHub answers that the repository is not found), PengVIn on Radicle.
+
 ## 2026-12-24 second check (for Shiraz 3.1, four sources from the Shiraz author)
 
 - mothercore (github.com/motherforge/mothercore, GPL-3.0-only): source found for the first time.

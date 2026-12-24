@@ -1,14 +1,7 @@
 # Changelog
 
-## Unreleased (3.2 work)
+## 3.2 — Shiraz 3.2: a bounce light you can see, the galaxy eyes and focus fixes always on, a card hang guard from Suspect, and heat and clocks in the log
 
-- **Fixed: a possible card hang from the particle emitters' counts** (from Suspect by DKSuspect,
-  DKSus17/Suspect 2.1.0, GPL-3.0; its five patches of CS_Visibility, 369cbe906ea72764, taken
-  unchanged). The program's two loops over emitters and views now end at 64 groups and 32 views,
-  as the console's counts never exceed, so counts read from other data can no longer hold the card
-  until Windows resets it; and an emitter's alive count below 0 (an emitter whose update did not
-  run) is read as 0 rather than asking for millions of groups the next frame. No count the game
-  makes changes. Only this program is translated again on the first start.
 - **The bounce light now shows** (F10 Picture, Bounce light; still off unless you pick it). In
   3.1 it reached only about 30 cm at 3 m, dropped most of a corner's other wall by depth, and the
   game's own light usually won over it, so High looked the same as off. It now reaches the full
@@ -20,21 +13,20 @@
   off the picture is exactly 3.1's. It still raises the light toward its own figure and never adds
   on top of the game's light, so the game's result being used again next frame cannot make it build
   up.
-- **The ambient light's time in the log covers the whole pass** (3.1 timed one of its three
-  programs), and with the bounce light on the log line also gives its own copy of the screen's
-  light, the share of the picture it added light to, and the share it made more than 5% brighter.
 - **The galaxy eyes fix and the focus slow-motion fix are always on**, and their two launcher
   toggles are gone from Advanced. A setting saved as off before 3.2 is no longer read. For anyone
   who had the galaxy eyes fix on (the default since 1.6) the shaders stay as they are; anyone who
   had turned it off gets one shader rebuild on the first start. The focus fix changes no shaders.
-- **Reverse ReBAR's "at its floor" warning gives the size asked for and the PC's free memory and
-  commit room** at that moment. In the 3.1 run it refused texture objects in a cutscene at 7:03 PM
-  while the memory summaries a minute either side showed about 9 GB free and 32 GB of commit room;
-  the check reads the same two Windows figures as the summary, so this tells a short dip from
-  something else.
 - **The game's window says Shiraz:** its title is the game's own name followed by "| Shiraz" and
   the fps figures (it said "| larp"), and the program carries "Shiraz" as its description and
   product name, which Task Manager shows. The file is still vodka.exe.
+- **Fixed: a possible card hang from the particle emitters' counts** (from Suspect by DKSuspect,
+  DKSus17/Suspect 2.1.0, GPL-3.0; its five patches of CS_Visibility, 369cbe906ea72764, taken
+  unchanged). The program's two loops over emitters and views now end at 64 groups and 32 views,
+  as the console's counts never exceed, so counts read from other data can no longer hold the card
+  until Windows resets it; and an emitter's alive count below 0 (an emitter whose update did not
+  run) is read as 0 rather than asking for millions of groups the next frame. No count the game
+  makes changes. Only this program is translated again on the first start.
 - **Heat and clocks in the log:** every 30 s a line gives the card's temperature, core and memory
   clocks, power, power state and what holds its clock down (heat, power limit and so on), from
   NVIDIA's own management library where the driver installed it, and the CPU's speed against its
@@ -50,6 +42,21 @@
   graphs). In the first 3.1 log fps fell by about a third after 45 minutes with the same card
   memory overflow and like draws while the frame waited longer on the card; these figures tell
   whether the card then works longer per frame or stands waiting while Windows moves memory.
+- **The ambient light's time in the log covers the whole pass** (3.1 timed one of its three
+  programs), and with the bounce light on the log line also gives its own copy of the screen's
+  light, the share of the picture it added light to, and the share it made more than 5% brighter.
+- **Reverse ReBAR's "at its floor" warning gives the size asked for and the PC's free memory and
+  commit room** at that moment. In the 3.1 run it refused texture objects in a cutscene at 7:03 PM
+  while the memory summaries a minute either side showed about 9 GB free and 32 GB of commit room;
+  the check reads the same two Windows figures as the summary, so this tells a short dip from
+  something else.
+- **The focus fix's memory, in the log:** the line on the alias pool's members that get tiles of
+  their own now gives how much they take and at most how much of it could be shared again, as the
+  ground for a smaller focus fix later. The focus fix itself is as it was.
+
+Not measured on a GTX 1650 yet: the stronger bounce light's look and cost, the heat and clocks
+line, the window title and Task Manager name, and the new log figures. The fps fall over a long
+session is not fixed in 3.2; these figures are there to find its cause.
 
 ## 3.1 — Shiraz 3.1: bounce light, a tidier Advanced tab, the game's own trigger rumble on Xbox pads, and fixes from VODKA 0.9.2, Tequila and Mothercore
 
