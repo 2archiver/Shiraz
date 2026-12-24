@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (3.4 work)
+
+- **The phone's screen line says whether the phone was in view all along.** In the second 3.2 log
+  some screens came 45 to 68 s after the phone came up, with nothing waiting to be read. The time
+  runs from the phone's body first drawn after 3 s without it, so a phone held up with its screen
+  off, or in a call, counts too; the line now also gives how often the body was drawn meanwhile
+  and its longest gap (`body_sets`, `longest_body_gap_ms`).
+
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 
 - **Which memory Windows moves off a full card first, as Darner has it now** (TrustNo1/Darner,

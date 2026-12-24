@@ -1096,6 +1096,12 @@ pub(crate) mod phone {
     static OPENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     /// The phone's body unseen this long: the next one is the phone coming up again.
     const GAP_MS: u64 = 3000;
+    /// Shiraz 3.4: for the open's screen line, the body's sets since the phone came up and the
+    /// longest gap between two of them (ms). The second 3.2 log had screens 45 to 68 s after the
+    /// phone came up, with no reads waiting: the line could not say whether the body was drawn
+    /// all that time (the phone up with its screen off, or in a call) or the screen was slow.
+    static BODY_SETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static LONGEST_GAP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     const LINE_SCREEN: u8 = 1;
     const LINE_5S: u8 = 2;
     const LINE_15S: u8 = 4;
@@ -1119,12 +1125,16 @@ pub(crate) mod phone {
             let last = BODY_AT.swap(now, Relaxed);
             if last == 0 || now.saturating_sub(last) >= GAP_MS {
                 OPEN_AT.store(now, Relaxed);
+                BODY_SETS.store(1, Relaxed);
+                LONGEST_GAP.store(0, Relaxed);
                 OPEN_LINES.store(LINE_SCREEN | LINE_5S | LINE_15S, Relaxed);
                 let n = OPENS.fetch_add(1, Relaxed) + 1;
                 let (reads_waiting, oldest_read_ms) = waits();
                 tracing::info!(open = n, reads_waiting, oldest_read_ms, "phone: up");
                 return;
             }
+            BODY_SETS.fetch_add(1, Relaxed);
+            LONGEST_GAP.fetch_max(now.saturating_sub(last), Relaxed);
             let up = now.saturating_sub(OPEN_AT.load(Relaxed));
             for (bit, at) in [(LINE_5S, 5000), (LINE_15S, 15000)] {
                 if up >= at && OPEN_LINES.fetch_and(!bit, Relaxed) & bit != 0 {
@@ -1135,7 +1145,19 @@ pub(crate) mod phone {
         } else if role == SCREEN && OPEN_LINES.fetch_and(!LINE_SCREEN, Relaxed) & LINE_SCREEN != 0 {
             let after_ms = now.saturating_sub(OPEN_AT.load(Relaxed));
             let (reads_waiting, oldest_read_ms) = waits();
-            tracing::info!(open = OPENS.load(Relaxed), after_ms, own, after_sets = after, reads_waiting, oldest_read_ms, "phone: screen drawn");
+            let (body_sets, longest_body_gap_ms) = (BODY_SETS.load(Relaxed), LONGEST_GAP.load(Relaxed));
+            tracing::info!(
+                open = OPENS.load(Relaxed),
+                after_ms,
+                own,
+                after_sets = after,
+                reads_waiting,
+                oldest_read_ms,
+                body_sets,
+                longest_body_gap_ms,
+                "phone: screen drawn (after_ms: from the phone's body first drawn after 3 s without it; body_sets and \
+                 longest_body_gap_ms: how often the body was drawn meanwhile, and its longest gap)"
+            );
         }
     }
 
