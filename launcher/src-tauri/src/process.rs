@@ -452,7 +452,8 @@ const SPARE_RAM_MB: &str = "1024";
 
 /// Shiraz 3.4: what the launcher's "Long session fixes (testing)" switch sets
 /// (`LaunchConfig::long_session_fixes`).
-const LONG_SESSION_FIXES: [&str; 3] = ["SHIRAZ_FAR_TEXTURES", "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES", "SHIRAZ_BUFFER_AHEAD"];
+const LONG_SESSION_FIXES: [&str; 4] =
+    ["SHIRAZ_FAR_TEXTURES", "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES", "SHIRAZ_BUFFER_AHEAD", "SHIRAZ_LAZY_TWINS"];
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     prepare_command_for_adapter(config, root, kind, std::env::var_os("LARP_WARP").as_deref())

@@ -40,6 +40,16 @@
   later doesn't wait for it, at most 32 copies and 32 MB a frame, and only inside buffers the game
   registered. The card memory summary gives `buffer_copies`: how many constant views' copies took
   1 ms or more at the draw, on or off, and with it on how many of those had been handed ahead.
+- **`SHIRAZ_LAZY_TWINS=1` (off by default): depth textures' spare colour copies are made only
+  when the game uses them.** The game marks most depth textures as writable by shaders, and Shiraz
+  gave each one a colour twin at once; now a twin is made at the first view or barrier that needs
+  it. From SHADDER v12.0 (shadder6, GPL-3.0-or-later), after AMER v6.0.1 (MorizBrasco) and RYUKI
+  v2.0.0, whose notes put the saving at 150 to 200 MiB; not measured on a GTX 1650. The card memory
+  summary gives `depth_twins`.
+- **Advanced, Long session fixes (testing), off by default:** one launcher switch that turns on
+  all four of the above (`SHIRAZ_FAR_TEXTURES`, `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES`,
+  `SHIRAZ_BUFFER_AHEAD`, `SHIRAZ_LAZY_TWINS`). Off, it sets none of them. The log says at launch
+  which are on.
 - **Upstream list:** Vertex, LarpRTX, VIvidia and OceanDrive added.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed

@@ -471,6 +471,88 @@ pub(crate) static TWINS: [std::sync::atomic::AtomicU64; 4] =
 pub(crate) static PLANES: [std::sync::atomic::AtomicU64; 2] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
+/// Shiraz 3.4 (`SHIRAZ_LAZY_TWINS=1`, off by default): a depth texture with unordered access gets
+/// its colour twin at its first unordered access view or barrier into that layout, not when its
+/// host copy is made. From SHADDER v12.0 (shadder6, GPL-3.0-or-later), which credits AMER v6.0.1
+/// (MorizBrasco, #2420) and RYUKI v2.0.0: most of the title's depth textures carry unordered access
+/// and never use it, and its notes put the twins they would get at 150 to 200 MiB of card memory.
+/// Without a view no shader can write a twin, so a barrier out of the layout with no twin made
+/// copies nothing back (`crate::barriers`).
+pub(crate) fn lazy_twins() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("SHIRAZ_LAZY_TWINS")
+            .ok()
+            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)));
+        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS, off by default)");
+        on
+    })
+}
+
+/// Shiraz 3.4 (SHADDER v12.0's `ensure_twin`): the colour twin of `this`, a depth texture with
+/// unordered access, made now if it has none yet (its host copy too). `None` for any other
+/// texture, or where the host could not make one.
+pub(crate) fn ensure_twin(this: This) -> Option<std::sync::Arc<Twin>> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() {
+        return None;
+    }
+    let r = resource(this);
+    if r.desc.dimension == BUFFER || r.desc.flags & 6 != 6 {
+        return None;
+    }
+    if let Some(twin) = r.host.twin.get() {
+        return Some(twin.clone());
+    }
+    if r.host.twin_refused.load(Relaxed) {
+        return None;
+    }
+    let (host, _) = hosted(this, true)?;
+    if !lazy_twins() {
+        return r.host.twin.get().cloned();
+    }
+    let _guard = r.host.make_lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(twin) = r.host.twin.get() {
+        return Some(twin.clone());
+    }
+    if r.host.twin_refused.load(Relaxed) {
+        return None;
+    }
+    match twin_texture(&r.desc, &host.texture) {
+        Some(twin) => {
+            LAZY_TWINS.fetch_add(1, Relaxed);
+            let _ = r.host.twin.set(twin.clone());
+            Some(twin)
+        }
+        None => {
+            r.host.twin_refused.store(true, Relaxed);
+            None
+        }
+    }
+}
+
+/// Shiraz 3.4: with `SHIRAZ_LAZY_TWINS` unset, twins are made with their depth texture's copy,
+/// as in 3.3.
+#[test]
+fn twins_are_made_with_their_depth_texture_unless_asked_otherwise() {
+    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() {
+        assert!(!lazy_twins());
+    }
+}
+
+/// Shiraz 3.4: the twin's texture of `this` if one was made, making nothing.
+pub(crate) fn twin_made<'a>(this: This) -> Option<&'a windows::Win32::Graphics::Direct3D12::ID3D12Resource> {
+    if this.is_null() {
+        return None;
+    }
+    let twin = resource(this).host.twin.get()?;
+    // SAFETY: as in `twin_resource`: the twin lives as long as the host copy.
+    Some(unsafe { &*std::ptr::from_ref(&twin.colour.texture) })
+}
+
+/// Shiraz 3.4: twins made at their first use ([`ensure_twin`]) since the start.
+pub(crate) static LAZY_TWINS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The twin's texture, for the unordered access views of `this`.
 pub(crate) fn twin_resource<'a>(
     this: This,
@@ -478,7 +560,7 @@ pub(crate) fn twin_resource<'a>(
     if this.is_null() {
         return None;
     }
-    let (_, twin) = hosted(this, true)?;
+    let twin = ensure_twin(this);
     #[cfg(feature = "diagnostics")]
     if let Some(t) = &twin {
         t.asked[0].store(true, std::sync::atomic::Ordering::Relaxed);
@@ -496,8 +578,7 @@ pub(crate) fn twin_plane_resource<'a>(
     if this.is_null() {
         return None;
     }
-    let (_, twin) = hosted(this, true)?;
-    let twin = twin?;
+    let twin = ensure_twin(this)?;
     #[cfg(feature = "diagnostics")]
     if twin.plane.is_some() {
         twin.asked[1].store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1255,6 +1336,12 @@ struct Hosted {
     /// The host copy (and twin) once made (write-once; lock-free reads).
     /// Taken out again only when the title releases the resource.
     made: std::sync::OnceLock<Made>,
+    /// Shiraz 3.4 ([`lazy_twins`]): the colour twin of a depth texture with unordered access, made
+    /// at its first unordered access view or barrier into that layout ([`ensure_twin`]); with
+    /// `lazy_twins` off, set with `made`.
+    twin: std::sync::OnceLock<std::sync::Arc<Twin>>,
+    /// Shiraz 3.4: the twin could not be made: not tried again.
+    twin_refused: std::sync::atomic::AtomicBool,
     /// Serializes one-time creation of `made` (never acquired on hot steady-state reads).
     make_lock: std::sync::Mutex<()>,
     /// The layout (a `D3D12_BARRIER_LAYOUT`; for a creation with a legacy
@@ -1604,15 +1691,15 @@ fn hosted(this: This, make: bool) -> Option<Made> {
     if r.desc.dimension == BUFFER {
         return None;
     }
-    if let Some(m) = r.host.made.get() {
-        return Some(m.clone());
+    if let Some((h, _)) = r.host.made.get() {
+        return Some((h.clone(), r.host.twin.get().cloned()));
     }
     if !make || r.host.refused.load(Relaxed) {
         return None;
     }
     let _guard = r.host.make_lock.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(m) = r.host.made.get() {
-        return Some(m.clone());
+    if let Some((h, _)) = r.host.made.get() {
+        return Some((h.clone(), r.host.twin.get().cloned()));
     }
     if r.host.refused.load(Relaxed) {
         return None;
@@ -1648,7 +1735,11 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             crate::object::title_name(this).map(|n| format!(" \"{n}\"")).unwrap_or_default()
         )
     });
-    let twin = twin_texture(&r.desc, &texture);
+    // Shiraz 3.4 ([`lazy_twins`]): with it on, made at the first use that needs it.
+    let twin = if lazy_twins() { None } else { twin_texture(&r.desc, &texture) };
+    if let Some(t) = &twin {
+        let _ = r.host.twin.set(t.clone());
+    }
     // One line per depth texture with unordered access: its address is
     // the one target dumps and the captured frame's list of commands
     // name.
@@ -2663,6 +2754,8 @@ fn new_resource(
         backing,
         host: Hosted {
             made: std::sync::OnceLock::new(),
+            twin: std::sync::OnceLock::new(),
+            twin_refused: std::sync::atomic::AtomicBool::new(false),
             make_lock: std::sync::Mutex::new(()),
             layout,
             // SAFETY: the title passes a whole clear value (the format,

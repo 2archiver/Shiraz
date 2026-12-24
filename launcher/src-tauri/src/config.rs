@@ -128,8 +128,9 @@ pub struct LaunchOptions {
     pub max_fps: bool,
     /// Shiraz 3.4: long session fixes for testing (`long_session_fixes`): far textures
     /// leave the card first (`SHIRAZ_FAR_TEXTURES`), small textures' own 2 MiB pages refused
-    /// (`SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES`) and buffers' copies made ahead
-    /// (`SHIRAZ_BUFFER_AHEAD`), all three together. Off by default. Runtime only.
+    /// (`SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES`), buffers' copies made ahead
+    /// (`SHIRAZ_BUFFER_AHEAD`) and depth textures' colour twins made at their first use
+    /// (`SHIRAZ_LAZY_TWINS`), all four together. Off by default. Runtime only.
     pub long_session_fixes: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).

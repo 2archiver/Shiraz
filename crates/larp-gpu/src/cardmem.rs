@@ -626,6 +626,13 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         },
         // Shiraz 3.4: buffers' copies made at the draw, and ahead of it (`crate::bufahead`).
         buffer_copies = %crate::bufahead::line(),
+        // Shiraz 3.4: depth textures' colour twins alive, and made at their first use
+        // (`crate::resource::lazy_twins`).
+        depth_twins = %format!(
+            "{} alive, {} made at first use",
+            crate::resource::TWINS[0].load(Relaxed),
+            crate::resource::LAZY_TWINS.load(Relaxed)
+        ),
         "card memory summary"
     );
     // Shiraz 3.1 (Tequila's no-pool attribution): what the card holds

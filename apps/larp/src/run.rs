@@ -343,7 +343,8 @@ pub fn run(
             far_textures = on("SHIRAZ_FAR_TEXTURES"),
             refuse_small_texture_pages = on("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES"),
             buffer_ahead = on("SHIRAZ_BUFFER_AHEAD"),
-            "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD)"
+            lazy_twins = on("SHIRAZ_LAZY_TWINS"),
+            "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD, SHIRAZ_LAZY_TWINS)"
         );
     }
     crate::hooks::aim_vignette(&hash, image.base());

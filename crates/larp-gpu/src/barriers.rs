@@ -1162,6 +1162,15 @@ impl Read {
             return;
         }
         let depth_unordered = crate::resource::depth_and_unordered(resource);
+        // Shiraz 3.4 (`crate::resource::lazy_twins`): a twin not made yet is made where the entry
+        // takes the texture into unordered access, so it is given the depth texture's contents;
+        // out of that layout with none made, no shader wrote one, and nothing is copied back.
+        let twin = match twin {
+            None if depth_unordered && r.layout[1] == LAYOUT_UNORDERED_ACCESS && crate::resource::lazy_twins() => {
+                crate::resource::ensure_twin(resource)
+            }
+            twin => twin,
+        };
         let resource = copy.texture.as_raw();
         let at = match self.copies.iter().position(|c| std::sync::Arc::ptr_eq(c, &copy)) {
             Some(at) => at,

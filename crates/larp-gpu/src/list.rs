@@ -1090,7 +1090,14 @@ fn host_barrier(list: &crate::host::HostList, b: &Barrier) -> Option<Barrier> {
                 // A depth texture's unordered access is its colour twin's
                 // (the host gives the depth texture none): the barrier is
                 // on the texture shaders write, one of the layer's own.
-                match crate::resource::twin_resource(b.first) {
+                // Shiraz 3.4 (`crate::resource::lazy_twins`): a twin no view has asked for yet
+                // was written by no shader, so the barrier is on the depth texture's copy.
+                let twin = if crate::resource::lazy_twins() {
+                    crate::resource::twin_made(b.first)
+                } else {
+                    crate::resource::twin_resource(b.first)
+                };
+                match twin {
                     Some(twin) => twin.as_raw().cast_const().cast(),
                     None => host(b.first)?,
                 }
