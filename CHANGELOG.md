@@ -24,6 +24,16 @@
   came back; it now gives the pixels looked at (`looked`) and `tally_read`, so the next log tells a
   light that adds nothing from a count that is not read.
 
+- **The rain draws line waits for rain heavy enough to see** (falling rain driven at 0.3 or more).
+  In the first long 3.2 log its six windows were all spent as a shower began (driven at 0.0004),
+  and none came when it rained at 0.8 six minutes later.
+- **VODKA is no longer followed as an upstream** (it is discontinued). Gone: the launcher's
+  unused VODKA release mirror and its network test (git.gtahub.st is no longer an allowed update
+  host), the script that published to VODKA's mirror, the issue form's VODKA Fluxer and Linux
+  links (the Linux one now opens Shiraz's own guide), and VODKA's rows and git remote in
+  UPSTREAMS.md. Kept: VODKA's GPL-3.0 licence, copyright notices and the credit that Shiraz is
+  built on VODKA, and the credits in the code for what came from it.
+
 ## 3.2 — Shiraz 3.2: a bounce light you can see, the galaxy eyes and focus fixes always on, a card hang guard from Suspect, and heat and clocks in the log
 
 - **The bounce light now shows** (F10 Picture, Bounce light; still off unless you pick it). In

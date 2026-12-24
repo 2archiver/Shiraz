@@ -31,6 +31,10 @@ const RAIN_FX_OVERRIDE: usize = 0x09E6_FFD0;
 /// c4a14761, GPL-3.0-or-later; only the finding is used here, no trainer code).
 const RAIN_FX_SECOND: usize = RAIN_FX_OVERRIDE + 4;
 
+/// Shiraz 3.3: the driven falling rain from which the rain draws line counts a rain
+/// (`larp_gpu::raindraws`): lighter rain has too few drops to tell its pipelines apart.
+const RAIN_DRAWS_FROM: f32 = 0.3;
+
 /// A weather type's record.
 const TYPE_STRIDE: usize = 0x38;
 /// The type's `ModAtmosphere` timecycle modifier hash (0 when it has none).
@@ -1033,7 +1037,10 @@ pub(crate) unsafe fn tick() {
         let fx2 = AtomicU32::from_ptr((base + RAIN_FX_SECOND) as *mut u32);
         state.follow_second(fx2);
         // Shiraz 3.0: whether falling rain is driven, for the rain draws line.
-        larp_gpu::raindraws::raining(state.fx.is_some());
+        // Shiraz 3.3: and heavy enough to see. In the first long 3.2 log the line's six windows
+        // a rain were all spent in the first three minutes of a shower, the falling rain driven
+        // at 0.0004 as it began, and none came at 0.8 six minutes later.
+        larp_gpu::raindraws::raining(state.fx.is_some_and(|(_, mine)| f32::from_bits(mine) >= RAIN_DRAWS_FROM));
         // Shiraz 2.4: say when rainy weather meets a falling rain value the game set itself
         // (a script's own rain, or none), which the fix leaves alone, so a log of wet roads
         // with no drops shows whether this is why.
