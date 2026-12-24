@@ -1259,6 +1259,33 @@ pub(crate) fn host_counts() -> [u64; 4] {
     [blobs::MADE.load(Relaxed), blobs::LOADED.load(Relaxed), make::making_now(), make::waiting()]
 }
 
+/// Shiraz 3.2: host pipelines bound at least once since the start (by the host object), for
+/// the card memory summary. In the 3.1 logs the card memory no pool of Shiraz's accounts for
+/// grew from about 20 to 460 MB over two hours while the number of pipelines made stayed the
+/// same; a driver keeping each pipeline's code on the card once it is first used would do that,
+/// and this count beside it shows whether the two grow together.
+static USED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn note_used(pso: usize) {
+    use std::cell::RefCell;
+    use std::collections::HashSet;
+    thread_local! {
+        static SEEN: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
+    }
+    static ALL: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+    if SEEN.with(|s| s.borrow_mut().insert(pso)) {
+        let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+        if all.get_or_insert_with(HashSet::new).insert(pso) {
+            USED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Host pipelines bound at least once since the start ([`note_used`]).
+pub(crate) fn used_count() -> u64 {
+    USED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Draws and dispatches dropped since the last [`take_drops`], by reason
 /// (diagnostics).
 #[cfg(feature = "diagnostics")]

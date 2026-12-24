@@ -597,6 +597,10 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         // (Each host pipeline's code lies in the card's memory in no pool:
         // what the driver holds grows with them.)
         pipelines = { let [made, loaded, ..] = crate::pipeline::host_counts(); made + loaded },
+        // Shiraz 3.2: of them, those bound at least once (`crate::pipeline::note_used`).
+        pipelines_used = crate::pipeline::used_count(),
+        // Shiraz 3.2: the free room in the layer's own card heaps by kind (`crate::heaps::card_free`).
+        heaps_free = %crate::heaps::card_free(),
         // Shiraz 1.7.2: what the Copies pool holds, by kind (`crate::shadow::copies_by_kind`).
         copies = %{ let [o, p, c, m] = crate::shadow::copies_by_kind(); format!("objects {} (in the PC's memory {}), big buffers {}, mapped {}", mb(o), mb(p), mb(c), mb(m)) },
         // Shiraz 2.6: how full the Geometry pool's chunks are (`crate::pieces::occupancy`).
@@ -626,6 +630,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
     // Shiraz 2.9: other apps' use of the card, and the alias pool's
     // replaced placements still held.
     crate::gpucounters::start();
+    crate::heat::start();
     crate::poolheap::held_line();
     #[cfg(feature = "diagnostics")]
     placeline::pressure_log::summary();

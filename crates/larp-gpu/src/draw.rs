@@ -5614,6 +5614,7 @@ impl State {
         // By host object: a title pipeline released and another made at its
         // address is another host pipeline (the list keeps the old one).
         if self.host_pipeline != p.pso.as_raw() as usize {
+            crate::pipeline::note_used(p.pso.as_raw() as usize);
             let list_id = list.id();
             if self.kept_list != list_id {
                 self.kept_list = list_id;

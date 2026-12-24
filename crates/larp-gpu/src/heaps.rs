@@ -1338,6 +1338,24 @@ fn fixed_kind_with(kind: Kind, pool: crate::hostmem::Pool, len: u64, geometry_ch
     }
 }
 
+/// Shiraz 3.2: for the card memory summary, the free room in each kind of the layer's card heaps
+/// and how many heaps of the kind there are, as "buffers 120 MB free in 14 heaps, ...". In the
+/// 3.1 logs the free room in the layer's card heaps grew from about 150 to 600 MB over two hours,
+/// with no figure saying in which.
+pub(crate) fn card_free() -> String {
+    const NAMES: [&str; 3] = ["buffers", "fixed tiles", "geometry tiles"];
+    CARD_KINDS
+        .iter()
+        .zip(NAMES)
+        .map(|(&kind, name)| {
+            let pool = POOLS[kind as usize].lock().unwrap_or_else(|e| e.into_inner());
+            let (n, free) = pool.heaps.iter().flatten().fold((0u64, 0u64), |(n, f), h| (n + 1, f + h.free_bytes));
+            format!("{name} {} MB free in {n} heaps", free >> 20)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// For the line of `crate::made`: buffers placed and given back since the
 /// start, pieces lost, heaps held, heaps released since the start.
 pub(crate) fn counts() -> [u64; 5] {

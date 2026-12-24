@@ -118,6 +118,7 @@ mod residency_priority;
 mod rrb;
 /// Shiraz 2.9: the card's memory by Windows' own counters, other apps' use included.
 mod gpucounters;
+mod heat;
 /// Shiraz 3.0: what the game draws only while it rains.
 pub mod raindraws;
 pub mod resource;

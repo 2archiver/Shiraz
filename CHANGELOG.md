@@ -35,6 +35,16 @@
 - **The game's window says Shiraz:** its title is the game's own name followed by "| Shiraz" and
   the fps figures (it said "| larp"), and the program carries "Shiraz" as its description and
   product name, which Task Manager shows. The file is still vodka.exe.
+- **Heat and clocks in the log:** every 30 s a line gives the card's temperature, core and memory
+  clocks, power, power state and what holds its clock down (heat, power limit and so on), from
+  NVIDIA's own management library where the driver installed it, and the CPU's speed against its
+  base speed (Task Manager's "Speed"). In the 3.1 logs fps fell from about 14 to 7.5 over two hours
+  at like draws, and nothing in the log could say whether the laptop was slowing down from heat.
+  `SHIRAZ_HEAT=0` turns the line off.
+- **What grows over a session, in the card memory summary:** how many of the pipelines made have
+  been used so far, and the free room in each kind of Shiraz's own card heaps. In the 3.1 logs the
+  card memory no pool accounts for grew from about 20 to 460 MB and the free room in Shiraz's heaps
+  from about 150 to 600 MB over two hours, with no figure saying where.
 - **The card's engines in the log:** the "card memory by Windows' counters" line now also says
   how busy the card's 3D and copy engines were for Shiraz over the last 10 s (Task Manager's GPU
   graphs). In the first 3.1 log fps fell by about a third after 45 minutes with the same card
