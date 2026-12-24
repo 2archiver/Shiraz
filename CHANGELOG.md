@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (3.1 work)
+## 3.1 — Shiraz 3.1: bounce light, a tidier Advanced tab, the game's own trigger rumble on Xbox pads, and fixes from VODKA 0.9.2, Tequila and Mothercore
 
 - **Version numbers in two parts from 3.1 on:** the launcher, its updater, the game's log and the
   release title say "3.1", not "3.1.0" (a patch is still shown when it is not 0, as in 3.1.2). The
