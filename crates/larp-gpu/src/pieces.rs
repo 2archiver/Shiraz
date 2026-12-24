@@ -134,7 +134,15 @@ pub(crate) const CHUNK_TIGHT: u64 = 2 << 20;
 /// 1.0-1.2 GB for 200-990 MB of pieces late in the session (19-86% full): each long-lived small
 /// piece kept a whole chunk. Half the chunk keeps half as much around each of them.
 /// `LARP_GEOMETRY_CHUNK_MB=2` is 2.6.
-pub(crate) const CHUNK_SMALL: u64 = 1 << 20;
+///
+/// Shiraz 3.1: a quarter of that, 256 KiB (four tiles). In the 3.0 log of Dec 24 (GTX 1650)
+/// the 1 MB chunks held 830-965 MB for 364-790 MB of pieces late in the session (43-81% full)
+/// while the card was 1.5 to 2.4 GB over its budget and fps fell from about 12 to 7; the
+/// pieces average about 9 KB, so a chunk was held by a few of them. The chunks still come from
+/// the same 4 MB heaps ([`crate::heaps`] `geometry_heap_size`), filled fullest first, so the
+/// number of heaps does not grow; what grows is the number of chunk mappings (each of four
+/// tiles), sent in one batch per submission as before. `LARP_GEOMETRY_CHUNK_MB=1` is 3.0.
+pub(crate) const CHUNK_SMALL: u64 = 256 << 10;
 /// Shorter than the 500 ms sparse idle window under pressure.
 const RECENT_EMPTY_MS: u64 = 450;
 /// Upload memory is cut from buffers of this size; a request over
@@ -148,8 +156,7 @@ const REACH: usize = 1 << 16;
 
 fn parse_chunk_override(raw: &str) -> Option<u64> {
     match raw.trim() {
-        // Shiraz 3.1: chunks under 1 MB, to try against the summary's figures
-        // of what they would hold ([`held_at_smaller_chunks`]). Not the default.
+        // Shiraz 3.1: chunks under 1 MB (256 KiB is the default on a tight card).
         "0.25" => Some(256 << 10),
         "0.5" => Some(512 << 10),
         "1" => Some(1 << 20),
@@ -1125,8 +1132,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chunk_size_for_selects_1mib_on_tight_and_honors_valid_overrides() {
-        for (tight, default) in [(true, 1 << 20), (false, 4 << 20)] {
+    fn chunk_size_for_selects_256kib_on_tight_and_honors_valid_overrides() {
+        for (tight, default) in [(true, 256 << 10), (false, 4 << 20)] {
             assert_eq!(chunk_size_for(tight, None), default);
             for (raw, kib) in [("0.25", 256), ("0.5", 512), ("1", 1024), ("2", 2048), ("4", 4096), (" 2 ", 2048)] {
                 let chunk = chunk_size_for(tight, parse_chunk_override(raw));

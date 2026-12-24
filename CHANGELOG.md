@@ -45,13 +45,15 @@
   Testing & troubleshooting, with Experimental graphics below as before. No row was removed:
   every one still reads and writes the same saved value with the same default, and the filter
   box still finds all of them.
-- **Geometry chunks: what smaller ones would hold, logged, and 256 or 512 KB to try.** In the 3.0
-  log of Dec 24 fps fell from about 12 to 7 over 45 minutes at like draws while the card's memory
-  over its budget grew, and Windows moved 0.4 to 1.9 GB of it to the PC's memory. The streamed
-  geometry's 1 MB chunks were the biggest part of that growth (450 to 965 MB), holding up to 470 MB
-  more than the pieces in them use. Each card memory summary now says what chunks of 256 KB and of
-  512 KB would hold, and `LARP_GEOMETRY_CHUNK_MB=0.25` or `0.5` runs with them (in heaps of 4 MB,
-  as 1 MB chunks have). The default stays 1 MB until a log shows the smaller ones help.
+- **Less card memory held by streamed geometry on 4 GB cards.** In the 3.0 log of Dec 24 fps fell
+  from about 12 to 7 over 45 minutes at like draws while the card's memory over its budget grew,
+  and Windows moved 0.4 to 1.9 GB of it to the PC's memory. The streamed geometry's 1 MB chunks
+  were the biggest part of that growth (450 to 965 MB), holding up to 470 MB more than the pieces
+  in them use: each chunk stays as long as one piece in it lives, and the pieces average about
+  9 KB. On a card with little memory the chunks are now 256 KB, from the same 4 MB heaps, so a
+  long-lived small piece holds a quarter as much around it. How much this gives back on the GTX
+  1650 is not measured yet: each card memory summary now says what chunks of 256 KB and of 512 KB
+  would hold beside what is held. `LARP_GEOMETRY_CHUNK_MB=1` is 3.0; `0.5`, `2` and `4` also work.
 - **Bounce light (F10 Picture, off by default):** with ray tracing off, nearby walls, floors and
   objects now can light each other in their own colour, up to 1.5 m apart, from the light seen on
   screen: off, low, medium or high, live in F10 (`SHIRAZ_BOUNCE_LIGHT` sets it at start). Written
