@@ -1340,11 +1340,18 @@ pub fn reserved(base: usize, len: usize, kind: u32, flags: u64, protect: u32, ti
     // layer does not see, so the list only grew, and every call here and every lookup on the slow
     // paths below walks all of it. Memory the system has just handed out at an address of its own
     // choosing can lie in no reservation that is still there: any of the list it meets was given
-    // back, and goes. (A reservation at the title's own address may be a part of one, and keeps it.)
+    // back, and goes, with the parts inside it. (A reservation at the title's own address may be a
+    // part of one, and keeps it.)
     if !title_placed {
         let end = base.saturating_add(len);
         let before = regions.len();
-        regions.retain(|r| r.base >= end || r.base.saturating_add(r.len) <= base);
+        let meets = |r: &Region, from: usize, to: usize| r.base < to && from < r.base.saturating_add(r.len);
+        // The reservations it meets, and the parts the title placed inside them, which went with them.
+        let gone: Vec<(usize, usize)> =
+            regions.iter().filter(|r| meets(r, base, end)).map(|r| (r.base, r.base.saturating_add(r.len))).collect();
+        if !gone.is_empty() {
+            regions.retain(|r| !gone.iter().any(|&(from, to)| meets(r, from, to)));
+        }
         let gone = before - regions.len();
         if gone > 0 {
             GONE.fetch_add(gone as u64, Relaxed);
