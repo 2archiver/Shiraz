@@ -1443,4 +1443,6 @@ export default {
   "Memory & streaming": "Память и подгрузка",
   "Testing & troubleshooting": "Тестирование и диагностика",
   "For testers and for finding faults: most players never need these": "Для тестировщиков и поиска неполадок: большинству игроков они не нужны",
+  "Long session fixes (testing)": "Исправления для долгих сессий (тест)",
+  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "Исправления падения производительности за долгую сессию, все вместе: текстуры далеко от камеры первыми покидают видеокарту, мелкие текстуры больше не занимают память, которую игра не возвращает, копии буферов делаются до отрисовки, которой они нужны, а запасные копии текстур глубины создаются только когда игра их использует. Картинка должна остаться прежней. По умолчанию выключено, пока идёт тестирование. Действует со следующего запуска.",
 } satisfies Record<string, string>

@@ -1384,4 +1384,6 @@ export default {
   "Memory & streaming": "内存与流式加载",
   "Testing & troubleshooting": "测试与故障排查",
   "For testers and for finding faults: most players never need these": "供测试人员和排查故障使用：大多数玩家用不到",
+  "Long session fixes (testing)": "长时间游玩修复（测试）",
+  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "针对长时间游玩后变慢的修复，一并开启：离镜头远的纹理先离开显卡，小纹理不再占用游戏从不归还的内存，缓冲区副本在需要它的绘制之前就做好，深度纹理的备用副本只在游戏使用时才创建。画面应保持不变。测试期间默认关闭。下次启动时生效。",
 } satisfies Record<string, string>

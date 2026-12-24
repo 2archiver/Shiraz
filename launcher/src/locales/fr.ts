@@ -1431,4 +1431,6 @@ export default {
   "Memory & streaming": "Mémoire et streaming",
   "Testing & troubleshooting": "Tests et dépannage",
   "For testers and for finding faults: most players never need these": "Pour les testeurs et la recherche de pannes : la plupart des joueurs n’en ont jamais besoin",
+  "Long session fixes (testing)": "Correctifs pour longues sessions (test)",
+  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "Correctifs contre le ralentissement au fil d'une longue session, tous ensemble : les textures loin de la caméra quittent la carte en premier, les petites textures ne prennent plus de mémoire que le jeu ne rend jamais, les copies de tampons sont faites avant l'affichage qui en a besoin, et les copies de secours des textures de profondeur ne sont créées que quand le jeu les utilise. L'image doit rester la même. Désactivé par défaut pendant les tests. Prend effet au prochain démarrage.",
 } satisfies Record<string, string>

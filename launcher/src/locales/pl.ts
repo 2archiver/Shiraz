@@ -1184,4 +1184,6 @@ export default {
   "Memory & streaming": "Pamięć i strumieniowanie",
   "Testing & troubleshooting": "Testy i rozwiązywanie problemów",
   "For testers and for finding faults: most players never need these": "Dla testerów i do szukania usterek: większość graczy ich nie potrzebuje",
+  "Long session fixes (testing)": "Poprawki długich sesji (test)",
+  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "Poprawki spadku wydajności podczas długiej sesji, wszystkie razem: tekstury daleko od kamery jako pierwsze opuszczają kartę, małe tekstury nie zajmują już pamięci, której gra nigdy nie oddaje, kopie buforów powstają przed rysowaniem, które ich potrzebuje, a zapasowe kopie tekstur głębi powstają dopiero, gdy gra ich używa. Obraz ma pozostać taki sam. Domyślnie wyłączone na czas testów. Działa od następnego uruchomienia.",
 } satisfies Record<string, string>

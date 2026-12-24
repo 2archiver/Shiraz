@@ -1428,4 +1428,6 @@ export default {
   "Memory & streaming": "記憶體與串流載入",
   "Testing & troubleshooting": "測試與疑難排解",
   "For testers and for finding faults: most players never need these": "供測試人員與排查故障使用：多數玩家用不到",
+  "Long session fixes (testing)": "長時間遊玩修正（測試）",
+  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "針對長時間遊玩後變慢的修正，一併開啟：離鏡頭遠的材質先離開顯示卡，小材質不再佔用遊戲從不歸還的記憶體，緩衝區副本在需要它的繪製之前就做好，深度材質的備用副本只在遊戲使用時才建立。畫面應保持不變。測試期間預設關閉。下次啟動時生效。",
 } satisfies Record<string, string>

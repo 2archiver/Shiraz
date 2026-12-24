@@ -1399,4 +1399,6 @@ export default {
   "Memory & streaming": "메모리 및 스트리밍",
   "Testing & troubleshooting": "테스트 및 문제 해결",
   "For testers and for finding faults: most players never need these": "테스터와 문제 확인용: 대부분의 플레이어에게는 필요 없습니다",
+  "Long session fixes (testing)": "장시간 플레이 수정 (테스트)",
+  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "장시간 플레이 중 느려지는 현상을 위한 수정을 함께 적용합니다: 카메라에서 먼 텍스처가 먼저 그래픽 카드에서 빠지고, 작은 텍스처가 게임이 돌려주지 않는 메모리를 더 이상 차지하지 않으며, 버퍼 복사본을 필요한 그리기 전에 만들고, 깊이 텍스처의 예비 복사본은 게임이 사용할 때만 만듭니다. 화면은 그대로 유지됩니다. 테스트 중에는 기본값이 꺼짐입니다. 다음 시작부터 적용됩니다.",
 } satisfies Record<string, string>
