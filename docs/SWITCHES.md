@@ -1,0 +1,145 @@
+# Shiraz's switches
+
+These are Shiraz's own settings for testing and fine-tuning. **You don't need any of them to play.** The defaults are what Shiraz is tested with.
+
+Most people should use the launcher or the in-game **F10** menu instead. Where a switch has a launcher or F10 setting, the tables say so.
+
+**On this page:** [How to set one](#how-to-set-one) · [Set in the launcher](#set-in-the-launcher) · [Lighting and picture](#lighting-and-picture) · [Phone](#phone) · [Rain](#rain) · [Upscaling and frame generation](#upscaling-and-frame-generation) · [Loading and hard disk](#loading-and-hard-disk) · [Video memory](#video-memory) · [Crash guards and waits](#crash-guards-and-waits) · [Log lines](#log-lines) · [Folders and saves](#folders-and-saves) · [No longer used](#no-longer-used)
+
+## How to set one
+
+Each switch is an environment variable, read once when the game starts. Open PowerShell in your Shiraz folder, set the switch, then start the launcher from the same window:
+
+```powershell
+$env:SHIRAZ_PHONE_SCREEN = '0'
+.\vodka-launcher.exe
+```
+
+It lasts until you close that window. To go back to the default, open the launcher the normal way.
+
+- "On" means on unless you set the switch to `0`.
+- Changing a switch that starts with `LARP_` can make Shiraz rebuild its shaders once.
+- [CHANGELOG.md](../CHANGELOG.md) lists each version's switches, including a few that aren't here.
+
+## Set in the launcher
+
+The launcher sets these itself on every start and replaces any value of yours, so change them in the launcher. The variable is for starting `vodka.exe` directly, or from another launcher.
+
+| Launcher setting | Variable | Default | What it does |
+| --- | --- | --- | --- |
+| Advanced → Max FPS | `SHIRAZ_MAX_FPS` | off | Uses the game's own lower settings for draw distance, people, cars, render size, shadows, fog and particles. The picture gets plainer. Cutscenes keep the game's own draw distance, and lighting, the focus fix and the phone stay the same. |
+| Advanced → Reverse ReBAR | `SHIRAZ_RRB` | off | When video memory is nearly full, puts textures, copies and then geometry in the PC's memory (from Darner). |
+| Advanced → Quick Start | `SHIRAZ_QUICK_START` | 30 seconds | How long the loading screen waits for shaders, from `5` to `3600` seconds. Without the launcher it is off, and the loading screen waits for all of them. |
+| Advanced → Hardware ray tracing | `SHIRAZ_FORCE_NO_RT` | off | `1` uses Shiraz's lighting without ray tracing even on a DXR 1.1 card. In the launcher, that is Hardware ray tracing turned off. |
+| Advanced → Benchmark mode | `SHIRAZ_BENCHMARK` | off | For testers on DXR 1.1 cards who send runs to activity.wtf. See [Benchmark mode](../README.md#benchmark-mode). |
+| Advanced → Clear discarded textures | `SHIRAZ_ZERO_DISCARDED` | on | Gives reused textures a clean start, as the console does (from LarpCity). |
+| Game & Paths → Rain Fix | `LARP_RAIN_FIX` | on | VODKA's fix for missing rain in free roam. Without the launcher it is off unless you set `1`. |
+| Always on, no setting | `LARP_CLAMP_HDR` | on | The fix for "galaxy" eyes and glass (from clancy-larp). Without the launcher it is off unless you set `1`. |
+
+## Lighting and picture
+
+The first seven rows only matter when Shiraz's lighting without ray tracing is running, which is automatic below DXR 1.1.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_NO_RT_DEFAULTS` | on below DXR 1.1 | `0` turns off Shiraz's automatic settings for cards without ray tracing: the next two rows and `LARP_FG_MIN_FPS`. |
+| `LARP_SOFT_RT`, `LARP_SOFT_RT_MISS` | `1` below DXR 1.1 | Runs ray-traced programs with every ray missing, so what reads them gets sane values. |
+| `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
+| `SHIRAZ_INDOOR_LIGHT` | `1.08` | Multiplies that strength, from `0.5` to `1.5`. `1` is the 2.1 look. |
+| `SHIRAZ_GI_BOUND` | `2.5` | How far the game's own probe light may go over the estimate, from `1` to `16`. `4` is the 2.1 limit. |
+| `SHIRAZ_AMBIENT_DETAIL` | `1` | A little more shape in the indoor light, from `0` to `1`. `0` is the 2.1 look. |
+| `SHIRAZ_BOUNCE_LIGHT` (F10 → Picture → Bounce light) | off | Nearby surfaces light each other: `low`, `medium` or `high`. |
+| `SHIRAZ_CUTSCENE_DETAIL` | on | Cutscenes use the game's own draw distance and vehicle detail, whatever you chose. `0` keeps your choice. |
+| `LARP_ANISOTROPY` | `16` | Least anisotropic filtering, from `2` to `16`, for sharper ground at a distance. `title` keeps the game's own. |
+| `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow, as the game draws it at its low ray tracing setting. |
+| `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow checks as before 2.0. |
+| `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |
+| `LARP_SUN_TILE_PACK` | on | `0` leaves sun shadow tile packing as before 2.4. |
+| `LARP_CUBE_ARRAYS` | on | `0` reads distant streetlamp light as before 2.4. |
+| `LARP_EXPOSURE_WAIT` | on | Waits before the game adds up its exposure, to stop a white picture. |
+
+## Phone
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
+| `SHIRAZ_PHONE_SCREEN_REACH` | `3` | How soon after the phone's body a screen must be drawn to count as the phone's, from `1` to `8`. `1` is the rule before 2.9. |
+| `SHIRAZ_PHOTO_LAYOUT` | on | Reads phone camera photos at their real row spacing (from clancy-larp). |
+
+## Rain
+
+The main one, [Rain Fix](#set-in-the-launcher), is in the launcher.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_RAIN_IN_MISSIONS` | on | `0` leaves falling rain to the game in missions and cutscenes, as in 2.3. |
+
+## Upscaling and frame generation
+
+Choose these in the launcher or F10. The switches only adjust how they behave.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_XESS_SHARPEN` | on | Sharpens XeSS's picture as much as FSR's. `0` leaves it unsharpened, as in 2.2. |
+| `SHIRAZ_FG_RESET_KEPT` | on | Shows the game's own picture at a camera cut, so a generated one can't hold the old shot. |
+| `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Frame generation steps aside under this many real frames a second. Off on other cards unless you set it. |
+
+## Loading and hard disk
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `LARP_HARD_DISK_READS` | on | Uses extra read workers when the game is on a hard disk. |
+| `SHIRAZ_DISK_ORDER` | on | On a hard disk, takes reads in the order they sit on the disk. The oldest never waits past 1.5 seconds. |
+| `SHIRAZ_READ_MERGE` | on | On a hard disk, reads waiting parts of a file that sit close together in one go. `0` reads each alone. |
+| `SHIRAZ_QUICK_READS` | on | Reads that need no disk skip the queue. `0` queues them, as before 2.0. |
+| `LARP_DSTORAGE_BARRIER_PRIO` | on | Streaming reads go oldest first, and a read the game is waiting on goes ahead (VODKA 0.9.1). |
+| `LARP_TEXEVENTS_DEFER_BLOCKED` | on | A texture whose data isn't ready holds up only reads of its own address (VODKA #2796). |
+| `SHIRAZ_LATE_PIPELINE_WAIT_MS` | `1000` | How long, in milliseconds, something in the world waits for a new shader before it is skipped for that frame. `0` waits as long as it takes. |
+
+## Video memory
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `LARP_GEOMETRY_CHUNK_MB` | `0.25` on small cards, else `4` | Size in MB of each streamed geometry chunk: `0.25`, `0.5`, `1`, `2` or `4`. `1` is 3.0's size on small cards. |
+| `SHIRAZ_GEOMETRY_COMPACT` | on | Moves geometry out of half-empty blocks of video memory so they can be given back. |
+| `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between memory blocks as 1.8.1 did, even when it frees nothing. |
+| `SHIRAZ_UPLOAD_CHANGED` | on | Sends only the parts of a buffer that changed. `0` sends it whole. |
+| `SHIRAZ_ALIAS_SYNC` | on | A texture that takes over shared memory waits for the work before it, a likely cause of shadow flicker. |
+| `SHIRAZ_ALIAS_LATE_VIEWS` | on | `0` stops clearing old views of textures let go after a mode change, as in 2.1. |
+| `SHIRAZ_RRB_MARGIN_MB` | a tenth of the budget, at least `512` | With Reverse ReBAR on, how much video memory to keep free. |
+| `SHIRAZ_RRB_KEEP_MB` | `2048` | With Reverse ReBAR on, how much of the PC's own memory to keep free. |
+
+## Crash guards and waits
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_SCRIPT_NULL` | on | Answers a mission script's call on something that is gone, instead of crashing (from Darner). |
+| `SHIRAZ_POOL_RACE_FIX` | on | Waits for the game's memory pools to be set up, which could stop the game at launch (from Darner). |
+| `SHIRAZ_QUEUE_PUT_YIELD` | on | Threads waiting for a turn in the game's queues give up their CPU core (from clancy-larp). |
+
+## Log lines
+
+These only change what the log says.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_GAME_SPEED_LOG` | on | Game time against real time, every 30 seconds. |
+| `SHIRAZ_CPU_THREADS` | on | The busiest threads, every 30 seconds. |
+| `SHIRAZ_HEAT` | on | Graphics card temperature and clocks, and CPU speed, every 30 seconds. |
+| `SHIRAZ_NOPOOL_LINE` | on | What holds video memory outside Shiraz's own pools (from Tequila). |
+| `SHIRAZ_RAIN_DRAWS` | on | What is drawn only while it rains. |
+| `LARP_THIN_TRACE_MS` | `200` | Writes a timeline when the command-list threads are waited on for this many milliseconds. `0` turns it off. |
+
+## Folders and saves
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_DATA_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves settings and saves. In the launcher, use **Settings → Game & Paths**. |
+| `SHIRAZ_CACHE_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves the shader cache. In the launcher, use **Settings → Game & Paths**. |
+| `SHIRAZ_IMPORT_LARP_SAVES` | off | `1` copies larp or VODKA saves in once, if Shiraz has none yet. The originals aren't changed. |
+
+## No longer used
+
+| Variable | What happened |
+| --- | --- |
+| `SHIRAZ_RAIN_STRENGTH` | Does nothing since 2.6, when Rain strength was taken out of F10. It made no visible difference on a GTX 1650. |
