@@ -32,8 +32,8 @@ tracing.workspace = true
 # Shiraz 2.6: the CAS lever's checks decode title code (`rage_opt.rs`).
 iced-x86.workspace = true
 
-[target.'cfg(windows)'.dev-dependencies]
-# The CAS lever's test runs the original and patched bytes (`rage_opt.rs`).
+[target.'cfg(windows)'.dependencies]
+# Shiraz 3.3: the queue put's waits sleep on an address (`queue_put.rs`, from clancy-larp).
 windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_Threading"] }
 
 [features]
