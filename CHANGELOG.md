@@ -45,6 +45,15 @@
   Testing & troubleshooting, with Experimental graphics below as before. No row was removed:
   every one still reads and writes the same saved value with the same default, and the filter
   box still finds all of them.
+- **Rain: the card's own counts for the drops' programs.** The 3.0 log's "rain draws" lines name
+  the pipelines that run only in rain (mesh programs drawn through indirect executions), but not
+  what the card does with them, so they cannot tell drops that are never made from drops that
+  are drawn and hidden. From the second rain window on, one indirect execution of one of those
+  pipelines at a time (at most one a second) is wrapped in the card's pipeline statistics, and
+  the next rain window's line says, for each, the mesh program's threads and triangles (where
+  the card counts them), the triangles that reached the rasterizer, those left after clipping and
+  the pixels shaded. Nothing is drawn differently. `SHIRAZ_RAIN_DRAWS=0` turns it off with the
+  rest of the rain draws lines.
 - **Less card memory held by streamed geometry on 4 GB cards.** In the 3.0 log of Dec 24 fps fell
   from about 12 to 7 over 45 minutes at like draws while the card's memory over its budget grew,
   and Windows moved 0.4 to 1.9 GB of it to the PC's memory. The streamed geometry's 1 MB chunks

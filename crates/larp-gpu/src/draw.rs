@@ -11519,6 +11519,8 @@ impl State {
             }
             self.sent.forget(true, param);
         } else {
+            // Shiraz 3.1: the card's counts for a pipeline new in rain (`crate::raindraws::stats`).
+            let measured = exec_kind == MESH && crate::raindraws::stats::begin(&list.list, self.pipeline);
             unsafe {
                 list.list.ExecuteIndirect(
                     signature,
@@ -11528,6 +11530,9 @@ impl State {
                     counter.as_ref().map(|(s, _)| &s.buffer),
                     counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
                 )
+            }
+            if measured {
+                crate::raindraws::stats::end(&list.list);
             }
         }
         if kind == DISPATCH {

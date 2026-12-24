@@ -12,6 +12,17 @@
 //! executions a frame. Places change between windows, so a new pipeline may be the place's
 //! and not the rain's: one that shows in every rain window and draws many instances is the
 //! one to look at. At most [`MOST_LINES`] windows a rain. `SHIRAZ_RAIN_DRAWS=0` turns it off.
+//!
+//! Shiraz 3.1: the card's own counts for them ([`stats`]). Those counts say only that a
+//! pipeline ran an indirect execution, not what the card did with it: the title's mesh
+//! programs read their group counts from buffers its compute programs write, and a drop can
+//! die anywhere on the way (no groups, groups that emit no triangle, triangles clipped or
+//! culled, pixels that are drawn but hidden). So once a rain window has named the pipelines
+//! new in rain, one indirect execution of one of them at a time (at most one a second) is
+//! wrapped in a pipeline statistics query on the host's list, and the next rain window's line
+//! says, for each, the mesh program's threads and triangles, those that reached the
+//! rasterizer, those left after clipping and the pixels shaded. The title's own lists are not
+//! changed otherwise; the query's answer goes to a read-back buffer of ours.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -37,6 +48,8 @@ static GEN: AtomicU32 = AtomicU32::new(1);
 #[derive(Default, Clone)]
 struct Entry {
     name: Box<str>,
+    /// The pipeline objects counted under this name (the shard's key).
+    addrs: Vec<usize>,
     sets: u64,
     draws: u64,
     instances: u64,
@@ -80,7 +93,7 @@ fn with_entry(pipeline: usize, name: impl FnOnce() -> Box<str>, add: impl FnOnce
             s.map.clear();
             s.round = round;
         }
-        let e = s.map.entry(pipeline).or_insert_with(|| Entry { name: name(), ..Entry::default() });
+        let e = s.map.entry(pipeline).or_insert_with(|| Entry { name: name(), addrs: vec![pipeline], ..Entry::default() });
         add(e);
     });
 }
@@ -155,12 +168,18 @@ pub(crate) fn tick() {
             sum.draws += e.draws;
             sum.instances += e.instances;
             sum.indirect += e.indirect;
+            for a in e.addrs {
+                if !sum.addrs.contains(&a) {
+                    sum.addrs.push(a);
+                }
+            }
         }
     }
     let frames = frame.saturating_sub(win.frame).max(1) as f64;
     let whole_rain = RAINING.load(Relaxed) && !FLIPPED.swap(false, Relaxed);
     let dry_now = !RAINING.load(Relaxed);
     if dry_now {
+        stats::candidates(HashSet::new());
         win.said = 0;
         let names: HashSet<Box<str>> = all.keys().cloned().collect();
         win.dry.swap(0, 1);
@@ -171,6 +190,10 @@ pub(crate) fn tick() {
             all.values().filter(|e| !win.dry[0].contains(&e.name) && !win.dry[1].contains(&e.name)).collect();
         new.sort_by_key(|e| std::cmp::Reverse((e.draws + e.indirect, e.instances)));
         let total = new.len();
+        // Shiraz 3.1: what the card did with the ones measured in this window, then the
+        // ones to measure in the next.
+        stats::say(&all);
+        stats::candidates(new.iter().take(MOST_SAID).flat_map(|e| e.addrs.iter().copied()).collect());
         let list: Vec<String> = new
             .iter()
             .take(MOST_SAID)
@@ -197,4 +220,223 @@ pub(crate) fn tick() {
     }
     win.began = now;
     win.frame = frame;
+}
+
+/// Shiraz 3.1: the card's pipeline statistics for the pipelines new in rain (module docs).
+pub(crate) mod stats {
+    use std::collections::{HashMap, HashSet};
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::sync::{Mutex, RwLock};
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Graphics::Direct3D12::*;
+
+    use super::{Entry, RAINING};
+
+    /// One query at a time, the next at least this long after the last: its answer has
+    /// landed by then (several frames later at the GTX 1650's rates), and is read then.
+    const GAP: Duration = Duration::from_secs(1);
+    /// Written over the answer before each query: still there, the list never ran.
+    const NOT_LANDED: u64 = u64::MAX;
+
+    /// The pipeline objects to measure (the last rain window's new ones).
+    static CANDIDATES: RwLock<Option<HashSet<usize>>> = RwLock::new(None);
+
+    /// Sums of the samples of one pipeline: count, mesh threads, mesh triangles,
+    /// to the rasterizer, after clipping, pixels shaded; samples that never landed.
+    #[derive(Default, Clone, Copy)]
+    struct Sums {
+        n: u64,
+        ms_threads: u64,
+        ms_triangles: u64,
+        raster_in: u64,
+        raster_out: u64,
+        pixels: u64,
+        lost: u64,
+    }
+
+    struct Query {
+        heap: ID3D12QueryHeap,
+        back: ID3D12Resource,
+        ptr: *mut u64,
+        /// Whether the query is `PIPELINE_STATISTICS1` (mesh counts; D3D12 options 9).
+        mesh: bool,
+    }
+
+    // SAFETY: the heap and the mapped read-back buffer are only used under `STATE`'s lock.
+    unsafe impl Send for Query {}
+
+    struct State {
+        query: Option<Query>,
+        /// The query out: the pipeline and when it began.
+        pending: Option<(usize, Instant)>,
+        sums: HashMap<usize, Sums>,
+        tried: bool,
+    }
+
+    static STATE: Mutex<State> =
+        Mutex::new(State { query: None, pending: None, sums: HashMap::new(), tried: false });
+
+    pub(super) fn candidates(set: HashSet<usize>) {
+        *CANDIDATES.write().unwrap_or_else(|e| e.into_inner()) = (!set.is_empty()).then_some(set);
+    }
+
+    fn make() -> Option<Query> {
+        let h = crate::host::host()?;
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS9::default();
+        // SAFETY: a valid device and the struct of its size.
+        let mesh = unsafe {
+            h.device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS9,
+                (&mut options as *mut D3D12_FEATURE_DATA_D3D12_OPTIONS9).cast(),
+                std::mem::size_of::<D3D12_FEATURE_DATA_D3D12_OPTIONS9>() as u32,
+            )
+        }
+        .is_ok()
+            && options.MeshShaderPipelineStatsSupported.as_bool();
+        let desc = D3D12_QUERY_HEAP_DESC {
+            Type: if mesh { D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS1 } else { D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS },
+            Count: 1,
+            NodeMask: 0,
+        };
+        let mut heap: Option<ID3D12QueryHeap> = None;
+        // SAFETY: a valid device and query heap description.
+        unsafe { h.device.CreateQueryHeap(&desc, &mut heap) }.ok()?;
+        let back = h.read_back_buffer(crate::hostmem::Pool::Diagnostics, 256)?;
+        let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: a read-back buffer, mapped for its life.
+        unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 256 }), Some(&mut ptr)) }.ok()?;
+        tracing::info!(mesh_counts = mesh, "rain draws: the card's counts for the pipelines new in rain are taken from here on");
+        Some(Query { heap: heap?, back, ptr: ptr.cast(), mesh })
+    }
+
+    /// The answer's words: `PIPELINE_STATISTICS` is 11 counters, `_1` adds three
+    /// (amplification threads, mesh threads, mesh triangles).
+    fn words(mesh: bool) -> usize {
+        if mesh { 14 } else { 11 }
+    }
+
+    fn take(q: &Query, pipeline: usize, sums: &mut HashMap<usize, Sums>) {
+        // SAFETY: the mapped buffer holds 32 words; the answer landed a second or more ago.
+        let a: Vec<u64> = (0..words(q.mesh)).map(|i| unsafe { q.ptr.add(i).read_volatile() }).collect();
+        let s = sums.entry(pipeline).or_default();
+        if a[0] == NOT_LANDED {
+            s.lost += 1;
+            return;
+        }
+        // D3D12_QUERY_DATA_PIPELINE_STATISTICS(1): ..., CInvocations 5, CPrimitives 6,
+        // PSInvocations 7, ...; then (1 only) ASInvocations 11, MSInvocations 12, MSPrimitives 13.
+        s.n += 1;
+        s.raster_in += a[5];
+        s.raster_out += a[6];
+        s.pixels += a[7];
+        if q.mesh {
+            s.ms_threads += a[12];
+            s.ms_triangles += a[13];
+        }
+    }
+
+    /// Before a mesh indirect execution of `pipeline` on `list`: whether a query began.
+    pub(crate) fn begin(list: &ID3D12GraphicsCommandList, pipeline: usize) -> bool {
+        if !super::on() || !RAINING.load(Relaxed) {
+            return false;
+        }
+        if !CANDIDATES.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.contains(&pipeline)) {
+            return false;
+        }
+        let Ok(mut st) = STATE.try_lock() else { return false };
+        let st = &mut *st;
+        if let Some((was, at)) = st.pending {
+            if at.elapsed() < GAP {
+                return false;
+            }
+            if let Some(q) = st.query.as_ref() {
+                take(q, was, &mut st.sums);
+            }
+            st.pending = None;
+        }
+        if st.query.is_none() && !st.tried {
+            st.tried = true;
+            st.query = make();
+        }
+        let Some(q) = st.query.as_ref() else { return false };
+        // SAFETY: the mapped read-back buffer; the last answer was read above.
+        unsafe { q.ptr.write_volatile(NOT_LANDED) };
+        let kind = if q.mesh { D3D12_QUERY_TYPE_PIPELINE_STATISTICS1 } else { D3D12_QUERY_TYPE_PIPELINE_STATISTICS };
+        // SAFETY: an open list and a live query heap of that type.
+        unsafe { list.BeginQuery(&q.heap, kind, 0) };
+        st.pending = Some((pipeline, Instant::now()));
+        true
+    }
+
+    /// After that execution: ends the query and resolves it into the read-back buffer.
+    pub(crate) fn end(list: &ID3D12GraphicsCommandList) {
+        let st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(q) = st.query.as_ref() else { return };
+        let kind = if q.mesh { D3D12_QUERY_TYPE_PIPELINE_STATISTICS1 } else { D3D12_QUERY_TYPE_PIPELINE_STATISTICS };
+        // SAFETY: an open list, the query begun on it in `begin`, a live read-back buffer.
+        unsafe {
+            list.EndQuery(&q.heap, kind, 0);
+            list.ResolveQueryData(&q.heap, kind, 0, 1, &q.back, 0);
+        }
+    }
+
+    /// At a rain window's end: says what the card did with the pipelines measured in it.
+    pub(super) fn say(all: &HashMap<Box<str>, Entry>) {
+        let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if st.sums.is_empty() {
+            return;
+        }
+        let mesh = st.query.as_ref().is_some_and(|q| q.mesh);
+        let sums = std::mem::take(&mut st.sums);
+        drop(st);
+        let mut lines: Vec<(u64, String)> = Vec::new();
+        for e in all.values() {
+            let mut t = Sums::default();
+            for a in &e.addrs {
+                if let Some(s) = sums.get(a) {
+                    t.n += s.n;
+                    t.ms_threads += s.ms_threads;
+                    t.ms_triangles += s.ms_triangles;
+                    t.raster_in += s.raster_in;
+                    t.raster_out += s.raster_out;
+                    t.pixels += s.pixels;
+                    t.lost += s.lost;
+                }
+            }
+            if t.n == 0 && t.lost == 0 {
+                continue;
+            }
+            let n = t.n.max(1) as f64;
+            let mesh_part = if mesh {
+                format!("mesh threads {:.0}, mesh triangles {:.0}, ", t.ms_threads as f64 / n, t.ms_triangles as f64 / n)
+            } else {
+                String::new()
+            };
+            lines.push((
+                t.pixels,
+                format!(
+                    "{} samples {} (not landed {}): {}to the rasterizer {:.0}, after clipping {:.0}, pixels shaded {:.0}",
+                    e.name,
+                    t.n,
+                    t.lost,
+                    mesh_part,
+                    t.raster_in as f64 / n,
+                    t.raster_out as f64 / n,
+                    t.pixels as f64 / n
+                ),
+            ));
+        }
+        if lines.is_empty() {
+            return;
+        }
+        lines.sort_by_key(|(p, _)| std::cmp::Reverse(*p));
+        tracing::info!(
+            mesh_counts = mesh,
+            "rain draws: what the card did with one indirect execution of each pipeline new in rain, on average (pipeline \
+             statistics, one execution at a time, at most one a second; mesh counts where the card has them; \
+             SHIRAZ_RAIN_DRAWS=0 turns it off): {}",
+            lines.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("; ")
+        );
+    }
 }
