@@ -270,12 +270,12 @@ pub(crate) mod stats {
         query: Option<Query>,
         /// The query out: the pipeline and when it began.
         pending: Option<(usize, Instant)>,
-        sums: HashMap<usize, Sums>,
+        sums: Option<HashMap<usize, Sums>>,
         tried: bool,
     }
 
     static STATE: Mutex<State> =
-        Mutex::new(State { query: None, pending: None, sums: HashMap::new(), tried: false });
+        Mutex::new(State { query: None, pending: None, sums: None, tried: false });
 
     pub(super) fn candidates(set: HashSet<usize>) {
         *CANDIDATES.write().unwrap_or_else(|e| e.into_inner()) = (!set.is_empty()).then_some(set);
@@ -351,7 +351,7 @@ pub(crate) mod stats {
                 return false;
             }
             if let Some(q) = st.query.as_ref() {
-                take(q, was, &mut st.sums);
+                take(q, was, st.sums.get_or_insert_with(HashMap::new));
             }
             st.pending = None;
         }
@@ -384,11 +384,8 @@ pub(crate) mod stats {
     /// At a rain window's end: says what the card did with the pipelines measured in it.
     pub(super) fn say(all: &HashMap<Box<str>, Entry>) {
         let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        if st.sums.is_empty() {
-            return;
-        }
         let mesh = st.query.as_ref().is_some_and(|q| q.mesh);
-        let sums = std::mem::take(&mut st.sums);
+        let Some(sums) = st.sums.take().filter(|s| !s.is_empty()) else { return };
         drop(st);
         let mut lines: Vec<(u64, String)> = Vec::new();
         for e in all.values() {
