@@ -652,11 +652,11 @@ mod tests {
     }
 
     /// Shiraz 3.4 (`SHIRAZ_FAR_TEXTURES`): without the far pools, a texture asked for far is placed
-    /// as any other, in the same heap (the 3.3 path). With them, it goes to a far twin's heap only
-    /// where a heap may be made; where none may, it takes the free space of the other textures'
-    /// heap, so no heap is made for it that would not be made without the twins. On WARP.
+    /// as any other, in the same heap (the 3.3 path). With them, it takes a far heap's room, then the
+    /// other textures' heap's, and a heap made for it is a far one, so no heap is made for it that
+    /// would not be made without the twins. On WARP.
     #[test]
-    fn far_textures_go_to_their_own_heaps_only_where_a_heap_may_be_made_on_warp() {
+    fn far_textures_go_to_their_own_heaps_only_when_one_is_made_for_them_on_warp() {
         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
         use windows::Win32::Graphics::Direct3D12::*;
         use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
@@ -684,13 +684,16 @@ mod tests {
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 ..Default::default()
             };
-            let place = |heaps: *mut c_void, grow: i32, far: i32| {
+            // 16 MiB: two fill a heap of the pool of the largest textures (32 MiB with this block).
+            let big = D3D12_RESOURCE_DESC { Width: 2048, Height: 2048, ..desc };
+            let place_of = |desc: &D3D12_RESOURCE_DESC, heaps: *mut c_void, grow: i32, far: i32| {
                 let (mut texture, mut bytes, mut how, mut saved) = (std::ptr::null_mut(), 0, 0, 0);
-                larp_d3d12ma_texture(heaps, device.as_raw(), &desc, D3D12_RESOURCE_STATE_COMMON.0, grow, far, &mut texture, &mut bytes, &mut how, &mut saved)
+                larp_d3d12ma_texture(heaps, device.as_raw(), desc, D3D12_RESOURCE_STATE_COMMON.0, grow, far, &mut texture, &mut bytes, &mut how, &mut saved)
                     .ok()
                     .expect("placed");
                 ID3D12Resource::from_raw(texture)
             };
+            let place = |heaps: *mut c_void, grow: i32, far: i32| place_of(&desc, heaps, grow, far);
             let heap = |heaps: *mut c_void, t: &ID3D12Resource| {
                 let (mut heap, mut taken, mut size) = (0, 0, 0);
                 larp_d3d12ma_where(heaps, t.as_raw(), &mut heap, &mut taken, &mut size);
@@ -713,23 +716,26 @@ mod tests {
             assert_eq!((fb, ft), (0, 0), "no far heap");
             assert!(nb > 0 && nt > 0);
 
-            // On: where no heap may be made, the free space of the other textures' heap.
+            // On: a far texture takes the free space of the other textures' heap first, even where
+            // a heap may be made, so no heap is made for it that would not be made without the twins.
             let mut on = std::ptr::null_mut();
             larp_d3d12ma_create(device.as_raw(), adapter.as_raw(), BLOCK_COMPACT, FAR_POOLS, &mut on).ok().expect("allocator");
-            let near_on = place(on, 1, 0);
-            let squeezed = place(on, 0, 1);
+            let near_on = place_of(&big, on, 1, 0);
+            let squeezed = place_of(&big, on, 1, 1);
             assert_eq!(heap(on, &near_on), heap(on, &squeezed), "no heap made for it");
-            assert_eq!(far(on)[0], 0);
-            // Where one may: a far heap, which the next far texture fills before the other heap.
-            let far_one = place(on, 1, 1);
+            assert_eq!(far(on)[0], 0, "no far heap yet");
+            // That heap full: the heap made for the next far texture is a far one.
+            let far_one = place_of(&big, on, 1, 1);
             assert_ne!(heap(on, &far_one), heap(on, &near_on), "a far heap");
-            let far_two = place(on, 0, 1);
-            assert_eq!(heap(on, &far_two), heap(on, &far_one), "the far heap first");
             let [fb, ft, ..] = far(on);
             assert!(fb > 0 && ft > 0, "far heaps counted: {fb} {ft}");
-            // A texture not far never goes to a far heap.
-            let near_two = place(on, 1, 0);
-            assert_eq!(heap(on, &near_two), heap(on, &near_on));
+            // The next far texture fills the far heap, with no heap made.
+            let far_two = place_of(&big, on, 0, 1);
+            assert_eq!(heap(on, &far_two), heap(on, &far_one), "the far heap first");
+            // A texture not far never goes to a far heap: with the near heap full, a new one.
+            let near_two = place_of(&big, on, 1, 0);
+            assert_ne!(heap(on, &near_two), heap(on, &far_one));
+            assert_ne!(heap(on, &near_two), heap(on, &near_on));
             drop((near, asked_far, near_on, squeezed, far_one, far_two, near_two));
         }
     }
