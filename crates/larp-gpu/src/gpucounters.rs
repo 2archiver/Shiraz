@@ -12,6 +12,13 @@
 //! the figures every 30 s, and at once when the other apps' part grows by
 //! [`JUMP_MB`] or more between two samples. `SHIRAZ_GPU_COUNTERS=0` turns
 //! it off.
+//!
+//! Shiraz 3.2: with them, how busy the card's engines were for Shiraz over the last sample
+//! ("GPU Engine" `Utilization Percentage`, Task Manager's GPU graphs), summed by engine kind
+//! (3D, Copy, ...). In the first 3.1 log fps fell by about a third after 45 minutes with the
+//! same card memory made and moved off the card and like draws, and the frame waited longer
+//! on the card; whether the 3D engine then works longer per frame or stands waiting while
+//! Windows moves memory (the Copy engine busier) is what these show.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -112,6 +119,8 @@ fn run() {
         unsafe { PdhCloseQuery(query) };
         return;
     };
+    // Shiraz 3.2: optional; the memory line goes on without it.
+    let engines = add(r"\GPU Engine(*)\Utilization Percentage");
     let ours_prefix = format!("pid_{}_", std::process::id());
     let mut last_others: Option<i64> = None;
     let mut n = 0u32;
@@ -141,6 +150,7 @@ fn run() {
                 // rest Windows has moved to the PC's memory, which the card then reads over the
                 // bus or Windows moves back and forth, the cost this line is to show.
                 let asked = crate::host::made_host().and_then(|h| h.video_memory()).map(|[_, used, ..]| used as i64);
+                let busy = engines.map(|e| busy_by_engine(&items(e), &ours_prefix, luid.as_deref())).unwrap_or_default();
                 tracing::info!(
                     card_in_use_mb = mb(s.all),
                     shiraz_mb = mb(s.ours),
@@ -149,6 +159,7 @@ fn run() {
                     other_apps_grew_mb = last_others.map(|l| mb(others - l)),
                     shiraz_made_for_card_mb = asked.map(mb),
                     moved_off_the_card_by_windows_mb = asked.map(|a| mb((a - s.ours).max(0))),
+                    engines_busy = %busy,
                     "card memory by Windows' counters (every 30 s, and at once when other apps take {JUMP_MB} MB or more; \
                      SHIRAZ_GPU_COUNTERS=0 turns it off)"
                 );
@@ -157,6 +168,30 @@ fn run() {
         }
         std::thread::sleep(SAMPLE);
     }
+}
+
+/// Shiraz 3.2: the percent each kind of engine was busy for Shiraz, the busiest first: the
+/// "GPU Engine" items named `pid_<ours>_luid_..._phys_0_eng_<n>_engtype_<kind>` on the card's
+/// adapter, summed by kind (several engines can be of one kind); kinds at 0 left out.
+fn busy_by_engine(items: &[(String, i64)], ours_prefix: &str, luid: Option<&str>) -> String {
+    let mut by: Vec<(String, i64)> = Vec::new();
+    for (name, v) in items {
+        if !name.starts_with(ours_prefix) || luid.is_some_and(|l| !name.contains(l)) {
+            continue;
+        }
+        let Some(at) = name.find("engtype_") else { continue };
+        let kind = &name[at + "engtype_".len()..];
+        match by.iter_mut().find(|(k, _)| k == kind) {
+            Some((_, sum)) => *sum += v,
+            None => by.push((kind.to_owned(), *v)),
+        }
+    }
+    by.retain(|(_, v)| *v > 0);
+    by.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    if by.is_empty() {
+        return "none".to_owned();
+    }
+    by.iter().map(|(k, v)| format!("{k} {v}%")).collect::<Vec<_>>().join(", ")
 }
 
 /// The `luid_0x..._0x...` part of an instance name.
@@ -169,7 +204,22 @@ fn luid_of(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::luid_of;
+    use super::{busy_by_engine, luid_of};
+
+    #[test]
+    fn engines_are_summed_by_kind_for_our_process_on_the_card() {
+        let l = "luid_0x00000000_0x0000D1A2";
+        let items = vec![
+            (format!("pid_42_{l}_phys_0_eng_0_engtype_3D"), 90),
+            (format!("pid_42_{l}_phys_0_eng_1_engtype_Copy"), 7),
+            (format!("pid_42_{l}_phys_0_eng_2_engtype_Copy"), 5),
+            (format!("pid_42_{l}_phys_0_eng_3_engtype_VideoDecode"), 0),
+            (format!("pid_7_{l}_phys_0_eng_0_engtype_3D"), 50),
+            ("pid_42_luid_0x00000000_0x0000AAAA_phys_0_eng_0_engtype_3D".to_owned(), 30),
+        ];
+        assert_eq!(busy_by_engine(&items, "pid_42_", Some(l)), "3D 90%, Copy 12%");
+        assert_eq!(busy_by_engine(&items, "pid_9_", Some(l)), "none");
+    }
 
     #[test]
     fn luid_from_instance_names() {
