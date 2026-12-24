@@ -785,7 +785,8 @@ fn prepare_command_for_adapter(
     // Shiraz 3.4: one switch for the three long session fixes (each off by default in the
     // runtime). Off, nothing is set: their variables, set by hand, stay for telling them apart.
     // Not managed. Runtime only.
-    if launch.long_session_fixes {
+    // Never with Benchmark mode (the runtime refuses them there too).
+    if launch.long_session_fixes && !launch.benchmark {
         for key in LONG_SESSION_FIXES {
             child.env(key, "1");
         }
@@ -4087,6 +4088,12 @@ mod tests {
         for key in LONG_SESSION_FIXES {
             assert_eq!(fix(&config, key).as_deref(), Some("1"), "{key} with the switch on");
         }
+        // Not with Benchmark mode.
+        config.launch.benchmark = true;
+        for key in LONG_SESSION_FIXES {
+            assert_eq!(fix(&config, key), None, "{key} with Benchmark mode");
+        }
+        config.launch.benchmark = false;
         config.launch.long_session_fixes = false;
     }
 

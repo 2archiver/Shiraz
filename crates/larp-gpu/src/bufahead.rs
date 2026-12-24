@@ -41,7 +41,9 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| {
         let on = std::env::var("SHIRAZ_BUFFER_AHEAD")
             .ok()
-            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)));
+            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+            // Never with Benchmark mode.
+            && !crate::bench::on();
         tracing::info!(on, "buffers: host copies made ahead of the draw by a worker (SHIRAZ_BUFFER_AHEAD, off by default)");
         on
     })

@@ -483,7 +483,9 @@ pub(crate) fn lazy_twins() -> bool {
     *ON.get_or_init(|| {
         let on = std::env::var("SHIRAZ_LAZY_TWINS")
             .ok()
-            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)));
+            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+            // Never with Benchmark mode.
+            && !crate::bench::on();
         tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS, off by default)");
         on
     })

@@ -116,7 +116,8 @@ fn allocator_flags() -> u32 {
 pub(crate) fn far_textures() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = switch_on(std::env::var("SHIRAZ_FAR_TEXTURES").ok().as_deref());
+        // Never with Benchmark mode, whose runs are compared with the reviewers' rubric.
+        let on = switch_on(std::env::var("SHIRAZ_FAR_TEXTURES").ok().as_deref()) && !crate::bench::on();
         tracing::info!(on, "placed textures: far streamed textures leave the card first (SHIRAZ_FAR_TEXTURES, off by default)");
         on
     })

@@ -334,10 +334,13 @@ pub fn run(
     // Shiraz 3.4: which of the long session fixes are on this run (the launcher's "Long session
     // fixes (testing)" sets all three; each is off by default).
     {
+        // None with Benchmark mode on.
+        let bench = larp_gpu::bench::on();
         let on = |key: &str| {
-            std::env::var(key)
-                .ok()
-                .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+            !bench
+                && std::env::var(key)
+                    .ok()
+                    .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
         };
         tracing::info!(
             far_textures = on("SHIRAZ_FAR_TEXTURES"),

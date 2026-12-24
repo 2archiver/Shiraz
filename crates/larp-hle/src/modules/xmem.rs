@@ -287,7 +287,9 @@ fn refuse_small_texture_pages() -> bool {
     *ON.get_or_init(|| {
         let on = std::env::var("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES")
             .ok()
-            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)));
+            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+            // Never with Benchmark mode.
+            && !larp_gpu::bench::on();
         tracing::info!(on, "xmem: small textures' own 2 MiB pages refused (SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, off by default)");
         on
     })

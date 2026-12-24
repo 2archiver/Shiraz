@@ -49,7 +49,7 @@
 - **Advanced, Long session fixes (testing), off by default:** one launcher switch that turns on
   all four of the above (`SHIRAZ_FAR_TEXTURES`, `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES`,
   `SHIRAZ_BUFFER_AHEAD`, `SHIRAZ_LAZY_TWINS`). Off, it sets none of them. The log says at launch
-  which are on.
+  which are on. None of the four works with Benchmark mode on.
 - **Upstream list:** Vertex, LarpRTX, VIvidia and OceanDrive added.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
