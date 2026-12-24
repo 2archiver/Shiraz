@@ -199,6 +199,13 @@ Every source fetched again and its commits since the last look read; nothing por
 - Nothing upstream for falling rain with RT off, hand placement on the wheel or F9 text
   placement.
 
+- 2026-12-25, for Shiraz 3.3: Darner v2026.12.24.01 (b89a6766): residency priorities (5cc16033,
+  67f13888, f53993eb, f0a800f8), Reverse ReBAR written images (b2d84489) and the script crash
+  guard (1ea24725, e9f9f360) taken; its Native mode needs DXR 1.1 and Resizable BAR, not on a 1650.
+  clancy-larp 2.1 (1409975c): the queue put wait (`queue_put`, 2.0 and 032c9cd) taken whole.
+  mothercore 0.4.0, Victory Bogdy 3.1.1 (AMD only), Suspect (docs): nothing taken. vodka-rdna
+  could not be reached. The rest: nothing new.
+
 ## Git remotes
 
 ```

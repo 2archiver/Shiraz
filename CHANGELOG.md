@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (3.3 work)
+## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 
 - **Which memory Windows moves off a full card first, as Darner has it now** (TrustNo1/Darner,
   GPL-3.0, by trustno1-coder: 5cc16033, 67f13888, f53993eb, f0a800f8). Windows by itself gives
@@ -51,7 +51,11 @@
   game's workers stuck there in frames of over 100 ms. `SHIRAZ_QUEUE_PUT_YIELD=0` leaves the game's
   own wait.
 - **A test runs the bounce light's shader on Windows' software card** over a made-up corner of a
-  room and checks that it adds light where the floor meets the wall, and that its tally counts it.
+  room: it adds light where the floor meets the wall (0.50 to 0.82 at the corner, a quarter of the
+  picture 5% brighter) and its tally counts it (16 pixels looked at, 4 added to). So the shader
+  works; why the 3.2 log said 0% in play is still open, and the new `looked` and `tally_read`
+  figures in the next log will say whether the count came back or the light found nothing to add.
+- Not yet run on a GTX 1650: the geometry chunk move, clancy's queue wait and Darner's priorities.
 
 ## 3.2 — Shiraz 3.2: a bounce light you can see, the galaxy eyes and focus fixes always on, a card hang guard from Suspect, and heat and clocks in the log
 
