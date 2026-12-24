@@ -21,6 +21,12 @@
   Windows' counters gives `far_textures` (MB below normal and at normal, in how many MB of heaps)
   beside `moved_off_the_card_by_windows_mb`. Shiraz's own; the idea of sorting cold textures to
   lower priority heaps is LarpCity's (#786, Logan1h and RussianSanta12), no code of it taken.
+- **A streamed piece's copy that is given up wakes the threads waiting for upload room.** Before,
+  they slept out a whole second (a stutter), and each submission set the count of upload bytes
+  waiting to zero, losing those of copies still being read. From LarpRTX 14e2c6b (whysoparasocial,
+  GPL-3.0-or-later, after LarpCity #6855), adapted to Shiraz. A wait that still gives up after 1 s
+  is now said in the normal log (at the first and at each doubling).
+- **Upstream list:** Vertex, LarpRTX and VIvidia added.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 
