@@ -20,6 +20,19 @@
   runtimes (Shiraz: measured as the card's use before and after each one's start, an estimate),
   descriptor and query heaps, the pipelines made, and what is left unnamed. In the 2.9 log that part
   grew from 356 MB at the menu to 1.0 to 1.6 GB in play. `SHIRAZ_NOPOOL_LINE=0` turns it off.
+- **Xbox pads: the game's own trigger rumble as the console sends it.** With Accurate Xbox
+  Vibration on, the trigger motors got the game's own trigger levels bent by the soft curve and
+  the ramps made in 1.7.1 for the car feedback, so a light trigger rumble the game asked for came
+  out weaker and later than on an Xbox. Now the game's levels reach the motors as it sets them
+  (GameInput's `GameInputRumbleParams` and Windows.Gaming.Input's `GamepadVibration` both take a
+  plain 0 to 1 motor level), and the curve and ramps stay on the car feedback (Darner's, not a
+  console effect) alone. The trigger strength setting still scales both. Checked against the
+  rest of the pad path, which already matched GameInput: sticks and triggers are passed raw with
+  no dead zone of Shiraz's own (the game applies its own, as on the console), in GameInput's
+  ranges (sticks -1 to 1, triggers 0 to 1), the grip motors take the game's levels unchanged, and
+  the buttons map one to one. The user's PowerA Advantage wired pad (XBGP0180-02) has impulse
+  triggers by PowerA's own page, so on USB its trigger motors are driven when the setting is on.
+  Accurate Xbox Vibration stays off by default, as since 1.7.2.
 - **Launcher: a tidier Advanced tab.** Its rows are now grouped by what they are for: Speed &
   picture (Max FPS, Reverse ReBAR, the focus fix, the galaxy eyes fix, async compute, mip bias,
   TAA, scaling, sync interval and motion blur limits), Startup & shaders (Quick Start, shader

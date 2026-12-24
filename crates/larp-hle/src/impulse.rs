@@ -49,6 +49,9 @@
 //! ([`Ramp`]) instead of jumping every 12 ms; the pad is only written
 //! when a level changes; and the steady hums (light braking, drifting in an
 //! ordinary corner) start later and run softer.
+//!
+//! Shiraz 3.1: the curve and the ramps are for the car feedback only; the title's own trigger
+//! levels reach the motors as the title sets them, as on the console ([`trigger_levels`]).
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -462,12 +465,10 @@ fn output_loop() {
             (0.0, 0.0, 0.0, 0.0)
         } else {
             let grip = GRIP.load(Ordering::Relaxed);
-            let [lt, rt] = trigger_levels(
-                [load(&VEHICLE_LT), load(&VEHICLE_RT)],
-                [load(&TITLE_LT), load(&TITLE_RT)],
-                strength(),
-            );
-            let [lt, rt] = ramp.step([lt, rt]);
+            // Shiraz 3.1: only the car feedback is curved and ramped; the
+            // title's own levels reach the motors as it sets them.
+            let car = ramp.step([load(&VEHICLE_LT), load(&VEHICLE_RT)].map(felt));
+            let [lt, rt] = trigger_levels(car, [load(&TITLE_LT), load(&TITLE_RT)], strength());
             (f32::from((grip >> 16) as u16) / 65535.0, f32::from(grip as u16) / 65535.0, lt, rt)
         };
         let now = [low, high, lt, rt].map(|v| v.clamp(0.0, 1.0));
@@ -491,11 +492,18 @@ fn output_loop() {
 #[cfg(not(windows))]
 fn output_loop() {}
 
-/// The trigger motors' levels: the car feedback (`vehicle`, scaled by the in-game Vibration
-/// strength `game` of 10) or the title's own levels (`title`, which the title scales itself),
-/// whichever is stronger, on the [`felt`] curve, times the launcher's strength.
-fn trigger_levels(vehicle: [f32; 2], title: [f32; 2], launcher: f32) -> [f32; 2] {
-    [0, 1].map(|i| felt(vehicle[i].max(title[i])) * launcher.clamp(0.0, 1.0))
+/// The trigger motors' levels: the car feedback (`car`, already on the [`felt`] curve and
+/// ramped) or the title's own levels (`title`, which the title scales itself), whichever is
+/// stronger, times the launcher's strength.
+///
+/// Shiraz 3.1: the title's levels are no longer bent by the curve or ramped. The title sends
+/// them through `IGameInputDevice::SetRumbleState` (`GameInputRumbleParams`' `leftTrigger` and
+/// `rightTrigger`, each a motor level from 0 to 1) and on the console they reach the motors
+/// as set; Windows.Gaming.Input's `GamepadVibration::LeftTrigger` and `RightTrigger` take the
+/// same 0 to 1 level. The curve and the ramp (Shiraz 1.7.1) were made for Darner's car
+/// feedback, which is no console effect, and stay on it alone.
+fn trigger_levels(car: [f32; 2], title: [f32; 2], launcher: f32) -> [f32; 2] {
+    [0, 1].map(|i| car[i].max(title[i].clamp(0.0, 1.0)) * launcher.clamp(0.0, 1.0))
 }
 
 /// Stops the pad's four motors (on exit).
@@ -965,7 +973,11 @@ mod tests {
         assert_eq!(trigger_levels([1.0, 0.0], [0.0, 1.0], 1.0), [1.0, 1.0]);
         assert_eq!(trigger_levels([0.0, 0.0], [0.0, 0.0], 1.0), [0.0, 0.0]);
         assert_eq!(trigger_levels([1.0, 1.0], [0.0, 0.0], 0.5), [0.5, 0.5]);
-        assert!(trigger_levels([0.25, 0.0], [0.0, 0.0], 1.0)[0] < 0.25);
+        // The title's own levels go out as the title set them, as on the console.
+        assert_eq!(trigger_levels([0.0, 0.0], [0.25, 0.6], 1.0), [0.25, 0.6]);
+        assert_eq!(trigger_levels([0.0, 0.0], [0.5, 2.0], 0.5), [0.25, 0.5]);
+        // The car feedback is curved before it gets here.
+        assert!(trigger_levels([felt(0.25), 0.0], [0.0, 0.0], 1.0)[0] < 0.25);
     }
 
     #[test]
