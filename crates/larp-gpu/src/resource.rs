@@ -2402,8 +2402,9 @@ fn host_texture(
     // not resident and handed to the paging queue, the host queues waiting
     // for it (`crate::residency`, `LARP_ASYNC_RESIDENT`): its creation then
     // does not wait for the paging on the title's thread.
-    // Darner's Reverse ReBAR (`crate::rrb`): a texture object that is no target or depth in the
-    // PC's memory, made resident at once (no paging queue for it).
+    // Darner's Reverse ReBAR (`crate::rrb`): a texture object that is no target or depth, nor
+    // written by shaders (Shiraz 3.3, Darner b2d84489), in the PC's memory, made resident at once
+    // (no paging queue for it).
     let rrb = if in_pool.is_none() && crate::rrb::on() {
         // SAFETY: a plain query of a description of the host's layout.
         let bytes = unsafe { host.device.GetResourceAllocationInfo(0, &[plain]) }.SizeInBytes;

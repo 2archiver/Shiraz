@@ -18,6 +18,7 @@
 //! - the textures the title places and streams (`crate::texheap`'s pool in
 //!   the PC's memory, `d3d12ma/shim.cpp`): no new card heap past the line;
 //! - the title's texture objects that are neither render targets nor depth
+//!   and that no shader writes (Shiraz 3.3, Darner b2d84489)
 //!   (`crate::resource` `host_texture`, [`texture_heap`]);
 //! - the host copies of title memory (`crate::shadow`: `cardmem::may_place`
 //!   answers no past the line, and the copies take the PC's memory as on a
@@ -154,7 +155,13 @@ fn heap_for(kind: Kind, bytes: u64) -> Option<D3D12_HEAP_PROPERTIES> {
 pub(crate) fn texture_heap(flags: u32, bytes: u64) -> Option<D3D12_HEAP_PROPERTIES> {
     const TARGET: u32 = 1;
     const DEPTH: u32 = 2;
-    if flags & (TARGET | DEPTH) != 0 {
+    // Shiraz 3.3, from Darner b2d84489 (TrustNo1/Darner, GPL-3.0): images that shaders write stay
+    // on the card. When a graphics option is changed in play the title makes its frame's images
+    // again while the old ones are still held, so the card is past the line and the images its
+    // compute shaders write went to the PC's memory for the rest of the run (a Darner player's
+    // two logs, 2026-12-23: 30 to 1.6 fps, 490 MB).
+    const WRITTEN: u32 = 4;
+    if flags & (TARGET | DEPTH | WRITTEN) != 0 {
         return None;
     }
     heap_for(Kind::Texture, bytes)

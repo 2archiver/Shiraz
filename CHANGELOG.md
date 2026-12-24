@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased (3.3 work)
+
+- **Which memory Windows moves off a full card first, as Darner has it now** (TrustNo1/Darner,
+  GPL-3.0, by trustno1-coder: 5cc16033, 67f13888, f53993eb, f0a800f8). Windows by itself gives
+  anything made as a render target, a depth buffer or for shaders to write its highest rank plus
+  its size; Shiraz's priorities (from vodka-rdna and jaxe) set those lower, so on the 1650's
+  overfull card the frame's own targets and written images could be moved to the PC's memory
+  before colder textures. Those are now left at Windows' own rank; heaps count their size as
+  Windows does (Shiraz's alias pool heap of the title's targets too); the heap of the title's
+  graphics memory ranks with the targets, and the small copies of memory the card owns go last of
+  all. `LARP_RESIDENCY_PRIORITY=0` still turns all of it off.
+- **Reverse ReBAR keeps images that shaders write on the card** (Darner b2d84489). Only targets and
+  depth stayed there, so after a graphics option was changed in play the title's written images
+  could end up in the PC's memory for the rest of the run (a Darner player: 30 to 1.6 fps).
+- **A script crash guard** (Darner `script_null.rs`, 1ea24725 and e9f9f360): a mission script's
+  call on an object that is gone, or an entry read from a list that is not there, is answered 0
+  instead of ending the game, at the two places in the game's script interpreter where Darner's
+  players saw it. `SHIRAZ_SCRIPT_NULL=0` leaves the crash.
+
 ## 3.2 — Shiraz 3.2: a bounce light you can see, the galaxy eyes and focus fixes always on, a card hang guard from Suspect, and heat and clocks in the log
 
 - **The bounce light now shows** (F10 Picture, Bounce light; still off unless you pick it). In

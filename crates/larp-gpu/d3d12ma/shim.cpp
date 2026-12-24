@@ -395,7 +395,10 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
         in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY |
                    (grow ? D3D12MA::ALLOCATION_FLAG_NONE : D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE);
         hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
-        if (FAILED(hr) && !grow && !target && heaps->ram) {
+        // Shiraz 3.3 (Darner b2d84489, TrustNo1/Darner GPL-3.0): one that shaders write stays on
+        // the card (`rrb::texture_heap`).
+        const bool written = (desc->Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0;
+        if (FAILED(hr) && !grow && !target && !written && heaps->ram) {
             // Reverse ReBAR: no room in the card's heaps and no new one may be made: the PC's memory.
             D3D12MA::ALLOCATION_DESC ram = {};
             ram.CustomPool = heaps->ram;
