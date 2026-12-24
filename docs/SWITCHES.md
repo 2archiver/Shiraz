@@ -34,6 +34,7 @@ The launcher sets these itself on every start and replaces any value of yours, s
 | Advanced → Benchmark mode | `SHIRAZ_BENCHMARK` | off | For testers on DXR 1.1 cards who send runs to activity.wtf. See [Benchmark mode](../README.md#benchmark-mode). |
 | Advanced → Clear discarded textures | `SHIRAZ_ZERO_DISCARDED` | on | Gives reused textures a clean start, as the console does (from LarpCity). |
 | Game & Paths → Rain Fix | `LARP_RAIN_FIX` | on | VODKA's fix for missing rain in free roam. Without the launcher it is off unless you set `1`. |
+| Advanced → Long session fixes (testing) | the four in [Long session fixes](#long-session-fixes-testing) | off | Turns on all four together. Not with Benchmark mode. |
 | Always on, no setting | `LARP_CLAMP_HDR` | on | The fix for "galaxy" eyes and glass (from clancy-larp). Without the launcher it is off unless you set `1`. |
 
 ## Lighting and picture
@@ -108,6 +109,17 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | `SHIRAZ_ALIAS_LATE_VIEWS` | on | `0` stops clearing old views of textures let go after a mode change, as in 2.1. |
 | `SHIRAZ_RRB_MARGIN_MB` | a tenth of the budget, at least `512` | With Reverse ReBAR on, how much video memory to keep free. |
 | `SHIRAZ_RRB_KEEP_MB` | `2048` | With Reverse ReBAR on, how much of the PC's own memory to keep free. |
+
+## Long session fixes (testing)
+
+New in 3.4, aimed at the slowdown late in long sessions. All are off unless you set `1` or turn on the launcher row, and none of them works while Benchmark mode is on. The log says at launch which ones are on.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_FAR_TEXTURES` | off | Puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. |
+| `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES` | off | Turns down the game's asks for a whole 2 MB page for a texture under 64 KB (from OceanDrive). The log counts them either way. |
+| `SHIRAZ_BUFFER_AHEAD` | off | Copies buffers the game has just written in the background, so a draw finds its copy ready (Shiraz's own version, after Vertex). |
+| `SHIRAZ_LAZY_TWINS` | off | Makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). |
 
 ## Crash guards and waits
 
