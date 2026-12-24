@@ -2931,6 +2931,15 @@ impl HostHeap {
                 }
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
+            // Shiraz 3.4 (`crate::bufahead`, after Vertex's): the copy this view will read is made
+            // ahead by a worker, not at the draw.
+            if later
+                && view.is_buffer()
+                && crate::bufahead::on()
+                && let Some((address, len)) = ahead_range(&view)
+            {
+                crate::bufahead::written(address, len);
+            }
             let sampler_slot = self.sampler_made.get(index as usize);
             if let Some(slot) = sampler_slot {
                 slot.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -4629,12 +4638,25 @@ pub(super) fn make_resolved(
     Ok(Some((kept, shift, resolved)))
 }
 
+/// Shiraz 3.4 (`crate::bufahead`): the title memory a buffer view reads, for its copy to be made
+/// ahead: a constant view's range, or a placed buffer's extent.
+fn ahead_range(view: &View) -> Option<(u64, u64)> {
+    match view {
+        &View::Constant(address, size) => Some((address, u64::from(size))),
+        View::Placed(_, resource, _) if resource[0] == 1 => buffer_extent(view),
+        _ => None,
+    }
+}
+
 fn make_inner(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> MakeResult<MadeView> {
     let Some(host) = host() else { return Ok(None) };
     let device = &host.device;
     Ok(match view {
         &View::Constant(address, size) => {
-            let Some(shadow) = crate::shadow::try_find(address, u64::from(size))? else { return Ok(None) };
+            let began = std::time::Instant::now();
+            let found = crate::shadow::try_find(address, u64::from(size));
+            crate::bufahead::fetched(address, began.elapsed());
+            let Some(shadow) = found? else { return Ok(None) };
             let gpu = shadow.gpu(address);
             if gpu % 256 != 0 {
                 once!(

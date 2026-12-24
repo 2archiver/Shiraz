@@ -26,6 +26,8 @@ mod bgidle;
 mod cputhreads;
 mod texheap;
 mod barriers;
+/// Shiraz 3.4: buffers' copies made ahead of the draw (`SHIRAZ_BUFFER_AHEAD`).
+mod bufahead;
 mod byteviews;
 mod cullfirst;
 pub mod nvprofile;

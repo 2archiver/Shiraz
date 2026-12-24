@@ -624,6 +624,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
             let [told, held, gone, small, refused] = crate::regions::counts();
             format!("told {told}, held {held}, given back {gone}, small textures' own 2 MiB pages {small} ({refused} refused)")
         },
+        // Shiraz 3.4: buffers' copies made at the draw, and ahead of it (`crate::bufahead`).
+        buffer_copies = %crate::bufahead::line(),
         "card memory summary"
     );
     // Shiraz 3.1 (Tequila's no-pool attribution): what the card holds

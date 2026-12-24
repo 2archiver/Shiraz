@@ -34,6 +34,12 @@
   textures under 64 KiB, which OceanDrive (SpaYco, b2366c6, GPL-3.0-or-later) found it never gives
   back, are refused, so it takes those textures from its own graphics heap. Counted in
   `reservations` whether on or off, so a log shows whether they come on your PC.
+- **`SHIRAZ_BUFFER_AHEAD=1` (off by default): buffers' copies made ahead of the draw.** The idea
+  is Vertex's (proneon, `bufahead.rs`, GPL-3.0-or-later), written smaller for Shiraz: when the game
+  writes a buffer view, a worker thread makes that buffer's copy then, so the draw that reads it
+  later doesn't wait for it, at most 32 copies and 32 MB a frame, and only inside buffers the game
+  registered. The card memory summary gives `buffer_copies`: how many constant views' copies took
+  1 ms or more at the draw, on or off, and with it on how many of those had been handed ahead.
 - **Upstream list:** Vertex, LarpRTX, VIvidia and OceanDrive added.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
