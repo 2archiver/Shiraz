@@ -603,15 +603,15 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         geometry = %{
             let [n, live, held, own, resting] = crate::pieces::occupancy();
             let full = if held > 0 { live * 100 / held } else { 0 };
-            // Shiraz 3.1: what chunks of 256 and 512 KiB would hold.
-            let [quarter, half] = crate::pieces::held_at_smaller_chunks();
+            // Shiraz 3.1: what chunks of 512 KiB and 1 MiB (3.0's) would hold.
+            let [half, whole] = crate::pieces::held_at_smaller_chunks();
             format!(
-                "pieces {n}, {} in chunks of {} held ({full}% full), own buffers {}, releases waiting {resting}; in chunks of 256 KiB they would hold {}, of 512 KiB {}",
+                "pieces {n}, {} in chunks of {} held ({full}% full), own buffers {}, releases waiting {resting}; in chunks of 512 KiB they would hold {}, of 1 MiB (3.0) {}",
                 mb(live),
                 mb(held),
                 mb(own),
-                mb(quarter),
-                mb(half)
+                mb(half),
+                mb(whole)
             )
         },
         "card memory summary"

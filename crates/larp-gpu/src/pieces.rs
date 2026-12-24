@@ -1508,9 +1508,9 @@ fn held_on_step(pieces: impl Iterator<Item = (u32, u64, u64)>, step: u64) -> u64
 }
 
 /// Shiraz 3.1, for the card memory summary: what the live pieces of the
-/// large buffers would hold in chunks of 256 KiB and of 512 KiB
-/// (`LARP_GEOMETRY_CHUNK_MB=0.25`, `0.5`), beside what the chunks in use
-/// hold ([`occupancy`]). In the 3.0 log of Dec 24 (GTX 1650) 1 MB chunks
+/// large buffers would hold in chunks of 512 KiB and of 1 MiB (3.0's on a
+/// tight card; `LARP_GEOMETRY_CHUNK_MB=0.5`, `1`), beside what the chunks in
+/// use hold ([`occupancy`]), so a log shows what the 3.1 chunks give back. In the 3.0 log of Dec 24 (GTX 1650) 1 MB chunks
 /// held 830-965 MB for 364-790 MB of pieces late in the session, and the
 /// card's memory over its budget grew with them; whether smaller chunks
 /// would hold much less was not known.
@@ -1521,7 +1521,7 @@ pub(crate) fn held_at_smaller_chunks() -> [u64; 2] {
     };
     let large = |p: &&Piece| s.buffers.get(&p.slot).is_some_and(|b| b.space.is_some());
     let pieces = || s.pieces.values().filter(large).map(|p| (p.slot, p.offset, p.len));
-    [held_on_step(pieces(), 256 << 10), held_on_step(pieces(), 512 << 10)]
+    [held_on_step(pieces(), 512 << 10), held_on_step(pieces(), 1 << 20)]
 }
 
 pub(crate) fn occupancy() -> [u64; 5] {

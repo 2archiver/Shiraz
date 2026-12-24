@@ -61,8 +61,8 @@
   in them use: each chunk stays as long as one piece in it lives, and the pieces average about
   9 KB. On a card with little memory the chunks are now 256 KB, from the same 4 MB heaps, so a
   long-lived small piece holds a quarter as much around it. How much this gives back on the GTX
-  1650 is not measured yet: each card memory summary now says what chunks of 256 KB and of 512 KB
-  would hold beside what is held. `LARP_GEOMETRY_CHUNK_MB=1` is 3.0; `0.5`, `2` and `4` also work.
+  1650 is not measured yet: each card memory summary now says what chunks of 512 KB and of 1 MB
+  (3.0's) would hold beside what is held. `LARP_GEOMETRY_CHUNK_MB=1` is 3.0; `0.5`, `2` and `4` also work.
 - **Bounce light (F10 Picture, off by default):** with ray tracing off, nearby walls, floors and
   objects now can light each other in their own colour, up to 1.5 m apart, from the light seen on
   screen: off, low, medium or high, live in F10 (`SHIRAZ_BOUNCE_LIGHT` sets it at start). Written
