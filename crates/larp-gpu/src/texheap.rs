@@ -50,12 +50,14 @@ unsafe extern "C" {
         desc: *const D3D12_RESOURCE_DESC,
         state: i32,
         grow: i32,
+        far: i32,
         texture: *mut *mut c_void,
         bytes: *mut u64,
         how: *mut u32,
         saved: *mut u64,
     ) -> HRESULT;
     fn larp_d3d12ma_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
+    fn larp_d3d12ma_far(heaps: *mut c_void, far_bytes: *mut u64, far_taken: *mut u64, near_bytes: *mut u64, near_taken: *mut u64);
     fn larp_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
     fn larp_d3d12ma_ram_pool(heaps: *mut c_void, device: *mut c_void, ram_blocks: u32, way: *mut u32);
     fn larp_d3d12ma_ram(heaps: *mut c_void, count: *mut u64, bytes: *mut u64, taken: *mut u64);
@@ -77,6 +79,8 @@ unsafe extern "C" {
 /// `larp_d3d12ma_create`'s flags (`d3d12ma/shim.cpp`).
 const INFO_CACHE: u32 = 1;
 const NARROW_SEARCH: u32 = 2;
+/// Shiraz 3.4: the far twins of the pools ([`far_textures`]).
+const FAR_POOLS: u32 = 4;
 
 /// Whether the device's answers for a description are kept, and a
 /// texture's bytes taken from its placing.
@@ -92,7 +96,91 @@ fn narrow_search() -> bool {
 }
 
 fn allocator_flags() -> u32 {
-    u32::from(info_cache()) * INFO_CACHE | u32::from(narrow_search()) * NARROW_SEARCH
+    u32::from(info_cache()) * INFO_CACHE | u32::from(narrow_search()) * NARROW_SEARCH | u32::from(far_textures()) * FAR_POOLS
+}
+
+/// Shiraz 3.4 (`SHIRAZ_FAR_TEXTURES=1`, off by default): far textures go off the card first.
+///
+/// Every streamed texture is placed in the same heaps whatever its distance, and the heaps all stay
+/// at Windows' default residency priority, so with the card past its budget Windows has nothing to
+/// tell a texture in front of the camera from one far off when it moves memory to the PC's. With
+/// this on, the shim has a far twin of each pool of textures that are no targets
+/// (`d3d12ma/shim.cpp` `far_twin`), whose heaps are made at a priority under the default, and a mip
+/// handle's texture that holds only the title's coarsest levels (`crate::texevents::Hosted`, from
+/// [`FAR_FIRST_LEVEL`]) is placed there: in a twin's heaps, else in the free space of its own pool's
+/// heaps, and a heap made for it is the twin's. So no heap is made that would not be made without
+/// it, and no texture is moved or made smaller: the picture is the same. A texture whose band
+/// changes is a new texture of the title's (a change of its own, `crate::mips`), placed by its own
+/// levels; one moved by the heap compaction stays in its pool. The textures the title loads whole
+/// and the targets keep their place and priority. Its line: [`far_line`].
+pub(crate) fn far_textures() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = switch_on(std::env::var("SHIRAZ_FAR_TEXTURES").ok().as_deref());
+        tracing::info!(on, "placed textures: far streamed textures leave the card first (SHIRAZ_FAR_TEXTURES, off by default)");
+        on
+    })
+}
+
+/// An off-by-default switch's value: on for 1, on, true or yes.
+fn switch_on(value: Option<&str>) -> bool {
+    value.map(str::trim).is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.eq_ignore_ascii_case(w)))
+}
+
+/// Shiraz 3.4: the first title level from which a mip handle's texture is far ([`far_textures`]).
+/// The title asks for a streamed texture's levels by band, one level a band, 3 the finest and
+/// nearest (`apps/larp` `hooks.rs` `stream_band`), so a texture whose first level is 3 is in the
+/// coarsest band the title or the streaming pressure (`crate::cardmem` `adaptive_drop`) left it.
+pub(crate) const FAR_FIRST_LEVEL: u32 = 3;
+
+std::thread_local! {
+    /// Set while a far texture is placed on this thread ([`placing_far`]).
+    static FAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Shiraz 3.4: `place` with the textures it places in a heap on this thread asked for a far twin's
+/// heaps ([`far_textures`]).
+pub(crate) fn placing_far<T>(place: impl FnOnce() -> T) -> T {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            FAR.with(|f| f.set(self.0));
+        }
+    }
+    let _back = Back(FAR.with(|f| f.replace(true)));
+    place()
+}
+
+/// Shiraz 3.4 ([`far_textures`]): for the 30 s card memory line by Windows' counters
+/// (`crate::gpucounters`), beside what Windows moved off the card: the far textures' MB and their
+/// heaps' at the lower priority, the other streamed textures' at the default.
+pub(crate) fn far_line() -> Option<String> {
+    let [fb, ft, nb, nt, placed] = far()?;
+    let mb = |b: u64| b >> 20;
+    Some(format!(
+        "below normal {} MB in {} MB of heaps ({placed} placed so far), normal {} MB in {} MB of heaps",
+        mb(ft),
+        mb(fb),
+        mb(nt),
+        mb(nb)
+    ))
+}
+
+/// Shiraz 3.4: placed far ([`far_textures`]) since the start.
+static FAR_PLACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Shiraz 3.4 ([`far_textures`]): the far twins' heaps and the bytes taken in them, the same of the
+/// other pools of textures that are no targets, and the far textures placed since the start; `None`
+/// with it off or before the first texture.
+pub(crate) fn far() -> Option<[u64; 5]> {
+    if !far_textures() {
+        return None;
+    }
+    let allocator = ALLOCATOR.get()?.as_ref()?;
+    let (mut fb, mut ft, mut nb, mut nt) = (0u64, 0u64, 0u64, 0u64);
+    // SAFETY: the allocator is live for the run; the out pointers are ours.
+    unsafe { larp_d3d12ma_far(allocator.raw, &mut fb, &mut ft, &mut nb, &mut nt) };
+    Some([fb, ft, nb, nt, FAR_PLACED.load(std::sync::atomic::Ordering::Relaxed)])
 }
 
 // Larger blocks amortize driver heap creation, but each size pool can
@@ -211,6 +299,8 @@ pub(crate) fn texture(
     // no room in the card's heaps goes to the PC's memory.
     let grow = crate::cardmem::may_grow(allocator.block)
         && (!crate::rrb::on() || crate::cardmem::rrb_room(allocator.block, false));
+    // Shiraz 3.4 ([`far_textures`]): never set with it off.
+    let far = FAR.with(std::cell::Cell::get) && far_textures();
     // SAFETY: the allocator and the device are live; `desc` is a whole
     // description the caller holds; the out pointers are ours.
     let made = unsafe {
@@ -220,6 +310,7 @@ pub(crate) fn texture(
             desc,
             state.0,
             grow.into(),
+            far.into(),
             &mut texture,
             &mut bytes,
             &mut how,
@@ -250,6 +341,9 @@ pub(crate) fn texture(
         _ => {}
     }
     crate::cardmem::add(crate::cardmem::PLACED, 1);
+    if far {
+        FAR_PLACED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     if how & 4 != 0 {
         crate::cardmem::add(crate::cardmem::PLACED_SMALL, 1);
         crate::cardmem::add(crate::cardmem::PLACED_SMALL_SAVED, saved);
@@ -512,7 +606,7 @@ mod tests {
             };
             let place = |texture: &mut *mut c_void| {
                 let (mut bytes, mut how, mut saved) = (0, 0, 0);
-                larp_d3d12ma_texture(heaps, device.as_raw(), &desc, D3D12_RESOURCE_STATE_COMMON.0, 1, texture, &mut bytes, &mut how, &mut saved)
+                larp_d3d12ma_texture(heaps, device.as_raw(), &desc, D3D12_RESOURCE_STATE_COMMON.0, 1, 0, texture, &mut bytes, &mut how, &mut saved)
             };
             let taken = || {
                 let (mut all, mut taken) = (0, 0);
@@ -543,6 +637,100 @@ mod tests {
 
             drop(texture);
             assert_eq!(taken(), 0);
+        }
+    }
+
+    /// Shiraz 3.4: `SHIRAZ_FAR_TEXTURES` is off unless asked for.
+    #[test]
+    fn the_far_textures_switch_is_off_unless_asked_for() {
+        for off in [None, Some(""), Some("0"), Some("off"), Some("false"), Some("no"), Some("2")] {
+            assert!(!switch_on(off), "{off:?}");
+        }
+        for on in ["1", "on", "true", "yes", " 1 ", "ON"] {
+            assert!(switch_on(Some(on)), "{on}");
+        }
+    }
+
+    /// Shiraz 3.4 (`SHIRAZ_FAR_TEXTURES`): without the far pools, a texture asked for far is placed
+    /// as any other, in the same heap (the 3.3 path). With them, it goes to a far twin's heap only
+    /// where a heap may be made; where none may, it takes the free space of the other textures'
+    /// heap, so no heap is made for it that would not be made without the twins. On WARP.
+    #[test]
+    fn far_textures_go_to_their_own_heaps_only_where_a_heap_may_be_made_on_warp() {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+        use windows::Win32::Graphics::Direct3D12::*;
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
+        use windows::Win32::Graphics::Dxgi::CreateDXGIFactory1;
+        // SAFETY: plain DXGI and D3D12 calls; the shim's on a device and allocators made here,
+        // with pointers to live locals.
+        unsafe {
+            let Ok(adapter) = CreateDXGIFactory1::<IDXGIFactory4>().and_then(|f| f.EnumWarpAdapter::<IDXGIAdapter>()) else {
+                eprintln!("no WARP adapter: skipped");
+                return;
+            };
+            let mut device: Option<ID3D12Device> = None;
+            if D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).is_err() {
+                eprintln!("no WARP device: skipped");
+                return;
+            }
+            let device = device.expect("device");
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: 256,
+                Height: 256,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            };
+            let place = |heaps: *mut c_void, grow: i32, far: i32| {
+                let (mut texture, mut bytes, mut how, mut saved) = (std::ptr::null_mut(), 0, 0, 0);
+                larp_d3d12ma_texture(heaps, device.as_raw(), &desc, D3D12_RESOURCE_STATE_COMMON.0, grow, far, &mut texture, &mut bytes, &mut how, &mut saved)
+                    .ok()
+                    .expect("placed");
+                ID3D12Resource::from_raw(texture)
+            };
+            let heap = |heaps: *mut c_void, t: &ID3D12Resource| {
+                let (mut heap, mut taken, mut size) = (0, 0, 0);
+                larp_d3d12ma_where(heaps, t.as_raw(), &mut heap, &mut taken, &mut size);
+                assert_ne!(heap, 0, "placed in a pool's heap");
+                heap
+            };
+            let far = |heaps: *mut c_void| {
+                let mut f = [0u64; 4];
+                larp_d3d12ma_far(heaps, &mut f[0], &mut f[1], &mut f[2], &mut f[3]);
+                f
+            };
+
+            // Off: the far pools are not made, and far changes nothing.
+            let mut off = std::ptr::null_mut();
+            larp_d3d12ma_create(device.as_raw(), adapter.as_raw(), BLOCK_COMPACT, 0, &mut off).ok().expect("allocator");
+            let near = place(off, 1, 0);
+            let asked_far = place(off, 1, 1);
+            assert_eq!(heap(off, &near), heap(off, &asked_far), "the same heap as without the switch");
+            let [fb, ft, nb, nt] = far(off);
+            assert_eq!((fb, ft), (0, 0), "no far heap");
+            assert!(nb > 0 && nt > 0);
+
+            // On: where no heap may be made, the free space of the other textures' heap.
+            let mut on = std::ptr::null_mut();
+            larp_d3d12ma_create(device.as_raw(), adapter.as_raw(), BLOCK_COMPACT, FAR_POOLS, &mut on).ok().expect("allocator");
+            let near_on = place(on, 1, 0);
+            let squeezed = place(on, 0, 1);
+            assert_eq!(heap(on, &near_on), heap(on, &squeezed), "no heap made for it");
+            assert_eq!(far(on)[0], 0);
+            // Where one may: a far heap, which the next far texture fills before the other heap.
+            let far_one = place(on, 1, 1);
+            assert_ne!(heap(on, &far_one), heap(on, &near_on), "a far heap");
+            let far_two = place(on, 0, 1);
+            assert_eq!(heap(on, &far_two), heap(on, &far_one), "the far heap first");
+            let [fb, ft, ..] = far(on);
+            assert!(fb > 0 && ft > 0, "far heaps counted: {fb} {ft}");
+            // A texture not far never goes to a far heap.
+            let near_two = place(on, 1, 0);
+            assert_eq!(heap(on, &near_two), heap(on, &near_on));
+            drop((near, asked_far, near_on, squeezed, far_one, far_two, near_two));
         }
     }
 

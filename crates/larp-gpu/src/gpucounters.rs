@@ -160,6 +160,7 @@ fn run() {
                     shiraz_made_for_card_mb = asked.map(mb),
                     moved_off_the_card_by_windows_mb = asked.map(|a| mb((a - s.ours).max(0))),
                     engines_busy = %busy,
+                    far_textures = crate::texheap::far_line().as_deref(),
                     "card memory by Windows' counters (every 30 s, and at once when other apps take {JUMP_MB} MB or more; \
                      SHIRAZ_GPU_COUNTERS=0 turns it off)"
                 );

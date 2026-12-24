@@ -79,6 +79,9 @@ extern std::atomic<bool> g_LarpTlsfNarrowSearch;
 // `larp_d3d12ma_create`'s flags.
 static const UINT32 LARP_D3D12MA_INFO_CACHE = 1;
 static const UINT32 LARP_D3D12MA_NARROW_SEARCH = 2;
+// Shiraz 3.4 (`SHIRAZ_FAR_TEXTURES`, off by default): far twins of the four pools of textures that
+// are no targets, for streamed textures the title holds at their coarsest levels (`far_twin`).
+static const UINT32 LARP_D3D12MA_FAR_POOLS = 4;
 
 // A description as a key: every field, no padding.
 struct InfoKey {
@@ -126,7 +129,9 @@ struct Heaps {
     // [4] xlarge non-RT (> 4 MiB)                       -> block     (32 MiB on 8 GB, 64 MiB on 12+ GB)
     // In compact mode the xlarge pool still covers a full 4K BC7 mip chain (~21 MiB).
     // With larger blocks, non-RT textures above 16 MiB use dedicated heaps.
-    D3D12MA::Pool* pools[5];
+    // Shiraz 3.4: [5] to [8] are the far twins of [0], [2], [3] and [4] (`far_twin`); null unless
+    // `LARP_D3D12MA_FAR_POOLS` was asked.
+    D3D12MA::Pool* pools[9];
     // Shiraz 2.9, Darner's Reverse ReBAR (`SHIRAZ_RRB`, off by default): a pool whose heaps are in the
     // PC's memory, for textures that are no targets and find no room in the card's heaps while no new
     // card heap may be made (`larp_d3d12ma_ram_pool`). Null when it is off or the device refused it.
@@ -134,7 +139,7 @@ struct Heaps {
     D3D12MA::Pool* ram = nullptr;
     UINT64 block;
     // Each pool's heap size, by pool.
-    UINT64 sizes[5];
+    UINT64 sizes[9];
     // The bytes of pieces taken in each heap of the pools, by heap.
     // (LarpCity PR #5691.)
     std::mutex lock;
@@ -145,7 +150,7 @@ struct Heaps {
     std::unordered_map<ID3D12Heap*, Held> taken;
     // Under lock, including equal-size replacements and actual destruction
     // after GPU retirement. Rejected trial placements never become pieces.
-    UINT64 revision[5] = {};
+    UINT64 revision[9] = {};
     std::atomic<UINT64> sparse_scan{0};
 };
 
@@ -167,8 +172,40 @@ static int pool_for(bool target, bool on_small, UINT64 size) {
     return 4;
 }
 
+// The pools there may be: the five above and their far twins.
+static const int POOLS = 9;
+
+// Shiraz 3.4 (`SHIRAZ_FAR_TEXTURES`): the far twin of non-target pool `pool`, -1 for the targets'
+// pool and for a twin. A twin's heaps are made at `FAR_PRIORITY`, so that when the card is past its
+// budget Windows moves them off the card before the other pools' heaps, which stay at its default.
+static int far_twin(int pool) {
+    switch (pool) {
+    case 0: return 5;
+    case 2: return 6;
+    case 3: return 7;
+    case 4: return 8;
+    default: return -1;
+    }
+}
+
+// The pool a far twin is of (itself for the five).
+static int near_of(int pool) {
+    switch (pool) {
+    case 5: return 0;
+    case 6: return 2;
+    case 7: return 3;
+    case 8: return 4;
+    default: return pool;
+    }
+}
+
+// Below Windows' default (`NORMAL`, 0x78000000) and over `LOW` (0x28000000), where the layer's
+// upload and read-back memory is: far textures go first, and nothing else changes place.
+static const D3D12_RESIDENCY_PRIORITY FAR_PRIORITY = static_cast<D3D12_RESIDENCY_PRIORITY>(0x50000000);
+
 // A pool's heap size for pools of `block` bytes.
 static UINT64 block_for_pool(UINT64 block, int pool) {
+    pool = near_of(pool);
     const UINT64 tiny_block = block >= (16ULL << 20) ? (block / 4) : block;
     const UINT64 med_block  = block >= (16ULL << 20) ? (block / 2) : block;
     const UINT64 sizes[5] = { med_block, block, tiny_block, med_block, block };
@@ -259,14 +296,18 @@ static HRESULT create(ID3D12Device* device, IDXGIAdapter* adapter, UINT64 block,
     made->block = block;
     made->cache = (flags & LARP_D3D12MA_INFO_CACHE) != 0;
     D3D12MA::g_LarpTlsfNarrowSearch.store((flags & LARP_D3D12MA_NARROW_SEARCH) != 0, std::memory_order_relaxed);
-    for (int i = 0; i < 5; ++i) made->sizes[i] = block_for_pool(block, i);
+    for (int i = 0; i < POOLS; ++i) made->sizes[i] = block_for_pool(block, i);
     HRESULT hr = D3D12MA::CreateAllocator(&desc, &made->allocator);
-    for (int i = 0; SUCCEEDED(hr) && i < 5; ++i) {
+    const int pools = (flags & LARP_D3D12MA_FAR_POOLS) ? POOLS : 5;
+    for (int i = 0; SUCCEEDED(hr) && i < pools; ++i) {
         D3D12MA::POOL_DESC pool = {};
         pool.Flags = D3D12MA_RECOMMENDED_POOL_FLAGS;
         pool.HeapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
         pool.HeapFlags = holds(i == 1) | D3D12MA_RECOMMENDED_HEAP_FLAGS;
         pool.BlockSize = made->sizes[i];
+        // Shiraz 3.4: the allocator sets it on each heap it makes for the pool
+        // (`BlockVector::CreateBlock`); the five keep Windows' default.
+        if (i >= 5) pool.ResidencyPriority = FAR_PRIORITY;
         hr = made->allocator->CreatePool(&pool, &made->pools[i]);
     }
     if (FAILED(hr)) {
@@ -370,9 +411,12 @@ static HRESULT made_at(Heaps* heaps, ID3D12Device* device, Piece* piece, const D
 // A texture of `desc` in `state`, placed in a piece of `info`'s size and alignment (what the device
 // answered for `desc`) of a heap, of the pool of the textures on 4 KiB with `on_small`; `how` as
 // `larp_d3d12ma_texture`'s, without the 4.
+// Shiraz 3.4: with `far` and the far twins made, the texture is placed in its pool's twin's heaps,
+// else in the free space of its own pool's heaps, and only then in a new heap, which is the twin's:
+// no heap is made that would not be made without the twins.
 static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* desc,
                      const D3D12_RESOURCE_ALLOCATION_INFO* info, bool on_small, D3D12_RESOURCE_STATES state, BOOL grow,
-                     ID3D12Resource** texture, UINT32* how) {
+                     bool far, ID3D12Resource** texture, UINT32* how) {
     *texture = nullptr;
     *how = 0;
     const bool target = (desc->Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
@@ -390,11 +434,33 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
         *how = 2;
     } else {
         pool = pool_for(target, on_small, info->SizeInBytes);
+        const int twin = far ? far_twin(pool) : -1;
         D3D12MA::ALLOCATION_DESC in = {};
-        in.CustomPool = heaps->pools[pool];
-        in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY |
-                   (grow ? D3D12MA::ALLOCATION_FLAG_NONE : D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE);
-        hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
+        if (twin >= 0 && heaps->pools[twin]) {
+            in.CustomPool = heaps->pools[twin];
+            in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY | D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE;
+            hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
+            if (SUCCEEDED(hr)) {
+                pool = twin;
+            } else {
+                in.CustomPool = heaps->pools[pool];
+                hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
+                if (FAILED(hr)) {
+                    // A heap made for it from here on is the twin's.
+                    pool = twin;
+                    in.CustomPool = heaps->pools[pool];
+                    if (grow) {
+                        in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY;
+                        hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
+                    }
+                }
+            }
+        } else {
+            in.CustomPool = heaps->pools[pool];
+            in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY |
+                       (grow ? D3D12MA::ALLOCATION_FLAG_NONE : D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE);
+            hr = heaps->allocator->AllocateMemory(&in, info, &allocation);
+        }
         // Shiraz 3.3 (Darner b2d84489, TrustNo1/Darner GPL-3.0): one that shaders write stays on
         // the card (`rrb::texture_heap`).
         const bool written = (desc->Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0;
@@ -429,7 +495,7 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
 // 4 KiB, and `saved` is what that took less than the default alignment would have. A texture the
 // device said it places on 4 KiB and then does not is placed at the default alignment.
 static HRESULT texture_placed(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* asked,
-                              D3D12_RESOURCE_STATES state, BOOL grow, ID3D12Resource** texture,
+                              D3D12_RESOURCE_STATES state, BOOL grow, bool far, ID3D12Resource** texture,
                               UINT64* bytes, UINT32* how, UINT64* saved) {
     D3D12_RESOURCE_DESC desc = *asked;
     const D3D12_RESOURCE_ALLOCATION_INFO whole = allocation_info(heaps, device, &desc);
@@ -437,7 +503,7 @@ static HRESULT texture_placed(Heaps* heaps, ID3D12Device* device, const D3D12_RE
     D3D12_RESOURCE_ALLOCATION_INFO info = whole;
     if (on_4k(heaps, device, &desc, &info)) {
         *bytes = info.SizeInBytes;
-        if (SUCCEEDED(place(heaps, device, &desc, &info, true, state, grow, texture, how))) {
+        if (SUCCEEDED(place(heaps, device, &desc, &info, true, state, grow, far, texture, how))) {
             *how += 4;
             *saved = whole.SizeInBytes - info.SizeInBytes;
             return S_OK;
@@ -445,17 +511,31 @@ static HRESULT texture_placed(Heaps* heaps, ID3D12Device* device, const D3D12_RE
         desc.Alignment = 0;
     }
     *bytes = whole.SizeInBytes;
-    return place(heaps, device, &desc, &whole, false, state, grow, texture, how);
+    return place(heaps, device, &desc, &whole, false, state, grow, far, texture, how);
 }
 
+// Shiraz 3.4: `far` asks for a far twin's heaps (`place`); without the twins it changes nothing.
 extern "C" HRESULT larp_d3d12ma_texture(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* asked,
-                                           D3D12_RESOURCE_STATES state, BOOL grow, ID3D12Resource** texture,
+                                           D3D12_RESOURCE_STATES state, BOOL grow, BOOL far, ID3D12Resource** texture,
                                            UINT64* bytes, UINT32* how, UINT64* saved) {
     *texture = nullptr;
     *how = 0;
     *saved = 0;
     *bytes = 0;
-    return guarded([&] { return texture_placed(heaps, device, asked, state, grow, texture, bytes, how, saved); });
+    return guarded([&] { return texture_placed(heaps, device, asked, state, grow, far != 0, texture, bytes, how, saved); });
+}
+
+// Shiraz 3.4: the far twins' heaps, their bytes and the bytes of pieces taken in them, and the same
+// of the four pools they are twins of; zero for the twins where they were not made.
+extern "C" void larp_d3d12ma_far(Heaps* heaps, UINT64* far_bytes, UINT64* far_taken, UINT64* near_bytes, UINT64* near_taken) {
+    *far_bytes = *far_taken = *near_bytes = *near_taken = 0;
+    for (int i = 0; i < POOLS; ++i) {
+        if (i == 1 || !heaps->pools[i]) continue;
+        D3D12MA::Statistics s = {};
+        heaps->pools[i]->GetStatistics(&s);
+        (i >= 5 ? *far_bytes : *near_bytes) += s.BlockBytes;
+        (i >= 5 ? *far_taken : *near_taken) += s.AllocationBytes;
+    }
 }
 
 // The bytes of the allocator's heaps of the card's own memory, and those of them in pieces taken (the
@@ -532,7 +612,7 @@ extern "C" void larp_d3d12ma_sparse(Heaps* heaps, UINT64 most, UINT64* sparse, U
     guarded([&]() -> HRESULT {
         struct Candidate { UINT64 taken, heap; int pool; };
         std::vector<Candidate> found;
-        PoolSpace pools[5] = {};
+        PoolSpace pools[POOLS] = {};
         {
             std::lock_guard<std::mutex> g(heaps->lock);
             for (const auto& [heap, held] : heaps->taken) {
@@ -729,6 +809,7 @@ extern "C" void larp_d3d12ma_blocks(Heaps* heaps, UINT64* count, UINT64* bytes) 
     *count = 0;
     *bytes = 0;
     for (D3D12MA::Pool* pool : heaps->pools) {
+        if (!pool) continue;
         D3D12MA::Statistics s = {};
         pool->GetStatistics(&s);
         *count += s.BlockCount;

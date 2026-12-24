@@ -504,6 +504,9 @@ pub(crate) struct Hosted {
     /// `NONE_THERE`): its views start there (`LARP_FILLED_LEVELS`, [`find`]);
     /// for `crate::texlevels` too.
     present: std::sync::atomic::AtomicU32,
+    /// Shiraz 3.4 (`crate::texheap::far_textures`): a mip handle's texture that holds only the
+    /// title's coarsest levels, placed in a far twin's heaps.
+    far: bool,
 }
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Hosted {}
@@ -686,6 +689,24 @@ pub(crate) enum Maker {
     Slot = 2,
 }
 
+/// Shiraz 3.4: whether a mip handle's texture from title level `base` on is far, with the switch
+/// `on` (`crate::texheap::far_textures`).
+fn far_shape(base: u32, on: bool) -> bool {
+    on && base >= crate::texheap::FAR_FIRST_LEVEL
+}
+
+/// Shiraz 3.4: with `SHIRAZ_FAR_TEXTURES` off no texture is far, so every texture takes the 3.3
+/// path; with it on, only a mip handle's texture from the coarsest band's first level on.
+#[test]
+fn only_the_coarsest_band_is_far_and_only_with_the_switch() {
+    for base in 0..16 {
+        assert!(!far_shape(base, false), "off: {base}");
+        assert_eq!(far_shape(base, true), base >= 3, "on: {base}");
+    }
+    let made = Hosted::described(Default::default(), [0; 14], MIP_HANDLE);
+    assert!(!made.far, "a texture is not far unless its shape says so");
+}
+
 impl Hosted {
     #[cfg(test)]
     pub(crate) fn for_compaction_test(heap: u64) -> Arc<Self> {
@@ -723,13 +744,16 @@ impl Hosted {
             rest: SHADER_READ,
             heap: AtomicU64::new(0),
             present: std::sync::atomic::AtomicU32::new(NEVER_READ),
+            far: false,
         }
     }
 
     /// For the levels of a mip handle's `shape` (`crate::mips`): described,
     /// not made yet. `None`: the description is no texture's.
     pub(crate) fn for_handle(shape: &Shape) -> Option<Arc<Hosted>> {
-        Hosted::make(shape, MIP_HANDLE).map(Arc::new)
+        let mut hosted = Hosted::make(shape, MIP_HANDLE)?;
+        hosted.far = far_shape(shape.base, crate::texheap::far_textures());
+        Some(Arc::new(hosted))
     }
 
     /// For a loaded handle's texture of `shape` (`crate::mips`): as
@@ -783,6 +807,7 @@ impl Hosted {
             rest: self.rest,
             heap: AtomicU64::new(heap),
             present: std::sync::atomic::AtomicU32::new(self.present.load(Relaxed)),
+            far: self.far,
         })
     }
 
@@ -872,7 +897,8 @@ impl Hosted {
 
     fn make_texture(&self, by: Maker) -> Option<(ID3D12Resource, u64)> {
         let _zone = larp_tracy::zone!("texture events: a host texture for the placement");
-        let (texture, bytes) = crate::resource::placed_host_texture(&self.title)?;
+        let place = || crate::resource::placed_host_texture(&self.title);
+        let (texture, bytes) = if self.far { crate::texheap::placing_far(place) } else { place() }?;
         // SAFETY: a live resource. Its allocation size was already returned by the allocator.
         let made = unsafe { texture.GetDesc() };
         // What the footprints go by ([`footprints`]).

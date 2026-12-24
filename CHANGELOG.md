@@ -10,6 +10,17 @@
 - **`SHIRAZ_SHADER_SAVE_ONLY=<hash>,<hash>`** keeps `LARP_SHADER_SAVE` to the shaders named
   (prefixes of their hashes), so the few pipelines the rain draws line points at can be saved and
   read without saving every shader the game has.
+- **`SHIRAZ_FAR_TEXTURES=1` (off by default): far textures leave the card first.** With the card
+  past its budget, Windows moves memory to the PC's, and every streamed texture sat in the same
+  heaps at the same priority, near or far. With this on, a streamed texture that holds only the
+  game's coarsest levels (its farthest band) is placed in heaps of its own at a priority under the
+  default, so Windows moves those off first and keeps what is in front of the camera. No texture
+  is made smaller or moved, so the picture is the same, and no heap is made that would not be made
+  anyway (a far texture takes the other heaps' free space before a new heap). Textures the game
+  loads whole, targets and buffers keep their place and priority. The 30 s card memory line by
+  Windows' counters gives `far_textures` (MB below normal and at normal, in how many MB of heaps)
+  beside `moved_off_the_card_by_windows_mb`. Shiraz's own; the idea of sorting cold textures to
+  lower priority heaps is LarpCity's (#786, Logan1h and RussianSanta12), no code of it taken.
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 
