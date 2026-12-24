@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (3.2 work)
+
+- **Fixed: a possible card hang from the particle emitters' counts** (from Suspect by DKSuspect,
+  DKSus17/Suspect 2.1.0, GPL-3.0; its five patches of CS_Visibility, 369cbe906ea72764, taken
+  unchanged). The program's two loops over emitters and views now end at 64 groups and 32 views,
+  as the console's counts never exceed, so counts read from other data can no longer hold the card
+  until Windows resets it; and an emitter's alive count below 0 (an emitter whose update did not
+  run) is read as 0 rather than asking for millions of groups the next frame. No count the game
+  makes changes. Only this program is translated again on the first start.
+- **The card's engines in the log:** the "card memory by Windows' counters" line now also says
+  how busy the card's 3D and copy engines were for Shiraz over the last 10 s (Task Manager's GPU
+  graphs). In the first 3.1 log fps fell by about a third after 45 minutes with the same card
+  memory overflow and like draws while the frame waited longer on the card; these figures tell
+  whether the card then works longer per frame or stands waiting while Windows moves memory.
+
 ## 3.1 — Shiraz 3.1: bounce light, a tidier Advanced tab, the game's own trigger rumble on Xbox pads, and fixes from VODKA 0.9.2, Tequila and Mothercore
 
 - **Version numbers in two parts from 3.1 on:** the launcher, its updater, the game's log and the

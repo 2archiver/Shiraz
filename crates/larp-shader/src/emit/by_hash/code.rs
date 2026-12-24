@@ -44,6 +44,23 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
     0x8100_0481, // +0x88 s_add_i32 s0, 1, s4 (src_pops_exiting_wave_id for the 1)
 ];
 &[
+    // Shiraz 3.2, from Suspect (DKSus17/Suspect v2.1.0 d0ef59b, GPL-3.0,
+    // engine/crates/suspect-shader/src/emit/by_hash/code.rs), unchanged:
+    // CS_Visibility (369cbe906ea72764), the particle emitters' counts. Its two nested loops run
+    // over counts read from constants (512 emitters in groups of 64, 3 views): with counts of
+    // other data in their place, 4,096 x 4,096 rounds held the card in one thread group until
+    // Windows reset it. The groups of emitters end at 64 (s_min_u32 s94, s94, 64 after the
+    // title's own two instructions, moved up over the s_waitcnt before them), the views at 32
+    // (their bit is taken from the index's low 5 bits). No count the title makes changes.
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x98, to: 0xa4, every_host: true, words: &[0x8102_BF25, 0x905E_8602, 0x83DE_C05E] },
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x114, to: 0x118, every_host: true, words: &[0x83A4_A024] },
+    // And its three reads of an emitter's alive count, from which the collision programs
+    // subtract the particles they kill: an emitter whose update did not run would be below 0,
+    // which as unsigned asks for 2^26 groups in the next frame. Each takes max(count, 0) as
+    // signed (v_max_i32 of v3, v13, v4) in the place of an s_waitcnt.
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x3a0, to: 0x3a4, every_host: true, words: &[0x2406_0680] },
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x418, to: 0x41c, every_host: true, words: &[0x241A_1A80] },
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x55c, to: 0x560, every_host: true, words: &[0x2408_0880] },
     // CS_TemporalResolve2_Water (9a33a94e28209a2f). Nerr/larp-nerr
     // f73e22b, via aqu1nex (VODKA #533). Full resolution dispatches
     // four groups per tile. Half resolution still doubles coordinates.
