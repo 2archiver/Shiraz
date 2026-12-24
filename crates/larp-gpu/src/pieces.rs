@@ -1008,7 +1008,7 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     let Some((buffer, offset, data)) = upload else {
         add(NO_UPLOAD, 1);
         said_once(&SAID_UPLOAD, "pieces: no upload memory; a piece's bytes did not go up (said once; counted)");
-        release_room(len as u64);
+        release_room(state(), len as u64);
         return;
     };
     // SAFETY: the upload memory cut for these `len` bytes.
@@ -1020,7 +1020,7 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     let s = g.get_or_insert_with(State::default);
     let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
     else {
-        s.bytes = s.bytes.saturating_sub(len as u64);
+        release_room(g, len as u64);
         return;
     };
     let (to, offset_in) = to;
@@ -1046,6 +1046,7 @@ fn wait_for_room(len: u64) {
             let left = until.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
                 add(WAIT_TIMEOUTS, 1);
+                said_gave_up();
                 break;
             }
             g = DRAINED.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
@@ -1054,9 +1055,27 @@ fn wait_for_room(len: u64) {
     g.get_or_insert_with(State::default).bytes += len;
 }
 
-fn release_room(len: u64) {
-    if let Some(s) = state().as_mut() {
-        s.bytes = s.bytes.saturating_sub(len);
+/// Shiraz 3.4, from LarpRTX 14e2c6b (cixxwastaken/larp-rtx, GPL-3.0-or-later, by
+/// whysoparasocial, after LarpCity #6855): gives back `len` bytes counted by [`wait_for_room`] for
+/// a copy given up (no upload memory, or its piece gone), and wakes the makings waiting for room:
+/// without the wake they slept out [`wait_for_room`]'s whole second.
+fn release_room(mut g: std::sync::MutexGuard<'static, Option<State>>, len: u64) {
+    let Some(s) = g.as_mut() else { return };
+    s.bytes = s.bytes.saturating_sub(len);
+    drop(g);
+    DRAINED.notify_all();
+}
+
+/// Shiraz 3.4: waits for upload room that gave up after 1 s since the start, and all waits, for the
+/// normal log ([`said_gave_up`]); the per-frame counts are in the debug line only.
+static GAVE_UP: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 3.4: says a wait for upload room that gave up after 1 s (a stutter of up to a second on
+/// a making thread), at the first and then at each doubling.
+fn said_gave_up() {
+    let n = GAVE_UP.fetch_add(1, Relaxed) + 1;
+    if n.is_power_of_two() {
+        tracing::info!(gave_up = n, "pieces: a wait for upload room gave up after 1 s (said at the first and at each doubling)");
     }
 }
 
@@ -1067,8 +1086,10 @@ pub(crate) fn take() -> Vec<crate::host::CopyUp> {
     let Some(s) = g.as_mut() else { return Vec::new() };
     s.settle();
     let copies = std::mem::take(&mut s.copies);
-    let had = s.bytes;
-    s.bytes = 0;
+    // Shiraz 3.4 (LarpRTX 14e2c6b, after LarpCity #6855): only the taken copies' bytes go; those of
+    // copies still being read into upload memory outside the lock stay counted.
+    let had: u64 = copies.iter().map(|c| c.len).sum();
+    s.bytes = s.bytes.saturating_sub(had);
     drop(g);
     if had != 0 {
         DRAINED.notify_all();
