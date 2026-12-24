@@ -1133,9 +1133,14 @@ mod tests {
                 assert_eq!(chunk, kib << 10);
                 assert!(chunk.is_multiple_of(64 << 10) && LARGE.is_multiple_of(chunk));
                 let space = Space::new(chunk);
-                let last = space.chunk_used.len() - 1;
-                assert_eq!(space.chunk_cap(last), ((chunk - TAIL) / UNIT) as u32);
+                // Every unit pieces may take lies in one chunk; the last chunk
+                // with room ends where they end, and chunks wholly in the tail
+                // (under 1 MB, the last ones) have none.
+                let caps: u64 = (0..space.chunk_used.len()).map(|c| u64::from(space.chunk_cap(c))).sum();
+                assert_eq!(caps, u64::from(UNITS));
+                let last = (0..space.chunk_used.len()).rev().find(|&c| space.chunk_cap(c) > 0).unwrap();
                 assert_eq!(space.chunk_range(last).1, UNITS);
+                assert_eq!(space.chunk_used.len() - 1 - last, (TAIL / chunk) as usize);
             }
             for invalid in ["", "0", "3", "8", "16", "-1", "2MB", ".25", "0.75"] {
                 assert_eq!(parse_chunk_override(invalid), None);
