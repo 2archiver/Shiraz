@@ -265,6 +265,12 @@ fn make(shared: bool) -> Option<ID3D12Heap> {
         });
         return None;
     };
+    // Shiraz 3.3 (Darner f0a800f8 and 67f13888): the card writes and reads these every frame,
+    // many with atomics. They are small, and slow for good once Windows moves them to PC memory:
+    // they go last, after the targets. (The shared ones are in the PC's memory already.)
+    if !shared {
+        crate::residency_priority::set_heap(&host.device, &heap, crate::residency_priority::Priority::Last);
+    }
     crate::hostmem::heap(crate::hostmem::Pool::Copies, &heap);
     crate::host::name(&heap, || if shared { "shared buffer copies".to_owned() } else { "GPU buffer copies".to_owned() });
     tracing::debug!(

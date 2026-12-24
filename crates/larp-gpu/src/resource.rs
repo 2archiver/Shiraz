@@ -571,7 +571,7 @@ fn twin_texture(
         return None;
     };
     crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &texture);
-    crate::residency_priority::set_resource(&host.device, &texture, crate::residency_priority::Priority::Critical);
+    // Shiraz 3.3 (Darner 5cc16033): no priority set; Windows' own is the highest it gives.
     crate::host::name(&texture, || {
         format!("depth twin {}x{} f{}", d.width, d.height, d.format)
     });
@@ -631,11 +631,7 @@ fn twin_texture(
         }
         texture.map(|texture| {
             crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &texture);
-            crate::residency_priority::set_resource(
-                &host.device,
-                &texture,
-                crate::residency_priority::Priority::Critical,
-            );
+            // Shiraz 3.3 (Darner 5cc16033): no priority set; Windows' own is the highest it gives.
             crate::host::name(&texture, || {
                 format!("depth plane twin {}x{} f{}", d.width, d.height, d.format)
             });
@@ -2556,9 +2552,8 @@ fn host_texture(
                     crate::rrb::made(crate::rrb::Kind::Texture, bytes);
                 }
                 crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
-                if let Some(priority) = crate::residency_priority::for_texture_flags(d.flags) {
-                    crate::residency_priority::set_resource(&host.device, &t, priority);
-                }
+                // Shiraz 3.3 (Darner 5cc16033): targets and written textures keep Windows' own
+                // priority (the highest it gives); read-only ones keep its NORMAL.
             }
             name(&t, !casts.is_empty());
             crate::host::note_texture(what, &t);

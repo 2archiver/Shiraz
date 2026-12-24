@@ -24,6 +24,7 @@
 pub mod callhook;
 mod console_insn;
 mod crash;
+mod script_null;
 mod parachute_guard;
 mod detour;
 pub mod ps5_rumble;

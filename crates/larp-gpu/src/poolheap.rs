@@ -84,7 +84,7 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_FEATURE_D3D12_OPTIONS, D3D12_FEATURE_DATA_D3D12_OPTIONS, D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
     D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES, D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES, D3D12_HEAP_FLAG_NONE,
-    D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_NORMAL,
+    D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_NORMAL,
     D3D12_RESOURCE_DESC,
     D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE3D, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
     D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_HEAP_TIER_2, D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE,
@@ -1218,7 +1218,11 @@ fn try_layout(
             && let Ok(pageable) = heap.cast::<ID3D12Pageable>()
         {
             let objects = [Some(pageable)];
-            let priorities = [D3D12_RESIDENCY_PRIORITY_HIGH];
+            // Shiraz 3.3 (Darner 67f13888, TrustNo1/Darner GPL-3.0): HIGH plus the heap's size in
+            // 10 MB steps, as Windows ranks committed targets of that size; at HIGH alone this
+            // heap of the title's targets ranked under every committed target over 10 MB.
+            let steps = (desc.SizeInBytes / 10_000_000).min(0xFFFF) as i32;
+            let priorities = [D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | steps)];
             // SAFETY: single valid heap pageable and matching priority pointer.
             let _ = unsafe { dev1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) };
         }

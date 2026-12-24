@@ -47,6 +47,20 @@
 //! harder for the driver to evict under VRAM pressure. Whether that reduces
 //! frame spikes from re-uploads is a benchmark question, not an invariant.
 //!
+//! Shiraz 3.3, from Darner (TrustNo1/Darner, GPL-3.0; 5cc16033, 67f13888 and f53993eb of
+//! 2026-12-22/23, by trustno1-coder, and the small copies' heaps of f0a800f8): the tiers above
+//! put committed resources made as render targets, depth buffers or for unordered access at
+//! `HIGH` flat or at the Elevated value, while Windows by itself gives those `HIGH` plus their
+//! size: so the calls could only rank them lower, and on a full card they could leave it before
+//! colder memory. [`set_resource`] now leaves any resource with one of those flags alone (but for
+//! [`Priority::Low`]); the committed twins, written textures and written buffers are no longer
+//! set. A heap says nothing of what lies in it, so heaps are still set, and a
+//! [`Priority::Critical`] heap counts its size as Windows does (`HIGH` plus its size in 10 MB
+//! steps), or it would rank under every target over 10 MB. The heap of the title's graphics
+//! memory (`Host::uav_buffer_in_heap` and its mapped form), which draws read all through a frame,
+//! is Critical (it was Elevated), and the heaps of small copies of memory the card owns
+//! (`crate::ownedslab`) are [`Priority::Last`], over every target. Not measured in Darner either.
+//!
 //! This module has no frame-based LRU or eviction pass. The driver owns
 //! eviction; this code only assigns priorities when a resource or heap is
 //! made. Its counters therefore describe priority assignments, not actual
@@ -76,6 +90,9 @@ const PRIORITY_ELEVATED_TUNED: D3D12_RESIDENCY_PRIORITY =
 /// A residency tier for a committed resource or a heap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Priority {
+    /// Shiraz 3.3 (Darner 67f13888): `HIGH` plus the most Windows adds for size, over every
+    /// target: the heaps of small copies of memory the card owns.
+    Last,
     Critical,
     Elevated,
     Low,
@@ -97,6 +114,7 @@ fn tune_enabled() -> bool {
 impl Priority {
     fn raw(self) -> D3D12_RESIDENCY_PRIORITY {
         match self {
+            Self::Last => D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | 0xFFFF),
             Self::Critical => D3D12_RESIDENCY_PRIORITY_HIGH,
             Self::Elevated => {
                 if tune_enabled() {
@@ -108,6 +126,29 @@ impl Priority {
             Self::Low => D3D12_RESIDENCY_PRIORITY_LOW,
         }
     }
+
+    /// Shiraz 3.3 (Darner 67f13888): [`raw`](Self::raw) of a heap of `bytes`:
+    /// [`Priority::Critical`] with the size in 10 MB steps in the low 16 bits, as Windows' own
+    /// default has it.
+    fn raw_of_heap(self, bytes: u64) -> D3D12_RESIDENCY_PRIORITY {
+        let raw = self.raw();
+        match self {
+            Self::Critical => {
+                let steps = bytes / 10_000_000;
+                D3D12_RESIDENCY_PRIORITY(raw.0 | if steps > 0xFFFF { 0xFFFF } else { steps as i32 })
+            }
+            _ => raw,
+        }
+    }
+}
+
+/// Shiraz 3.3 (Darner 67f13888): whether Windows gives a resource of `flags` its highest default
+/// (module comment): made as a render target, a depth buffer or for unordered access.
+fn windows_high(flags: u32) -> bool {
+    const ALLOW_RENDER_TARGET: u32 = 0x1;
+    const ALLOW_DEPTH_STENCIL: u32 = 0x2;
+    const ALLOW_UNORDERED_ACCESS: u32 = 0x4;
+    flags & (ALLOW_RENDER_TARGET | ALLOW_DEPTH_STENCIL | ALLOW_UNORDERED_ACCESS) != 0
 }
 
 /// Cleared once the runtime says it has no `ID3D12Device1` or no
@@ -200,7 +241,7 @@ pub(crate) fn raw_for_heaps(priority: Priority) -> i32 {
 
 fn count(priority: Priority) {
     let tier = match priority {
-        Priority::Critical => 2,
+        Priority::Last | Priority::Critical => 2,
         Priority::Elevated => 3,
         Priority::Low => 4,
     };
@@ -208,15 +249,19 @@ fn count(priority: Priority) {
 }
 
 /// Sets the priority of a committed resource (never a placed one: set its
-/// heap's, [`set_heap`]).
+/// heap's, [`set_heap`]), unless Windows' own is at least as high ([`windows_high`]).
 pub(crate) fn set_resource(device: &ID3D12Device, resource: &ID3D12Resource, priority: Priority) {
     if !enabled() || !SUPPORTED.load(Ordering::Relaxed) {
+        return;
+    }
+    // SAFETY: a live resource.
+    if priority != Priority::Low && windows_high(unsafe { resource.GetDesc() }.Flags.0 as u32) {
         return;
     }
     RESIDENCY_COUNTERS[0].fetch_add(1, Ordering::Relaxed);
     count(priority);
     if let Ok(pageable) = resource.cast::<ID3D12Pageable>() {
-        set_pageable(device, &pageable, priority);
+        set_pageable(device, &pageable, priority, priority.raw());
     }
 }
 
@@ -228,11 +273,13 @@ pub(crate) fn set_heap(device: &ID3D12Device, heap: &ID3D12Heap, priority: Prior
     RESIDENCY_COUNTERS[1].fetch_add(1, Ordering::Relaxed);
     count(priority);
     if let Ok(pageable) = heap.cast::<ID3D12Pageable>() {
-        set_pageable(device, &pageable, priority);
+        // SAFETY: a live heap.
+        let bytes = unsafe { heap.GetDesc() }.SizeInBytes;
+        set_pageable(device, &pageable, priority, priority.raw_of_heap(bytes));
     }
 }
 
-fn set_pageable(device: &ID3D12Device, pageable: &ID3D12Pageable, priority: Priority) {
+fn set_pageable(device: &ID3D12Device, pageable: &ID3D12Pageable, priority: Priority, raw: D3D12_RESIDENCY_PRIORITY) {
     let Ok(device1) = device.cast::<ID3D12Device1>() else {
         if SUPPORTED.swap(false, Ordering::Relaxed) {
             tracing::info!("residency priority: no ID3D12Device1; the default priorities stay");
@@ -240,7 +287,7 @@ fn set_pageable(device: &ID3D12Device, pageable: &ID3D12Pageable, priority: Prio
         return;
     };
     let objects = [Some(pageable.clone())];
-    let priorities = [priority.raw()];
+    let priorities = [raw];
     // SAFETY: one live object and one priority, as the counts say.
     match unsafe { device1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) } {
         Ok(()) => {}
@@ -260,7 +307,7 @@ fn set_pageable(device: &ID3D12Device, pageable: &ID3D12Pageable, priority: Prio
 
 #[cfg(test)]
 mod tests {
-    use super::{Priority, flag_on, for_texture_flags};
+    use super::{Priority, flag_on, for_texture_flags, windows_high};
     use windows::Win32::Graphics::Direct3D12::{
         D3D12_RESIDENCY_PRIORITY_MAXIMUM, D3D12_RESIDENCY_PRIORITY_MINIMUM,
         D3D12_RESIDENCY_PRIORITY_NORMAL,
@@ -316,6 +363,26 @@ mod tests {
             for_alias_heap_flags(D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS.0 as u32),
             Priority::Elevated
         );
+    }
+
+    /// Shiraz 3.3 (Darner 67f13888's tests).
+    #[test]
+    fn heaps_count_their_size_and_targets_are_left_alone() {
+        let critical = Priority::Critical.raw().0 as u32;
+        let elevated = Priority::Elevated.raw().0 as u32;
+        let max = D3D12_RESIDENCY_PRIORITY_MAXIMUM.0 as u32;
+        let heap = |p: Priority, bytes| p.raw_of_heap(bytes).0 as u32;
+        assert_eq!(heap(Priority::Critical, 128 << 20), critical + 13);
+        assert_eq!(heap(Priority::Critical, u64::MAX), critical + 0xFFFF);
+        assert_eq!(heap(Priority::Elevated, 128 << 20), elevated);
+        assert_eq!(heap(Priority::Last, 16 << 20), critical + 0xFFFF);
+        assert!(heap(Priority::Last, 0) < max);
+        for flags in [1, 2, 4, 5, 6, 0x24] {
+            assert!(windows_high(flags), "{flags:#x}");
+        }
+        for flags in [0, 8, 0x20] {
+            assert!(!windows_high(flags), "{flags:#x}");
+        }
     }
 
     #[test]

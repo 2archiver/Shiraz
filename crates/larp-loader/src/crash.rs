@@ -410,7 +410,7 @@ fn sse4a(code: &[u8], xmm: &mut [M128A; 16]) -> Option<usize> {
 /// `buf.len()` bytes of this process from `at`, through the kernel, which
 /// refuses a page that cannot be read instead of faulting: whether all of
 /// them were read. (Darner, TrustNo1/Darner, GPL-3.0.)
-fn read_memory(at: u64, buf: &mut [u8]) -> bool {
+pub(crate) fn read_memory(at: u64, buf: &mut [u8]) -> bool {
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut read = 0usize;
@@ -573,6 +573,12 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
         if r != 0 {
             return r;
         }
+    }
+    // Shiraz 3.3 (Darner's script_null, TrustNo1/Darner GPL-3.0): a script's call on an object
+    // that is gone, or an entry of a list that is not there, answered 0 instead of the end of the game.
+    // SAFETY: the record and the faulting thread's context for this exception.
+    if crate::script_null::recover(fault, unsafe { &mut *(*info).ContextRecord }) {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: the system passes valid exception pointers.
     if unsafe { emulate_amd_only(info) } {
@@ -1133,6 +1139,12 @@ pub fn locate(address: usize) -> String {
 
 fn location(address: usize) -> Text<820> {
     module_of(address).unwrap_or_else(|| fixed!(820, "{address:#x}"))
+}
+
+/// Shiraz 3.3 (for `crate::script_null`, from Darner): whether `address` lies in a module whose
+/// file name starts with `prefix`.
+pub(crate) fn in_module(address: usize, prefix: &str) -> bool {
+    module_of(address).is_some_and(|m| m.as_str().starts_with(prefix))
 }
 
 fn module_of(address: usize) -> Option<Text<820>> {
