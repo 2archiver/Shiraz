@@ -56,15 +56,19 @@ jobs:
           # crate and launcher versions keep three (3.1.0). A .0 patch is left off the
           # tag, the title and the changelog heading; 3.1.2 stays as it is.
           $shown = if ($version -match '^(\d+)\.(\d+)\.0$') { "$($Matches[1]).$($Matches[2])" } else { $version }
-          # Launchers up to 3.0.0 take only a three-part tag (v3.1.0), and each of them
-          # reads only the latest release, so every 3.x release keeps a three-part tag:
-          # one who skips 3.1 still finds 3.2. Two-part tags (v4.0) from 4.0 at the earliest.
-          $major = [int]($version.Split('.')[0])
-          if ($major -lt 4) {
+          # Launchers up to 3.0.0 take only a three-part tag (v3.1.0); 3.1 and newer take
+          # both. Up to 3.4 every release keeps a three-part tag (v3.4.0). From 3.5 on (the
+          # user's choice, Dec 25 2026) the tag is the version as shown: v3.5, v3.5.1.
+          # Launchers on 3.0 or older don't see those.
+          $parts = $version.Split('.')
+          $twoPart = ([int]$parts[0] -gt 3) -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -ge 5)
+          if (-not $twoPart) {
             if ($env:TAG -ne "v$version") {
-              throw "Tag $env:TAG refused: Shiraz $shown is tagged v$version, because Shiraz 3.0.0 and older launchers take only three-part tags. The release title still says Shiraz $shown."
+              throw "Tag $env:TAG refused: Shiraz $shown is tagged v$version, because releases before 3.5 keep three-part tags. The release title still says Shiraz $shown."
             }
-          } elseif ($env:TAG -ne "v$shown" -and $env:TAG -ne "v$version") { throw "Tag $env:TAG does not match launcher version v$shown ($version)." }
+          } elseif ($env:TAG -ne "v$shown") {
+            throw "Tag $env:TAG refused: from 3.5 on, Shiraz $shown is tagged v$shown."
+          }
           "VERSION=$shown" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compile the built-in frame generation shaders

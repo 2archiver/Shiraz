@@ -61,7 +61,7 @@ const RUNTIME_PREFIX: &str = "runtime/";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Shiraz 3.1: a version as people see it. From 3.1 on Shiraz numbers its
-/// releases in two parts (tag `v3.1`, "Shiraz 3.1"); Cargo and Tauri still
+/// releases in two parts ("Shiraz 3.1"; tags too from 3.5 on, `v3.5`); Cargo and Tauri still
 /// need three (`3.1.0`), so a `.0` patch is left off where it is shown.
 /// `3.1.0` and `v3.1` read `3.1`, `3.1.2` stays `3.1.2`, and anything else
 /// (a pre-release, build metadata, `dev`) is shown as it is.

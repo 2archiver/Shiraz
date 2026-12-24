@@ -2,6 +2,11 @@
 
 ## Unreleased (3.4 work)
 
+- **Two-part tags from 3.5 on:** 3.4 is the last release tagged in three parts (`v3.4.0`); from 3.5
+  the tag is the version as shown (`v3.5`, `v3.5.1`), and the release workflow refuses any other.
+  Launchers from 3.1 on already take two-part tags for updates, the release page, the downloads,
+  the small update zip, checksums, Previous versions and rolling back. Launchers on 3.0 or older
+  don't see a two-part release, so they need 3.4 (or a manual install) first.
 - **The phone's screen line says whether the phone was in view all along.** In the second 3.2 log
   some screens came 45 to 68 s after the phone came up, with nothing waiting to be read. The time
   runs from the phone's body first drawn after 3 s without it, so a phone held up with its screen

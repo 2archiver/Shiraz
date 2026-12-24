@@ -15,10 +15,15 @@ fn stable(tag: &str) -> Option<SemVer> {
 }
 
 fn rollback_version(tag: &str) -> Result<SemVer> {
+    rollback_version_for(tag, CURRENT_VERSION)
+}
+
+/// [`rollback_version`] for a launcher of version `current` (tests try later launchers).
+fn rollback_version_for(tag: &str, current: &str) -> Result<SemVer> {
     let version = stable(tag).context("Choose a stable release tag such as v0.1.0")?;
     ensure!(
         version >= parse_semver(FIRST_PAIRED_BUILD).unwrap()
-            && version < parse_semver(CURRENT_VERSION).context("Invalid launcher version")?,
+            && version < parse_semver(current).context("Invalid launcher version")?,
         "Choose an older Shiraz release from v{FIRST_PAIRED_BUILD} onward"
     );
     Ok(version)
@@ -152,9 +157,13 @@ pub(super) fn rollback(tag: &str) -> Result<UpdateInfo> {
 }
 
 fn eligible(source: Source, releases: Vec<GitHubRelease>) -> Vec<UpdateInfo> {
+    eligible_for(source, releases, CURRENT_VERSION)
+}
+
+fn eligible_for(source: Source, releases: Vec<GitHubRelease>, current: &str) -> Vec<UpdateInfo> {
     let mut versions = std::collections::BTreeMap::new();
     for release in releases {
-        if let Ok(version) = rollback_version(&release.tag_name)
+        if let Ok(version) = rollback_version_for(&release.tag_name, current)
             && let Ok(info) = info(source, release, None)
         {
             versions.entry(version).or_insert(info);
@@ -245,24 +254,84 @@ mod tests {
         parse_semver(tag).is_some_and(|v| tag == format!("v{}.{}.{}", v.major, v.minor, v.patch))
     }
 
+    /// The tag release.yml asks for: three parts before 3.5, the version as shown from 3.5 on.
+    fn release_tag(version: &str) -> String {
+        let v = parse_semver(version).unwrap();
+        if (v.major, v.minor) < (3, 5) { format!("v{version}") } else { format!("v{}", super::shown_version(version)) }
+    }
+
     #[test]
-    fn a_3_0_0_launcher_takes_this_releases_tag() {
-        let version = parse_semver(CURRENT_VERSION).unwrap();
-        assert!(version.major < 4, "two-part tags may start at 4.0: check this test");
-        // The tag release.yml asks for 3.x: the three-part version.
-        let tag = format!("v{CURRENT_VERSION}");
-        assert!(stable_in_3_0_0(&tag), "{tag}");
+    fn this_releases_tag_is_the_one_release_yml_asks_for_and_launchers_from_3_1_take_it() {
+        let tag = release_tag(CURRENT_VERSION);
         assert!(stable(&tag).is_some(), "{tag}");
-        // 3.1's own tag, and a 3.0.0 launcher sees it as newer.
-        assert!(stable_in_3_0_0("v3.1.0") && is_newer("3.0.0", "v3.1.0"));
-        // The two-part form is what a 3.0.0 launcher refuses, and so does release.yml.
-        let short = format!("v{}", super::shown_version(CURRENT_VERSION));
-        if short != tag {
-            assert!(!stable_in_3_0_0(&short), "{short}");
+        let version = parse_semver(CURRENT_VERSION).unwrap();
+        if (version.major, version.minor) < (3, 5) {
+            // Up to 3.4 a 3.0.0 launcher still finds it.
+            assert!(stable_in_3_0_0(&tag), "{tag}");
         }
+        assert_eq!(release_tag("3.4.0"), "v3.4.0");
+        assert_eq!(release_tag("3.5.0"), "v3.5");
+        assert_eq!(release_tag("3.5.1"), "v3.5.1");
+        assert_eq!(release_tag("4.0.0"), "v4.0");
+        // A 3.0.0 launcher refuses a two-part tag; it sees v3.4.0 as newer.
+        assert!(!stable_in_3_0_0("v3.5") && stable_in_3_0_0("v3.4.0") && is_newer("3.0.0", "v3.4.0"));
         let release = include_str!("../../../../.github/workflows/release.yml");
-        assert!(release.contains("if ($major -lt 4)"), "release.yml no longer keeps 3.x tags in three parts");
+        assert!(
+            release.contains("$twoPart = ([int]$parts[0] -gt 3) -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -ge 5)"),
+            "release.yml no longer switches to two-part tags at 3.5"
+        );
         assert!(release.contains("if ($env:TAG -ne \"v$version\")"));
+        assert!(release.contains("} elseif ($env:TAG -ne \"v$shown\") {"));
+    }
+
+    /// The whole path with v3.5 as the latest release, for this launcher and for 3.1, 3.2 and
+    /// 3.3 launchers, whose `stable`, `info` and `eligible` are this file's (3.3 dropped only
+    /// VODKA's mirror, which was never asked).
+    #[test]
+    fn a_two_part_v3_5_release_is_found_listed_installed_and_rolled_back_from() {
+        let page = Source::GitHub.page();
+        let mut latest = fixture(Source::GitHub, "v3.5");
+        latest.assets.push(GitHubAsset {
+            name: UPDATE_ASSET_NAME.into(),
+            size: 42,
+            browser_download_url: format!("{page}/download/v3.5/{UPDATE_ASSET_NAME}"),
+        });
+        latest.name = Some("Shiraz 3.5".into());
+        // Found as the latest (`/latest`) and by its tag (`/tags/v3.5`, a rollback).
+        let found = info(Source::GitHub, latest.clone(), None).unwrap();
+        assert!(info(Source::GitHub, latest.clone(), Some("v3.5")).is_ok());
+        assert!(info(Source::GitHub, latest.clone(), Some("v3.5.0")).is_err(), "the tag must be the one asked for");
+        assert_eq!(found.latest_version, "3.5");
+        assert_eq!(found.release_name, "Shiraz 3.5");
+        assert_eq!(found.release_url, format!("{page}/tag/v3.5"));
+        let link = |name: &str| Some(format!("{page}/download/v3.5/{name}"));
+        assert_eq!(found.asset_url, link(ASSET_NAME));
+        assert_eq!(found.update_url, link(UPDATE_ASSET_NAME), "the small update zip");
+        assert_eq!(found.checksums_url, link(CHECKSUMS_NAME));
+        for older in ["3.1.0", "3.2.0", "3.3.0", "3.4.0"] {
+            assert!(is_newer(older, &found.latest_version), "{older}");
+        }
+        assert!(!is_newer("3.5.0", "3.5") && !is_newer("3.5.0", "v3.5"));
+        // Previous versions, a mix of three- and two-part tags, newest first; the launcher
+        // installs a pick as `v` + latest_version, which is the tag itself.
+        let mix = || -> Vec<GitHubRelease> {
+            ["v3.3.0", "v3.4.0", "v3.5", "v3.6"].map(|tag| fixture(Source::GitHub, tag)).into()
+        };
+        let listed = |current: &str| -> Vec<String> {
+            eligible_for(Source::GitHub, mix(), current).into_iter().map(|i| i.latest_version).collect()
+        };
+        assert_eq!(listed("3.6.0"), ["3.5", "3.4.0", "3.3.0"]);
+        assert_eq!(listed("3.5.0"), ["3.4.0", "3.3.0"]);
+        assert_eq!(listed("3.4.0"), ["3.3.0"]);
+        for (current, tag) in [("3.6.0", "v3.5"), ("3.5.0", "v3.4.0"), ("3.5.1", "v3.5")] {
+            let v = rollback_version_for(tag, current).unwrap();
+            assert_eq!((v.major, v.minor, v.patch), (3, tag[3..4].parse().unwrap(), 0), "{tag}");
+        }
+        // Not offered: the launcher's own version or a newer one.
+        assert!(rollback_version_for("v3.5", "3.5.0").is_err());
+        assert!(rollback_version_for("v3.5", "3.4.0").is_err());
+        // Checksums name the file, not the tag.
+        assert!(super::parse_checksum(&format!("{} *{ASSET_NAME}", "a".repeat(64)), ASSET_NAME).is_some());
     }
 
     #[test]
