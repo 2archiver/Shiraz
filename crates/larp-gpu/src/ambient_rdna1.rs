@@ -290,6 +290,11 @@ struct Timing {
 static TIMER: Mutex<Timing> =
     Mutex::new(Timing { timer: None, made: false, frames: [0; 2], has: [false; 2], tally: [0; 3], tallied: false });
 
+/// Shiraz 3.3: the pixels the bounce light's last tally looked at (0: none, or no tally read
+/// yet). The first long 3.2 log said 0% added and 0% brighter on every line, which a tally that
+/// is never read says too.
+static LOOKED: AtomicU32 = AtomicU32::new(0);
+
 /// Where the bounce light's tally is copied in the read-back buffer, after the two stamp pairs.
 const TALLY_AT: u64 = 32;
 
@@ -353,6 +358,7 @@ fn timer_begin(list: &ID3D12GraphicsCommandList, what: Timed) -> bool {
             [*at, *at.add(1), *at.add(2)]
         };
         tally = tally_since(t.tally, now);
+        LOOKED.store(now[0].wrapping_sub(t.tally[0]), Ordering::Relaxed);
         t.tally = now;
     }
     // SAFETY: an open list and a live query heap.
@@ -430,12 +436,14 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
     if bounce() > 0.0 {
         let [added, shows] = tally.unwrap_or([0.0; 2]).map(|v| v * 100.0);
         tracing::info!(
+            looked = LOOKED.load(Ordering::Relaxed),
+            tally_read = tally.is_some(),
             ms = format_args!("{:.2}", us as f32 / 1000.0),
             bounce = bounce(),
             near_ms = format_args!("{:.2}", near as f32 / 1000.0),
             added_pct = format_args!("{added:.0}"),
             brighter_pct = format_args!("{shows:.0}"),
-            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%)"
+            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back)"
         );
     } else {
         tracing::info!(

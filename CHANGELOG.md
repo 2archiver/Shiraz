@@ -19,6 +19,11 @@
   instead of ending the game, at the two places in the game's script interpreter where Darner's
   players saw it. `SHIRAZ_SCRIPT_NULL=0` leaves the crash.
 
+- **The bounce light's log line says what it looked at.** The first long 3.2 log showed 0% added
+  and 0% brighter on every line, even on High, which is also what the line says when no tally
+  came back; it now gives the pixels looked at (`looked`) and `tally_read`, so the next log tells a
+  light that adds nothing from a count that is not read.
+
 ## 3.2 — Shiraz 3.2: a bounce light you can see, the galaxy eyes and focus fixes always on, a card hang guard from Suspect, and heat and clocks in the log
 
 - **The bounce light now shows** (F10 Picture, Bounce light; still off unless you pick it). In
