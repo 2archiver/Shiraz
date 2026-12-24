@@ -522,10 +522,10 @@ fn prepare_command_for_adapter(
     // The galaxy eyes fix changes every translation's cache key
     // (`larp_shader::SWITCHES`), so Prepare Shaders gets it too: without it,
     // what Prepare Shaders made was kept under another key than the game's
-    // and the game made it all again. Set only when on ("0" and unset differ).
-    if launch.clamp_hdr {
-        child.env("LARP_CLAMP_HDR", "1");
-    }
+    // and the game made it all again. Shiraz 3.2: always on, no launcher
+    // toggle; a saved `clamp_hdr` off is no longer read. "1" is what the
+    // toggle set when on, so a cache made with it on keeps its key.
+    child.env("LARP_CLAMP_HDR", "1");
     if kind == Kind::Shaders {
         // Match the screen effects selected during play without requiring a writable profile.
         if paths.data_dir.is_absolute() {
@@ -759,11 +759,9 @@ fn prepare_command_for_adapter(
     if launch.submit_ahead {
         child.env("LARP_SUBMIT_AHEAD", "1");
     }
-    // Shiraz 1.9: off trades the focus slow-motion fix for about 680 MB of
-    // card memory (the tiled alias layout). Runtime only: no shader rebuild.
-    if !launch.focus_fix {
-        child.env("LARP_ALIAS_TILED", "1");
-    }
+    // Shiraz 3.2: the focus slow-motion fix is always on (no launcher toggle;
+    // a saved `focus_fix` off is no longer read). `LARP_ALIAS_TILED`, which
+    // turned it off, is managed, so it is cleared above and never set.
     // Shiraz 3.0: Max FPS took the place of 2.9's fps floor ("Keep 10 fps"); a saved setting of
     // it is no longer read, and nothing of it is passed on.
     child.env_remove("SHIRAZ_FPS_FLOOR");
@@ -4029,14 +4027,16 @@ mod tests {
         assert_eq!(get("SHIRAZ_DRIVER_COMPILES"), Some("4"));
         assert_eq!(get("SHIRAZ_FINE_TIMER"), Some("1"));
         assert_eq!(get("SHIRAZ_MONITOR"), Some(""));
-        // Off, it asks for the tiled layout (less card memory).
+        // Shiraz 3.2: the focus fix is always on, so a config saved with it off
+        // never asks for the tiled layout.
         config.launch.focus_fix = false;
         let tiled = prepare_command(&config, &root, Kind::Play)
             .unwrap()
             .get_envs()
             .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("LARP_ALIAS_TILED"))
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
-        assert_eq!(tiled.as_deref(), Some("1"));
+        assert_eq!(tiled.as_deref(), None);
+        config.launch.focus_fix = true;
         // Shiraz 3.0: 2.9's fps floor is gone: never passed on.
         assert_eq!(get("SHIRAZ_FPS_FLOOR"), None);
         // Reverse ReBAR is off by default and set only when on.
@@ -4089,7 +4089,8 @@ mod tests {
                 config.launch.prepare_mode = mode.into();
                 assert_eq!(clamp(&config, Kind::Shaders), clamp(&config, Kind::Play), "clamp {on}, {mode}");
             }
-            assert_eq!(clamp(&config, Kind::Play), on.then(|| "1".to_string()));
+            // Shiraz 3.2: always on, whatever a config saved.
+            assert_eq!(clamp(&config, Kind::Play).as_deref(), Some("1"), "clamp {on}");
         }
     }
 

@@ -95,9 +95,8 @@ pub struct LaunchOptions {
     /// Shiraz quick start: the loading screen waits 30 s at most, the rest
     /// of the shaders are made while playing (`SHIRAZ_QUICK_START`).
     pub quick_start: bool,
-    /// Shiraz switches shown in Advanced (no `setx` needed). Galaxy-eyes
-    /// clamp (`LARP_CLAMP_HDR`, set only when on: it is part of the shader
-    /// cache key, so turning it on or off rebuilds the shaders once).
+    /// Galaxy-eyes clamp (`LARP_CLAMP_HDR`). Shiraz 3.2: always on and no
+    /// longer read; kept so configs saved before 3.2 still load.
     pub clamp_hdr: bool,
     /// More pipeline workers while the CPU has room (`SHIRAZ_ADAPTIVE_WORKERS`).
     pub adaptive_workers: bool,
@@ -113,9 +112,9 @@ pub struct LaunchOptions {
     pub benchmark: bool,
     /// Discarded render targets are zeroed (`SHIRAZ_ZERO_DISCARDED`).
     pub zero_discarded: bool,
-    /// Shiraz 1.9: the 1.8.1 focus slow-motion fix (placed alias heaps). Off
-    /// sets `LARP_ALIAS_TILED=1`: about 680 MB less card memory, but the
-    /// focus slow-motion can show blocks again. Runtime only, no rebuild.
+    /// Shiraz 1.9: the 1.8.1 focus slow-motion fix (placed alias heaps).
+    /// Shiraz 3.2: always on and no longer read; kept so configs saved
+    /// before 3.2 still load.
     pub focus_fix: bool,
     /// Shiraz 2.9: Darner's Reverse ReBAR (`SHIRAZ_RRB=1`): past a line under
     /// the card's budget, streamed textures, texture objects that are no

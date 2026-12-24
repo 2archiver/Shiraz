@@ -23,6 +23,15 @@
 - **The ambient light's time in the log covers the whole pass** (3.1 timed one of its three
   programs), and with the bounce light on the log line also gives its own copy of the screen's
   light, the share of the picture it added light to, and the share it made more than 5% brighter.
+- **The galaxy eyes fix and the focus slow-motion fix are always on**, and their two launcher
+  toggles are gone from Advanced. A setting saved as off before 3.2 is no longer read. For anyone
+  who had the galaxy eyes fix on (the default since 1.6) the shaders stay as they are; anyone who
+  had turned it off gets one shader rebuild on the first start. The focus fix changes no shaders.
+- **Reverse ReBAR's "at its floor" warning gives the size asked for and the PC's free memory and
+  commit room** at that moment. In the 3.1 run it refused texture objects in a cutscene at 7:03 PM
+  while the memory summaries a minute either side showed about 9 GB free and 32 GB of commit room;
+  the check reads the same two Windows figures as the summary, so this tells a short dip from
+  something else.
 - **The card's engines in the log:** the "card memory by Windows' counters" line now also says
   how busy the card's 3D and copy engines were for Shiraz over the last 10 s (Task Manager's GPU
   graphs). In the first 3.1 log fps fell by about a third after 45 minutes with the same card

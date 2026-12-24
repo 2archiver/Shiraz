@@ -133,10 +133,16 @@ fn heap_for(kind: Kind, bytes: u64) -> Option<D3D12_HEAP_PROPERTIES> {
     }
     let refused = MOVED[kind as usize][2].fetch_add(1, Relaxed) + 1;
     if refused.is_power_of_two() {
+        // Shiraz 3.2: with the size asked for and the two free figures `room` read, so a
+        // refusal while the memory summary shows gigabytes free can be told apart.
+        let mb = |v: Option<u64>| v.map_or(-1, |v| (v >> 20) as i64);
         tracing::warn!(
             kind = KINDS[kind as usize],
             refused,
             keep_mb = keep(),
+            asked_mb = format_args!("{:.1}", bytes as f64 / (1u64 << 20) as f64),
+            pc_ram_free_mb = mb(crate::host::available_physical_ram()),
+            pc_commit_free_mb = mb(crate::host::available_commit_headroom()),
             "Reverse ReBAR: the PC's free memory is at its floor (SHIRAZ_RRB_KEEP_MB): made on the card instead"
         );
     }

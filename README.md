@@ -19,7 +19,7 @@ The GTX 1650 has no DXR. Below DXR tier 1.1, Shiraz turns on its own lighting pa
 - **Ray-traced programs still run**, with every ray missing, so the passes that read them get sane values instead of black or white screens, dark rooms and "galaxy" eyes (ideas and code from AURA and Larp-Fall).
 - **An indoor light estimate** (`LARP_RDNA1_AMBIENT`, 0.85, times `SHIRAZ_INDOOR_LIGHT`, 1.08) stands in for the light ray tracing would have added, so interiors aren't near black.
 - **A reflection cap** for missed rays, so shiny surfaces don't pick up garbage.
-- **The galaxy clamp** (`LARP_CLAMP_HDR`, from clancy-larp) for eyes and glass, on by default.
+- **The galaxy clamp** (`LARP_CLAMP_HDR`, from clancy-larp) for eyes and glass, always on (no launcher toggle since 3.2).
 - **Discarded textures start as zeros**, as on the console (`SHIRAZ_ZERO_DISCARDED`, from LarpCity).
 - **A brightness slider** in F10 → Picture, off by default, for rooms that look too dark.
 - **Pad trigger feel** in F10 → Controls: LT sensitivity, RT sensitivity and a trigger deadzone, for pads whose triggers go to full with a light touch. 100% and 0% are the pad as it reads.
@@ -42,7 +42,7 @@ The game draws the phone, TVs and shop screens with one program that follows the
 
 ### Fixes for what testers saw
 
-- **Focus slow-motion blocks** (1.8.1), with a launcher toggle since 1.9 if you'd rather save the card memory the fix costs.
+- **Focus slow-motion blocks** (1.8.1), always fixed (the launcher toggle from 1.9 is gone since 3.2).
 - **Shadow flicker**: the sun shadow tile fix from LarpCity (1.9.6), and shadow tile lists read as integers from clancy-larp (1.9.8). Since 1.9.8 the flicker hasn't been seen on the test laptop.
 - **Character faces** (1.9.5, VODKA PR #2810).
 - **Hair that changes colour as the light moves** (2.0): backlit hair goes to the sun's raster hair shadows instead of glowing through (from funk-larp and larp-frontier), and hair shadow masks run per wave on NVIDIA (VODKA PR #1850 via Tequila).
@@ -118,7 +118,7 @@ Starting points, not measured results:
 | `SHIRAZ_GAME_SPEED_LOG` | on | `0` drops the log's 30-second "game speed" line (game time against real time; read only). |
 | `SHIRAZ_RAIN_STRENGTH` (F10 → Untested → Rain strength) | 100% | `150`, `200`, `300` or `500`: times the weather's own rain amount when the rain fix makes rain fall, capped at full rain. |
 | `SHIRAZ_RAIN_IN_MISSIONS` | on | `0` leaves falling rain to the game in missions and cutscenes (2.3). |
-| `LARP_CLAMP_HDR` (launcher toggle) | on | The galaxy clamp for eyes and glass. |
+| `LARP_CLAMP_HDR` | always on | The galaxy clamp for eyes and glass (no launcher toggle since 3.2). |
 | `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
 | `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |
 | `LARP_HARD_DISK_READS` | on | `0` turns off the extra read workers on a hard disk. |

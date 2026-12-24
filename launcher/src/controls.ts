@@ -366,21 +366,9 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
-    key: 'clampHdr',
-    label: 'Galaxy eyes fix',
-    description: 'Stops bad colour values that show as galaxy eyes and glasses. Turning it on or off rebuilds all shaders once.',
-    control: 'toggle',
-  },
-  {
     key: 'zeroDiscarded',
     label: 'Clear discarded textures',
     description: 'Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.',
-    control: 'toggle',
-  },
-  {
-    key: 'focusFix',
-    label: 'Sharper focus slow-motion',
-    description: 'Keeps the focus slow-motion free of blocks. Turning it off frees about 680 MB of graphics memory, which can mean fewer pauses on a 4 GB card, but the blocks can come back.',
     control: 'toggle',
   },
   {
@@ -724,8 +712,6 @@ export const advancedSections: AdvancedSection[] = [
     keys: [
       'maxFps',
       'reverseRebar',
-      'focusFix',
-      'clampHdr',
       'asyncCompute',
       'mipBias',
       'taa',
