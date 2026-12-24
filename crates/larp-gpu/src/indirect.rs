@@ -396,7 +396,18 @@ fn make() -> windows::core::Result<Clamp> {
 }
 
 fn make_for(device: &ID3D12Device) -> windows::core::Result<Clamp> {
-    make_from(device, &clamp_source(SPLIT))
+    let source = clamp_source(SPLIT);
+    make_from(device, &if crate::bench::on() { without_budget(&source) } else { source })
+}
+
+/// The dispatches' cost in the clamp's source ([`SOURCE`]).
+const DISPATCH_COST: &str = "cost = g.x * g.y * g.z * 64u;";
+
+/// Shiraz Benchmark mode (G4): the clamp's `source` with dispatches charging nothing, so that no
+/// record of one runs empty because earlier ones of its list spent the budget. A record past what
+/// the host can run at all is still bounded, and counted (`crate::bench::COMPUTE_CUT`).
+fn without_budget(source: &str) -> String {
+    source.replacen(DISPATCH_COST, "cost = 0u;", 1)
 }
 
 /// The clamp compiled from `source`.
@@ -1102,6 +1113,16 @@ mod guarded_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Benchmark mode's clamp charges a dispatch nothing; the one of normal play keeps its budget.
+    #[test]
+    fn benchmark_clamp_has_no_budget_for_dispatches() {
+        let normal = clamp_source(SPLIT);
+        assert_eq!(normal.matches(DISPATCH_COST).count(), 1);
+        let whole = without_budget(&normal);
+        assert_eq!(whole.matches(DISPATCH_COST).count(), 0);
+        assert_eq!(whole.replacen("cost = 0u;", DISPATCH_COST, 1), normal, "nothing else differs");
+    }
 
     #[test]
     fn oversized_scattering_and_trail_passes_split_in_parts() {

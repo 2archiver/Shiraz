@@ -68,6 +68,9 @@ impl Slider {
 }
 
 fn preview(s: &mut State, o: usize, index: usize) {
+    if s.opts[o].locked {
+        return;
+    }
     let def = s.opts[o].def;
     s.menu.edit = Some(index);
     ours(def.target, pick(index).map(|i| def.choices[i].value));
@@ -212,6 +215,7 @@ mod tests {
                 queued: None,
                 title: None,
                 env: None,
+                locked: false,
             }],
             menu: Menu {
                 open: true,

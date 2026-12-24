@@ -128,6 +128,8 @@ fn pool_bytes() -> u64 {
 /// [`pool_bytes`] by default. Not measured: the triangles alive (a copy is 36 bytes a
 /// triangle). Host structures were 144.1 MB in one run and 229.4 MB in another.
 const POOL_MB: u64 = 512;
+/// The reserved pool's size in Shiraz's Benchmark mode ([`make_copies`]).
+const BENCH_POOL_MB: u64 = 2048;
 
 /// The pool's chunk where it is a reserved buffer ([`Sparse`]): its ranges are taken first fit
 /// ([`Runs`]), so what is in use lies low, and a chunk of several tiles is mapped in one go.
@@ -335,10 +337,17 @@ fn make_copies(device: &ID3D12Device, size: u64) -> Option<Copies> {
     let copy = pass(device, "copies of positions", COPY, &COPY_ROOT)?;
     let instances = pass(device, "instances with their copies", INSTANCES, &INSTANCES_ROOT)?;
     const WHAT: &str = "ray tracing positions' pool";
-    let sparse = if off() {
-        None
+    let reserved = |size| Sparse::new(size, POOL_CHUNK, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, Class::Positions);
+    let (sparse, size) = if off() {
+        (None, size)
     } else {
-        Sparse::new(size, POOL_CHUNK, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, Class::Positions)
+        // Shiraz Benchmark mode (G2): room for four times the triangles, so that the pool's size
+        // is no budget. A reserved pool takes card memory only for what is in it.
+        let wide = if crate::bench::on() { size.max(BENCH_POOL_MB << 20) } else { size };
+        match reserved(wide) {
+            Some(s) => (Some(s), wide),
+            None => (None, size),
+        }
     };
     let pool = match &sparse {
         Some(s) => {
@@ -534,6 +543,7 @@ fn allocate(len: u64, triangles: u64, array: bool) -> Option<Arc<Range>> {
         Some(Arc::new(r))
     });
     if r.is_none() {
+        crate::bench::RT_POOL_FULL.one();
         POS[if array { X_ARRAYS_REFUSED } else { X_REFUSED }].fetch_add(1, Ordering::Relaxed);
     }
     r
@@ -1707,6 +1717,7 @@ fn current(at: u64) -> Option<Arc<Generation>> {
 /// A placement or copy can fail after consulting the title or driver.
 /// Only invalidate the allocation we sized against, never a concurrent replacement.
 fn discard_previous(at: u64, previous: Option<&Arc<Generation>>) {
+    crate::bench::RT_LOST.one();
     let Some(previous) = previous else { return };
     let old = {
         let mut guard = map();
@@ -1720,6 +1731,7 @@ fn discard_previous(at: u64, previous: Option<&Arc<Generation>>) {
 }
 
 fn discard(at: u64) {
+    crate::bench::RT_LOST.one();
     let old = map().as_mut().and_then(|m| gone(m, at));
     ended(at, old);
 }
@@ -3407,6 +3419,7 @@ fn checked_title_scratch(gpu: u64, range: u64, need: u64) -> Option<(u64, u64)> 
         return Some((gpu, range));
     };
     C[why].fetch_add(1, Ordering::Relaxed);
+    crate::bench::RT_LOST.one();
     None
 }
 
@@ -3423,6 +3436,7 @@ fn checked_title_scratch(gpu: u64, range: u64, need: u64) -> Option<(u64, u64)> 
 fn title_scratch(at: u64, all: &[u64], need: u64) -> Option<(u64, u64)> {
     if at == 0 {
         C[C_SCRATCH_NONE].fetch_add(1, Ordering::Relaxed);
+        crate::bench::RT_LOST.one();
         return None;
     }
     let Some(copy) = crate::shadow::find(at, 1).filter(|c| c.owned()) else {
@@ -3434,6 +3448,7 @@ fn title_scratch(at: u64, all: &[u64], need: u64) -> Option<(u64, u64)> {
             );
         });
         C[C_SCRATCH_NOT_OWNED].fetch_add(1, Ordering::Relaxed);
+        crate::bench::RT_LOST.one();
         return None;
     };
     let left = copy.left(at);
@@ -3518,6 +3533,7 @@ fn answer_off(list: usize, count: u64, descs: u64) {
     });
     if done.is_none() {
         C[C_NO_LIST].fetch_add(1, Ordering::Relaxed);
+        crate::bench::RT_LOST.one();
     }
 }
 
@@ -3637,6 +3653,7 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
         }
     };
     if !disjoint_copy(from.gpu, from.size, gpu, size) {
+        crate::bench::RT_LOST.one();
         return;
     }
     let previous = current(dest);
@@ -3695,6 +3712,7 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
             }
             if !access.copy(source, src, dest) {
                 C[C_COPY_WITHOUT].fetch_add(1, Ordering::Relaxed);
+                crate::bench::RT_LOST.one();
                 return;
             }
             recording.prior.push(from.clone());
@@ -3791,6 +3809,7 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
     });
     if done.is_none() {
         C[C_NO_LIST].fetch_add(1, Ordering::Relaxed);
+        crate::bench::RT_LOST.one();
     }
 }
 
@@ -4617,6 +4636,7 @@ fn record(list: usize, jobs: Vec<Job>, rehydrate: bool) {
     });
     if done.is_none() {
         C[C_NO_LIST].fetch_add(1, Ordering::Relaxed);
+        crate::bench::RT_LOST.one();
     }
 }
 

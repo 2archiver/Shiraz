@@ -4754,6 +4754,7 @@ impl State {
             _ => {
                 #[cfg(feature = "diagnostics")]
                 quad_count(QuadN::Whole, 1);
+                crate::bench::STAND_INS.one();
                 p
             }
         }
@@ -6883,6 +6884,7 @@ impl State {
         };
         if !p.compute {
             once!("dispatch: dropped, with a graphics pipeline");
+            crate::bench::NOT_RUN.one();
             return;
         }
         if Self::hair_resolve(p) {
@@ -6926,6 +6928,10 @@ impl State {
             })
         });
         list.bump_indirect_epoch();
+        // More than the host runs in one dimension, but for x in parts, is undefined there.
+        if y.max(z) > crate::indirect::PART || (x > crate::indirect::PART && p.group_base.is_none()) {
+            crate::bench::COMPUTE_CUT.one();
+        }
         match p.group_base {
             Some((param, dword)) if x > crate::indirect::PART => {
                 // More than the host runs in one dimension: in parts.
@@ -7820,23 +7826,21 @@ impl State {
         out
     }
 
-    /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
-    /// programs are one-dimensional).
-    pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32) {
+    /// Runs a mesh dispatch of `groups` on the host (the title's are
+    /// one-dimensional, `crate::list::mesh_groups`).
+    pub(crate) fn dispatch_mesh(&mut self, list: &HostList, groups: [u32; 3]) {
         self.rect_indirect_cache = None;
         if self.masked_out() {
             return;
         }
         // More than 65,535 groups in a dimension is undefined on the host
         // (D3D12's limit); cut to that, said once.
-        let x = if x > 65_535 {
+        if groups.iter().any(|&n| n > 65_535) {
             static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| tracing::warn!(groups = x, "a mesh dispatch over 65,535 groups is cut to 65,535"));
+            SAID.call_once(|| tracing::warn!(?groups, "a mesh dispatch over 65,535 groups is cut to 65,535"));
             crate::bench::MESH_CUT.one();
-            65_535
-        } else {
-            x
-        };
+        }
+        let [x, y, z] = groups.map(|n| n.min(65_535));
         #[cfg(feature = "diagnostics")]
         self.trace("mesh", x, 0);
         let ran = self.prepare_for(list, true).is_some();
@@ -7854,7 +7858,7 @@ impl State {
             list.note_gpu_work();
             list.bump_indirect_epoch();
             // SAFETY: an open list with everything set. List7 inherits DispatchMesh.
-            unsafe { list.list7.DispatchMesh(x, 1, 1) };
+            unsafe { list.list7.DispatchMesh(x, y, z) };
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]

@@ -691,6 +691,11 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.page = (page + 1) % PAGE_COUNT;
     } else if act & CONFIRM != 0 {
         // Shiraz 3.0: an option Max FPS fixes says so, whether or not it has a variable.
+        if s.opts[o].locked {
+            s.menu.note = Some(format!("Kept at the declared preset by {}: not changed here.", super::BENCHMARK_TEXT));
+            show(s);
+            return;
+        }
         let fixed_by = match &s.opts[o].env {
             Some((text, _)) if text == super::MAX_FPS_TEXT => Some("Max FPS (the launcher)"),
             _ => s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()),
@@ -731,6 +736,9 @@ fn act_on(s: &mut State, act: u32) {
 /// once, and given to the title at once or at the next start.
 fn change(s: &mut State, o: usize, to: Pick) {
     let opt = &mut s.opts[o];
+    if opt.locked {
+        return;
+    }
     if opt.wanted == to {
         return;
     }
@@ -1074,6 +1082,10 @@ fn show(s: &mut State) {
                 let (w, t) = when_text(opt.when(s.live));
                 spans.push(span(WHEN_AT, w, t));
             }
+            (None, None) if opt.locked => {
+                spans.push(span(VALUE_AT, opt.text(None), Tone::Fixed));
+                spans.push(span(WHEN_AT, "benchmark", Tone::Fixed));
+            }
             (None, None) => {
                 spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
                 let (w, t) = when_text(opt.when(s.live));
@@ -1098,6 +1110,11 @@ fn show(s: &mut State) {
     }
     let (effect, effect_tone, state_line) = match selected {
         Some(o) => match (&o.env, o.def.env) {
+            _ if o.locked => (
+                format!("Kept at the declared preset by {}; the file's value comes back when it is off.", super::BENCHMARK_TEXT),
+                Tone::Fixed,
+                String::new(),
+            ),
             (Some((text, _)), _) if text == super::MAX_FPS_TEXT => (
                 "Fixed by Max FPS in the launcher; the file's value comes back when it is off.".to_owned(),
                 Tone::Fixed,

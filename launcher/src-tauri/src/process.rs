@@ -455,6 +455,40 @@ const SPARE_RAM_MB: &str = "1024";
 const LONG_SESSION_FIXES: [&str; 4] =
     ["SHIRAZ_FAR_TEXTURES", "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES", "SHIRAZ_BUFFER_AHEAD", "SHIRAZ_LAZY_TWINS"];
 
+/// The options a run is launched with: with Benchmark mode on, those that change the picture, the
+/// workload or the waits are at their defaults or off, whatever was picked. The game locks itself
+/// to its declared preset as well (`larp_gpu::bench::lock`), whoever starts it; here it is so that
+/// what the launcher shows it passes is what the run uses. Without it, the options as they are.
+fn effective_launch(launch: &crate::config::LaunchOptions) -> std::borrow::Cow<'_, crate::config::LaunchOptions> {
+    if !launch.benchmark {
+        return std::borrow::Cow::Borrowed(launch);
+    }
+    std::borrow::Cow::Owned(crate::config::LaunchOptions {
+        resolution: DEFAULT.into(),
+        stream_budget: None,
+        card_budget: None,
+        kept_mips_mb: None,
+        mip_bias: None,
+        dlss_preset: DEFAULT.into(),
+        dlss_int8: "off".into(),
+        use_mfg_unlocker: false,
+        quick_start: false,
+        hardware_rt: true,
+        reverse_rebar: false,
+        max_fps: false,
+        long_session_fixes: false,
+        submit_ahead: false,
+        weather_fix: false,
+        rain_fix: false,
+        ultrawide: false,
+        disable_native_mods: true,
+        allow_tearing: true,
+        vsync: false,
+        async_compute: true,
+        ..launch.clone()
+    })
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     prepare_command_for_adapter(config, root, kind, std::env::var_os("LARP_WARP").as_deref())
 }
@@ -523,7 +557,13 @@ fn prepare_command_for_adapter(
         );
     };
     child.env("LARP_SHADER_REPLACE", dir);
-    let launch = &config.launch;
+    let effective = effective_launch(&config.launch);
+    let launch = &*effective;
+    // Benchmark mode changes the translated shaders (no loop limit), so shaders prepared for it
+    // are prepared with it. Play sets it below, on or off.
+    if kind == Kind::Shaders && launch.benchmark {
+        child.env("SHIRAZ_BENCHMARK", "1");
+    }
     // The galaxy eyes fix changes every translation's cache key
     // (`larp_shader::SWITCHES`), so Prepare Shaders gets it too: without it,
     // what Prepare Shaders made was kept under another key than the game's
@@ -4095,6 +4135,45 @@ mod tests {
         }
         config.launch.benchmark = false;
         config.launch.long_session_fixes = false;
+    }
+
+    /// Benchmark mode passes none of the options that loosen one of its gates, and tells Prepare
+    /// Shaders; off, every option is as picked.
+    #[test]
+    fn benchmark_mode_passes_no_loosening_option_and_off_changes_none() {
+        let picked = crate::config::LaunchOptions {
+            resolution: "1280x720".into(),
+            stream_budget: Some(2000),
+            card_budget: Some(3000),
+            kept_mips_mb: Some(64),
+            mip_bias: Some(1.0),
+            dlss_int8: "fast".into(),
+            use_mfg_unlocker: true,
+            quick_start: true,
+            hardware_rt: false,
+            reverse_rebar: true,
+            max_fps: true,
+            long_session_fixes: true,
+            submit_ahead: true,
+            weather_fix: true,
+            rain_fix: true,
+            ultrawide: true,
+            disable_native_mods: false,
+            allow_tearing: false,
+            vsync: true,
+            async_compute: false,
+            ..Default::default()
+        };
+        assert_eq!(*effective_launch(&picked), picked);
+        let bench = crate::config::LaunchOptions { benchmark: true, console: "series-x".into(), ..picked };
+        let used = effective_launch(&bench);
+        assert!(used.benchmark && used.console == "series-x", "what the tester picks stays");
+        assert!(used.hardware_rt && used.disable_native_mods && used.async_compute && used.allow_tearing);
+        assert!(!(used.quick_start || used.reverse_rebar || used.max_fps || used.long_session_fixes));
+        assert!(!(used.submit_ahead || used.weather_fix || used.rain_fix || used.ultrawide || used.vsync));
+        assert!(!used.use_mfg_unlocker && used.dlss_int8 == "off" && used.resolution == DEFAULT);
+        assert!(used.stream_budget.is_none() && used.card_budget.is_none());
+        assert!(used.kept_mips_mb.is_none() && used.mip_bias.is_none());
     }
 
     #[test]

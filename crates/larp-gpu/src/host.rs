@@ -14840,7 +14840,9 @@ impl HostList {
     /// The host address of the list's indirect-work budget, zeroed at each
     /// submission of the list from the first use after a reset on.
     pub(crate) fn budget(&self) -> Option<u64> {
-        self.budget_with_notes(cfg!(feature = "diagnostics") || tracing::enabled!(tracing::Level::DEBUG))
+        self.budget_with_notes(
+            cfg!(feature = "diagnostics") || crate::bench::on() || tracing::enabled!(tracing::Level::DEBUG),
+        )
     }
 
     fn budget_with_notes(&self, notes: bool) -> Option<u64> {
@@ -14889,6 +14891,9 @@ impl HostList {
                 if spent >= u64::from(crate::indirect::BUDGET) {
                     BUDGET_SPENT[1].fetch_add(1, Ordering::Relaxed);
                 }
+                // Records the clamp cut or emptied: Benchmark mode's G4 counter (only what it
+                // clamps, the dispatches run in parts, is counted; an empty record stays one).
+                crate::bench::COMPUTE_CUT.add(u64::from(words.add(5).read_volatile()));
                 for (k, note) in CLAMP_NOTES.iter().enumerate() {
                     note.fetch_add(u64::from(words.add(5 + k).read_volatile()), Ordering::Relaxed);
                 }
@@ -17177,6 +17182,7 @@ impl Host {
         // The scene plane sets the presentation size. Overlay planes, including
         // the Series S 4K UI, are sampled at that size when composed.
         let size @ [width, height] = [desc.Width as u32, desc.Height];
+        crate::bench::note_output(width, height);
         if !over.is_empty() {
             static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if !ONCE.swap(true, Ordering::Relaxed) {
@@ -17744,6 +17750,11 @@ fn close_target(hwnd: usize, shown: usize, visible_root: impl FnOnce() -> bool) 
 
 static WINDOW_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the window went away under the run (it ends then; nothing more is presented).
+pub(crate) fn window_lost() -> bool {
+    WINDOW_LOST.load(std::sync::atomic::Ordering::Acquire)
+}
+
 // Publish the lost state while present is serialized, then release the
 // presenter before entering lifecycle code that might need GPU locks.
 fn finish_window_loss<T>(
@@ -17940,6 +17951,7 @@ fn leave_dxgi_fullscreen(swap_chain: &IDXGISwapChain3) {
 /// why only there.
 pub(crate) fn presented(result: windows::core::HRESULT) {
     crate::overlay::perf::presented();
+    crate::bench::note_present(result.0);
     if result.0 == 0 {
         return;
     }

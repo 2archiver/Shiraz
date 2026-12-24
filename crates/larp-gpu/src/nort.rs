@@ -121,7 +121,7 @@ pub unsafe fn apply_defaults() -> Option<String> {
     } else if tier >= D3D12_RAYTRACING_TIER_1_1.0 {
         "; Benchmark mode: hardware ray tracing on (G2)"
     } else {
-        "; Benchmark mode: this card has no DXR 1.1 ray tracing, so G2 cannot pass on it (the receipt says FAIL)"
+        "; Benchmark mode: this card has no DXR 1.1 ray tracing, so G2 is N/A-CARD on it, which is not a pass"
     };
     if std::env::var_os("SHIRAZ_NO_RT_DEFAULTS").is_some_and(|v| off(&v)) {
         return Some(format!("Shiraz no-RT defaults: off (SHIRAZ_NO_RT_DEFAULTS=0){bench}"));

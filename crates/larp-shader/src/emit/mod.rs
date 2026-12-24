@@ -168,7 +168,7 @@ pub use shader::{MESH_REPORT_BUCKETS, MESH_REPORT_DWORDS, mesh_report_cell, mesh
 pub const NO_LOOP_LIMIT: u32 = u32::MAX;
 
 /// Whether Shiraz's Benchmark mode is on (`SHIRAZ_BENCHMARK` is `1`, `on`, `true` or `yes`):
-/// the mode for runs submitted against Activity.wtf's four gates (`larp-gpu`'s `bench`). Here
+/// the mode for runs submitted against Activity.wtf's gates (`larp-gpu`'s `bench`). Here
 /// it lifts the loop limit ([`NO_LOOP_LIMIT`]). Read once.
 pub fn benchmark() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

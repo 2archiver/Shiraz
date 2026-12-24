@@ -736,6 +736,13 @@ static GENERATED_ALL: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn generated_total() -> u64 {
     GENERATED_ALL.load(Relaxed)
 }
+/// Generated frames never shown since the start (Shiraz Benchmark mode's receipt).
+static DROPPED_ALL: AtomicU64 = AtomicU64::new(0);
+
+/// Generated frames dropped since the start, by every generator.
+pub(crate) fn dropped_total() -> u64 {
+    DROPPED_ALL.load(Relaxed)
+}
 static PRESENTED: AtomicU64 = AtomicU64::new(0);
 static TITLE_FRAMES: AtomicU64 = AtomicU64::new(0);
 /// By generator.
@@ -1590,6 +1597,7 @@ impl Presenting {
             match shown {
                 Shown::Generated(_) => {
                     DROPPED.fetch_add(1, Relaxed);
+                    DROPPED_ALL.fetch_add(1, Relaxed);
                 }
                 Shown::Kept => {
                     LATE.fetch_add(1, Relaxed);
@@ -2760,6 +2768,7 @@ pub(crate) fn before_resize() {
     let mut presenting = held(&PRESENTING);
     let Some(p) = presenting.as_mut() else { return };
     DROPPED.fetch_add(p.waiting.len() as u64, Relaxed);
+    DROPPED_ALL.fetch_add(p.waiting.len() as u64, Relaxed);
     p.waiting.clear();
     p.anew = true;
     p.earlier = None;

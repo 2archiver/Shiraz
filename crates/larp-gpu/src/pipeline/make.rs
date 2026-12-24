@@ -3818,7 +3818,9 @@ impl GlassPolicy {
 }
 
 pub(crate) fn left_out_on_amd(hash: &str) -> bool {
-    GLASS.skip(hash, larp_shader::emit::host_is_amd(), || std::env::var("LARP_AMD_GLASS_PREPASS"))
+    // Shiraz Benchmark mode (G1, G2): no program is left out on any vendor's cards. (On some
+    // Radeon cards this one can hang the driver: vodka-rdna #27.)
+    !crate::bench::on() && GLASS.skip(hash, larp_shader::emit::host_is_amd(), || std::env::var("LARP_AMD_GLASS_PREPASS"))
 }
 
 /// The most pipeline workers a PC's physical memory lets compile concurrently

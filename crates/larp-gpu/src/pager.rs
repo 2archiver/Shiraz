@@ -487,6 +487,11 @@ fn lower_categories() {
     let process = crate::cardmem::figures().map_or(0, |f| f.budget);
     // Apply PR #746 only to a discrete NVIDIA adapter under Wine.
     let nvidia_wine = physical != 0 && crate::host::on_wine() && larp_shader::emit::host_nvidia();
+    // Shiraz Benchmark mode (G6): the title's own budgets, on a card of any size.
+    if crate::bench::on() {
+        tracing::info!("Shiraz benchmark: G6: the title's streaming budgets stay its own");
+        return;
+    }
     let asked = auto_category_target(asked, process, physical, nvidia_wine);
     if asked == 0 {
         return;

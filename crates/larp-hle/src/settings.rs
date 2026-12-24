@@ -63,6 +63,8 @@ struct Opt {
     /// The environment's value, when a variable fixes the option: its text
     /// and the number.
     env: Option<(String, f64)>,
+    /// Benchmark mode keeps it at the run's declared preset ([`lock_for_benchmark`]).
+    locked: bool,
 }
 
 impl Opt {
@@ -587,6 +589,7 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             queued: None,
             title: None,
             env: env(def),
+            locked: false,
         })
         .collect();
     for line in file.strays() {
@@ -644,8 +647,37 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
     for o in &mut opts {
         o.running = o.wanted;
     }
-    max_fps(&mut opts, max_fps_on());
+    let benchmark = larp_gpu::bench::on();
+    max_fps(&mut opts, max_fps_on() && !benchmark);
+    lock_for_benchmark(&mut opts, benchmark);
     opts
+}
+
+/// The options Benchmark mode leaves to the player: where the window is and how large the
+/// layer's own panel is. Nothing of the title's picture or work hangs on them.
+const BENCHMARK_FREE: &[&str] = &["display_mode", "panel_scale"];
+
+/// The text shown for an option Benchmark mode keeps at its preset.
+pub(super) const BENCHMARK_TEXT: &str = "Benchmark mode";
+
+/// Shiraz Benchmark mode (v2 gates, G6): the file's values are not used and the menu does not
+/// change them, but for [`BENCHMARK_FREE`]: every other option is the run's declared preset's
+/// (`larp_gpu::bench::lock` put those in the environment) or the title's own. The file itself
+/// stays as it is, for the next run in normal play. Off, it changes nothing.
+fn lock_for_benchmark(opts: &mut [Opt], on: bool) {
+    if !on {
+        return;
+    }
+    let mut left = Vec::new();
+    for o in opts.iter_mut().filter(|o| !BENCHMARK_FREE.contains(&o.def.key)) {
+        if o.wanted.is_some() {
+            left.push(o.def.key);
+        }
+        (o.wanted, o.running, o.locked) = (None, None, true);
+    }
+    if !left.is_empty() {
+        println!("settings       Benchmark mode: {} of the file not used: {}", left.len(), left.join(", "));
+    }
 }
 
 /// Shiraz 3.0's Max FPS (`SHIRAZ_MAX_FPS=1`, the launcher's "Max FPS", off by default): the
@@ -1673,6 +1705,36 @@ mod tests {
     }
 
     #[test]
+    fn benchmark_mode_locks_every_option_but_the_window_and_off_it_changes_nothing() {
+        let text = "[picture]\ndraw_scale = 50%\ncrowd_density = 10%\ntexture_detail = 2 levels down\n\
+                    local_shadow_quality = low\ndisplay_mode = windowed\npanel_scale = 125%\n";
+        let make = || {
+            let mut opts = options(Path::new("settings.ini"), &file::File::parse(text));
+            opts.iter_mut().for_each(|o| o.env = None);
+            opts
+        };
+        let values = |opts: &[Opt]| opts.iter().map(|o| (o.def.key, o.written(), o.locked)).collect::<Vec<_>>();
+        let mut off = make();
+        let before = values(&off);
+        assert!(before.iter().any(|(k, v, _)| *k == "draw_scale" && *v == Some(0.5)));
+        lock_for_benchmark(&mut off, false);
+        assert_eq!(values(&off), before);
+
+        let mut on = make();
+        let upscaler = on.iter().position(|o| o.def.key == "upscaler").unwrap();
+        on[upscaler].env = Some(("fsr".to_owned(), 2.0));
+        lock_for_benchmark(&mut on, true);
+        for o in &on {
+            match o.def.key {
+                "display_mode" | "panel_scale" => assert!(!o.locked && o.written().is_some(), "{}", o.def.key),
+                // What the preset set in the environment holds.
+                "upscaler" => assert!(o.locked && o.written() == Some(2.0)),
+                key => assert!(o.locked && o.written().is_none(), "{key}"),
+            }
+        }
+    }
+
+    #[test]
     fn world_init_honors_an_environment_scale_and_rejects_invalid_lod() {
         let mut opts = options(Path::new("settings.ini"), &file::File::parse(""));
         for o in &mut opts {
@@ -1851,7 +1913,7 @@ mod tests {
         for (key, expected) in [("upscaler", "Game Default (TAAU)"), ("reflex", "off")] {
             let def = SETTINGS.iter().find(|d| d.key == key).unwrap();
             let i = def.choices.iter().position(|choice| choice.text == "off").unwrap();
-            let opt = Opt { def, wanted: Some(i), running: Some(i), queued: None, title: None, env: None };
+            let opt = Opt { def, wanted: Some(i), running: Some(i), queued: None, title: None, env: None, locked: false };
             assert_eq!(opt.text(Some(i)), expected);
             assert_eq!(opt.def.choices[i].text, "off");
         }
@@ -2009,7 +2071,7 @@ mod tests {
         let opt = |key: &str, wanted: Option<&str>| {
             let def = SETTINGS.iter().find(|d| d.key == key).unwrap();
             let wanted = wanted.map(|w| def.choices.iter().position(|c| c.text == w).unwrap());
-            Opt { def, wanted, running: wanted, queued: None, title: None, env: None }
+            Opt { def, wanted, running: wanted, queued: None, title: None, env: None, locked: false }
         };
         larp_gpu::dlssfg::ask_generator(Some(2));
         assert_eq!(opt("frame_generation", Some("2x")).when(true), When::Now);

@@ -2932,9 +2932,8 @@ fn translate_timed(list: This, stream: &[u64], abandoned: &AtomicBool, mut slowe
                 let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
                 counts.draws += 1;
                 let (x, y, z) = (word(w, 0) as u32, word(w, 1) as u32, word(w, 2) as u32);
-                if let Some(x) = super::mesh_groups(x, y, z) {
-                    super::with_back_state(back_mut(), |host, s| s.dispatch_mesh(host, x));
-                }
+                let groups = super::mesh_groups(x, y, z);
+                super::with_back_state(back_mut(), |host, s| s.dispatch_mesh(host, groups));
             }
             op if op == Plain::DISPATCH_MESH_X as u64 => {
                 let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
@@ -2947,7 +2946,7 @@ fn translate_timed(list: This, stream: &[u64], abandoned: &AtomicBool, mut slowe
                     static ONCE: std::sync::Once = std::sync::Once::new();
                     ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
                 } else {
-                    super::with_back_state(back_mut(), |host, s| s.dispatch_mesh(host, x));
+                    super::with_back_state(back_mut(), |host, s| s.dispatch_mesh(host, [x, 1, 1]));
                 }
             }
             op if op == Plain::EXECUTE_INDIRECT as u64 => {

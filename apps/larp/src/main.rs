@@ -257,6 +257,33 @@ enum Console {
     SeriesS,
 }
 
+/// What a run is launched with: in Shiraz's Benchmark mode (G6) no memory budget of the launch's
+/// and none of the title's arguments but `-skipToIIS`, which skips the intro films; else as given.
+fn benchmark_launch(
+    benchmark: bool,
+    stream_budget: Option<u64>,
+    card_budget: Option<u64>,
+    mut title_args: Vec<String>,
+) -> (Option<u64>, Option<u64>, Vec<String>) {
+    if !benchmark {
+        return (stream_budget, card_budget, title_args);
+    }
+    let given = title_args.len();
+    title_args.retain(|a| a == "-skipToIIS");
+    if stream_budget.is_some() || card_budget.is_some() || title_args.len() != given {
+        tracing::info!("Shiraz benchmark: the launch's memory budgets and other arguments for the game are not used");
+    }
+    (None, None, title_args)
+}
+
+#[cfg(test)]
+#[test]
+fn benchmark_mode_drops_the_launchs_budgets_and_arguments_and_normal_play_keeps_them() {
+    let args = || vec!["-skipToIIS".to_owned(), "-other".to_owned()];
+    assert_eq!(benchmark_launch(false, Some(1), Some(2), args()), (Some(1), Some(2), args()));
+    assert_eq!(benchmark_launch(true, Some(1), Some(2), args()), (None, None, vec!["-skipToIIS".to_owned()]));
+}
+
 fn main() -> Result<()> {
     #[cfg(windows)]
     tune_allocator();
@@ -331,6 +358,23 @@ fn main() -> Result<()> {
         // SAFETY: no other thread exists yet (as for `nort` below).
         unsafe { cfg.publish() };
         tracing::info!(data = %cfg.data_dir.display(), cache = %cfg.cache_dir.display(), "Shiraz folders");
+    }
+    // Shiraz Benchmark mode: the declared preset of the console asked for, in place of every
+    // switch that could loosen a gate, before anything reads one (`larp_gpu::bench::lock`).
+    // Nothing with it off.
+    let locks = match cli.command {
+        Command::Run { console, .. } => Some(Some(match console {
+            Console::SeriesS => larp_gpu::bench::lock::Profile::SeriesS,
+            Console::SeriesX => larp_gpu::bench::lock::Profile::SeriesX,
+        })),
+        Command::PrepareShaders { .. } | Command::Translate { .. } => Some(None),
+        _ => None,
+    };
+    if let Some(profile) = locks {
+        // SAFETY: as above: nothing has read these variables and no other thread does.
+        if let Some(line) = unsafe { larp_gpu::bench::lock::apply(profile) } {
+            tracing::info!("{line}");
+        }
     }
     // Shiraz: below DXR tier 1.1 (the GTX 1650 has no DXR), software ray misses and the
     // ambient stand-in, before anything reads those switches (`larp_gpu::nort`).
@@ -411,6 +455,15 @@ fn main() -> Result<()> {
             card_budget,
             title_args,
         } => {
+            // Shiraz Benchmark mode: the program's own hash for the receipt, the title's memory
+            // budgets its own, and of the title's arguments only the one that skips the intro.
+            larp_gpu::bench::note_build(
+                env!("SHIRAZ_VERSION"),
+                env!("VODKA_BUILD_ID"),
+                option_env!("SHIRAZ_REPLACEMENTS").unwrap_or(""),
+            );
+            let (stream_budget, card_budget, title_args) =
+                benchmark_launch(larp_gpu::bench::on(), stream_budget, card_budget, title_args);
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
                 mods::start_ultrawide(exe.parent());

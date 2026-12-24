@@ -1060,7 +1060,9 @@ pub(crate) mod phone {
     pub(crate) fn on() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| {
-            let on = std::env::var("SHIRAZ_PHONE_SCREEN").map_or(true, |v| v.trim() != "0");
+            // Benchmark mode (G1): no draw stands in for another while its pipeline is made, and
+            // the phone is drawn as the game draws it.
+            let on = !crate::bench::on() && std::env::var("SHIRAZ_PHONE_SCREEN").map_or(true, |v| v.trim() != "0");
             tracing::info!(on, "phone screen: Shiraz's own brightness for the phone (SHIRAZ_PHONE_SCREEN=0 turns it off; TVs and shop screens keep the 1.9.7 cap)");
             on
         })

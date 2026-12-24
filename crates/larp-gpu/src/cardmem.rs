@@ -263,7 +263,7 @@ pub fn texture_drop() -> u32 {
 /// (LarpCity PR #5691.)
 pub fn band_drop(band: u32) -> u32 {
     BAND_CALLS.fetch_add(1, Relaxed);
-    texture_drop().max(adaptive_drop(PRESSURE_LEVEL.load(Relaxed) as u32, band))
+    texture_drop().max(adaptive_drop(pressure_level(), band))
 }
 
 /// Bands chosen since the start, for the pressure's periodic line.
@@ -654,7 +654,13 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
 /// The streaming pressure's level now, for the menu and the panel.
 /// (LarpCity PR #5691.)
 pub fn pressure_level() -> u32 {
-    PRESSURE_LEVEL.load(Relaxed) as u32
+    pressure_level_for(crate::bench::on(), PRESSURE_LEVEL.load(Relaxed) as u32)
+}
+
+/// Shiraz Benchmark mode (G6): the textures stay as the title chooses them, whatever the card's
+/// memory; Windows then moves what does not fit.
+fn pressure_level_for(benchmark: bool, level: u32) -> u32 {
+    if benchmark { 0 } else { level }
 }
 
 /// The title's band choice is the layer's: [`ask_texture_drop`] reaches it.
@@ -1056,6 +1062,14 @@ mod tests {
 
     fn run(p: &mut Pressure, s: Sample, frames: u32) -> Vec<u32> {
         (0..frames).filter_map(|_| p.step(s)).collect()
+    }
+
+    #[test]
+    fn benchmark_mode_never_thins_textures_and_normal_play_does_as_before() {
+        for level in 0..=MOST_PRESSURE {
+            assert_eq!(pressure_level_for(false, level), level);
+            assert_eq!(pressure_level_for(true, level), 0);
+        }
     }
 
     #[test]

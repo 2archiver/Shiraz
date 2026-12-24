@@ -362,7 +362,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'benchmark',
     label: 'Benchmark mode',
-    description: 'For testers who send runs to Activity.wtf. Every shader is waited for and nothing is skipped or cut short, frame generation is off, and the log gets a benchmark receipt every 15 seconds. Hardware ray tracing stays on; a card without DXR 1.1 cannot pass the ray tracing check, and the receipt says so. Loads and plays slower. Turning it on or off rebuilds the shaders once.',
+    description: 'For testers who send runs to Activity.wtf. Every shader is waited for and nothing is skipped or cut short, frame generation is off, and the log gets a benchmark receipt every 15 seconds. Hardware ray tracing stays on; a card without DXR 1.1 cannot pass the ray tracing check, and the receipt says so. Loads and plays slower. Turning it on or off rebuilds the shaders once. The run is locked to the declared Series S or Series X preset of the console you pick; picture settings, memory budgets and mods are not used.',
     control: 'toggle',
   },
   {

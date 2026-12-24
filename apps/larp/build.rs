@@ -29,10 +29,13 @@ use std::time::SystemTime;
 
 #[path = "build_support/shader_output.rs"]
 mod shader_output;
+#[path = "build_support/replacement_digest.rs"]
+mod replacement_digest;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
+    println!("cargo:rerun-if-changed=build_support/replacement_digest.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
@@ -487,4 +490,9 @@ fn replacements() {
     compile_pending(jobs, &mut failed);
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));
     stage_replacements(&out, &built);
+    // Shiraz: what Benchmark mode's receipt compares the folder in use with (G0).
+    match replacement_digest::of_files(&built) {
+        Ok(digest) => println!("cargo:rustc-env=SHIRAZ_REPLACEMENTS={digest}"),
+        Err(e) => println!("cargo:warning=replacement shaders' digest: {e}"),
+    }
 }

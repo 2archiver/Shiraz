@@ -441,8 +441,24 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
 pub fn open() -> Result<(), String> {
     FOLDER.get_or_init(|| {
         let dir = folder()?;
+        // Shiraz Benchmark mode (G0): whether these are the shaders the build made.
+        if crate::bench::on() {
+            let _ = DIGEST.set(replacement_digest::of(&dir, retired).map_err(|e| e.to_string()));
+        }
         read(&dir, bundled_dir(&dir))
     }).as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+#[path = "../../../apps/larp/build_support/replacement_digest.rs"]
+mod replacement_digest;
+
+/// The digest of the replacements' folder, taken by [`open`] in Benchmark mode.
+static DIGEST: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+
+/// The digest of the replacements' folder as Benchmark mode read it, to compare with the one the
+/// build recorded (`apps/larp/build.rs`); none before, or where it could not be read.
+pub(crate) fn folder_digest() -> Option<String> {
+    DIGEST.get()?.clone().ok()
 }
 
 // The launcher sets LARP_SHADER_REPLACE even for the default folder.
@@ -459,6 +475,11 @@ fn bundled_dir(dir: &Path) -> bool {
 /// The usable files, read by [`open`] at the start.
 fn files() -> &'static Replacements {
     FOLDER.get().and_then(|f| f.as_ref().ok()).expect("shader_replace::open succeeded at the start")
+}
+
+/// How many of the title's programs a file of the folder replaces.
+pub(crate) fn replaced() -> usize {
+    FOLDER.get().and_then(|f| f.as_ref().ok()).map_or(0, |f| f.files.len())
 }
 
 /// A deterministic digest of every active shader replacement (bytes, `.views`,

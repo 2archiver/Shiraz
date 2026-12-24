@@ -326,6 +326,7 @@ pub(crate) fn query(ctx: &Context, desc: *mut u8) -> Option<u32> {
 
 fn once_failed(what: &str, result: u32) {
     FAILED.fetch_add(1, Relaxed);
+    crate::bench::UPSCALES_FAILED.one();
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Relaxed) {
         tracing::error!(
@@ -359,6 +360,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                 runtime.missed();
             }
             SKIPPED.fetch_add(1, Relaxed);
+            crate::bench::UPSCALES_FAILED.one();
             crate::dlssfg::missed_upscale(Some(title_list));
             return;
         };
@@ -405,6 +407,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         } else {
             runtime.missed();
             SKIPPED.fetch_add(1, Relaxed);
+            crate::bench::UPSCALES_FAILED.one();
             static SAID: AtomicBool = AtomicBool::new(false);
             if !SAID.swap(true, Relaxed) {
                 tracing::warn!(
@@ -459,6 +462,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         }
         crate::dlssfg::missed_upscale(None);
         SKIPPED.fetch_add(1, Relaxed);
+        crate::bench::UPSCALES_FAILED.one();
     }
     code
 }
