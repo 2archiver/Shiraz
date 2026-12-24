@@ -1977,9 +1977,9 @@ mod overlap_tests {
         let sizes = [10u64, 10, 4, 10];
         // 0, 1 and 3 may share; 2 shares with none.
         let pair = |a: usize, b: usize| a != 2 && b != 2;
-        assert_eq!(isolated_could_share(&[0, 1, 2, 3], |i| sizes[i], pair), [34, 20]);
-        assert_eq!(isolated_could_share(&[2], |i| sizes[i], pair), [4, 0]);
-        assert_eq!(isolated_could_share(&[], |i| sizes[i], pair), [0, 0]);
+        assert_eq!(super::isolated_could_share(&[0, 1, 2, 3], |i| sizes[i], pair), [34, 20]);
+        assert_eq!(super::isolated_could_share(&[2], |i| sizes[i], pair), [4, 0]);
+        assert_eq!(super::isolated_could_share(&[], |i| sizes[i], pair), [0, 0]);
     }
 
     #[test]
