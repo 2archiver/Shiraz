@@ -1335,7 +1335,24 @@ pub fn reserved(base: usize, len: usize, kind: u32, flags: u64, protect: u32, ti
     wc_heap(base, len, kind, flags, protect);
     coherent(base, len, protect);
     committed_heap(base, len, kind, flags, protect);
+    if small_commit(kind) && !title_placed {
+        SMALL_COMMITS.fetch_add(1, Relaxed);
+    }
     let mut regions = REGIONS.write().unwrap_or_else(|e| e.into_inner());
+    // Shiraz 3.4: the title gives its reservations back with the system's `VirtualFree`, which the
+    // layer does not see, so the list only grew, and every call here and every lookup on the slow
+    // paths below walks all of it. Memory the system has just handed out at an address of its own
+    // choosing can lie in no reservation that is still there: any of the list it meets was given
+    // back, and goes. (A reservation at the title's own address may be a part of one, and keeps it.)
+    if !title_placed {
+        let end = base.saturating_add(len);
+        let before = regions.len();
+        regions.retain(|r| r.base >= end || r.base.saturating_add(r.len) <= base);
+        let gone = before - regions.len();
+        if gone > 0 {
+            GONE.fetch_add(gone as u64, Relaxed);
+        }
+    }
     if let Some(r) = regions.iter_mut().find(|r| r.base == base && r.len == len) {
         (r.kind, r.flags, r.protect) = (kind, flags, protect);
     } else {
@@ -1488,6 +1505,35 @@ static RESERVED: AtomicU64 = AtomicU64::new(0);
 /// The count of reservations told so far.
 pub(crate) fn told() -> u64 {
     RESERVED.load(Relaxed)
+}
+
+/// Shiraz 3.4: reservations of the list found given back ([`reserved`]) since the start.
+static GONE: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 3.4: an `XMemVirtualAlloc` kind with 2 MiB pages, committed at once (counted when the host
+/// chooses the address): the commits OceanDrive b2366c6 (SpaYco, GPL-3.0-or-later) found the title
+/// makes for small textures and never gives back. `MEM_COMMIT` (0x1000) and the console's 2 MiB
+/// pages (0x2000_0000 without the 64 KiB bit 0x40_0000, as `larp_hle`'s `xmem` reads them).
+fn small_commit(kind: u32) -> bool {
+    kind & (0x2000_0000 | 0x40_0000) == 0x2000_0000 && kind & 0x1000 != 0
+}
+
+#[test]
+fn a_commit_of_2_mib_pages_is_told_apart() {
+    assert!(small_commit(0x2000_3000));
+    assert!(!small_commit(0x2000_2000), "a reservation only");
+    assert!(!small_commit(0x2040_3000), "64 KiB pages");
+    assert!(!small_commit(0x3000));
+}
+
+/// Shiraz 3.4: such commits since the start ([`small_commit`]).
+static SMALL_COMMITS: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 3.4, for the card memory summary: reservations told since the start, those in the list
+/// now, those found given back, and the commits of [`small_commit`]'s kind.
+pub(crate) fn counts() -> [u64; 4] {
+    let held = REGIONS.read().unwrap_or_else(|e| e.into_inner()).len() as u64;
+    [RESERVED.load(Relaxed), held, GONE.load(Relaxed), SMALL_COMMITS.load(Relaxed)]
 }
 
 /// The reservations made with these XMem flags, as (base, bytes).
@@ -1900,6 +1946,22 @@ pub(crate) fn log(frames: f64) {
 
 #[cfg(test)]
 mod tests {
+    /// Shiraz 3.4: a reservation the host places where one of the list was goes in its place (that
+    /// one was given back), and a part the title places inside one keeps it.
+    #[test]
+    fn a_reservation_given_back_leaves_the_list_when_its_memory_is_handed_out_again() {
+        const FLAGS: u64 = 0x5_1234_0000_0007;
+        const AT: usize = 0x7e00_0000_0000;
+        let ours = || super::with_flags(FLAGS);
+        super::reserved(AT, 0x20_0000, 0x2000, FLAGS, 0x4, false);
+        super::reserved(AT + 0x1_0000, 0x1_0000, 0x1000, FLAGS, 0x4, true);
+        assert_eq!(ours().len(), 2, "a part placed by the title keeps its reservation");
+        super::reserved(AT + 0x10_0000, 0x20_0000, 0x2000, FLAGS, 0x4, false);
+        assert_eq!(ours(), vec![(AT + 0x10_0000, 0x20_0000)], "the reservation and its part were given back");
+        super::reserved(AT + 0x40_0000, 0x1_0000, 0x2000, FLAGS, 0x4, false);
+        assert_eq!(ours().len(), 2, "one that meets nothing leaves the rest");
+    }
+
     use super::*;
 
     #[test]
