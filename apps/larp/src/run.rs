@@ -331,6 +331,21 @@ pub fn run(
     // Shiraz 3.3: a thread waiting for its turn to put into a queue of the game gives up its core
     // and is woken by the one ahead (clancy-larp's `queue_put`, ka1qux, GPL-3.0-or-later).
     crate::queue_put::install(&hash, image.base());
+    // Shiraz 3.4: which of the long session fixes are on this run (the launcher's "Long session
+    // fixes (testing)" sets all three; each is off by default).
+    {
+        let on = |key: &str| {
+            std::env::var(key)
+                .ok()
+                .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+        };
+        tracing::info!(
+            far_textures = on("SHIRAZ_FAR_TEXTURES"),
+            refuse_small_texture_pages = on("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES"),
+            buffer_ahead = on("SHIRAZ_BUFFER_AHEAD"),
+            "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD)"
+        );
+    }
     crate::hooks::aim_vignette(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::weather::install(&hash, image.base());

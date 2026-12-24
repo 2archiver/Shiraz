@@ -450,6 +450,10 @@ const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
 /// every PC and leaves Windows those 2 GB.
 const SPARE_RAM_MB: &str = "1024";
 
+/// Shiraz 3.4: what the launcher's "Long session fixes (testing)" switch sets
+/// (`LaunchConfig::long_session_fixes`).
+const LONG_SESSION_FIXES: [&str; 3] = ["SHIRAZ_FAR_TEXTURES", "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES", "SHIRAZ_BUFFER_AHEAD"];
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     prepare_command_for_adapter(config, root, kind, std::env::var_os("LARP_WARP").as_deref())
 }
@@ -776,6 +780,14 @@ fn prepare_command_for_adapter(
         child.env("SHIRAZ_MAX_FPS", "1");
     } else {
         child.env_remove("SHIRAZ_MAX_FPS");
+    }
+    // Shiraz 3.4: one switch for the three long session fixes (each off by default in the
+    // runtime). Off, nothing is set: their variables, set by hand, stay for telling them apart.
+    // Not managed. Runtime only.
+    if launch.long_session_fixes {
+        for key in LONG_SESSION_FIXES {
+            child.env(key, "1");
+        }
     }
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
@@ -4057,6 +4069,24 @@ mod tests {
             .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_MAX_FPS"))
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
         assert_eq!(max.as_deref(), Some("1"));
+        // Shiraz 3.4: the long session fixes are off by default, none of the three set, and
+        // all three set together when on.
+        let fix = |config: &Config, key: &str| {
+            prepare_command(config, &root, Kind::Play)
+                .unwrap()
+                .get_envs()
+                .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(key))
+                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        assert!(!config.launch.long_session_fixes, "off by default");
+        for key in LONG_SESSION_FIXES {
+            assert_eq!(fix(&config, key), None, "{key} with the switch off");
+        }
+        config.launch.long_session_fixes = true;
+        for key in LONG_SESSION_FIXES {
+            assert_eq!(fix(&config, key).as_deref(), Some("1"), "{key} with the switch on");
+        }
+        config.launch.long_session_fixes = false;
     }
 
     #[test]

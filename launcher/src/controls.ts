@@ -378,6 +378,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'longSessionFixes',
+    label: 'Long session fixes (testing)',
+    description: 'Three fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, and buffer copies are made before the draw that needs them. The picture stays the same. Off by default while they are tested. Takes effect at the next start.',
+    control: 'toggle',
+  },
+  {
     key: 'reverseRebar',
     label: 'Reverse ReBAR',
     description: 'For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC\'s memory instead, so the card stays under its limit. Leave it off if your card has room.',
@@ -711,6 +717,7 @@ export const advancedSections: AdvancedSection[] = [
     title: 'Speed & picture',
     keys: [
       'maxFps',
+      'longSessionFixes',
       'reverseRebar',
       'asyncCompute',
       'mipBias',

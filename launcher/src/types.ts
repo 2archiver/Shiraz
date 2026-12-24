@@ -59,6 +59,7 @@ export interface LaunchOptions {
   focusFix: boolean
   reverseRebar: boolean
   maxFps: boolean
+  longSessionFixes: boolean
   askEarly: boolean
   hideNotResponding: boolean
   driverCompiles: string
