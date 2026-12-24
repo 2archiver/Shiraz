@@ -99,8 +99,16 @@ in the README and CHANGELOG.
   6659b1c, Revive 629f4dd, funk-larp f31278f, Kelvaroq, SHADDER, Dagorhir, Bandaid: no commits
   since the 2026-12-23 check.
 - Not reached: vodka-rdna (GitHub answers that the repository is not found or not open to this
-  session), PengVIn and VIctory Bogdy on Radicle (the Radicle host is blocked from the build
-  machine), mothercore (still no source).
+  session), PengVIn on Radicle, mothercore (first pass; its GitHub source came later, see the
+  second check below).
+- VIctory Bogdy, reached later the same day at oak.radicle.garden (rad:zAcnoYcDAjaT2pVwiEwrtdHZ2DRk,
+  GPL-3.0, LICENSE, NOTICE.md and THIRD_PARTY_NOTICES.txt read): still the one squashed commit
+  Engine V2.7.0 (2318db0, 2026-12-19) checked for Shiraz 2.5, on a VODKA 0.7.3 base. Nothing
+  taken: its memory work (kept hot textures, copy slab reuse, the 8 GB ladder) is for Radeon cards
+  only, and the slab reuse is tied to its own unsolved GPU hang; its NVIDIA switches (pipeline lean
+  mode, DRED, removal dumps, safe VRAM) are untried on any NVIDIA card by its own notes, and the
+  pipelines it trims do not grow over a Shiraz session (23.8k all through the 3.0 log of Dec 24);
+  nothing on streamed geometry or on falling rain.
 
 ## 2026-12-23 check (for Shiraz 3.0)
 
