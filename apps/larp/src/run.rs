@@ -346,13 +346,14 @@ pub fn run(
         // Shiraz 3.4: all off unless set by hand; 3.3's three as well, so 3.4 runs as 3.2 did there.
         tracing::info!(
             far_textures = !bench && only_1("SHIRAZ_FAR_TEXTURES"),
-            lazy_twins = !bench && only_1("SHIRAZ_LAZY_TWINS"),
+            // Shiraz 3.5: lazy twins on unless set to 0.
+            lazy_twins = !bench && !set("SHIRAZ_LAZY_TWINS", &["0"]),
             refuse_small_texture_pages = default_off("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES"),
             buffer_ahead = default_off("SHIRAZ_BUFFER_AHEAD"),
             darner_ranks_of_3_3 = only_1("SHIRAZ_DARNER_RANKS"),
             geometry_moves_of_3_3 = only_1("SHIRAZ_GEOMETRY_COMPACT"),
             queue_put_of_3_3 = only_1("SHIRAZ_QUEUE_PUT_YIELD"),
-            "memory fixes this run, each off unless set by hand (SHIRAZ_FAR_TEXTURES, SHIRAZ_LAZY_TWINS, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD; 3.3's SHIRAZ_DARNER_RANKS, SHIRAZ_GEOMETRY_COMPACT, SHIRAZ_QUEUE_PUT_YIELD)"
+            "memory fixes this run, each off unless set by hand but lazy twins, on unless SHIRAZ_LAZY_TWINS=0 (SHIRAZ_FAR_TEXTURES, SHIRAZ_LAZY_TWINS, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD; 3.3's SHIRAZ_DARNER_RANKS, SHIRAZ_GEOMETRY_COMPACT, SHIRAZ_QUEUE_PUT_YIELD)"
         );
     }
     // Shiraz 3.4: whether the first entries into the world wait for the disk (one line).

@@ -482,10 +482,14 @@ pub(crate) fn lazy_twins() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         // Shiraz 3.4: off unless `SHIRAZ_LAZY_TWINS=1`: it changes when card memory is made, mid
-        // frame, and 3.4 goes back to 3.2's memory handling after 3.3's drops to 3 fps; it waits
-        // for a log of its own. Never with Benchmark mode.
-        let on = std::env::var("SHIRAZ_LAZY_TWINS").is_ok_and(|v| v.trim() == "1") && !crate::bench::on();
-        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS=1 turns it on)");
+        // frame, and 3.4 goes back to 3.2's memory handling after 3.3's drops to 3 fps. Never with
+        // Benchmark mode. Shiraz 3.5: on unless `SHIRAZ_LAZY_TWINS=0`. It changes no memory
+        // priority; in the long 3.4 log 316 twins were alive all session on a card 1.5 to 2.4 GB
+        // over its budget, and a twin is only written by a shader through an unordered view, so
+        // one never asked for is card memory nothing uses. The summary's depth_twins gives how
+        // many are alive and how many were made at their first use.
+        let on = !std::env::var("SHIRAZ_LAZY_TWINS").is_ok_and(|v| v.trim() == "0") && !crate::bench::on();
+        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS=0 turns it off)");
         on
     })
 }
