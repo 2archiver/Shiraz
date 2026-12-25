@@ -92,10 +92,37 @@ pub(crate) fn geometry_tight() -> bool {
 }
 
 fn geometry_heap_size(chunk: u64, tight: bool) -> u64 {
+    geometry_heap_size_with(chunk, tight, small_geometry_heap())
+}
+
+/// Shiraz 3.5: the heap size for geometry chunks under 1 MB: 2 MB, or `SHIRAZ_GEOMETRY_HEAP_MB`
+/// (1, 2 or 4; 4 is 3.1 to 3.4's). A heap goes back only once its last chunk does, and chunks go
+/// in no order: in the long 3.4 log the geometry heaps (4 MB, 16 chunks of 256 KB) held 48 to 472 MB
+/// free beside 580 to 955 MB of chunks, card memory the game's textures could have had. A heap of
+/// 8 chunks empties far more often than one of 16; there are about twice as many of them.
+fn small_geometry_heap() -> u64 {
+    static SIZE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SIZE.get_or_init(|| {
+        let asked = std::env::var("SHIRAZ_GEOMETRY_HEAP_MB").ok();
+        let mb = match asked.as_deref().map(str::trim) {
+            Some("1") => 1,
+            Some("4") => 4,
+            _ => 2,
+        };
+        tracing::info!(
+            mb,
+            "geometry: heaps for chunks under 1 MB (SHIRAZ_GEOMETRY_HEAP_MB, 1, 2 or 4; 4 is 3.4's); the card memory \
+             summary's heaps_free gives what they hold empty"
+        );
+        mb << 20
+    })
+}
+
+fn geometry_heap_size_with(chunk: u64, tight: bool, small: u64) -> u64 {
     // Shiraz 3.1: chunks under 1 MB (`LARP_GEOMETRY_CHUNK_MB=0.25` or
     // `0.5`) share heaps of 4 MB, as 1 MB chunks do on a tight card, and do
-    // not make four times as many heaps.
-    (chunk * if tight { 4 } else { 8 }).max(if chunk < (1 << 20) { 4 << 20 } else { 0 })
+    // not make four times as many heaps. Shiraz 3.5: of `small` (2 MB unless set).
+    (chunk * if tight { 4 } else { 8 }).max(if chunk < (1 << 20) { small } else { 0 })
 }
 
 /// Where a buffer's memory is and how it is reached.
@@ -1014,11 +1041,15 @@ mod tests {
         use crate::hostmem::Pool::Geometry;
         use crate::pieces::{CHUNK_NORMAL, CHUNK_TIGHT};
 
-        assert_eq!(geometry_heap_size(CHUNK_TIGHT, true), 8 << 20);
-        assert_eq!(geometry_heap_size(CHUNK_NORMAL, false), 32 << 20);
-        assert_eq!(geometry_heap_size(256 << 10, true), 4 << 20);
-        assert_eq!(geometry_heap_size(512 << 10, false), 4 << 20);
-        assert_eq!(geometry_heap_size(crate::pieces::CHUNK_SMALL, true), 4 << 20);
+        assert_eq!(geometry_heap_size_with(CHUNK_TIGHT, true, 2 << 20), 8 << 20);
+        assert_eq!(geometry_heap_size_with(CHUNK_NORMAL, false, 2 << 20), 32 << 20);
+        assert_eq!(geometry_heap_size_with(256 << 10, true, 4 << 20), 4 << 20);
+        assert_eq!(geometry_heap_size_with(512 << 10, false, 4 << 20), 4 << 20);
+        assert_eq!(geometry_heap_size_with(crate::pieces::CHUNK_SMALL, true, 4 << 20), 4 << 20);
+        // Shiraz 3.5: 2 MB by default for chunks under 1 MB, 1 MB on asking.
+        assert_eq!(geometry_heap_size_with(256 << 10, true, 2 << 20), 2 << 20);
+        assert_eq!(geometry_heap_size_with(512 << 10, false, 2 << 20), 4 << 20);
+        assert_eq!(geometry_heap_size_with(256 << 10, true, 1 << 20), 1 << 20);
         for chunk in [1 << 20, CHUNK_TIGHT, CHUNK_NORMAL] {
             let kind = fixed_kind_with(Kind::Card, Geometry, chunk, || chunk);
             assert_eq!(kind, Kind::CardGeometryTiles);
