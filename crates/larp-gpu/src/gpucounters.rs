@@ -150,6 +150,13 @@ fn run() {
                 // rest Windows has moved to the PC's memory, which the card then reads over the
                 // bus or Windows moves back and forth, the cost this line is to show.
                 let asked = crate::host::made_host().and_then(|h| h.video_memory()).map(|[_, used, ..]| used as i64);
+                // Shiraz 3.4: what on the card Windows moves off first (NORMAL priority or lower:
+                // the streamed textures' heaps and texture objects no shader writes). Moved past it:
+                // some of what is drawn with every frame is in the PC's memory.
+                let normal_mb = {
+                    let [streamed, read_only] = crate::hostmem::normal_priority_card();
+                    ((streamed + read_only) >> 20) as i64
+                };
                 let busy = engines.map(|e| busy_by_engine(&items(e), &ours_prefix, luid.as_deref())).unwrap_or_default();
                 tracing::info!(
                     card_in_use_mb = mb(s.all),
@@ -161,6 +168,8 @@ fn run() {
                     moved_off_the_card_by_windows_mb = asked.map(|a| mb((a - s.ours).max(0))),
                     engines_busy = %busy,
                     far_textures = crate::texheap::far_line().as_deref(),
+                    normal_priority_mb = normal_mb,
+                    moved_past_normal_mb = asked.map(|a| (mb((a - s.ours).max(0)) - normal_mb).max(0)),
                     "card memory by Windows' counters (every 30 s, and at once when other apps take {JUMP_MB} MB or more; \
                      SHIRAZ_GPU_COUNTERS=0 turns it off)"
                 );

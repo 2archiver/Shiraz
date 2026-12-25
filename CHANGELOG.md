@@ -2,6 +2,13 @@
 
 ## Unreleased (3.4 work)
 
+- **The card memory line says whether every-frame memory was moved off the card.** At the end of
+  the 3.3 log fps fell from about 13 to 4.6 at the same total memory as earlier at 11 fps, with
+  Windows keeping 400 MB less of it on the card. Render targets, depth buffers, written memory and
+  Shiraz's own card heaps already have HIGH priority or more, so Windows moves streamed textures and
+  the texture objects no shader writes first. The 30 s card memory line now gives how much of that
+  there is (`normal_priority_mb`) and how much Windows moved off past it (`moved_past_normal_mb`):
+  above 0, some of what is drawn with every frame is in the PC's memory.
 - **Advanced, Wait for the world to load (testing), off by default:** for starting on top of your own
   car on the first load after the game starts (the police then arrest you). In every log from 3.0 to
   3.2 the first entry into the world came with 600 to 1,800 of the game's disk reads still waiting,

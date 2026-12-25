@@ -485,7 +485,30 @@ pub(crate) fn committed(pool: Pool, heap: &D3D12_HEAP_PROPERTIES, resource: &ID3
         // SAFETY: a plain query on a live device.
         unsafe { host.device.GetResourceAllocationInfo(0, &[desc]).SizeInBytes }
     };
-    tag(resource, pool, place_of(heap), bytes);
+    // Shiraz 3.4: a texture on the card that is no render target, depth buffer or written by
+    // shaders keeps Windows' NORMAL residency priority (`crate::residency_priority`), so it is
+    // among what Windows moves off the card first ([`normal_priority_card`]).
+    let flags = desc.Flags.0;
+    let targets = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0
+        | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0
+        | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0;
+    let read_only = desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER
+        && matches!(place_of(heap), Place::Card)
+        && flags & targets == 0;
+    tag_as(resource, pool, place_of(heap), bytes, read_only);
+}
+
+/// Shiraz 3.4: the card textures counted by [`committed`] that keep NORMAL priority.
+static READ_ONLY_CARD: AtomicU64 = AtomicU64::new(0);
+
+/// Shiraz 3.4: what on the card keeps Windows' NORMAL residency priority or lower, so that
+/// Windows moves it off the card before render targets, depth buffers, written memory and the
+/// layer's own card heaps (all HIGH or more): the streamed textures' heaps whole, and the texture
+/// objects no shader writes. When Windows has moved more than this off the card, some of what is
+/// used every frame is in the PC's memory.
+pub(crate) fn normal_priority_card() -> [u64; 2] {
+    let [heaps, _] = crate::texheap::bytes().unwrap_or_default();
+    [heaps, READ_ONLY_CARD.load(Ordering::Relaxed)]
 }
 
 /// `heap`, made for `pool` and used whole by it, is counted into it until
@@ -522,12 +545,19 @@ pub(crate) fn piece_back(pool: Pool, place: Place, bytes: u64) {
 
 /// Counts `bytes` at `place` into `pool` until the host destroys `object`.
 fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
-    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes }));
+    tag_as(object, pool, place, bytes, false);
+}
+
+fn tag_as(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64, read_only: bool) {
+    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes, read_only }));
     // SAFETY: a COM object of ours, its first field its method table; the
     // `IUnknown` made here owns the reference it was made with.
     let unknown = unsafe { IUnknown::from_raw(tag.cast()) };
     // Counted first: the host may release the tag at once on a refusal.
     add(pool, place, bytes);
+    if read_only {
+        READ_ONLY_CARD.fetch_add(bytes, Ordering::Relaxed);
+    }
     // SAFETY: a plain call on a live object; the host takes a reference of
     // its own and releases it when it destroys the object.
     if let Err(e) = unsafe { object.SetPrivateDataInterface(&KEY, &unknown) } {
@@ -548,6 +578,8 @@ struct Tag {
     pool: Pool,
     place: Place,
     bytes: u64,
+    /// Counted in [`READ_ONLY_CARD`] too.
+    read_only: bool,
 }
 
 #[repr(C)]
@@ -591,6 +623,9 @@ impl Tag {
             // SAFETY: the last reference: made by `Box::into_raw` in `tag`.
             let tag = unsafe { Box::from_raw(this.cast::<Tag>()) };
             sub(tag.pool as usize, tag.place as usize, tag.bytes);
+            if tag.read_only {
+                READ_ONLY_CARD.fetch_sub(tag.bytes, Ordering::Relaxed);
+            }
         }
         left
     }
