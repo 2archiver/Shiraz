@@ -2079,7 +2079,12 @@ fn budget_line() {
         )
     };
     let refused = [REFUSED_FOR_BUDGET.load(Relaxed), REFUSED_FOR_SPACE.load(Relaxed)];
+    // The title's fits of its categories are hooked in diagnostics builds only (`apps/larp`
+    // `mip_lower_caps`); a release build gives none.
+    #[cfg(feature = "diagnostics")]
     let lowered = crate::texevents::mips::lowered_totals();
+    #[cfg(not(feature = "diagnostics"))]
+    let lowered = [0u64; 3];
     let [budget_refused, room_refused] = std::array::from_fn(|i| refused[i].wrapping_sub(last.refused[i]));
     let [over_calls, over_bytes, saved_bytes] = std::array::from_fn(|i| lowered[i].wrapping_sub(last.lowered[i]));
     (last.refused, last.lowered) = (refused, lowered);
@@ -2096,9 +2101,9 @@ fn budget_line() {
         refused_for_room = room_refused,
         category_budgets_mb = mb(all),
         category_budgets_each_mb = %each,
-        categories_over = over_calls,
-        categories_over_by_mb = mb(over_bytes),
-        detail_lowered_mb = mb(saved_bytes),
+        categories_over = cfg!(feature = "diagnostics").then_some(over_calls),
+        categories_over_by_mb = cfg!(feature = "diagnostics").then_some(mb(over_bytes)),
+        detail_lowered_mb = cfg!(feature = "diagnostics").then_some(mb(saved_bytes)),
         since = if first { "the start" } else { "the last line" },
         "streaming budget (every 30 s): the game's streaming pool, its use against its budget; the category budgets; since the last line, its refusals and how often a category went over its budget and what lowering detail saved (Shiraz 3.5)"
     );
