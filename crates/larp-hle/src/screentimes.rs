@@ -257,7 +257,7 @@ fn first_world_entry(was: Screen, now: Screen, since_start: Duration) -> bool {
 
 #[test]
 fn only_entries_into_the_world_early_in_the_run_are_held() {
-    let m = |n| Duration::from_secs(n * 60);
+    let m = |n: u64| Duration::from_secs(n * 60);
     assert!(first_world_entry(Screen::Loading, Screen::World, m(4)));
     assert!(first_world_entry(Screen::SystemPause, Screen::World, m(6)));
     assert!(!first_world_entry(Screen::ScriptedCamera, Screen::World, m(6)), "a cutscene's end");
