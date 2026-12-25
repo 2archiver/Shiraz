@@ -1008,6 +1008,17 @@ static QUERIES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 /// One snapshot so the overlay never mixes two dispatches during a resize.
 static SIZES: AtomicU64 = AtomicU64::new(0);
 
+/// Shiraz 3.5: the depth texture the title last gave its upscaler (XeSS, FSR or DLSS take it as
+/// the scene's depth, and their picture shows it is the real one). The bounce light reads it
+/// when the view the RT-off ambient light binds as depth is another texture
+/// (`crate::draw`'s `add_indirect_light`).
+static UPSCALE_DEPTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Shiraz 3.5: [`UPSCALE_DEPTH`], null before the first upscaler dispatch.
+pub(crate) fn upscale_depth() -> This {
+    UPSCALE_DEPTH.load(Relaxed) as This
+}
+
 fn pack_sizes(sizes: [u32; 4]) -> u64 {
     if sizes.iter().any(|&side| side == 0 || side > u16::MAX as u32) {
         return 0;
@@ -1760,6 +1771,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         }
     }
     SIZES.store(pack_sizes([render[0], render[1], upscale[0], upscale[1]]), Relaxed);
+    UPSCALE_DEPTH.store(depth as usize, Relaxed);
     if upscale[0] > 0 && render[0] > 0 {
         crate::mip_bias::set_scale(Some(render[0] as f32 / upscale[0] as f32));
     }

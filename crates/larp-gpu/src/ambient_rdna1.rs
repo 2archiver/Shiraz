@@ -219,6 +219,11 @@ const BOUNCE_RADIUS: f32 = 1.5;
 /// The furthest the bounce light's strength goes.
 pub const BOUNCE_MOST: f32 = 1.5;
 
+/// Shiraz 3.5: whether the bounce light is on.
+pub(crate) fn bounce_on() -> bool {
+    bounce() > 0.0
+}
+
 fn bounce() -> f32 {
     f32::from_bits(BOUNCE.load(Ordering::Relaxed))
 }
@@ -303,7 +308,8 @@ const TALLY_AT: u64 = 32;
 /// (facing the pixel, within reach), and the depth looked at in tenths of a metre (to 200 m).
 /// Shiraz 3.5: and the raw depth of the pixels looked at: how many read exactly 0 (a cleared
 /// reversed depth, or one not written yet) and the largest read (as its bits).
-const TALLY_WORDS: usize = 9;
+/// Shiraz 3.5 too: the same two for the bounce light's own depth (`depth_b`).
+const TALLY_WORDS: usize = 11;
 /// Shiraz 3.4: the tally's bytes, the words rounded up to 16.
 const TALLY_BYTES: u64 = 48;
 
@@ -370,6 +376,9 @@ fn timer_begin(list: &ID3D12GraphicsCommandList, what: Timed) -> bool {
         REACH.store(reach_since(&t.tally, &now).map_or(0, pack_reach), Ordering::Relaxed);
         if let Some((zero, most)) = raw_depth(&t.tally, &now) {
             RAW_DEPTH.store(((zero * 10000.0).round() as u64) << 32 | u64::from(most.to_bits()), Ordering::Relaxed);
+        }
+        if let Some((zero, most)) = raw_depth_at(&t.tally, &now, 9) {
+            RAW_DEPTH_B.store(((zero * 10000.0).round() as u64) << 32 | u64::from(most.to_bits()), Ordering::Relaxed);
         }
         LOOKED.store(now[0].wrapping_sub(t.tally[0]), Ordering::Relaxed);
         t.tally = now;
@@ -458,9 +467,35 @@ fn pack_reach(r: [f32; 3]) -> u64 {
 /// Shiraz 3.5: of the pixels looked at since the last read, the share whose raw depth was 0, and
 /// the largest raw depth read since the start.
 fn raw_depth(was: &[u32; TALLY_WORDS], now: &[u32; TALLY_WORDS]) -> Option<(f32, f32)> {
-    let looked = now[0].wrapping_sub(was[0]);
-    (looked > 0).then(|| (now[7].wrapping_sub(was[7]) as f32 / looked as f32, f32::from_bits(now[8])))
+    raw_depth_at(was, now, 7)
 }
+
+/// Shiraz 3.5: [`raw_depth`] from the pair of words at `at` (7 the ambient light's depth, 9 the
+/// bounce light's).
+fn raw_depth_at(was: &[u32; TALLY_WORDS], now: &[u32; TALLY_WORDS], at: usize) -> Option<(f32, f32)> {
+    let looked = now[0].wrapping_sub(was[0]);
+    (looked > 0).then(|| (now[at].wrapping_sub(was[at]) as f32 / looked as f32, f32::from_bits(now[at + 1])))
+}
+
+/// Shiraz 3.5: which texture the bounce light reads as depth, as last chosen
+/// (`crate::draw`'s `add_indirect_light`): 0 none yet, 1 the ambient light's, 2 the upscaler's.
+static BOUNCE_DEPTH_FROM: AtomicU32 = AtomicU32::new(0);
+
+/// Shiraz 3.5: notes [`BOUNCE_DEPTH_FROM`].
+pub(crate) fn note_bounce_depth(upscalers: bool) {
+    BOUNCE_DEPTH_FROM.store(if upscalers { 2 } else { 1 }, Ordering::Relaxed);
+}
+
+fn bounce_depth_source() -> &'static str {
+    match BOUNCE_DEPTH_FROM.load(Ordering::Relaxed) {
+        1 => "the ambient light's",
+        2 => "the upscaler's",
+        _ => "none yet",
+    }
+}
+
+/// Shiraz 3.5: the bounce light's own depth as [`RAW_DEPTH`].
+static RAW_DEPTH_B: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Shiraz 3.5: the last [`raw_depth`]: the share at 0 in hundredths, then the largest's bits.
 static RAW_DEPTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -484,6 +519,8 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
         let part = |i: u32| ((reach >> (16 * i)) & 0xFFFF) as f32 / 100.0;
         let raw = RAW_DEPTH.load(Ordering::Relaxed);
         let (raw_zero, raw_most) = ((raw >> 32) as f32 / 100.0, f32::from_bits(raw as u32));
+        let raw_b = RAW_DEPTH_B.load(Ordering::Relaxed);
+        let (bounce_zero, bounce_most) = ((raw_b >> 32) as f32 / 100.0, f32::from_bits(raw_b as u32));
         tracing::info!(
             looked = LOOKED.load(Ordering::Relaxed),
             tally_read = tally.is_some(),
@@ -497,7 +534,10 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
             mean_depth_m = format_args!("{:.1}", part(2)),
             raw_depth_zero_pct = format_args!("{raw_zero:.0}"),
             raw_depth_most = format_args!("{raw_most:e}"),
-            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back); the share it reached (near enough, with room to look around), the share of its samples kept (facing the point, within reach) and the mean depth looked at; of the depth as read, the share at exactly 0 and the largest value"
+            bounce_depth_zero_pct = format_args!("{bounce_zero:.0}"),
+            bounce_depth_most = format_args!("{bounce_most:e}"),
+            bounce_depth = bounce_depth_source(),
+            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back); the share it reached (near enough, with room to look around), the share of its samples kept (facing the point, within reach) and the mean depth it looked at; of the ambient light's depth as read, the share at exactly 0 and the largest value; the same of the bounce light's own depth (Shiraz 3.5), and which texture that is"
         );
     } else {
         tracing::info!(
@@ -549,7 +589,8 @@ fn shade() -> [f32; 2] {
 
 const SOURCE: &str = r#"
 // Depth SRV is VOLATILE: keep/mean/air/reflect do not bind a depth SRV.
-#define RS "RootConstants(num32BitConstants=17, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3), UAV(u4)"
+// Shiraz 3.5: t1 is the bounce light's own depth (only `raise` reads it, with the bounce light on).
+#define RS "RootConstants(num32BitConstants=17, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3), UAV(u4), DescriptorTable(SRV(t1, flags=DESCRIPTORS_VOLATILE))"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
@@ -566,6 +607,9 @@ cbuffer Set : register(b0) {
     float bounce; float bounce_radius;
 };
 Texture2D<float> depth : register(t0);
+// Shiraz 3.5: the depth the bounce light reads, apart from the ambient light's (`depth`), so the
+// ambient light comes out as it did whatever this one holds.
+Texture2D<float> depth_b : register(t1);
 RWStructuredBuffer<float4> cells : register(u1);
 RWStructuredBuffer<float4> points : register(u2);
 RWStructuredBuffer<float4> nearby : register(u3);
@@ -576,6 +620,14 @@ static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
 
 float3 seen(int2 p, float2 size) {
     float d = depth.Load(int3(clamp(p, int2(0, 0), int2(size) - 1), 0));
+    float z = min(near / max(d, 1e-7), 1000.0);
+    float2 ndc = (float2(p) + 0.5) / size * 2.0 - 1.0;
+    return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
+}
+
+// Shiraz 3.5: `seen` from the bounce light's depth.
+float3 seen_b(int2 p, float2 size) {
+    float d = depth_b.Load(int3(clamp(p, int2(0, 0), int2(size) - 1), 0));
     float z = min(near / max(d, 1e-7), 1000.0);
     float2 ndc = (float2(p) + 0.5) / size * 2.0 - 1.0;
     return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
@@ -912,8 +964,21 @@ void raise(uint3 at : SV_DispatchThreadID) {
     float3 alone = found;
     // Shiraz 3.4: for the tally, why it added nothing (reached, samples taken, kept).
     uint b_reach = 0, b_taken = 0, b_kept = 0;
-    if (bounce > 0.0 && c.z < 180.0) {
-        float bpx = min(bounce_radius * size.y / (2.0 * tan_y * c.z), 160.0);
+    // Shiraz 3.5: the point and its facing from the bounce light's own depth (`depth_b`). In the
+    // 3.4 logs the ambient light's depth read 200 m or more at every pixel, so the bounce light
+    // never reached a pixel; the ambient light keeps reading `depth` as it did.
+    float3 bc = c, bn = n;
+    if (bounce > 0.0) {
+        bc = seen_b(p, size);
+        float3 bl = seen_b(p + int2(-1, 0), size), br = seen_b(p + int2(1, 0), size);
+        float3 bu = seen_b(p + int2(0, -1), size), bd = seen_b(p + int2(0, 1), size);
+        float3 bdx = abs(bl.z - bc.z) < abs(br.z - bc.z) ? bc - bl : br - bc;
+        float3 bdy = abs(bu.z - bc.z) < abs(bd.z - bc.z) ? bc - bu : bd - bc;
+        bn = normalize(cross(bdy, bdx) + float3(0, 0, -1e-9));
+        if (dot(bn, bc) > 0.0) bn = -bn;
+    }
+    if (bounce > 0.0 && bc.z < 180.0) {
+        float bpx = min(bounce_radius * size.y / (2.0 * tan_y * bc.z), 160.0);
         if (bpx >= 2.0) {
             b_reach = 1;
             float3 got = 0;
@@ -925,12 +990,12 @@ void raise(uint3 at : SV_DispatchThreadID) {
                 float sa, ca;
                 sincos(a, sa, ca);
                 int2 q = p + int2(round(float2(ca, sa) * (sqrt((i + 0.5) / M) * bpx)));
-                float3 sp = seen(q, size);
+                float3 sp = seen_b(q, size);
                 b_taken++;
                 if (sp.z >= 180.0) continue;
-                float3 v = sp - c;
+                float3 v = sp - bc;
                 float vv = dot(v, v);
-                float cosr = dot(n, v) * rsqrt(vv + 1e-6);
+                float cosr = dot(bn, v) * rsqrt(vv + 1e-6);
                 if (cosr <= 0.05) continue;
                 float w = saturate(1.0 - vv * inv_b2);
                 if (w > 0.0) b_kept++;
@@ -967,11 +1032,14 @@ void raise(uint3 at : SV_DispatchThreadID) {
         tally.InterlockedAdd(12, b_reach, _t);
         tally.InterlockedAdd(16, b_taken, _t);
         tally.InterlockedAdd(20, b_kept, _t);
-        tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);
-        // Shiraz 3.5: the raw depth.
+        tally.InterlockedAdd(24, uint(min(bc.z, 200.0) * 10.0), _t);
+        // Shiraz 3.5: the raw depth, the ambient light's then the bounce light's.
         float raw = depth.Load(int3(clamp(int2(p), int2(0, 0), int2(size) - 1), 0));
         if (raw == 0.0) tally.InterlockedAdd(28, 1, _t);
         tally.InterlockedMax(32, asuint(max(raw, 0.0)), _t);
+        float raw_b = depth_b.Load(int3(clamp(int2(p), int2(0, 0), int2(size) - 1), 0));
+        if (raw_b == 0.0) tally.InterlockedAdd(36, 1, _t);
+        tally.InterlockedMax(40, asuint(max(raw_b, 0.0)), _t);
     }
 }
 #endif
@@ -1143,6 +1211,8 @@ static KEPT: AtomicBool = AtomicBool::new(false);
 pub(crate) struct Views {
     pub(crate) image: D3D12_GPU_DESCRIPTOR_HANDLE,
     pub(crate) depth: Option<D3D12_GPU_DESCRIPTOR_HANDLE>,
+    /// Shiraz 3.5: the bounce light's own depth (Resolve only; `depth` where none is found).
+    pub(crate) bounce_depth: Option<D3D12_GPU_DESCRIPTOR_HANDLE>,
     pub(crate) size: [u32; 2],
     pub(crate) slices: u32,
 }
@@ -1218,6 +1288,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         l.SetComputeRoot32BitConstants(0, 17, words.as_ptr().cast(), 0);
         if let Some(depth) = views.depth {
             l.SetComputeRootDescriptorTable(1, depth);
+        }
+        if let Some(depth) = views.bounce_depth.or(views.depth) {
+            l.SetComputeRootDescriptorTable(7, depth);
         }
         l.SetComputeRootDescriptorTable(2, views.image);
         l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
@@ -1354,7 +1427,7 @@ mod tests {
         assert_eq!(stamp_us(0, 60_000_000, 1_000_000), None);
         assert_eq!(tally_since([0; 3], [200, 50, 20]), Some([0.25, 0.1]));
         // Shiraz 3.4: why it added nothing.
-        assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000, 0, 0]), Some([0.5, 0.25, 3.0]));
+        assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000, 0, 0, 0, 0]), Some([0.5, 0.25, 3.0]));
         assert_eq!(reach_since(&[5; TALLY_WORDS], &[5; TALLY_WORDS]), None);
         assert_eq!(pack_reach([0.5, 0.25, 3.0]), 50 | (25 << 16) | (300 << 32));
         let mut now = [0; TALLY_WORDS];
@@ -1363,7 +1436,11 @@ mod tests {
         now[8] = 0.25f32.to_bits();
         assert_eq!(raw_depth(&[0; TALLY_WORDS], &now), Some((0.25, 0.25)));
         assert!(SOURCE.contains("tally.InterlockedMax(32, asuint(max(raw, 0.0)), _t);"));
-        assert!(SOURCE.contains("tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);"));
+        assert!(SOURCE.contains("tally.InterlockedAdd(24, uint(min(bc.z, 200.0) * 10.0), _t);"));
+        now[9] = 20;
+        now[10] = 0.5f32.to_bits();
+        assert_eq!(raw_depth_at(&[0; TALLY_WORDS], &now, 9), Some((0.1, 0.5)));
+        assert!(SOURCE.contains("DescriptorTable(SRV(t1, flags=DESCRIPTORS_VOLATILE))"));
         assert!(TALLY_BYTES >= 4 * TALLY_WORDS as u64 && TALLY_BYTES % 16 == 0 && TALLY_AT + TALLY_BYTES <= 256);
         assert_eq!(tally_since([u32::MAX - 99, 0, 0], [100, 50, 20]), Some([0.25, 0.1]));
         assert_eq!(tally_since([7, 7, 7], [7, 7, 7]), None);
@@ -1564,6 +1641,12 @@ mod warp_bounce {
     /// The light `raise` leaves (unpacked, as luminance) and its tally, with the bounce light at
     /// `bounce`.
     fn run(d: &ID3D12Device, bounce: f32) -> (Vec<f32>, [u32; 3]) {
+        run_with(d, bounce, &room_depth(), &room_depth())
+    }
+
+    /// Shiraz 3.5: [`run`] with the ambient light's depth (`t0`) and the bounce light's (`t1`)
+    /// given apart.
+    fn run_with(d: &ID3D12Device, bounce: f32, ambient_depth: &[f32], bounce_depth: &[f32]) -> (Vec<f32>, [u32; 3]) {
         let code = crate::host::compile(&format!("#define RAISE\n{SOURCE}"), s!("raise"), s!("cs_5_1")).expect("raise compiles");
         // SAFETY: plain D3D12 calls on a live WARP device, the pass's own root signature (in its
         // code) and resources made here, waited for with a fence before they are read or dropped.
@@ -1584,9 +1667,11 @@ mod warp_bounce {
                 d.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).expect("list");
 
             let depth = texture(d, DXGI_FORMAT_R32_FLOAT, false);
+            let depth_b = texture(d, DXGI_FORMAT_R32_FLOAT, false);
             let light = texture(d, DXGI_FORMAT_R32_UINT, true);
             let to_bytes = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
-            let depth_up = upload(d, &to_bytes(&room_depth()));
+            let depth_up = upload(d, &to_bytes(ambient_depth));
+            let depth_b_up = upload(d, &to_bytes(bounce_depth));
             let light_up = upload(d, &vec![0u8; (W * H * 4) as usize]);
             // The probe estimate: 0.5 of light everywhere, with no direction; the room's mean too.
             let mut cells = vec![0f32; (CELL_BYTES / 4) as usize];
@@ -1606,10 +1691,13 @@ mod warp_bounce {
             }
             let [dst, src] = footprint(&depth, &depth_up, DXGI_FORMAT_R32_FLOAT);
             list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            let [dst, src] = footprint(&depth_b, &depth_b_up, DXGI_FORMAT_R32_FLOAT);
+            list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
             let [dst, src] = footprint(&light, &light_up, DXGI_FORMAT_R32_UINT);
             list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
             let mut barriers = vec![
                 transition(&depth, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
+                transition(&depth_b, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
                 transition(&light, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
             ];
             for (b, _) in &bufs {
@@ -1620,7 +1708,7 @@ mod warp_bounce {
             let heap: ID3D12DescriptorHeap = d
                 .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                     Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                    NumDescriptors: 2,
+                    NumDescriptors: 3,
                     Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
                     NodeMask: 0,
                 })
@@ -1648,6 +1736,16 @@ mod warp_bounce {
                 }),
                 D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + step },
             );
+            d.CreateShaderResourceView(
+                &depth_b,
+                Some(&D3D12_SHADER_RESOURCE_VIEW_DESC {
+                    Format: DXGI_FORMAT_R32_FLOAT,
+                    ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+                }),
+                D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + 2 * step },
+            );
             list.SetDescriptorHeaps(&[Some(heap.clone())]);
             list.SetComputeRootSignature(&root);
             let words = [
@@ -1672,6 +1770,7 @@ mod warp_bounce {
             list.SetComputeRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
             list.SetComputeRootDescriptorTable(1, gpu);
             list.SetComputeRootDescriptorTable(2, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu.ptr + step as u64 });
+            list.SetComputeRootDescriptorTable(7, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu.ptr + 2 * step as u64 });
             for (i, (b, _)) in bufs.iter().enumerate() {
                 list.SetComputeRootUnorderedAccessView(3 + i as u32, b.GetGPUVirtualAddress());
             }
@@ -1747,5 +1846,33 @@ mod warp_bounce {
         assert!(tally_on[0] > 0, "the tally looked at no pixel: {tally_on:?}");
         assert!(brighter > 0, "the bounce light made no pixel brighter in a corner");
         assert!(tally_on[1] > 0, "the tally counted no added light though pixels got brighter: {tally_on:?}");
+    }
+
+    /// Shiraz 3.5: the ambient light reads its own depth (`t0`) and comes out the same whatever
+    /// the bounce light's (`t1`) holds; with the ambient light's depth empty, as the 3.4 logs read
+    /// it in play, the bounce light still adds light in the corner from its own depth.
+    #[test]
+    fn the_ambient_light_keeps_its_depth_and_the_bounce_light_reads_its_own_on_warp() {
+        let Some(d) = device() else {
+            eprintln!("no WARP device: skipped");
+            return;
+        };
+        let empty = vec![0f32; (W * H) as usize];
+        let room = room_depth();
+        // Bounce off: the bounce depth changes nothing, bit for bit.
+        let (a, _) = run_with(&d, 0.0, &empty, &room);
+        let (b, _) = run_with(&d, 0.0, &empty, &empty);
+        assert_eq!(a, b, "with the bounce light off its depth changed the ambient light");
+        let (a, _) = run_with(&d, 0.0, &room, &empty);
+        let (b, _) = run_with(&d, 0.0, &room, &room);
+        assert_eq!(a, b, "with the bounce light off its depth changed the ambient light");
+        // Bounce on with only its own depth real: it adds light where 3.4 added none.
+        let (as_34, tally_34) = run_with(&d, 1.5, &empty, &empty);
+        let (with_own, tally_own) = run_with(&d, 1.5, &empty, &room);
+        let brighter = as_34.iter().zip(&with_own).filter(|(a, b)| **b > **a * 1.05).count();
+        println!("bounce depth on WARP: tally as 3.4 {tally_34:?}, with its own depth {tally_own:?}; {brighter} pixels 5% brighter");
+        assert_eq!(tally_34[1], 0, "with an empty depth the bounce light added light: {tally_34:?}");
+        assert!(tally_own[1] > 0, "with its own depth the bounce light added nothing: {tally_own:?}");
+        assert!(brighter > 0, "with its own depth the bounce light made no pixel brighter");
     }
 }

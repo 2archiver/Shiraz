@@ -7046,9 +7046,18 @@ impl State {
             }
             Role::Radiance | Role::Air | Role::Reflect | Role::Alpha => (None, None),
         };
+        // Shiraz 3.5: the bounce light's own depth: the one the title gives its upscaler, where
+        // that is another texture of the same size (`crate::dlss::upscale_depth`).
+        let bounce_depth = match (role, &depth_res) {
+            (Role::Resolve, Some(seen)) if crate::ambient_rdna1::bounce_on() => {
+                self.bounce_depth(list, heap_key, views, seen, (of.Width, of.Height))
+            }
+            _ => None,
+        };
         let payload = Views {
             image: image_handle,
             depth: depth_handle,
+            bounce_depth: bounce_depth.as_ref().map(|(h, _)| *h),
             size: [of.Width as u32, of.Height],
             slices: u32::from(of.DepthOrArraySize),
         };
@@ -7057,9 +7066,70 @@ impl State {
             if let Some(d) = depth_res {
                 list.keep(&d);
             }
+            if let Some((_, d)) = bounce_depth {
+                list.keep(&d);
+            }
             self.host_pipeline = 0;
             self.host_roots[1] = 0;
         }
+    }
+
+    /// Shiraz 3.5: the bounce light's own depth, beside `seen` (the host texture the RT-off ambient
+    /// light binds as depth, `size` its light's size): the scene depth the title last gave its
+    /// upscaler (`crate::dlss::upscale_depth`), in a single slot of this list, where it is another
+    /// texture of the same size with a depth format the view can read. Its copies of aliases and
+    /// its state on this list are as for the upscaler's own read (`crate::dlss::input_resource`).
+    /// `None` keeps the ambient light's depth for the bounce light too, as before 3.5.
+    /// The ambient light itself reads `seen` as before, whatever this finds.
+    fn bounce_depth(
+        &mut self,
+        list: &HostList,
+        heap_key: usize,
+        views: &crate::descriptor::host::HostHeap,
+        seen: &ID3D12Resource,
+        size: (u64, u32),
+    ) -> Option<(D3D12_GPU_DESCRIPTOR_HANDLE, ID3D12Resource)> {
+        use windows::core::Interface;
+        let title = crate::dlss::upscale_depth();
+        if title.is_null() || crate::resource::host_resource(title).is_none() {
+            crate::ambient_rdna1::note_bounce_depth(false);
+            return None;
+        }
+        // SAFETY: a live host texture.
+        let desc = unsafe { crate::resource::host_resource(title)?.GetDesc() };
+        let format = match desc.Format.0 {
+            39 | 40 | 41 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT,
+            19 | 20 | 21 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
+            44 | 45 | 46 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
+            _ => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN,
+        };
+        let same = crate::resource::host_resource(title).is_some_and(|t| t.as_raw() == seen.as_raw());
+        let fits = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+            && (desc.Width, desc.Height) == size
+            && desc.SampleDesc.Count <= 1
+            && format != windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN;
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, Ordering::Relaxed) {
+            // SAFETY: a live host texture.
+            let s = unsafe { seen.GetDesc() };
+            tracing::info!(
+                same_texture = same,
+                upscaler_depth = format_args!("{}x{} format {} flags {:#x}", desc.Width, desc.Height, desc.Format.0, desc.Flags.0),
+                ambient_depth = format_args!("{}x{} format {} flags {:#x}", s.Width, s.Height, s.Format.0, s.Flags.0),
+                used = !same && fits,
+                "bounce light: its depth is the one the title gives its upscaler where that is another texture of the \
+                 picture's size (once; the RT-off ambient light keeps its own; SHIRAZ_BOUNCE_DEPTH=0 keeps the ambient light's)"
+            );
+        }
+        if same || !fits || !bounce_depth_on() {
+            crate::ambient_rdna1::note_bounce_depth(false);
+            return None;
+        }
+        let texture = crate::dlss::input_resource(list, title)?.clone();
+        let index = self.single(heap_key, views)?;
+        views.texture_srv_at(index, &texture, format);
+        crate::ambient_rdna1::note_bounce_depth(true);
+        Some((views.gpu_handle(index), texture))
     }
 
     /// With the pass recorder on (`crate::passrec`), before an execution of
@@ -15017,4 +15087,11 @@ mod promoted_stage_cache_tests {
             .lookup(0x5000, 0x9000, false, &state.graphics, &state.table_slots[0])
             .is_none());
     }
+}
+
+/// Shiraz 3.5: whether the bounce light may read the upscaler's depth (`SHIRAZ_BOUNCE_DEPTH=0`
+/// keeps the RT-off ambient light's for it too, as in 3.4).
+fn bounce_depth_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SHIRAZ_BOUNCE_DEPTH").map_or(true, |v| v.trim() != "0"))
 }

@@ -2299,6 +2299,25 @@ impl HostHeap {
         self.keep_shown(index, buffer);
     }
 
+    /// Shiraz 3.5: makes slot `index` (a list's single slot) a view of the first level of the
+    /// host's 2D texture `texture` in `format`, for a pass of the layer's own (the bounce light's
+    /// depth, `crate::draw`'s `add_indirect_light`).
+    pub(crate) fn texture_srv_at(&self, index: u32, texture: &ID3D12Resource, format: DXGI_FORMAT) {
+        let Some(host) = host() else { return };
+        let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: format,
+            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+        };
+        // SAFETY: a live texture of the host's device and a slot of this heap.
+        unsafe { host.device.CreateShaderResourceView(texture, Some(&desc), self.write_cpu(index)) };
+        self.publish_slot(index);
+        self.set_shift(index, 0);
+        self.set_slot_shape(index, 2);
+        self.keep_shown(index, texture);
+    }
+
     /// Makes slot `index` (a dynamic one) a raw buffer view that reads
     /// zeros.
     pub(crate) fn null_raw_at(&self, index: u32) {
