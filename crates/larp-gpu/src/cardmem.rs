@@ -660,6 +660,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
             shiraz_named_mb = named >> 20,
             windows_asked_beyond_shiraz_mb = windows.map(|g| (g.asked as i64 - named as i64) >> 20),
             command_allocators = crate::allocators::alive(),
+            // Shiraz 3.5: released after LARP_ALLOCATOR_RESETS resets (1800 on Windows; 0 keeps them).
+            command_allocators_released = crate::allocators::retired(),
             pipelines,
             waiting_to_drop = crate::host::retired_waiting(),
             "card memory: what may make up the untracked part (Windows' own count against Shiraz's, and what the driver holds memory for; Shiraz 3.5)"

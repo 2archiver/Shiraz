@@ -12,9 +12,12 @@
 //! can keep each buffer's peak allocation in VRAM. Over a long session,
 //! heavy lists eventually grow every allocator in the pool. Release an
 //! idle allocator after [`RETIRE_AFTER_WINE`] resets to return that memory,
-//! at most once per frame. Native Windows keeps allocators indefinitely.
+//! at most once per frame. Native Windows kept allocators indefinitely up to
+//! Shiraz 3.4; from 3.5 it releases one after [`RETIRE_AFTER_WINDOWS`] resets
+//! too, so an allocator that grew to the busiest frame of a long session (a
+//! loading burst, a cutscene) does not keep that memory for the rest of it.
 //! `LARP_ALLOCATOR_RESETS` overrides either default, with zero disabling
-//! retirement.
+//! retirement (3.4's behaviour on Windows).
 //!
 //! So an allocator is taken by a thread for the frame (`crate::queue`'s
 //! presents) it is taken in, and every list that thread opens in that frame
@@ -125,8 +128,13 @@ static FREE: Mutex<[Vec<Arc<Pooled>>; 3]> = Mutex::new([Vec::new(), Vec::new(), 
 /// About fifteen seconds for an allocator reset every frame at 40 FPS.
 const RETIRE_AFTER_WINE: u32 = 600;
 
+/// Shiraz 3.5: on native Windows, about three minutes for an allocator reset every frame at 10 FPS.
+/// The driver keeps each allocator's memory at the largest it ever recorded until the
+/// allocator is released; a new one starts small and grows only to what is recorded now.
+const RETIRE_AFTER_WINDOWS: u32 = 1800;
+
 fn retirement_limit(asked: Option<&str>, wine: bool) -> u32 {
-    asked.and_then(|s| s.trim().parse().ok()).unwrap_or(if wine { RETIRE_AFTER_WINE } else { 0 })
+    asked.and_then(|s| s.trim().parse().ok()).unwrap_or(if wine { RETIRE_AFTER_WINE } else { RETIRE_AFTER_WINDOWS })
 }
 
 /// A zero limit disables retirement.
@@ -210,8 +218,9 @@ mod tests {
 
     #[test]
     fn retirement_defaults_to_wine_and_respects_explicit_limits() {
-        assert_eq!(retirement_limit(None, false), 0);
+        assert_eq!(retirement_limit(None, false), 1800);
         assert_eq!(retirement_limit(None, true), 600);
+        assert_eq!(retirement_limit(Some("0"), false), 0);
         assert_eq!(retirement_limit(Some(" 0 "), true), 0);
         assert_eq!(retirement_limit(Some("12"), false), 12);
         assert_eq!(retirement_limit(Some("invalid"), true), 600);
@@ -408,10 +417,15 @@ pub(crate) fn sent_untouched() {
 }
 
 /// Shiraz 3.5: the host's command allocators alive now (the untracked card memory line,
-/// `crate::cardmem`). On native Windows they are kept for the run, and each one's memory grows
-/// to the most a frame's lists recorded into it.
+/// `crate::cardmem`). Each one's memory grows to the most a frame's lists recorded into it, until
+/// it is released ([`retires`]).
 pub(crate) fn alive() -> u64 {
     COUNTS[ALIVE].load(Relaxed)
+}
+
+/// Shiraz 3.5: allocators released so far ([`retires`]).
+pub(crate) fn retired() -> u64 {
+    COUNTS[RETIRED].load(Relaxed)
 }
 
 /// The report's line, per frame (every build, beside the host objects
