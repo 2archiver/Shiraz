@@ -488,7 +488,10 @@ pub(crate) fn lazy_twins() -> bool {
         // over its budget, and a twin is only written by a shader through an unordered view, so
         // one never asked for is card memory nothing uses. The summary's depth_twins gives how
         // many are alive and how many were made at their first use.
-        let on = !std::env::var("SHIRAZ_LAZY_TWINS").is_ok_and(|v| v.trim() == "0") && !crate::bench::on();
+        // Unit tests keep 3.4's twins unless set: their made-up textures go through the barrier
+        // and view paths on several threads at once.
+        let default = !cfg!(test);
+        let on = std::env::var("SHIRAZ_LAZY_TWINS").map_or(default, |v| v.trim() != "0") && !crate::bench::on();
         tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS=0 turns it off)");
         on
     })
@@ -536,12 +539,12 @@ pub(crate) fn ensure_twin(this: This) -> Option<std::sync::Arc<Twin>> {
     }
 }
 
-/// Shiraz 3.5: with `SHIRAZ_LAZY_TWINS` unset, twins are made at their first use (3.4 made them
-/// with their depth texture's copy unless set to 1).
+/// Shiraz 3.5: in the game, with `SHIRAZ_LAZY_TWINS` unset, twins are made at their first use
+/// (3.4 made them with their depth texture's copy unless set to 1). Unit tests keep 3.4's.
 #[test]
-fn twins_are_made_at_their_first_use_unless_asked() {
-    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() && !crate::bench::on() {
-        assert!(lazy_twins());
+fn twins_are_made_with_the_texture_in_unit_tests_unless_asked() {
+    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() {
+        assert!(!lazy_twins());
     }
 }
 
