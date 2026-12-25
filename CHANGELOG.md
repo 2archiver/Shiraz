@@ -9,8 +9,16 @@
 - **The first-load wait only waits on the first load.** In 3.4 a second hold could come later in
   play after a short pause and freeze the picture for about 4 s. Now the holds end once you're in
   play.
-- **3.4's memory handling stays.** A two-hour 3.4 session never fell to 3 fps the way 3.3 did, so
-  3.2's handling stays the default.
+- **More card memory for the game in long sessions.** The memory blocks that hold the world's
+  geometry are half the size, so empty ones go back far more often (in a two-hour 3.4 session they
+  held 50 to 470 MB empty). The spare copies of depth textures are made only when the game uses
+  them. The driver's command memory is let go and made again every few minutes, so it shrinks back
+  to what a frame needs. None of them changes the picture or which memory Windows moves off the
+  card first: 3.2's order stays.
+- **The bounce light can work now.** It read the same depth as the RT-off ambient light, which in
+  the 3.4 logs was empty (every pixel 200 m away or more), so it never added anything. It now reads
+  the scene depth the game gives XeSS, FSR or DLSS. The ambient light you like reads what it did,
+  so it looks the same.
 - **More in the log for the slowdown late in long sessions:** the game's streaming pool and
   category budgets every 30 s, and what may make up the card memory no pool accounts for (it
   grows in every version, about 30 to 500 MB over a session).
@@ -27,6 +35,31 @@ the missing rain drops aren't fixed; the new lines are there to find their cause
 
 ## 3.5 details
 
+- **The bounce light's depth.** A shader view of the light's size that the title gives its
+  upscaler as the scene depth, through the upscaler's own input path (alias copies and its state on
+  the list), in a slot of its own (`t1`). Only the bounce light's part of the pass reads it: the
+  point, its facing and its samples. The ambient light reads `t0` as before. A WARP test checks that
+  with the bounce light off its depth changes nothing, bit for bit, and that with the ambient
+  depth empty it adds light from its own. Without an upscaler, or where the upscaler's depth is the
+  same texture or another size, it reads the ambient light's as before. A launch line says which
+  textures the two are, and the bounce light's line gives the share of its depth at 0 and its
+  largest value. `SHIRAZ_BOUNCE_DEPTH=0` keeps 3.4's.
+- **Geometry heaps of 2 MB** for chunks under 1 MB (`SHIRAZ_GEOMETRY_HEAP_MB`, 4 was 3.4's). In the
+  long 3.4 log the 4 MB heaps held 48 to 472 MB free beside 580 to 955 MB of chunks. Nothing moves:
+  3.3's chunk move stays off. The summary's `heaps_free` gives what they hold empty. How much comes
+  back isn't measured yet.
+- **Depth twins made at their first use, by default** (`SHIRAZ_LAZY_TWINS=0` as 3.4). 316 were
+  alive all through the long 3.4 log. SHADDER 12's notes put the saving at 150 to 200 MiB; not
+  measured on a GTX 1650. The summary's `depth_twins` gives how many are alive and how many were
+  made at first use.
+- **Command allocators let go after 1,800 resets on Windows** (`LARP_ALLOCATOR_RESETS=0` as 3.4),
+  one a frame at most and only once every list recorded from it has finished, as under Wine since
+  2.x. How much memory the driver gives back isn't known; the untracked memory line gives
+  `command_allocators` and `command_allocators_released`.
+- **Where the busiest thread runs.** In the long 3.2 and 3.4 logs one of the title's threads ran
+  at 55 to 87% of a core in the slow stretches. When a thread uses 40% of a core or more, its stack
+  is read 50 times 10 ms apart every 30 s and one line gives its modules and commonest paths, so
+  the next log says whose code that time is (`SHIRAZ_HOT_THREAD=0` off).
 - **The first-load wait no longer comes back later in play.** In the long 3.4 log its second
   hold came 13 minutes in, after one of the game's own short pauses, and froze the picture for
   3.9 s. The first load now counts as over once the world has been up for 30 s without a break,

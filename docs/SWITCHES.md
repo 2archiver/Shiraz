@@ -49,6 +49,7 @@ The first seven rows only matter when Shiraz's lighting without ray tracing is r
 | `SHIRAZ_GI_BOUND` | `2.5` | How far the game's own probe light may go over the estimate, from `1` to `16`. `4` is the 2.1 limit. |
 | `SHIRAZ_AMBIENT_DETAIL` | `1` | A little more shape in the indoor light, from `0` to `1`. `0` is the 2.1 look. |
 | `SHIRAZ_BOUNCE_LIGHT` (F10 → Picture → Bounce light) | off | Nearby surfaces light each other: `low`, `medium` or `high`. |
+| `SHIRAZ_BOUNCE_DEPTH` | on | The bounce light reads the scene depth the game gives its upscaler (3.5). The RT-off ambient light keeps its own. `0` gives the bounce light the ambient light's depth, as in 3.4. |
 | `SHIRAZ_CUTSCENE_DETAIL` | on | Cutscenes use the game's own draw distance and vehicle detail, whatever you chose. `0` keeps your choice. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering, from `2` to `16`, for sharper ground at a distance. `title` keeps the game's own. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow, as the game draws it at its low ray tracing setting. |
@@ -102,6 +103,8 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `LARP_GEOMETRY_CHUNK_MB` | `0.25` on small cards, else `4` | Size in MB of each streamed geometry chunk: `0.25`, `0.5`, `1`, `2` or `4`. `1` is 3.0's size on small cards. |
+| `SHIRAZ_GEOMETRY_HEAP_MB` | `2` | Size in MB of the memory blocks that hold geometry chunks under 1 MB: `1`, `2` or `4`. A block goes back only once it is empty, so smaller ones go back more often. `4` is 3.4's. |
+| `LARP_ALLOCATOR_RESETS` | `1800` | After how many uses a block of the driver's command memory is let go and made again, so it shrinks back to what a frame needs. `0` keeps them for the whole run, as 3.4 did on Windows. |
 | `SHIRAZ_GEOMETRY_COMPACT` | off | `1` moves geometry out of half-empty blocks of video memory so they can be given back. On in 3.3, off again in 3.4. |
 | `SHIRAZ_DARNER_RANKS` | off | `1` uses 3.3's order for what Windows moves off the card first when it runs out (from Darner). 3.4 uses 3.2's again. |
 | `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between memory blocks as 1.8.1 did, even when it frees nothing. |
@@ -118,7 +121,7 @@ New in 3.4, aimed at the slowdown late in long sessions and the start on top of 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `SHIRAZ_FAR_TEXTURES` | off | `1` puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. |
-| `SHIRAZ_LAZY_TWINS` | off | `1` makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). |
+| `SHIRAZ_LAZY_TWINS` | on (3.5) | Makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). `0` makes them straight away, as 3.4 did. |
 | `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up, at most twice, and never once you are in play (3.5). `0` turns it off. |
 | `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES` | off | `1` turns down the game's asks for a whole 2 MB page for a texture under 64 KB (from OceanDrive). Off until a run shows the game copes; the log counts them either way. |
 | `SHIRAZ_BUFFER_AHEAD` | off | `1` copies buffers the game has just written in the background, so a draw finds its copy ready (Shiraz's own version, after Vertex). Off: it isn't aimed at the slowdown. |
@@ -139,6 +142,7 @@ These only change what the log says.
 | --- | --- | --- |
 | `SHIRAZ_GAME_SPEED_LOG` | on | Game time against real time, every 30 seconds. |
 | `SHIRAZ_CPU_THREADS` | on | The busiest threads, every 30 seconds. |
+| `SHIRAZ_HOT_THREAD` | on | When one thread uses 40% of a core or more, where its time goes (the game's code, Shiraz's or the driver's), every 30 seconds. |
 | `SHIRAZ_HEAT` | on | Graphics card temperature and clocks, and CPU speed, every 30 seconds. |
 | `SHIRAZ_NOPOOL_LINE` | on | What holds video memory outside Shiraz's own pools (from Tequila). |
 | `SHIRAZ_RAIN_DRAWS` | on | What is drawn only while it rains. |
