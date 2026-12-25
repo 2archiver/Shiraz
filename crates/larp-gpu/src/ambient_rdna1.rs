@@ -1354,7 +1354,7 @@ mod tests {
         assert_eq!(stamp_us(0, 60_000_000, 1_000_000), None);
         assert_eq!(tally_since([0; 3], [200, 50, 20]), Some([0.25, 0.1]));
         // Shiraz 3.4: why it added nothing.
-        assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000]), Some([0.5, 0.25, 3.0]));
+        assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000, 0, 0]), Some([0.5, 0.25, 3.0]));
         assert_eq!(reach_since(&[5; TALLY_WORDS], &[5; TALLY_WORDS]), None);
         assert_eq!(pack_reach([0.5, 0.25, 3.0]), 50 | (25 << 16) | (300 << 32));
         let mut now = [0; TALLY_WORDS];
