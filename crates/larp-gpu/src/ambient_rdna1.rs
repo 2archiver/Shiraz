@@ -365,7 +365,7 @@ fn timer_begin(list: &ID3D12GraphicsCommandList, what: Timed) -> bool {
             std::array::from_fn(|i| *at.add(i))
         };
         tally = tally_since([t.tally[0], t.tally[1], t.tally[2]], [now[0], now[1], now[2]]);
-        REACH.store(reach_since(&t.tally, &now).map_or(0, |r| r.map(|v| (v * 100.0).round() as u64).iter().enumerate().fold(0, |a, (i, v)| a | (v.min(0xFFFF) << (16 * i)))), Ordering::Relaxed);
+        REACH.store(reach_since(&t.tally, &now).map_or(0, pack_reach), Ordering::Relaxed);
         LOOKED.store(now[0].wrapping_sub(t.tally[0]), Ordering::Relaxed);
         t.tally = now;
     }
@@ -438,6 +438,16 @@ fn reach_since(was: &[u32; TALLY_WORDS], now: &[u32; TALLY_WORDS]) -> Option<[f3
     (d[0] > 0).then(|| {
         [d[3] as f32 / d[0] as f32, if d[4] > 0 { d[5] as f32 / d[4] as f32 } else { 0.0 }, d[6] as f32 / d[0] as f32 / 10.0]
     })
+}
+
+/// Shiraz 3.4: [`reach_since`] in 16-bit hundredths, the first in the low bits.
+fn pack_reach(r: [f32; 3]) -> u64 {
+    let mut packed = 0u64;
+    for (i, v) in r.into_iter().enumerate() {
+        let hundredths = (v.max(0.0) * 100.0).round().min(65535.0) as u64;
+        packed |= hundredths << (16 * i);
+    }
+    packed
 }
 
 /// Shiraz 3.4: the last [`reach_since`], packed in 16-bit hundredths (0 before any).
@@ -1323,6 +1333,7 @@ mod tests {
         // Shiraz 3.4: why it added nothing.
         assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000]), Some([0.5, 0.25, 3.0]));
         assert_eq!(reach_since(&[5; TALLY_WORDS], &[5; TALLY_WORDS]), None);
+        assert_eq!(pack_reach([0.5, 0.25, 3.0]), 50 | (25 << 16) | (300 << 32));
         assert!(SOURCE.contains("tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);"));
         assert!(TALLY_BYTES >= 4 * TALLY_WORDS as u64 && TALLY_BYTES % 16 == 0 && TALLY_AT + TALLY_BYTES <= 256);
         assert_eq!(tally_since([u32::MAX - 99, 0, 0], [100, 50, 20]), Some([0.25, 0.1]));
