@@ -119,7 +119,7 @@ New in 3.4, aimed at the slowdown late in long sessions and the start on top of 
 | --- | --- | --- |
 | `SHIRAZ_FAR_TEXTURES` | off | `1` puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. |
 | `SHIRAZ_LAZY_TWINS` | off | `1` makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). |
-| `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up, at most twice a run. `0` turns it off. |
+| `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up, at most twice, and never once you are in play (3.5). `0` turns it off. |
 | `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES` | off | `1` turns down the game's asks for a whole 2 MB page for a texture under 64 KB (from OceanDrive). Off until a run shows the game copes; the log counts them either way. |
 | `SHIRAZ_BUFFER_AHEAD` | off | `1` copies buffers the game has just written in the background, so a draw finds its copy ready (Shiraz's own version, after Vertex). Off: it isn't aimed at the slowdown. |
 

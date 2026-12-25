@@ -7890,6 +7890,32 @@ impl State {
         }
     }
 
+    /// Shiraz 3.5: before a direct draw: for a pipeline new in rain, says its state and targets
+    /// once and begins the card's counts for this draw (whether a query began, to end after it).
+    fn rain_measure(&self, list: &HostList) -> bool {
+        if !crate::raindraws::stats::wanted(self.pipeline) {
+            return false;
+        }
+        crate::raindraws::stats::describe_once(self.pipeline, || {
+            let p = crate::pipeline::host_pipeline(self.pipeline as This);
+            let targets = self
+                .targets
+                .iter()
+                .map(|&t| if t == 0 { "none".to_owned() } else { crate::resource::shape(t as This) })
+                .collect::<Vec<_>>()
+                .join("; ");
+            let depth = if self.depth == 0 { "none".to_owned() } else { crate::resource::shape(self.depth as This) };
+            format!(
+                "{} state [{}] samples {} targets [{targets}] depth [{depth}] depth state {:#x}",
+                p.map_or("?", |p| &*p.name),
+                p.map_or("?", |p| p.state.as_str()),
+                p.map_or(0, |p| p.samples),
+                self.depth_state
+            )
+        });
+        crate::raindraws::stats::begin(&list.list, self.pipeline)
+    }
+
     /// The dynamic HUD placements (`hud_layout`): while the F9 panel shows
     /// in the top-left corner, how far (in the target's pixels) this draw is
     /// moved, if it belongs to one of the top-left stats' rows. Each HUD
@@ -11003,11 +11029,17 @@ impl State {
                 self.shift_hud(list, shift);
             }
             list.note_gpu_work();
+            // Shiraz 3.5: the card's counts for a pipeline new in rain, and its state once
+            // (`crate::raindraws::stats`).
+            let measured = self.rain_measure(list);
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawInstanced(count, instances, from, first_instance)
             };
+            if measured {
+                crate::raindraws::stats::end(&list.list);
+            }
             if hud.is_some() {
                 self.unshift_hud(list);
             }
@@ -11194,6 +11226,8 @@ impl State {
                 self.shift_hud(list, shift);
             }
             list.note_gpu_work();
+            // Shiraz 3.5: as for the draws above.
+            let measured = self.rain_measure(list);
             // SAFETY: an open list with everything set.
             unsafe {
                 if expand_rects {
@@ -11208,6 +11242,9 @@ impl State {
                         .DrawIndexedInstanced(indices, instances, first, base, first_instance)
                 }
             };
+            if measured {
+                crate::raindraws::stats::end(&list.list);
+            }
             if hud.is_some() {
                 self.unshift_hud(list);
             }

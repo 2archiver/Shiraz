@@ -336,12 +336,36 @@ pub(crate) mod stats {
         }
     }
 
-    /// Before a mesh indirect execution of `pipeline` on `list`: whether a query began.
-    pub(crate) fn begin(list: &ID3D12GraphicsCommandList, pipeline: usize) -> bool {
-        if !super::on() || !RAINING.load(Relaxed) {
-            return false;
+    /// Shiraz 3.5: whether `pipeline` is one new in this rain while it rains (the draws to count).
+    pub(crate) fn wanted(pipeline: usize) -> bool {
+        super::on()
+            && RAINING.load(Relaxed)
+            && CANDIDATES.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.contains(&pipeline))
+    }
+
+    /// Shiraz 3.5: once a run for each pipeline new in rain that has a pixel stage, at a draw of
+    /// it: its depth, stencil, cull and blend state and its targets (`what`), so that one shower
+    /// says why drops it draws would not show (a depth test they fail, a blend that adds nothing,
+    /// a target that is never shown). In the long 3.4 log the instanced pipeline new in rain
+    /// (vertex ea1100d0f8564245, pixel fef8be53b868d7db, 3,000 to 9,900 instances a frame) had
+    /// never been measured: only indirect executions were.
+    pub(crate) fn describe_once(pipeline: usize, what: impl FnOnce() -> String) {
+        static SAID: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+        if !wanted(pipeline) {
+            return;
         }
-        if !CANDIDATES.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.contains(&pipeline)) {
+        let Ok(mut said) = SAID.try_lock() else { return };
+        let said = said.get_or_insert_with(HashSet::new);
+        if said.len() >= 64 || !said.insert(pipeline) {
+            return;
+        }
+        tracing::info!("rain draws: a pipeline new in rain, as it draws (once each; SHIRAZ_RAIN_DRAWS=0 turns it off): {}", what());
+    }
+
+    /// Before a mesh indirect execution, or a direct draw (Shiraz 3.5), of `pipeline` on `list`:
+    /// whether a query began.
+    pub(crate) fn begin(list: &ID3D12GraphicsCommandList, pipeline: usize) -> bool {
+        if !wanted(pipeline) {
             return false;
         }
         let Ok(mut st) = STATE.try_lock() else { return false };
@@ -430,8 +454,8 @@ pub(crate) mod stats {
         lines.sort_by_key(|(p, _)| std::cmp::Reverse(*p));
         tracing::info!(
             mesh_counts = mesh,
-            "rain draws: what the card did with one indirect execution of each pipeline new in rain, on average (pipeline \
-             statistics, one execution at a time, at most one a second; mesh counts where the card has them; \
+            "rain draws: what the card did with one indirect execution or direct draw of each pipeline new in rain, on \
+             average (pipeline statistics, one at a time, at most one a second; mesh counts where the card has them; \
              SHIRAZ_RAIN_DRAWS=0 turns it off): {}",
             lines.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("; ")
         );

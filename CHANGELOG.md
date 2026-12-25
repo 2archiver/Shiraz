@@ -1,6 +1,31 @@
 # Changelog
 
-## Unreleased (3.5 work)
+## 3.5 — Shiraz 3.5: no more first-cutscene freeze from the driver's shader cache, the first-load wait fixed, and logs for the slowdown and rain
+
+- **No more long freeze at the first new shader in play.** With Spare RAM on, the NVIDIA driver
+  read its whole 16 GB shader cache file at the first shader it didn't know, which in a 3.4 log
+  froze the first cutscene for 24.8 s. The driver now reads it in the background while the game
+  loads, and the PC's memory is given back as it goes (after VIcious Cycle).
+- **The first-load wait only waits on the first load.** In 3.4 a second hold could come later in
+  play after a short pause and freeze the picture for about 4 s. Now the holds end once you're in
+  play.
+- **3.4's memory handling stays.** A two-hour 3.4 session never fell to 3 fps the way 3.3 did, so
+  3.2's handling stays the default.
+- **More in the log for the slowdown late in long sessions:** the game's streaming pool and
+  category budgets every 30 s, and what may make up the card memory no pool accounts for (it
+  grows in every version, about 30 to 500 MB over a session).
+- **More in the log for the missing rain drops:** the program that only appears in rain is now
+  counted (pixels shaded) and described once (depth test, blend, targets), and the ambient light
+  says what depth it reads, for the bounce light.
+- **Upstream:** VIcious Cycle added.
+- **Updates:** from 3.5 releases are tagged in two parts (v3.5). Launchers on Shiraz 3.1 and newer
+  update as usual. If you're on Shiraz 3.0 or older, your launcher can't see this release:
+  download 3.5 by hand once from this page.
+
+Not run on a GTX 1650 yet: the startup cache read and the new log lines. The late slowdown and
+the missing rain drops aren't fixed; the new lines are there to find their causes.
+
+## 3.5 details
 
 - **The first-load wait no longer comes back later in play.** In the long 3.4 log its second
   hold came 13 minutes in, after one of the game's own short pauses, and froze the picture for
@@ -27,6 +52,19 @@
   give how often one of its categories went over its budget, by how much, and what lowering texture
   detail saved. The game keeps each category's own use where Shiraz can't read it, so only their
   budgets are given. Log only.
+- **What may make up the untracked card memory, every 30 s, beside the card memory line:**
+  Windows' own count of what Shiraz was given on the card and what lies there, against what
+  Shiraz names; and the command allocators alive, the pipelines and the objects waiting for the
+  card to finish before they are dropped. In every long log from 3.2 to 3.4 the card memory no
+  pool accounts for grew from about 30 MB to 400 to 525 MB, fastest in the first half hour.
+- **The rain draws line counts direct draws too, and describes each program new in rain once.**
+  The card's counts (pixels shaded) were taken for indirect executions only, so the one program
+  that appeared only in rain in the long 3.4 log (vertex ea1100d0f8564245, pixel fef8be53b868d7db,
+  3,000 to 9,900 instances a frame) was never counted. Now direct draws are, at most one a second,
+  and each program new in rain says once its depth, stencil, cull and blend state, its targets and
+  its depth target. The two programs that drew triangles but shaded no pixels in that log
+  (db875f50a166bd91, 3ce73e45a9c34935) have no pixel stage: they draw depth only, most likely the
+  depth map the game draws above the camera for where rain lands, so they aren't the drops.
 - **Upstream list:** VIcious Cycle added.
 
 ## 3.4 — Shiraz 3.4: back to 3.2's video memory handling, the first load waits for the disk, and clearer logs

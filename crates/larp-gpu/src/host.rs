@@ -1333,6 +1333,11 @@ fn retired_desc(resource: &ID3D12Resource) -> D3D12_RESOURCE_DESC {
     unsafe { resource.GetDesc() }
 }
 
+/// Shiraz 3.5: objects waiting for submissions to finish before they are dropped ([`retire`]).
+pub(crate) fn retired_waiting() -> usize {
+    RETIRED.lock().unwrap_or_else(|e| e.into_inner()).len()
+}
+
 /// Drops `object` once every submission running now has finished: at once
 /// if none is.
 pub(crate) fn retire<T: 'static>(object: T) {

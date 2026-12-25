@@ -407,6 +407,13 @@ pub(crate) fn sent_untouched() {
     UNTOUCHED.fetch_add(1, Relaxed);
 }
 
+/// Shiraz 3.5: the host's command allocators alive now (the untracked card memory line,
+/// `crate::cardmem`). On native Windows they are kept for the run, and each one's memory grows
+/// to the most a frame's lists recorded into it.
+pub(crate) fn alive() -> u64 {
+    COUNTS[ALIVE].load(Relaxed)
+}
+
 /// The report's line, per frame (every build, beside the host objects
 /// made).
 pub(crate) fn log(frames: f64) {

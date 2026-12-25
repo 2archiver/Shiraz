@@ -641,6 +641,29 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         let pipelines = { let [made, loaded, ..] = crate::pipeline::host_counts(); made + loaded };
         let hint = crate::hostmem::nopool_hint(&a, f.used, pipelines);
         tracing::info!(no_pool_mb = hint.no_pool_bytes / (1 << 20), "card memory: in no pool{}", hint.format_summary());
+        // Shiraz 3.5: what the untracked part may be. In every long log from 3.2 to 3.4 it grew
+        // from about 30 MB to 400 to 500 MB, fastest in the first half hour. Windows' own count of
+        // this process's card memory (what it was asked for and what lies on the card) against
+        // what Shiraz names, and the counts of what the driver holds memory for that Shiraz does
+        // not count: command allocators (kept for the run, each grown to its busiest frame),
+        // pipelines, and objects waiting for the card to finish before they are dropped.
+        let windows = crate::host::made_host().and_then(|h| {
+            // SAFETY: a plain query of a live device.
+            let luid = unsafe { h.device.GetAdapterLuid() };
+            crate::demoted::now(luid)
+        });
+        let named = a.total(crate::hostmem::Place::Card);
+        tracing::info!(
+            windows_asked_mb = windows.map(|g| g.asked >> 20),
+            windows_on_card_mb = windows.map(|g| g.used >> 20),
+            dxgi_ours_mb = f.used >> 20,
+            shiraz_named_mb = named >> 20,
+            windows_asked_beyond_shiraz_mb = windows.map(|g| (g.asked as i64 - named as i64) >> 20),
+            command_allocators = crate::allocators::alive(),
+            pipelines,
+            waiting_to_drop = crate::host::retired_waiting(),
+            "card memory: what may make up the untracked part (Windows' own count against Shiraz's, and what the driver holds memory for; Shiraz 3.5)"
+        );
     }
     // Shiraz 2.9: other apps' use of the card, and the alias pool's
     // replaced placements still held.
