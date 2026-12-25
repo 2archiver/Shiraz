@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (3.5 work)
+
+- **The NVIDIA driver reads its shader cache while the game loads, not in play.** In the first
+  3.4 log one draw in the first cutscene stood 24.8 s: the driver read its whole 16 GB shader
+  cache file at the first shader it didn't know, and the PC's free RAM went from 16.6 GB to 1 GB
+  meanwhile. The second 3.2 log has the same read, then 0.9 s (the file was in Windows' memory
+  already). With Spare RAM on, Shiraz's own startup read of it never ran. Now, once the startup
+  shaders are made, a background thread has the driver read it with one shader it can't know,
+  and takes what has been read out of the game's working set every half second as it goes, so
+  the PC's memory doesn't run out. It never holds the game. The idea is VIcious Cycle 2.0's
+  (BvtterFvcker, GPL-3.0, `drivercache.cpp`), written again for Shiraz. `SHIRAZ_DRIVER_CACHE_WARM=0`
+  leaves it as before. Not run on a GTX 1650 yet; its log line gives how long the read took.
+- **The ambient light's log says what depth it reads:** once, the texture's format and flags, and
+  on each bounce light line the share of pixels whose depth reads exactly 0 and the largest value
+  read (`raw_depth_zero_pct`, `raw_depth_most`). In the first 3.4 log the bounce light found every
+  pixel 200 m away or more.
+- **Upstream list:** VIcious Cycle added.
+
 ## 3.4 — Shiraz 3.4: back to 3.2's video memory handling, the first load waits for the disk, and clearer logs
 
 - **Back to 3.2's video memory handling.** In long sessions 3.3 could fall to about 3 fps and

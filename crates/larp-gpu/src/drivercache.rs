@@ -337,6 +337,76 @@ pub(crate) fn warm_at_startup() {
     );
 }
 
+/// Shiraz 3.5, after VIcious Cycle 2.0 (BvtterFvcker, GPL-3.0, `cpp/gpu/pipeline/drivercache.cpp`;
+/// written again here, no code taken): with the trimmer off ("use spare RAM",
+/// `LARP_DRIVER_CACHE_TRIM=0`) [`warm_at_startup`] never runs, so the NVIDIA driver maps and reads
+/// its whole shader cache file at the first pipeline it does not know in play. In the first 3.4
+/// log that was during the first cutscene: one draw stood 24.8 s while the driver read its 16 GB
+/// file, and the PC's free RAM went from 16.6 GB to 1 GB. Here, once the startup queue is
+/// drained, an idle thread makes one pipeline the driver cannot know ([`compile_probe`]), so the
+/// file is read while the game still loads, and meanwhile takes what has been read out of the
+/// working set every half second, as the low RAM guard would, so the PC's memory does not run
+/// out during the read. Never holds the title; never with the trimmer on (that path warms it).
+/// `SHIRAZ_DRIVER_CACHE_WARM=0` leaves it to the first pipeline in play, as before.
+pub(crate) fn warm_in_background() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let off = std::env::var("SHIRAZ_DRIVER_CACHE_WARM").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"));
+        if off || adaptive() || !larp_shader::emit::host_nvidia() || crate::host::on_wine() {
+            return;
+        }
+        let spawned = std::thread::Builder::new().name("shiraz-driver-cache-warm".into()).spawn(|| {
+            use std::sync::Arc;
+            let started = Instant::now();
+            let free_before = available_mb();
+            let reading = Arc::new(AtomicBool::new(true));
+            // What the driver has read, taken out as it goes.
+            let giving = {
+                let reading = Arc::clone(&reading);
+                std::thread::Builder::new().name("shiraz-driver-cache-give".into()).spawn(move || {
+                    let mut passes = 0u32;
+                    let mut lowest = u64::MAX;
+                    while reading.load(Ordering::Acquire) {
+                        std::thread::sleep(Duration::from_millis(500));
+                        let done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+                        for view in find() {
+                            take_out(&view);
+                        }
+                        drop(done);
+                        passes += 1;
+                        lowest = lowest.min(available_mb().unwrap_or(u64::MAX));
+                    }
+                    (passes, lowest)
+                })
+            };
+            let made = compile_probe().is_ok();
+            let read_ms = started.elapsed().as_millis();
+            reading.store(false, Ordering::Release);
+            let (passes, lowest) = giving.ok().and_then(|g| g.join().ok()).unwrap_or((0, u64::MAX));
+            // The last of it.
+            let done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+            let views = find();
+            let skipped: u64 = views.iter().map(take_out).sum();
+            drop(done);
+            tracing::info!(
+                made,
+                read_ms,
+                views = views.len(),
+                mapped_mb = last_mapped_mb(),
+                passes_while_reading = passes,
+                pc_ram_free_mb_before = free_before,
+                pc_ram_free_mb_lowest = (lowest != u64::MAX).then_some(lowest),
+                pc_ram_free_mb_after = available_mb(),
+                skipped,
+                "driver shader cache: read at startup by a pipeline the driver could not know, so it is not read at the first new one in play (Shiraz 3.5, after VIcious Cycle; SHIRAZ_DRIVER_CACHE_WARM=0 leaves it)"
+            );
+        });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "driver shader cache: no thread to read it at startup");
+        }
+    });
+}
+
 fn run(schedule: Schedule, mut adaptive: bool) {
     use windows::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_IDLE,

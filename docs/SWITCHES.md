@@ -94,6 +94,7 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | `SHIRAZ_QUICK_READS` | on | Reads that need no disk skip the queue. `0` queues them, as before 2.0. |
 | `LARP_DSTORAGE_BARRIER_PRIO` | on | Streaming reads go oldest first, and a read the game is waiting on goes ahead (VODKA 0.9.1). |
 | `LARP_TEXEVENTS_DEFER_BLOCKED` | on | A texture whose data isn't ready holds up only reads of its own address (VODKA #2796). |
+| `SHIRAZ_DRIVER_CACHE_WARM` | on | On NVIDIA with Spare RAM on, has the driver read its shader cache file while the game loads, not at the first new shader in play (after VIcious Cycle). `0` leaves it to the first new shader. |
 | `SHIRAZ_LATE_PIPELINE_WAIT_MS` | `1000` | How long, in milliseconds, something in the world waits for a new shader before it is skipped for that frame. `0` waits as long as it takes. |
 
 ## Video memory

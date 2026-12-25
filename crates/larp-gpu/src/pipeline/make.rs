@@ -2864,6 +2864,8 @@ fn progress() {
                         "pipelines: startup queue drained, switching to steady workers"
                     );
                     super::shed_dxil();
+                    // Shiraz 3.5: the driver reads its shader cache now, while the game loads.
+                    crate::drivercache::warm_in_background();
                 }
                 if !HOLD.load(Ordering::Relaxed) {
                     batch_from = FINISHED.load(Ordering::Relaxed);
