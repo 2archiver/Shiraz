@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.6 (in progress, not released)
+
+- **Faster versions of six of the game's compute shaders.** These write the same picture as the
+  game's own with less card work, and all of them run with ray tracing off:
+  - The sky and air light (cf7a9d328289d2a8), from **Coroq 1.5.1** (f0fef15,
+    `engine/shaders/by-hand`, GPL-3.0-or-later). Coroq says it gives the same picture to the bit.
+    On the GTX 1650 the game's version took 0.07 to 0.77 ms a frame in the card time logs.
+  - Two parts of the volumetric light gather (8bbcbda6008eaa37, c7feccae4e01e454), the temporal
+    resolve (df11dcd012cd7382) and two smaller passes (68029c67dca01425, e535cfd7baac93b8), from
+    **LarpCity v1.4-rc.4** (794fb715, GPL-3.0-or-later), with its exact math. The gather took
+    about 1.9 ms a frame on the GTX 1650 in the 2.7 card time log. LarpCity's faster but looser
+    math for them (`LARP_FAST_REPLACE`) is left out, because it can change the picture.
+  - Two of them are written for 32-lane waves, so on a card that runs 64 (some AMD cards) the
+    game's version is used instead, as in LarpCity. A GeForce always runs 32.
+  - The gain on the GTX 1650 isn't measured yet.
+
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 
 - **No more long freeze at the first new shader in play.** With Spare RAM on, the NVIDIA driver

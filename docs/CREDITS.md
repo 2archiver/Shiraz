@@ -7,7 +7,8 @@ Shiraz is built on **VODKA** by skuza (`skuza-oss/vodka` on GitHub, now disconti
 The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.md](../UPSTREAMS.md) keeps the full record.
 
 - **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard.
-- **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures.
+- **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4).
+- **Coroq** (the Coroq contributors, a fork of Kelvaroq): the faster sky shader. Code only: Coroq's NOTICE keeps its name, logo and look to itself.
 - **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix.
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
 - **funk-larp** (funkyraptorzz): the hair shadow tile fix, from **larp-frontier** (CuddlyBlanket), and the weather fix guard.

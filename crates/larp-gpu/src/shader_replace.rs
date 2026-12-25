@@ -428,9 +428,33 @@ struct Interface {
     samplers: Vec<([u32; 4], bool)>,
 }
 
+/// Compute replacements written for 32-lane waves (LarpCity v1.4-rc.4,
+/// GPL-3.0): on a host that runs compute in 64-lane waves the translation is
+/// used instead. NVIDIA always runs 32 lanes, so on a GTX 1650 all of these run.
+const WAVE32_ONLY_COMPUTE: [&str; 5] =
+    ["2dc364df5d3278b8", "940c2635dc1312f4", "df11dcd012cd7382", "e535cfd7baac93b8", "f0c91b4d2578f5bf"];
+
+/// Pixel replacements that read the view heap without the first-lane
+/// fallback (LarpCity v1.4-rc.4): where the translation takes that fallback,
+/// the translation is used.
+const HEAP_FIRST_LANE_FALLBACK_PIXEL: [&str; 2] = ["19acd330dacc8f32", "6539386abadf88c7"];
+
+fn wave_profile_allowed(hash: &str, stage: &str, host_wave32: bool) -> bool {
+    host_wave32 || stage != "compute" || !WAVE32_ONLY_COMPUTE.contains(&hash)
+}
+
+fn heap_first_lane_allowed(hash: &str, stage: &str, heap_first_lane: bool) -> bool {
+    !heap_first_lane || stage != "pixel" || !HEAP_FIRST_LANE_FALLBACK_PIXEL.contains(&hash)
+}
+
 /// The usable file for program `hash` of `stage`.
 fn file(hash: &str, stage: &str) -> Option<&'static File> {
     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
+    if !wave_profile_allowed(hash, stage, larp_shader::emit::host_uses_wave32())
+        || !heap_first_lane_allowed(hash, stage, larp_shader::emit::heap_first_lane_enabled())
+    {
+        return None;
+    }
     let key = (ReplacementHash::parse(hash)?, stage);
     files().active(key, crate::host::shadow_od())
 }
