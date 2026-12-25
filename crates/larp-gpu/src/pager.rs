@@ -2044,6 +2044,66 @@ fn apply_elastic_step(l: &Locked<'_>, step: impl FnOnce(u64, u64) -> u64) -> Opt
     Some(next)
 }
 
+/// Shiraz 3.5: every 30 s, the streaming pool's use against its budget and the title's category
+/// budgets, with how often the title went over them since the last line: its pool refusals (for
+/// the budget, for room), the starved flag, and its own fits of the categories
+/// (`tex_stream_budget_lower_caps` with a shortfall: a category over its budget, and what lowering
+/// the owners' detail saved). The title keeps each category's use where no hook reads it, so
+/// only their budgets are given. For the question whether the category budgets Shiraz lowers
+/// (`lower_categories`) hold the textures down before anything else is lowered.
+fn budget_line() {
+    use std::time::Instant;
+    struct Last {
+        at: Option<Instant>,
+        refused: [u64; 2],
+        lowered: [u64; 3],
+    }
+    static LAST: Mutex<Last> = Mutex::new(Last { at: None, refused: [0; 2], lowered: [0; 3] });
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.at.is_some_and(|t| t.elapsed().as_secs() < 30) {
+        return;
+    }
+    let first = last.at.is_none();
+    last.at = Some(Instant::now());
+    let t = title();
+    // SAFETY: the title's counters (eight bytes each), its starved byte and its ten category
+    // budgets, all in its image; read without its lock, for the log.
+    let (used, budget, peak, starved, categories) = unsafe {
+        let category = |i: usize| if t.categories == 0 { 0 } else { ((t.categories + i * 8) as *const u64).read_volatile() };
+        (
+            (t.used as *const u64).read_volatile(),
+            (t.budget as *const u64).read_volatile(),
+            (t.peak as *const u64).read_volatile(),
+            (t.starved as *const u8).read_volatile(),
+            (0..CATEGORIES).map(category).collect::<Vec<_>>(),
+        )
+    };
+    let refused = [REFUSED_FOR_BUDGET.load(Relaxed), REFUSED_FOR_SPACE.load(Relaxed)];
+    let lowered = crate::texevents::mips::lowered_totals();
+    let [budget_refused, room_refused] = std::array::from_fn(|i| refused[i].wrapping_sub(last.refused[i]));
+    let [over_calls, over_bytes, saved_bytes] = std::array::from_fn(|i| lowered[i].wrapping_sub(last.lowered[i]));
+    (last.refused, last.lowered) = (refused, lowered);
+    drop(last);
+    let mb = |b: u64| b >> 20;
+    let all: u64 = categories.iter().sum();
+    let each = categories.iter().map(|&b| format!("{:.0}", b as f64 / 1048576.0)).collect::<Vec<_>>().join(" ");
+    tracing::info!(
+        pool_used_mb = mb(used),
+        pool_budget_mb = mb(budget),
+        pool_peak_mb = mb(peak),
+        starved = starved != 0,
+        refused_for_budget = budget_refused,
+        refused_for_room = room_refused,
+        category_budgets_mb = mb(all),
+        category_budgets_each_mb = %each,
+        categories_over = over_calls,
+        categories_over_by_mb = mb(over_bytes),
+        detail_lowered_mb = mb(saved_bytes),
+        since = if first { "the start" } else { "the last line" },
+        "streaming budget (every 30 s): the game's streaming pool, its use against its budget; the category budgets; since the last line, its refusals and how often a category went over its budget and what lowering detail saved (Shiraz 3.5)"
+    );
+}
+
 /// The allocator's frame line, in every build, beside the line of changes
 /// of title memory's mapping (`crate::host`).
 pub(crate) fn line(frames: f64) {
@@ -2051,6 +2111,7 @@ pub(crate) fn line(frames: f64) {
     if size == 0 {
         return;
     }
+    budget_line();
     let c: [f64; COUNTS] = std::array::from_fn(|i| FRAME[i].swap(0, Relaxed) as f64 / frames);
     let (counted, resting, warm) = state().as_ref().map_or((0, 0, 0), |s| {
         (s.counted, s.resting.len() + s.inherited.len(), s.warm.bytes)

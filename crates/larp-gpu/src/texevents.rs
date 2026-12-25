@@ -5970,12 +5970,24 @@ pub mod mips {
         }
     }
 
+    /// Shiraz 3.5: [`lowered`]'s calls with a shortfall, the shortfalls' bytes and the bytes the
+    /// lowered caps saved, since the start (the streaming budget line, `crate::pager`).
+    static LOWERED_TOTAL: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
+    /// Shiraz 3.5: [`LOWERED_TOTAL`] now.
+    pub fn lowered_totals() -> [u64; 3] {
+        std::array::from_fn(|i| LOWERED_TOTAL[i].load(Relaxed))
+    }
+
     /// `tex_stream_budget_lower_caps(&saved, shortfall, lo, hi)`: `saved`
     /// moved by `delta` bytes.
     pub fn lowered(shortfall: i64, delta: i64) {
         if shortfall == 0 {
             return;
         }
+        LOWERED_TOTAL[0].fetch_add(1, Relaxed);
+        LOWERED_TOTAL[1].fetch_add(shortfall.unsigned_abs(), Relaxed);
+        LOWERED_TOTAL[2].fetch_add(delta.unsigned_abs(), Relaxed);
         add(N::LowerCalls, 1);
         add(N::LowerShortfall, shortfall.unsigned_abs());
         add(N::LowerSaved, delta.unsigned_abs());

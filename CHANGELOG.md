@@ -16,6 +16,12 @@
   on each bounce light line the share of pixels whose depth reads exactly 0 and the largest value
   read (`raw_depth_zero_pct`, `raw_depth_most`). In the first 3.4 log the bounce light found every
   pixel 200 m away or more.
+- **A streaming budget line every 30 s:** the game's streaming pool, its use against its 3,977 MB
+  budget and its peak, the category budgets Shiraz set (1,672 MB in all on a 4 GB card), and since
+  the last line how often the game was refused for the budget or for room and how often one of its
+  categories went over its budget, by how much, and what lowering texture detail saved. The game
+  keeps each category's own use where Shiraz can't read it, so only their budgets are given. Log
+  only.
 - **Upstream list:** VIcious Cycle added.
 
 ## 3.4 — Shiraz 3.4: back to 3.2's video memory handling, the first load waits for the disk, and clearer logs
