@@ -2,6 +2,11 @@
 
 ## Unreleased (3.5 work)
 
+- **The first-load wait no longer comes back later in play.** In the long 3.4 log its second
+  hold came 13 minutes in, after one of the game's own short pauses, and froze the picture for
+  3.9 s. The first load now counts as over once the world has been up for 30 s without a break,
+  or a cutscene has come after it, and no hold comes after that. The first hold in that log
+  worked as meant: 4.7 s, 717 waiting reads down to 12.
 - **The NVIDIA driver reads its shader cache while the game loads, not in play.** In the first
   3.4 log one draw in the first cutscene stood 24.8 s: the driver read its whole 16 GB shader
   cache file at the first shader it didn't know, and the PC's free RAM went from 16.6 GB to 1 GB

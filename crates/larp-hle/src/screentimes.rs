@@ -249,6 +249,28 @@ impl Watch {
 /// Shiraz 3.4: how long after the start an entry into the world can still be the first load's.
 const FIRST_LOAD_WITHIN: Duration = Duration::from_secs(20 * 60);
 
+/// Shiraz 3.5: once the world has been up this long without a break, or a cutscene has come after
+/// the world was first up, the first load is over ([`larp_gpu::firstworld::first_load_over`]).
+/// In the 3.4 logs the first load's holds came within the first world stretches of 2 to 28 s; the
+/// stretch after the last of them was 13 and 47 s.
+const FIRST_LOAD_OVER_AFTER: Duration = Duration::from_secs(30);
+
+/// Whether the first load is over, from what the screen watch has seen: the world up for
+/// [`FIRST_LOAD_OVER_AFTER`] without a break, or a cutscene after the world was up.
+fn first_load_over(screen: Screen, world_up_for: Option<Duration>, world_seen: bool) -> bool {
+    (screen == Screen::ScriptedCamera && world_seen) || world_up_for.is_some_and(|d| d >= FIRST_LOAD_OVER_AFTER)
+}
+
+#[test]
+fn the_first_load_is_over_once_the_world_has_been_up_or_a_cutscene_came() {
+    let s = Duration::from_secs;
+    assert!(!first_load_over(Screen::World, Some(s(13)), true));
+    assert!(first_load_over(Screen::World, Some(s(31)), true));
+    assert!(first_load_over(Screen::ScriptedCamera, None, true));
+    assert!(!first_load_over(Screen::ScriptedCamera, None, false), "the intro before any world");
+    assert!(!first_load_over(Screen::SystemPause, None, true));
+}
+
 /// Whether a change from `was` to `now`, `since_start` into the run, is an entry into the world
 /// on the first load: from loading or the system pause (the game's own loading of a save).
 fn first_world_entry(was: Screen, now: Screen, since_start: Duration) -> bool {
@@ -271,11 +293,26 @@ fn watch(base: usize, lines: bool) {
     let mut w = Watch::new(started);
     let mut cut: Option<Cutscene> = None;
     let mut world_since: Option<Instant> = None;
+    // Shiraz 3.5: the world's present stretch, whether it has been up, and whether the first
+    // load is over.
+    let mut world_run: Option<Instant> = None;
+    let mut world_seen = false;
+    let mut first_load_done = false;
     loop {
         std::thread::sleep(EVERY);
         // SAFETY: `base` is the mapped image of build 1.0.2.1 (`install_for`).
         let screen = screen_of(unsafe { read(base) });
         let at = Instant::now();
+        if screen == Screen::World {
+            world_seen = true;
+            world_run.get_or_insert(at);
+        } else {
+            world_run = None;
+        }
+        if !first_load_done && first_load_over(screen, world_run.map(|t| at.duration_since(t)), world_seen) {
+            first_load_done = true;
+            larp_gpu::firstworld::first_load_over();
+        }
         // Shiraz 3.0: the title's own detail in cutscenes, back once the gameplay camera holds.
         match screen {
             Screen::ScriptedCamera => {
@@ -305,7 +342,7 @@ fn watch(base: usize, lines: bool) {
         let Some((was, for_ms, said)) = w.step(screen, at) else { continue };
         // Shiraz 3.4 (SHIRAZ_FIRST_WORLD_WAIT=0 turns it off): the first entries into the world,
         // with the disk still behind, hold at the next present until the reads are done.
-        if first_world_entry(was, screen, at.duration_since(started)) {
+        if !first_load_done && first_world_entry(was, screen, at.duration_since(started)) {
             let (waiting, _) = larp_gpu::screentimes::reads_waiting();
             if waiting > larp_gpu::firstworld::LEFT {
                 larp_gpu::firstworld::ask();

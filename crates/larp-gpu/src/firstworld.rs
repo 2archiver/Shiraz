@@ -55,6 +55,18 @@ pub fn ask() {
     }
 }
 
+/// Shiraz 3.5: the first load is over, so no hold comes again this run. In the long 3.4 log the
+/// second hold came 13 minutes into play, after one of the game's own short pauses, and froze
+/// the picture for 3.9 s; the holds are only for the first load after the game starts.
+pub fn first_load_over() {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    HOLDS.store(MOST, Relaxed);
+    ASKED.store(false, Relaxed);
+    if on() && !SAID.swap(true, Relaxed) {
+        tracing::info!("first world entry: the first load is over (the game is in play), no more holds this run");
+    }
+}
+
 /// Why a hold ends, if it does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum End {
