@@ -1184,6 +1184,8 @@ export default {
   "Memory & streaming": "Bellek ve akış",
   "Testing & troubleshooting": "Test ve sorun giderme",
   "For testers and for finding faults: most players never need these": "Test edenler ve arıza arama için: çoğu oyuncunun ihtiyacı olmaz",
+  "Wait for the world to load (testing)": "Dünyanın yüklenmesini bekle (test)",
+  "For the first load after starting: the game waits until the disk has caught up, up to 15 seconds, before you are put in the world. Meant for starting on top of your own car. Off by default while it is tested. Takes effect at the next start.": "Başlattıktan sonraki ilk yüklemede: oyun, seni dünyaya koymadan önce diskin yetişmesini en fazla 15 saniye bekler. Kendi arabanın üstünde başlama sorunu için. Test edilirken varsayılan olarak kapalı. Bir sonraki başlatmada etkili olur.",
   "Long session fixes (testing)": "Uzun oturum düzeltmeleri (test)",
   "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "Uzun bir oturumda yavaşlamaya karşı düzeltmeler, hepsi birlikte: kameradan uzak dokular karttan önce çıkar, küçük dokular oyunun hiç geri vermediği belleği artık kullanmaz, arabellek kopyaları onlara ihtiyaç duyan çizimden önce yapılır ve derinlik dokularının yedek kopyaları yalnızca oyun onları kullandığında oluşturulur. Görüntü aynı kalmalı. Test edilirken varsayılan olarak kapalı. Bir sonraki başlatmada geçerli olur.",
 } satisfies Record<string, string>

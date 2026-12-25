@@ -132,6 +132,10 @@ pub struct LaunchOptions {
     /// (`SHIRAZ_BUFFER_AHEAD`) and depth textures' colour twins made at their first use
     /// (`SHIRAZ_LAZY_TWINS`), all four together. Off by default. Runtime only.
     pub long_session_fixes: bool,
+    /// Shiraz 3.4: the first entries into the world wait for the game's streaming reads, up to
+    /// 15 s (`SHIRAZ_FIRST_WORLD_WAIT`), for the player starting on top of their car on the first
+    /// load. Off by default while it is tested. Runtime only.
+    pub first_world_wait: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
     pub ask_early: bool,
@@ -236,6 +240,7 @@ impl Default for LaunchOptions {
             reverse_rebar: false,
             max_fps: false,
             long_session_fixes: false,
+            first_world_wait: false,
             ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),

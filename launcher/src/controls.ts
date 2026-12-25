@@ -384,6 +384,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'firstWorldWait',
+    label: 'Wait for the world to load (testing)',
+    description: 'For the first load after starting: the game waits until the disk has caught up, up to 15 seconds, before you are put in the world. Meant for starting on top of your own car. Off by default while it is tested. Takes effect at the next start.',
+    control: 'toggle',
+  },
+  {
     key: 'reverseRebar',
     label: 'Reverse ReBAR',
     description: 'For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC\'s memory instead, so the card stays under its limit. Leave it off if your card has room.',
@@ -732,6 +738,7 @@ export const advancedSections: AdvancedSection[] = [
     title: 'Startup & shaders',
     keys: [
       'quickStart',
+      'firstWorldWait',
       'prepareMode',
       'lazyPipelines',
       'waitWorldShaders',

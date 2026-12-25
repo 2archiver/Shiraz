@@ -1184,6 +1184,8 @@ export default {
   "Memory & streaming": "الذاكرة والتحميل",
   "Testing & troubleshooting": "الاختبار واستكشاف الأخطاء",
   "For testers and for finding faults: most players never need these": "للمختبرين ولتتبّع الأعطال: لا يحتاجها معظم اللاعبين",
+  "Wait for the world to load (testing)": "انتظار تحميل العالم (تجريبي)",
+  "For the first load after starting: the game waits until the disk has caught up, up to 15 seconds, before you are put in the world. Meant for starting on top of your own car. Off by default while it is tested. Takes effect at the next start.": "لأول تحميل بعد التشغيل: تنتظر اللعبة حتى يلحق القرص، حتى 15 ثانية، قبل أن توضع في العالم. مخصص لمشكلة الظهور فوق سيارتك. معطّل افتراضيًا أثناء الاختبار. يسري من التشغيل التالي.",
   "Long session fixes (testing)": "إصلاحات الجلسات الطويلة (تجريبي)",
   "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "إصلاحات لتباطؤ الأداء خلال جلسة طويلة، معًا: تغادر الخامات البعيدة عن الكاميرا بطاقة الرسوميات أولًا، ولا تعود الخامات الصغيرة تشغل ذاكرة لا تعيدها اللعبة أبدًا، وتُصنع نسخ المخازن قبل الرسم الذي يحتاجها، ولا تُصنع النسخ الاحتياطية لخامات العمق إلا عندما تستخدمها اللعبة. يُفترض أن تبقى الصورة كما هي. معطّل افتراضيًا أثناء الاختبار. يسري من التشغيل التالي.",
 } satisfies Record<string, string>

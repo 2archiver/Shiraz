@@ -34,6 +34,7 @@ The launcher sets these itself on every start and replaces any value of yours, s
 | Advanced → Benchmark mode | `SHIRAZ_BENCHMARK` | off | For testers on DXR 1.1 cards who send runs to activity.wtf. While it is on, no other switch here that changes the picture, the workload or the waits does anything. See [Benchmark mode](BENCHMARK.md). |
 | Advanced → Clear discarded textures | `SHIRAZ_ZERO_DISCARDED` | on | Gives reused textures a clean start, as the console does (from LarpCity). |
 | Game & Paths → Rain Fix | `LARP_RAIN_FIX` | on | VODKA's fix for missing rain in free roam. Without the launcher it is off unless you set `1`. |
+| Advanced → Wait for the world to load (testing) | `SHIRAZ_FIRST_WORLD_WAIT` | off | On the first load after starting, the game waits until the disk has caught up, up to 15 seconds, before you are put in the world. For starting on top of your own car. Not with Benchmark mode. |
 | Advanced → Long session fixes (testing) | the four in [Long session fixes](#long-session-fixes-testing) | off | Turns on all four together. Not with Benchmark mode. |
 | Always on, no setting | `LARP_CLAMP_HDR` | on | The fix for "galaxy" eyes and glass (from clancy-larp). Without the launcher it is off unless you set `1`. |
 

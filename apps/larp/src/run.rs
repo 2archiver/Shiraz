@@ -350,6 +350,8 @@ pub fn run(
             "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD, SHIRAZ_LAZY_TWINS)"
         );
     }
+    // Shiraz 3.4: whether the first entries into the world wait for the disk (one line).
+    let _ = larp_gpu::firstworld::on();
     crate::hooks::aim_vignette(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::weather::install(&hash, image.base());

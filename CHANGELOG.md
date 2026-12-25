@@ -2,6 +2,13 @@
 
 ## Unreleased (3.4 work)
 
+- **Advanced, Wait for the world to load (testing), off by default:** for starting on top of your own
+  car on the first load after the game starts (the police then arrest you). In every log from 3.0 to
+  3.2 the first entry into the world came with 600 to 1,800 of the game's disk reads still waiting,
+  where later ones often had none. With it on, the first two entries into the world in a run's first
+  20 minutes hold the game until at most 16 reads wait, up to 15 seconds, and the log says how long
+  it waited and how many reads were left (`SHIRAZ_FIRST_WORLD_WAIT`). Not with Benchmark mode. Not
+  tried on the GTX 1650 yet, and it helps only if the game places the car after that point.
 - **Two-part tags from 3.5 on:** 3.4 is the last release tagged in three parts (`v3.4.0`); from 3.5
   the tag is the version as shown (`v3.5`, `v3.5.1`), and the release workflow refuses any other.
   Launchers from 3.1 on already take two-part tags for updates, the release page, the downloads,

@@ -477,6 +477,7 @@ fn effective_launch(launch: &crate::config::LaunchOptions) -> std::borrow::Cow<'
         reverse_rebar: false,
         max_fps: false,
         long_session_fixes: false,
+        first_world_wait: false,
         submit_ahead: false,
         weather_fix: false,
         rain_fix: false,
@@ -830,6 +831,11 @@ fn prepare_command_for_adapter(
         for key in LONG_SESSION_FIXES {
             child.env(key, "1");
         }
+    }
+    // Shiraz 3.4: the first world entry's wait for the disk, off by default (the runtime's
+    // too). Off, nothing is set. Never with Benchmark mode. Runtime only.
+    if launch.first_world_wait && !launch.benchmark {
+        child.env("SHIRAZ_FIRST_WORLD_WAIT", "1");
     }
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
@@ -4135,6 +4141,15 @@ mod tests {
         }
         config.launch.benchmark = false;
         config.launch.long_session_fixes = false;
+        // Shiraz 3.4: the first world entry's wait, the same way.
+        assert!(!config.launch.first_world_wait, "off by default");
+        assert_eq!(fix(&config, "SHIRAZ_FIRST_WORLD_WAIT"), None);
+        config.launch.first_world_wait = true;
+        assert_eq!(fix(&config, "SHIRAZ_FIRST_WORLD_WAIT").as_deref(), Some("1"));
+        config.launch.benchmark = true;
+        assert_eq!(fix(&config, "SHIRAZ_FIRST_WORLD_WAIT"), None, "not with Benchmark mode");
+        config.launch.benchmark = false;
+        config.launch.first_world_wait = false;
     }
 
     /// Benchmark mode passes none of the options that loosen one of its gates, and tells Prepare
@@ -4154,6 +4169,7 @@ mod tests {
             reverse_rebar: true,
             max_fps: true,
             long_session_fixes: true,
+            first_world_wait: true,
             submit_ahead: true,
             weather_fix: true,
             rain_fix: true,
@@ -4170,6 +4186,7 @@ mod tests {
         assert!(used.benchmark && used.console == "series-x", "what the tester picks stays");
         assert!(used.hardware_rt && used.disable_native_mods && used.async_compute && used.allow_tearing);
         assert!(!(used.quick_start || used.reverse_rebar || used.max_fps || used.long_session_fixes));
+        assert!(!used.first_world_wait);
         assert!(!(used.submit_ahead || used.weather_fix || used.rain_fix || used.ultrawide || used.vsync));
         assert!(!used.use_mfg_unlocker && used.dlss_int8 == "off" && used.resolution == DEFAULT);
         assert!(used.stream_budget.is_none() && used.card_budget.is_none());

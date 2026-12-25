@@ -1130,6 +1130,9 @@ extern "system" fn present(
     _parameters: *const u8,
 ) -> HRESULT {
     larp_tracy::title_thread_name("title: presents");
+    // Shiraz 3.4 (SHIRAZ_FIRST_WORLD_WAIT, off by default): the first entries into the world
+    // wait for the game's streaming reads, here before any lock is taken.
+    crate::firstworld::at_present();
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Present);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
     crate::submitahead::drain(crate::submitahead::Drain::Present);

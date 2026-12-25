@@ -246,8 +246,29 @@ impl Watch {
     }
 }
 
+/// Shiraz 3.4: how long after the start an entry into the world can still be the first load's.
+const FIRST_LOAD_WITHIN: Duration = Duration::from_secs(20 * 60);
+
+/// Whether a change from `was` to `now`, `since_start` into the run, is an entry into the world
+/// on the first load: from loading or the system pause (the game's own loading of a save).
+fn first_world_entry(was: Screen, now: Screen, since_start: Duration) -> bool {
+    now == Screen::World && matches!(was, Screen::Loading | Screen::SystemPause) && since_start < FIRST_LOAD_WITHIN
+}
+
+#[test]
+fn only_entries_into_the_world_early_in_the_run_are_held() {
+    let m = |n| Duration::from_secs(n * 60);
+    assert!(first_world_entry(Screen::Loading, Screen::World, m(4)));
+    assert!(first_world_entry(Screen::SystemPause, Screen::World, m(6)));
+    assert!(!first_world_entry(Screen::ScriptedCamera, Screen::World, m(6)), "a cutscene's end");
+    assert!(!first_world_entry(Screen::PauseMenu, Screen::World, m(6)), "the player's own pause");
+    assert!(!first_world_entry(Screen::World, Screen::SystemPause, m(6)));
+    assert!(!first_world_entry(Screen::SystemPause, Screen::World, m(25)), "later loads");
+}
+
 fn watch(base: usize, lines: bool) {
-    let mut w = Watch::new(Instant::now());
+    let started = Instant::now();
+    let mut w = Watch::new(started);
     let mut cut: Option<Cutscene> = None;
     let mut world_since: Option<Instant> = None;
     loop {
@@ -282,6 +303,14 @@ fn watch(base: usize, lines: bool) {
             _ => {}
         }
         let Some((was, for_ms, said)) = w.step(screen, at) else { continue };
+        // Shiraz 3.4 (SHIRAZ_FIRST_WORLD_WAIT, off by default): the first entries into the world,
+        // with the disk still behind, hold at the next present until the reads are done.
+        if first_world_entry(was, screen, at.duration_since(started)) {
+            let (waiting, _) = larp_gpu::screentimes::reads_waiting();
+            if waiting > larp_gpu::firstworld::LEFT {
+                larp_gpu::firstworld::ask();
+            }
+        }
         let (frames, longest_frame_ms) = larp_gpu::screentimes::take();
         if was == Screen::ScriptedCamera
             && let Some(c) = cut.as_mut()

@@ -60,6 +60,7 @@ export interface LaunchOptions {
   reverseRebar: boolean
   maxFps: boolean
   longSessionFixes: boolean
+  firstWorldWait: boolean
   askEarly: boolean
   hideNotResponding: boolean
   driverCompiles: string
