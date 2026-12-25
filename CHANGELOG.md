@@ -1,13 +1,60 @@
 # Changelog
 
-## Unreleased (3.4 work)
+## 3.4 — Shiraz 3.4: back to 3.2's video memory handling, the first load waits for the disk, and clearer logs
 
-- **No testing settings: the long session fixes and the first world wait are normal behavior.**
-  The launcher rows "Long session fixes (testing)" and "Wait for the world to load (testing)" are
-  gone. Far textures, depth twins made at first use and the first world wait are on for everyone
-  (each has a variable to turn it off, in docs/SWITCHES.md). The small texture pages fix and buffer
-  copies ahead stay off: the first hands the game a refusal it may not cope with, untried on a
-  real PC, and the second isn't aimed at the slowdown. An unordered view of a depth texture now
+- **Back to 3.2's video memory handling.** In long sessions 3.3 could fall to about 3 fps and
+  stay there for minutes, which no 3.2 log ever did (none went under 7). 3.4 puts back what 3.2
+  did when the card runs out of memory: which memory Windows moves off it first, geometry that
+  stays where it is, and the game's own queue wait. 3.3's versions of the three are still there
+  to compare, off unless set by hand (`docs/SWITCHES.md`).
+- **The first load after starting the game waits for the disk,** for up to 15 seconds, so you
+  don't start on top of your own car (where the police arrest you). Later loads are untouched.
+- **No testing settings.** The two "(testing)" rows are gone from the launcher. The new memory
+  fixes in 3.4 stay off for now and wait for logs of their own.
+- **Fewer stutters waiting for upload room** (from LarpRTX), and the list of the game's memory
+  reservations no longer grows all session.
+- **Benchmark mode follows the reviewers' v2 gates (G0 to G6),** locked to a Series S or Series X
+  preset. Normal play is unchanged. See `docs/BENCHMARK.md`.
+- **The log says more about slowdowns, rain and the bounce light:** what Windows moved off the
+  card and of what priority (after Mandy), the PCIe link, throttle reasons and mains power, what
+  the game makes of the rain asked for (Mandy's places), and why the bounce light adds nothing.
+- **Upstream:** Mandy, Vertex, LarpRTX, VIvidia and OceanDrive added to the list; Darner,
+  LarpCity and the rest checked.
+- **Updates:** 3.4 is the last release tagged in three parts (v3.4.0). From 3.5 the tag is v3.5.
+  Launchers on 3.1 and newer update to 3.5 as usual; if you're on Shiraz 3.0 or older, download
+  3.5 by hand once.
+
+Not run on a GTX 1650 yet, so whether the 3 fps drops are gone is for your next long session to
+show. The bounce light still added nothing in the 3.3 logs; the cause isn't found yet, and the
+new log line will say where it stops.
+
+## 3.4 details
+
+- **3.3's three video memory changes are off again** (both long 3.3 logs fell to 3 fps: 7 and 13
+  fifteen-second lines in a row under 7 fps, at no more memory moved off the card than 3.2 logs
+  that never went under 7; that these changes are the cause is inferred, not proven):
+  Darner's residency ranks (5cc16033, 67f13888, f53993eb, f0a800f8) only with
+  `SHIRAZ_DARNER_RANKS=1`, so committed targets, written textures and buffers, the depth twins
+  and the title's graphics memory heaps get 3.2's priorities again and heaps no longer count their
+  size; the geometry chunk move only with `SHIRAZ_GEOMETRY_COMPACT=1`; clancy's queue wait only
+  with `SHIRAZ_QUEUE_PUT_YIELD=1`. Reverse ReBAR's written images stay on the card as in 3.3 (it
+  only acts with Reverse ReBAR on). The launch line `memory fixes this run` says which are on.
+- **The card memory line says what Windows moved off the card by priority** (from Mandy
+  0c2705b37, OreoFR, GPL-3.0, `demoted.rs`: `D3DKMTQueryStatistics`): of render targets' and
+  Shiraz's heaps' priority, of textures', and of what goes first (`windows_moved_by_priority`).
+- **A rain line every 30 s while falling rain is driven:** the time cycle's rain, the two values
+  that can stop it, whether it comes from the clouds, the amount at the camera and the camera's
+  state, at the places Mandy's rain fix reads (19f972918, bcc524994). Log only.
+- **The bounce light's log line says why it adds nothing:** the share of pixels it reached,
+  the share of its samples kept and the mean depth looked at (`reached_pct`, `samples_kept_pct`,
+  `mean_depth_m`). Both 3.3 logs: tally read, 32,640 pixels looked at, 0% added on every line.
+
+- **No testing settings.** The launcher rows "Long session fixes (testing)" and "Wait for the
+  world to load (testing)" are gone. The first world wait is on for everyone
+  (`SHIRAZ_FIRST_WORLD_WAIT=0` turns it off). Far textures and depth twins at first use are off
+  (`=1` on): they change how video memory is used, as 3.3's changes did. The small texture pages
+  fix and buffer copies ahead stay off: the first hands the game a refusal it may not cope with,
+  untried on a real PC, and the second isn't aimed at the slowdown. An unordered view of a depth texture now
   makes its twin itself, so a twin made at first use is never missed. None of them with
   Benchmark mode.
 - **The heat line gives the PCIe link and mains power.** Both 3.3 logs end with fps halving at
@@ -41,7 +88,7 @@
 - **`SHIRAZ_SHADER_SAVE_ONLY=<hash>,<hash>`** keeps `LARP_SHADER_SAVE` to the shaders named
   (prefixes of their hashes), so the few pipelines the rain draws line points at can be saved and
   read without saving every shader the game has.
-- **Far textures leave the card first (on; `SHIRAZ_FAR_TEXTURES=0` off).** With the card
+- **Far textures leave the card first (`SHIRAZ_FAR_TEXTURES=1`, off by default).** With the card
   past its budget, Windows moves memory to the PC's, and every streamed texture sat in the same
   heaps at the same priority, near or far. With this on, a streamed texture that holds only the
   game's coarsest levels (its farthest band) is placed in heaps of its own at a priority under the
@@ -71,14 +118,13 @@
   later doesn't wait for it, at most 32 copies and 32 MB a frame, and only inside buffers the game
   registered. The card memory summary gives `buffer_copies`: how many constant views' copies took
   1 ms or more at the draw, on or off, and with it on how many of those had been handed ahead.
-- **Depth textures' spare colour copies are made only
-  when the game uses them.** The game marks most depth textures as writable by shaders, and Shiraz
+- **Depth textures' spare colour copies are made only when the game uses them
+  (`SHIRAZ_LAZY_TWINS=1`, off by default).** The game marks most depth textures as writable by shaders, and Shiraz
   gave each one a colour twin at once; now a twin is made at the first view or barrier that needs
   it. From SHADDER v12.0 (shadder6, GPL-3.0-or-later), after AMER v6.0.1 (MorizBrasco) and RYUKI
   v2.0.0, whose notes put the saving at 150 to 200 MiB; not measured on a GTX 1650. The card memory
   summary gives `depth_twins`.
-- **Which of the four above are on:** far textures and depth twins at first use are on, the small
-  texture pages fix and buffer copies ahead are off (see the entry on testing settings above). The
+- **Which of the four above are on:** none by default (see the entry on testing settings above). The
   log says at launch which are on. None of the four works with Benchmark mode on.
 - **Benchmark mode follows the reviewers' v2 gates (G0 to G6).** Off, nothing changes. On, the run
   is locked to a declared Series S or Series X preset: no launcher option, variable, `settings.ini`
@@ -88,7 +134,8 @@
   draws made with another pipeline and cut dispatches are counted now. The receipt has a line for
   each gate, says N/A-CARD below DXR 1.1 and never claims a full pass. Prepare Shaders prepares for
   it while it is on. Shiraz's own; not run on a DXR 1.1 card yet. See `docs/BENCHMARK.md`.
-- **Upstream list:** Vertex, LarpRTX, VIvidia and OceanDrive added.
+- **Upstream list:** Vertex, LarpRTX, VIvidia, OceanDrive and Mandy added; Darner, LarpCity and
+  Tequila checked again, nothing taken (`UPSTREAMS.md`).
 
 ## 3.3 — Shiraz 3.3: geometry memory the card gets back, Darner's memory priorities and script crash guard, clancy's queue wait fix, and VODKA no longer followed
 

@@ -56,6 +56,8 @@ Ask on the [Shiraz Discord](https://discord.gg/NAdKw7r7Dm) or [open an issue](ht
 
 If an update causes trouble, **Settings → Game & Paths → Previous versions** takes you back to an older one and keeps your saves.
 
+On Shiraz 3.0 or older? Those launchers can't see 3.5 and later, so download 3.5 from the releases page by hand once; from 3.1 on, updates come in the launcher as usual.
+
 ## Benchmark mode
 
 Benchmark mode is for testers with ray tracing (DXR 1.1) cards who send runs to activity.wtf. It is off for normal play, and it loads and plays slower.
