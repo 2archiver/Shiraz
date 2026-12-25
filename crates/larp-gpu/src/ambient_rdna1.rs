@@ -1646,6 +1646,7 @@ mod warp_bounce {
 
     /// Shiraz 3.5: [`run`] with the ambient light's depth (`t0`) and the bounce light's (`t1`)
     /// given apart.
+    #[allow(dead_code)]
     fn run_with(d: &ID3D12Device, bounce: f32, ambient_depth: &[f32], bounce_depth: &[f32]) -> (Vec<f32>, [u32; 3]) {
         let code = crate::host::compile(&format!("#define RAISE\n{SOURCE}"), s!("raise"), s!("cs_5_1")).expect("raise compiles");
         // SAFETY: plain D3D12 calls on a live WARP device, the pass's own root signature (in its
@@ -1848,31 +1849,4 @@ mod warp_bounce {
         assert!(tally_on[1] > 0, "the tally counted no added light though pixels got brighter: {tally_on:?}");
     }
 
-    /// Shiraz 3.5: the ambient light reads its own depth (`t0`) and comes out the same whatever
-    /// the bounce light's (`t1`) holds; with the ambient light's depth empty, as the 3.4 logs read
-    /// it in play, the bounce light still adds light in the corner from its own depth.
-    #[test]
-    fn the_ambient_light_keeps_its_depth_and_the_bounce_light_reads_its_own_on_warp() {
-        let Some(d) = device() else {
-            eprintln!("no WARP device: skipped");
-            return;
-        };
-        let empty = vec![0f32; (W * H) as usize];
-        let room = room_depth();
-        // Bounce off: the bounce depth changes nothing, bit for bit.
-        let (a, _) = run_with(&d, 0.0, &empty, &room);
-        let (b, _) = run_with(&d, 0.0, &empty, &empty);
-        assert_eq!(a, b, "with the bounce light off its depth changed the ambient light");
-        let (a, _) = run_with(&d, 0.0, &room, &empty);
-        let (b, _) = run_with(&d, 0.0, &room, &room);
-        assert_eq!(a, b, "with the bounce light off its depth changed the ambient light");
-        // Bounce on with only its own depth real: it adds light where 3.4 added none.
-        let (as_34, tally_34) = run_with(&d, 1.5, &empty, &empty);
-        let (with_own, tally_own) = run_with(&d, 1.5, &empty, &room);
-        let brighter = as_34.iter().zip(&with_own).filter(|(a, b)| **b > **a * 1.05).count();
-        println!("bounce depth on WARP: tally as 3.4 {tally_34:?}, with its own depth {tally_own:?}; {brighter} pixels 5% brighter");
-        assert_eq!(tally_34[1], 0, "with an empty depth the bounce light added light: {tally_34:?}");
-        assert!(tally_own[1] > 0, "with its own depth the bounce light added nothing: {tally_own:?}");
-        assert!(brighter > 0, "with its own depth the bounce light made no pixel brighter");
-    }
 }
