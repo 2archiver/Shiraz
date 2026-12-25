@@ -190,3 +190,154 @@ fn name_of(thread: HANDLE) -> String {
         text
     }
 }
+
+/// Shiraz 3.5: where the busiest thread runs. Every 30 s, when one thread of the process used
+/// [`HOT_SHARE`] or more of a core over the last 30 s, its stack is read [`HOT_SAMPLES`] times
+/// 10 ms apart (each read suspends it for the few microseconds the unwind takes, as
+/// [`dump_stacks`] does) and one line gives which modules it was in and its commonest paths,
+/// each as the first frame of each module from the top of the stack down (the driver, then
+/// this layer, then the title, say). In the long 3.2 and 3.4 logs one of the title's unnamed
+/// threads ran at 55 to 87% of a core in the slow stretches and at 22 to 28% early on and in a
+/// pause: this says whether that time is the title's own, this layer's (and where the title
+/// calls it), the driver's or the system's. `SHIRAZ_HOT_THREAD=0` turns it off.
+pub fn start_hot_thread_profile() {
+    if std::env::var("SHIRAZ_HOT_THREAD").is_ok_and(|v| v.trim() == "0") {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("shiraz-hot-thread".into()).spawn(|| {
+        let mut before = thread_times();
+        let mut at = std::time::Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            let now = thread_times();
+            let span = at.elapsed().as_micros().max(1) as u64;
+            at = std::time::Instant::now();
+            let hottest = now
+                .iter()
+                .map(|&(id, t)| (id, t.saturating_sub(before.iter().find(|b| b.0 == id).map_or(t, |b| b.1))))
+                .max_by_key(|&(_, used)| used);
+            before = now;
+            let Some((id, used)) = hottest else { continue };
+            let share = used * 100 / span;
+            if share < HOT_SHARE {
+                continue;
+            }
+            profile(id, share);
+        }
+    });
+}
+
+/// The share of a core from which the busiest thread is sampled.
+const HOT_SHARE: u64 = 40;
+/// Stack reads per profile.
+const HOT_SAMPLES: usize = 50;
+
+/// Every other thread of the process and its processor time so far (user and kernel, in
+/// microseconds).
+fn thread_times() -> Vec<(u32, u64)> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetThreadTimes, THREAD_QUERY_LIMITED_INFORMATION};
+    // SAFETY: plain queries and a snapshot of this process's threads.
+    let (me, process, snapshot) =
+        unsafe { (GetCurrentThreadId(), GetCurrentProcessId(), CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)) };
+    let mut out = Vec::new();
+    if snapshot == INVALID_HANDLE_VALUE {
+        return out;
+    }
+    // SAFETY: zeroed is a valid THREADENTRY32; its size is set before use.
+    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+    entry.dwSize = size_of::<THREADENTRY32>() as u32;
+    // SAFETY: `snapshot` is open; `entry` is sized.
+    let mut more = unsafe { Thread32First(snapshot, &mut entry) } != 0;
+    while more {
+        if entry.th32OwnerProcessID == process && entry.th32ThreadID != me {
+            // SAFETY: a thread of this process; closed below.
+            let h = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID) };
+            if !h.is_null() {
+                let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+                let (mut c, mut e, mut k, mut u) = (z, z, z, z);
+                let us = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) / 10;
+                // SAFETY: an open handle with the query right and four valid out pointers.
+                if unsafe { GetThreadTimes(h, &mut c, &mut e, &mut k, &mut u) } != 0 {
+                    out.push((entry.th32ThreadID, us(k) + us(u)));
+                }
+                // SAFETY: opened above.
+                unsafe { CloseHandle(h) };
+            }
+        }
+        // SAFETY: as above.
+        more = unsafe { Thread32Next(snapshot, &mut entry) } != 0;
+    }
+    // SAFETY: we opened it.
+    unsafe { CloseHandle(snapshot) };
+    out
+}
+
+/// The module part of a [`locate`] text (`name+0x...` or a bare address).
+fn module_name(at: &str) -> &str {
+    at.split_once('+').map_or("?", |(m, _)| m)
+}
+
+/// Samples thread `id` (`share` of a core over the last 30 s) and logs where it ran.
+fn profile(id: u32, share: u64) {
+    // SAFETY: opens a thread of our own process.
+    let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, id) };
+    if thread.is_null() {
+        return;
+    }
+    let name = name_of(thread);
+    let start = locate(start_of(thread));
+    let mut stacks: Vec<Vec<u64>> = Vec::with_capacity(HOT_SAMPLES);
+    for _ in 0..HOT_SAMPLES {
+        let (frames, _) = frames_of(thread);
+        if !frames.is_empty() {
+            stacks.push(frames);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // SAFETY: we opened it.
+    unsafe { CloseHandle(thread) };
+    if stacks.is_empty() {
+        return;
+    }
+    let mut modules: Vec<(String, usize)> = Vec::new();
+    let mut paths: Vec<(String, usize)> = Vec::new();
+    let count = |list: &mut Vec<(String, usize)>, key: String| match list.iter_mut().find(|e| e.0 == key) {
+        Some(e) => e.1 += 1,
+        None => list.push((key, 1)),
+    };
+    for frames in &stacks {
+        let located: Vec<String> = frames.iter().map(|&pc| locate(pc as usize)).collect();
+        count(&mut modules, module_name(&located[0]).to_owned());
+        // The first frame of each module from the top down, at most four.
+        let mut path: Vec<&str> = Vec::new();
+        let mut last = "";
+        for at in &located {
+            let m = module_name(at);
+            if m != last {
+                path.push(at);
+                last = m;
+            }
+            if path.len() == 4 {
+                break;
+            }
+        }
+        count(&mut paths, path.join(" < "));
+    }
+    modules.sort_by_key(|e| std::cmp::Reverse(e.1));
+    paths.sort_by_key(|e| std::cmp::Reverse(e.1));
+    let n = stacks.len();
+    let pct = |c: usize| c * 100 / n;
+    let modules = modules.iter().map(|(m, c)| format!("{m} {}%", pct(*c))).collect::<Vec<_>>().join(", ");
+    let paths = paths.iter().take(6).map(|(p, c)| format!("{}% {p}", pct(*c))).collect::<Vec<_>>().join("; ");
+    tracing::info!(
+        thread = format_args!("#{id} \"{name}\" started at {start}"),
+        share_pct = share,
+        samples = n,
+        in_modules = %modules,
+        paths = %paths,
+        "cpu: where the busiest thread runs, when one used 40% of a core or more over 30 s (its stack read 50 times 10 ms \
+         apart: the module of its top frame, and its commonest paths, each module's first frame from the top down; \
+         SHIRAZ_HOT_THREAD=0 turns it off)"
+    );
+}
