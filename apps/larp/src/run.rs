@@ -331,23 +331,22 @@ pub fn run(
     // Shiraz 3.3: a thread waiting for its turn to put into a queue of the game gives up its core
     // and is woken by the one ahead (clancy-larp's `queue_put`, ka1qux, GPL-3.0-or-later).
     crate::queue_put::install(&hash, image.base());
-    // Shiraz 3.4: which of the long session fixes are on this run (the launcher's "Long session
-    // fixes (testing)" sets all three; each is off by default).
+    // Shiraz 3.4: which of the long session fixes are on this run. Far textures and lazy twins
+    // are on unless set to 0; small texture pages and buffers ahead are off unless set to 1 (not
+    // yet shown safe for everyone). None with Benchmark mode on.
     {
-        // None with Benchmark mode on.
         let bench = larp_gpu::bench::on();
-        let on = |key: &str| {
-            !bench
-                && std::env::var(key)
-                    .ok()
-                    .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+        let set = |key: &str, yes: &[&str]| {
+            std::env::var(key).ok().is_some_and(|v| yes.iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
         };
+        let default_on = |key: &str| !bench && !set(key, &["0", "off", "false", "no"]);
+        let default_off = |key: &str| !bench && set(key, &["1", "on", "true", "yes"]);
         tracing::info!(
-            far_textures = on("SHIRAZ_FAR_TEXTURES"),
-            refuse_small_texture_pages = on("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES"),
-            buffer_ahead = on("SHIRAZ_BUFFER_AHEAD"),
-            lazy_twins = on("SHIRAZ_LAZY_TWINS"),
-            "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD, SHIRAZ_LAZY_TWINS)"
+            far_textures = default_on("SHIRAZ_FAR_TEXTURES"),
+            lazy_twins = default_on("SHIRAZ_LAZY_TWINS"),
+            refuse_small_texture_pages = default_off("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES"),
+            buffer_ahead = default_off("SHIRAZ_BUFFER_AHEAD"),
+            "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_LAZY_TWINS, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD)"
         );
     }
     // Shiraz 3.4: whether the first entries into the world wait for the disk (one line).

@@ -481,12 +481,9 @@ pub(crate) static PLANES: [std::sync::atomic::AtomicU64; 2] =
 pub(crate) fn lazy_twins() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("SHIRAZ_LAZY_TWINS")
-            .ok()
-            .is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
-            // Never with Benchmark mode.
-            && !crate::bench::on();
-        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS, off by default)");
+        // Shiraz 3.4: on by default (the user: fixes are normal behavior). Never with Benchmark mode.
+        let on = !crate::texheap::switch_off(std::env::var("SHIRAZ_LAZY_TWINS").ok().as_deref()) && !crate::bench::on();
+        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS=0 makes them with the texture)");
         on
     })
 }
@@ -536,9 +533,9 @@ pub(crate) fn ensure_twin(this: This) -> Option<std::sync::Arc<Twin>> {
 /// Shiraz 3.4: with `SHIRAZ_LAZY_TWINS` unset, twins are made with their depth texture's copy,
 /// as in 3.3.
 #[test]
-fn twins_are_made_with_their_depth_texture_unless_asked_otherwise() {
-    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() {
-        assert!(!lazy_twins());
+fn twins_are_made_at_first_use_unless_turned_off() {
+    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() && !crate::bench::on() {
+        assert!(lazy_twins());
     }
 }
 

@@ -450,10 +450,17 @@ const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
 /// every PC and leaves Windows those 2 GB.
 const SPARE_RAM_MB: &str = "1024";
 
-/// Shiraz 3.4: what the launcher's "Long session fixes (testing)" switch sets
-/// (`LaunchConfig::long_session_fixes`).
-const LONG_SESSION_FIXES: [&str; 4] =
-    ["SHIRAZ_FAR_TEXTURES", "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES", "SHIRAZ_BUFFER_AHEAD", "SHIRAZ_LAZY_TWINS"];
+/// Shiraz 3.4: the long session fixes' and the first world wait's variables. The launcher sets
+/// none of them (no setting: the runtime turns on what is safe for everyone), so only one set by
+/// hand reaches the game.
+#[cfg(test)]
+const RUNTIME_ONLY_FIXES: [&str; 5] = [
+    "SHIRAZ_FAR_TEXTURES",
+    "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES",
+    "SHIRAZ_BUFFER_AHEAD",
+    "SHIRAZ_LAZY_TWINS",
+    "SHIRAZ_FIRST_WORLD_WAIT",
+];
 
 /// The options a run is launched with: with Benchmark mode on, those that change the picture, the
 /// workload or the waits are at their defaults or off, whatever was picked. The game locks itself
@@ -476,8 +483,6 @@ fn effective_launch(launch: &crate::config::LaunchOptions) -> std::borrow::Cow<'
         hardware_rt: true,
         reverse_rebar: false,
         max_fps: false,
-        long_session_fixes: false,
-        first_world_wait: false,
         submit_ahead: false,
         weather_fix: false,
         rain_fix: false,
@@ -822,20 +827,6 @@ fn prepare_command_for_adapter(
         child.env("SHIRAZ_MAX_FPS", "1");
     } else {
         child.env_remove("SHIRAZ_MAX_FPS");
-    }
-    // Shiraz 3.4: one switch for the three long session fixes (each off by default in the
-    // runtime). Off, nothing is set: their variables, set by hand, stay for telling them apart.
-    // Not managed. Runtime only.
-    // Never with Benchmark mode (the runtime refuses them there too).
-    if launch.long_session_fixes && !launch.benchmark {
-        for key in LONG_SESSION_FIXES {
-            child.env(key, "1");
-        }
-    }
-    // Shiraz 3.4: the first world entry's wait for the disk, off by default (the runtime's
-    // too). Off, nothing is set. Never with Benchmark mode. Runtime only.
-    if launch.first_world_wait && !launch.benchmark {
-        child.env("SHIRAZ_FIRST_WORLD_WAIT", "1");
     }
     // On by default in the runtime (Intel CPUs only); runtime only.
     if !launch.patch_waits {
@@ -4117,39 +4108,11 @@ mod tests {
             .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("SHIRAZ_MAX_FPS"))
             .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
         assert_eq!(max.as_deref(), Some("1"));
-        // Shiraz 3.4: the long session fixes are off by default, none of the three set, and
-        // all three set together when on.
-        let fix = |config: &Config, key: &str| {
-            prepare_command(config, &root, Kind::Play)
-                .unwrap()
-                .get_envs()
-                .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(key))
-                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
-        };
-        assert!(!config.launch.long_session_fixes, "off by default");
-        for key in LONG_SESSION_FIXES {
-            assert_eq!(fix(&config, key), None, "{key} with the switch off");
+        // Shiraz 3.4: the launcher sets none of the long session fixes' or the first world wait's
+        // variables: the runtime decides (the user: no settings for them).
+        for key in RUNTIME_ONLY_FIXES {
+            assert_eq!(get(key), None, "{key}");
         }
-        config.launch.long_session_fixes = true;
-        for key in LONG_SESSION_FIXES {
-            assert_eq!(fix(&config, key).as_deref(), Some("1"), "{key} with the switch on");
-        }
-        // Not with Benchmark mode.
-        config.launch.benchmark = true;
-        for key in LONG_SESSION_FIXES {
-            assert_eq!(fix(&config, key), None, "{key} with Benchmark mode");
-        }
-        config.launch.benchmark = false;
-        config.launch.long_session_fixes = false;
-        // Shiraz 3.4: the first world entry's wait, the same way.
-        assert!(!config.launch.first_world_wait, "off by default");
-        assert_eq!(fix(&config, "SHIRAZ_FIRST_WORLD_WAIT"), None);
-        config.launch.first_world_wait = true;
-        assert_eq!(fix(&config, "SHIRAZ_FIRST_WORLD_WAIT").as_deref(), Some("1"));
-        config.launch.benchmark = true;
-        assert_eq!(fix(&config, "SHIRAZ_FIRST_WORLD_WAIT"), None, "not with Benchmark mode");
-        config.launch.benchmark = false;
-        config.launch.first_world_wait = false;
     }
 
     /// Benchmark mode passes none of the options that loosen one of its gates, and tells Prepare
@@ -4168,8 +4131,6 @@ mod tests {
             hardware_rt: false,
             reverse_rebar: true,
             max_fps: true,
-            long_session_fixes: true,
-            first_world_wait: true,
             submit_ahead: true,
             weather_fix: true,
             rain_fix: true,
@@ -4185,8 +4146,7 @@ mod tests {
         let used = effective_launch(&bench);
         assert!(used.benchmark && used.console == "series-x", "what the tester picks stays");
         assert!(used.hardware_rt && used.disable_native_mods && used.async_compute && used.allow_tearing);
-        assert!(!(used.quick_start || used.reverse_rebar || used.max_fps || used.long_session_fixes));
-        assert!(!used.first_world_wait);
+        assert!(!(used.quick_start || used.reverse_rebar || used.max_fps));
         assert!(!(used.submit_ahead || used.weather_fix || used.rain_fix || used.ultrawide || used.vsync));
         assert!(!used.use_mfg_unlocker && used.dlss_int8 == "off" && used.resolution == DEFAULT);
         assert!(used.stream_budget.is_none() && used.card_budget.is_none());

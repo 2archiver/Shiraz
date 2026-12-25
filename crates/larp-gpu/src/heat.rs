@@ -10,6 +10,13 @@
 //! speed is Windows' `% Processor Performance` counter (the speed against the CPU's base speed,
 //! over 100 while it boosts), the figure Task Manager's "Speed" comes from. `SHIRAZ_HEAT=0`
 //! turns the line off.
+//!
+//! Shiraz 3.4: the PCIe link as it runs now against its most (generation and lanes), what the card
+//! reads and sends over it (NVML's throughput, KB/s), the raw reason bits, and whether the laptop
+//! runs on mains power. In both 3.3 logs fps halved at once and stayed down, at the same clock,
+//! with the card's power falling while its 3D engine stayed busy: a card waiting on memory read
+//! over PCIe, or a link that dropped to a slower generation, would do that, and the line could
+//! tell neither.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -31,6 +38,12 @@ struct Nvml {
     power: unsafe extern "C" fn(Device, *mut u32) -> i32,
     reasons: Option<unsafe extern "C" fn(Device, *mut u64) -> i32>,
     pstate: unsafe extern "C" fn(Device, *mut u32) -> i32,
+    /// Shiraz 3.4: the PCIe link: generation and lanes now and at most, and throughput.
+    link_gen: Option<unsafe extern "C" fn(Device, *mut u32) -> i32>,
+    link_width: Option<unsafe extern "C" fn(Device, *mut u32) -> i32>,
+    max_gen: Option<unsafe extern "C" fn(Device, *mut u32) -> i32>,
+    max_width: Option<unsafe extern "C" fn(Device, *mut u32) -> i32>,
+    throughput: Option<unsafe extern "C" fn(Device, u32, *mut u32) -> i32>,
     device: Device,
 }
 
@@ -68,6 +81,11 @@ fn nvml() -> Option<Nvml> {
         power: export!("nvmlDeviceGetPowerUsage")?,
         reasons: export!("nvmlDeviceGetCurrentClocksEventReasons").or(export!("nvmlDeviceGetCurrentClocksThrottleReasons")),
         pstate: export!("nvmlDeviceGetPerformanceState")?,
+        link_gen: export!("nvmlDeviceGetCurrPcieLinkGeneration"),
+        link_width: export!("nvmlDeviceGetCurrPcieLinkWidth"),
+        max_gen: export!("nvmlDeviceGetMaxPcieLinkGeneration"),
+        max_width: export!("nvmlDeviceGetMaxPcieLinkWidth"),
+        throughput: export!("nvmlDeviceGetPcieThroughput"),
         device,
     })
 }
@@ -163,6 +181,16 @@ fn run() {
             // SAFETY: as above.
             (unsafe { f(n.device, &mut bits) } == 0).then_some(bits)
         });
+        let opt = |f: Option<unsafe extern "C" fn(Device, *mut u32) -> i32>| f.and_then(one);
+        let link = format!(
+            "gen {} of {}, x{} of x{}",
+            show(opt(n.link_gen)),
+            show(opt(n.max_gen)),
+            show(opt(n.link_width)),
+            show(opt(n.max_width))
+        );
+        // NVML_PCIE_UTIL_TX_BYTES 0 (card to PC), NVML_PCIE_UTIL_RX_BYTES 1 (PC to card), KB/s.
+        let flow = |counter: u32| n.throughput.and_then(|f| read(f, counter));
         tracing::info!(
             card_c = %show(read(n.temperature, 0)),
             core_mhz = %show(read(n.clock, 0)),
@@ -170,9 +198,29 @@ fn run() {
             power_w = %one(n.power).map_or_else(|| "-".to_owned(), |mw| format!("{:.1}", mw as f32 / 1000.0)),
             pstate = %show(one(n.pstate)),
             held_by = %reasons.map_or_else(|| "-".to_owned(), reason_names),
+            reason_bits = %reasons.map_or_else(|| "-".to_owned(), |b| format!("{b:#x}")),
+            pcie = %link,
+            pcie_to_card_mb_s = %flow(1).map_or_else(|| "-".to_owned(), |kb| format!("{:.0}", kb as f64 / 1024.0)),
+            pcie_from_card_mb_s = %flow(0).map_or_else(|| "-".to_owned(), |kb| format!("{:.0}", kb as f64 / 1024.0)),
+            mains_power = %mains_power(),
             cpu_speed_pct = %cpu,
             "heat and clocks: the card's temperature, clocks, power and what holds its clock down (NVIDIA's own figures), and the CPU's speed against its base"
         );
+    }
+}
+
+/// Shiraz 3.4: whether the PC runs on mains power: "yes", "no (battery)" or "-" (unknown).
+fn mains_power() -> &'static str {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+    // SAFETY: a status to fill.
+    if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+        return "-";
+    }
+    match status.ACLineStatus {
+        1 => "yes",
+        0 => "no (battery)",
+        _ => "-",
     }
 }
 

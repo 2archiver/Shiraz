@@ -1,5 +1,5 @@
-//! Shiraz 3.4: the first entry into the world waits for the disk (`SHIRAZ_FIRST_WORLD_WAIT`, the
-//! launcher's "Wait for the world to load (testing)", off by default; never with Benchmark mode).
+//! Shiraz 3.4: the first entry into the world waits for the disk (on by default,
+//! `SHIRAZ_FIRST_WORLD_WAIT=0` turns it off; never with Benchmark mode).
 //!
 //! On the user's GTX 1650 laptop, with the game on a hard disk, the player sometimes starts on top
 //! of their own car on the first load after the game starts, and the police then arrest them;
@@ -34,21 +34,18 @@ pub fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         let asked = std::env::var("SHIRAZ_FIRST_WORLD_WAIT").ok();
-        let on = switch_on(asked.as_deref()) && !crate::bench::on();
+        // On by default (the user: fixes are normal behavior); `0` turns it off.
+        let on = !crate::texheap::switch_off(asked.as_deref()) && !crate::bench::on();
         tracing::info!(
             on,
             left = LEFT,
             cap_s = CAP.as_secs(),
             most = MOST,
             "first world entry: waits for the game's streaming reads before the world starts \
-             (Shiraz 3.4, testing; SHIRAZ_FIRST_WORLD_WAIT=1, never with Benchmark mode)"
+             (Shiraz 3.4; SHIRAZ_FIRST_WORLD_WAIT=0 turns it off, never with Benchmark mode)"
         );
         on
     })
-}
-
-fn switch_on(asked: Option<&str>) -> bool {
-    asked.map(str::trim).is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|y| v.eq_ignore_ascii_case(y)))
 }
 
 /// The screen watch saw the world come up: the next present holds, while holds are left.
@@ -104,17 +101,6 @@ pub(crate) fn at_present() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_first_world_wait_is_off_unless_asked_for() {
-        assert!(!switch_on(None));
-        for off in ["", "0", "off", "no", "2"] {
-            assert!(!switch_on(Some(off)), "{off}");
-        }
-        for yes in ["1", "on", "TRUE", " yes "] {
-            assert!(switch_on(Some(yes)), "{yes}");
-        }
-    }
 
     #[test]
     fn a_hold_ends_once_the_reads_are_done_or_at_the_cap() {

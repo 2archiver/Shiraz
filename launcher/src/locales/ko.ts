@@ -1399,8 +1399,4 @@ export default {
   "Memory & streaming": "메모리 및 스트리밍",
   "Testing & troubleshooting": "테스트 및 문제 해결",
   "For testers and for finding faults: most players never need these": "테스터와 문제 확인용: 대부분의 플레이어에게는 필요 없습니다",
-  "Wait for the world to load (testing)": "월드 로딩 기다리기 (테스트)",
-  "For the first load after starting: the game waits until the disk has caught up, up to 15 seconds, before you are put in the world. Meant for starting on top of your own car. Off by default while it is tested. Takes effect at the next start.": "시작 후 첫 로딩에서: 월드에 들어가기 전에 디스크가 따라잡을 때까지 최대 15초 기다립니다. 자기 차 위에서 시작되는 문제를 위한 것입니다. 테스트 중에는 기본적으로 꺼져 있습니다. 다음 실행부터 적용됩니다.",
-  "Long session fixes (testing)": "장시간 플레이 수정 (테스트)",
-  "Fixes for the slowdown over a long session, together: textures far from the camera leave the card first, small textures stop taking memory the game never gives back, buffer copies are made before the draw that needs them, and spare copies of depth textures are made only when the game uses them. Meant to leave the picture as it is. Off by default while they are tested. Takes effect at the next start.": "장시간 플레이 중 느려지는 현상을 위한 수정을 함께 적용합니다: 카메라에서 먼 텍스처가 먼저 그래픽 카드에서 빠지고, 작은 텍스처가 게임이 돌려주지 않는 메모리를 더 이상 차지하지 않으며, 버퍼 복사본을 필요한 그리기 전에 만들고, 깊이 텍스처의 예비 복사본은 게임이 사용할 때만 만듭니다. 화면은 그대로 유지됩니다. 테스트 중에는 기본값이 꺼짐입니다. 다음 시작부터 적용됩니다.",
 } satisfies Record<string, string>

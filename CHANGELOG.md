@@ -2,6 +2,18 @@
 
 ## Unreleased (3.4 work)
 
+- **No testing settings: the long session fixes and the first world wait are normal behavior.**
+  The launcher rows "Long session fixes (testing)" and "Wait for the world to load (testing)" are
+  gone. Far textures, depth twins made at first use and the first world wait are on for everyone
+  (each has a variable to turn it off, in docs/SWITCHES.md). The small texture pages fix and buffer
+  copies ahead stay off: the first hands the game a refusal it may not cope with, untried on a
+  real PC, and the second isn't aimed at the slowdown. An unordered view of a depth texture now
+  makes its twin itself, so a twin made at first use is never missed. None of them with
+  Benchmark mode.
+- **The heat line gives the PCIe link and mains power.** Both 3.3 logs end with fps halving at
+  once and staying down at the same clock, while the card's power falls and its 3D engine stays
+  busy. The line now has the link's generation and lanes against their most, what goes over it
+  each way (MB/s), the raw throttle bits and whether the laptop is on mains power.
 - **The card memory line says whether every-frame memory was moved off the card.** At the end of
   the 3.3 log fps fell from about 13 to 4.6 at the same total memory as earlier at 11 fps, with
   Windows keeping 400 MB less of it on the card. Render targets, depth buffers, written memory and
@@ -9,12 +21,12 @@
   the texture objects no shader writes first. The 30 s card memory line now gives how much of that
   there is (`normal_priority_mb`) and how much Windows moved off past it (`moved_past_normal_mb`):
   above 0, some of what is drawn with every frame is in the PC's memory.
-- **Advanced, Wait for the world to load (testing), off by default:** for starting on top of your own
-  car on the first load after the game starts (the police then arrest you). In every log from 3.0 to
-  3.2 the first entry into the world came with 600 to 1,800 of the game's disk reads still waiting,
-  where later ones often had none. With it on, the first two entries into the world in a run's first
-  20 minutes hold the game until at most 16 reads wait, up to 15 seconds, and the log says how long
-  it waited and how many reads were left (`SHIRAZ_FIRST_WORLD_WAIT`). Not with Benchmark mode. Not
+- **The first entry into the world waits for the disk:** for starting on top of your own car on the
+  first load after the game starts (the police then arrest you). In every log from 3.0 to 3.3 the
+  first entry into the world came with 600 to 1,800 of the game's disk reads still waiting, where
+  later ones often had none. The first two entries into the world in a run's first 20 minutes hold
+  the game until at most 16 reads wait, up to 15 seconds, and the log says how long it waited and
+  how many reads were left (`SHIRAZ_FIRST_WORLD_WAIT=0` turns it off). Not with Benchmark mode. Not
   tried on the GTX 1650 yet, and it helps only if the game places the car after that point.
 - **Two-part tags from 3.5 on:** 3.4 is the last release tagged in three parts (`v3.4.0`); from 3.5
   the tag is the version as shown (`v3.5`, `v3.5.1`), and the release workflow refuses any other.
@@ -29,7 +41,7 @@
 - **`SHIRAZ_SHADER_SAVE_ONLY=<hash>,<hash>`** keeps `LARP_SHADER_SAVE` to the shaders named
   (prefixes of their hashes), so the few pipelines the rain draws line points at can be saved and
   read without saving every shader the game has.
-- **`SHIRAZ_FAR_TEXTURES=1` (off by default): far textures leave the card first.** With the card
+- **Far textures leave the card first (on; `SHIRAZ_FAR_TEXTURES=0` off).** With the card
   past its budget, Windows moves memory to the PC's, and every streamed texture sat in the same
   heaps at the same priority, near or far. With this on, a streamed texture that holds only the
   game's coarsest levels (its farthest band) is placed in heaps of its own at a priority under the
@@ -59,16 +71,15 @@
   later doesn't wait for it, at most 32 copies and 32 MB a frame, and only inside buffers the game
   registered. The card memory summary gives `buffer_copies`: how many constant views' copies took
   1 ms or more at the draw, on or off, and with it on how many of those had been handed ahead.
-- **`SHIRAZ_LAZY_TWINS=1` (off by default): depth textures' spare colour copies are made only
+- **Depth textures' spare colour copies are made only
   when the game uses them.** The game marks most depth textures as writable by shaders, and Shiraz
   gave each one a colour twin at once; now a twin is made at the first view or barrier that needs
   it. From SHADDER v12.0 (shadder6, GPL-3.0-or-later), after AMER v6.0.1 (MorizBrasco) and RYUKI
   v2.0.0, whose notes put the saving at 150 to 200 MiB; not measured on a GTX 1650. The card memory
   summary gives `depth_twins`.
-- **Advanced, Long session fixes (testing), off by default:** one launcher switch that turns on
-  all four of the above (`SHIRAZ_FAR_TEXTURES`, `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES`,
-  `SHIRAZ_BUFFER_AHEAD`, `SHIRAZ_LAZY_TWINS`). Off, it sets none of them. The log says at launch
-  which are on. None of the four works with Benchmark mode on.
+- **Which of the four above are on:** far textures and depth twins at first use are on, the small
+  texture pages fix and buffer copies ahead are off (see the entry on testing settings above). The
+  log says at launch which are on. None of the four works with Benchmark mode on.
 - **Benchmark mode follows the reviewers' v2 gates (G0 to G6).** Off, nothing changes. On, the run
   is locked to a declared Series S or Series X preset: no launcher option, variable, `settings.ini`
   row, F10 row, memory budget or mod can loosen a gate. `SHIRAZ_BENCH_SETTLE_MS` is gone. The phone

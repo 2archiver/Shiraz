@@ -5017,7 +5017,14 @@ impl TextureSide {
                 }
             }
             View::Unordered(resource, ..) => match crate::resource::host_side(*resource as crate::object::This) {
-                Some((copy, twin)) => TextureSide { copy: Some(copy), twin, ..TextureSide::default() },
+                // Shiraz 3.4: with twins made at first use, an unordered view of a depth texture
+                // the title never moved into that layout by a barrier makes its twin here, as the
+                // texture's making did before.
+                Some((copy, twin)) => TextureSide {
+                    copy: Some(copy),
+                    twin: twin.or_else(|| crate::resource::ensure_twin(*resource as crate::object::This)),
+                    ..TextureSide::default()
+                },
                 None => TextureSide::default(),
             },
             _ => TextureSide::default(),

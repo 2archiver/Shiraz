@@ -303,7 +303,7 @@ fn watch(base: usize, lines: bool) {
             _ => {}
         }
         let Some((was, for_ms, said)) = w.step(screen, at) else { continue };
-        // Shiraz 3.4 (SHIRAZ_FIRST_WORLD_WAIT, off by default): the first entries into the world,
+        // Shiraz 3.4 (SHIRAZ_FIRST_WORLD_WAIT=0 turns it off): the first entries into the world,
         // with the disk still behind, hold at the next present until the reads are done.
         if first_world_entry(was, screen, at.duration_since(started)) {
             let (waiting, _) = larp_gpu::screentimes::reads_waiting();

@@ -117,15 +117,16 @@ pub(crate) fn far_textures() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         // Never with Benchmark mode, whose runs are compared with the reviewers' rubric.
-        let on = switch_on(std::env::var("SHIRAZ_FAR_TEXTURES").ok().as_deref()) && !crate::bench::on();
-        tracing::info!(on, "placed textures: far streamed textures leave the card first (SHIRAZ_FAR_TEXTURES, off by default)");
+        // Shiraz 3.4: on by default (the user: fixes are normal behavior, no settings).
+        let on = !switch_off(std::env::var("SHIRAZ_FAR_TEXTURES").ok().as_deref()) && !crate::bench::on();
+        tracing::info!(on, "placed textures: far streamed textures leave the card first (SHIRAZ_FAR_TEXTURES=0 turns it off)");
         on
     })
 }
 
-/// An off-by-default switch's value: on for 1, on, true or yes.
-fn switch_on(value: Option<&str>) -> bool {
-    value.map(str::trim).is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.eq_ignore_ascii_case(w)))
+/// An on-by-default switch's value: off for 0, off, false or no.
+pub(crate) fn switch_off(value: Option<&str>) -> bool {
+    value.map(str::trim).is_some_and(|v| ["0", "off", "false", "no"].iter().any(|w| v.eq_ignore_ascii_case(w)))
 }
 
 /// Shiraz 3.4: the first title level from which a mip handle's texture is far ([`far_textures`]).
@@ -643,12 +644,12 @@ mod tests {
 
     /// Shiraz 3.4: `SHIRAZ_FAR_TEXTURES` is off unless asked for.
     #[test]
-    fn the_far_textures_switch_is_off_unless_asked_for() {
-        for off in [None, Some(""), Some("0"), Some("off"), Some("false"), Some("no"), Some("2")] {
-            assert!(!switch_on(off), "{off:?}");
+    fn the_far_textures_switch_is_on_unless_turned_off() {
+        for on in [None, Some(""), Some("1"), Some("on"), Some("2")] {
+            assert!(!switch_off(on), "{on:?}");
         }
-        for on in ["1", "on", "true", "yes", " 1 ", "ON"] {
-            assert!(switch_on(Some(on)), "{on}");
+        for off in ["0", "off", "false", "no", " 0 ", "OFF"] {
+            assert!(switch_off(Some(off)), "{off}");
         }
     }
 
