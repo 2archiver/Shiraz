@@ -15,6 +15,14 @@
   - Two of them are written for 32-lane waves, so on a card that runs 64 (some AMD cards) the
     game's version is used instead, as in LarpCity. A GeForce always runs 32.
   - The gain on the GTX 1650 isn't measured yet.
+- **The game's most used card memory stays on the card.** The card's copy of the game's graphics
+  heap, which every frame reads, now has high priority, so when the card is full Windows moves
+  textures to the PC's memory before it. In 3.5 it sat one step lower, probably in the same group as the
+  textures (likely, as Windows groups priorities), and the long 3.4 log had 1.2 to 1.8 GB of that group moved off late in the session.
+  Vodka Continued measured 47 instead of 61 fps with that heap moved off on an RTX 4070 SUPER.
+  This is the one rank taken from Vodka Continued d4c75ba (ClemEsBot1, GPL-3.0, after Darner
+  pull request 1180 by Baphomet), not 3.3's other ranks. The log says once what the heap was
+  made with. Not measured on the GTX 1650 yet.
 
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 

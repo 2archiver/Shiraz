@@ -107,6 +107,7 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | `LARP_ALLOCATOR_RESETS` | `1800` | After how many uses a block of the driver's command memory is let go and made again, so it shrinks back to what a frame needs. `0` keeps them for the whole run, as 3.4 did on Windows. |
 | `SHIRAZ_GEOMETRY_COMPACT` | off | `1` moves geometry out of half-empty blocks of video memory so they can be given back. On in 3.3, off again in 3.4. |
 | `SHIRAZ_DARNER_RANKS` | off | `1` uses 3.3's order for what Windows moves off the card first when it runs out (from Darner). 3.4 uses 3.2's again. |
+| `SHIRAZ_FED_HEAP_HIGH` | on (3.6) | Keeps the card's copy of the game's graphics heap (about 174 MB, read by every frame) at high priority, so Windows moves other memory off a full card before it (from Vodka Continued, after Darner). `0` leaves it one step lower, as 3.5 did. |
 | `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between memory blocks as 1.8.1 did, even when it frees nothing. |
 | `SHIRAZ_UPLOAD_CHANGED` | on | Sends only the parts of a buffer that changed. `0` sends it whole. |
 | `SHIRAZ_ALIAS_SYNC` | on | A texture that takes over shared memory waits for the work before it, a likely cause of shadow flicker. |
