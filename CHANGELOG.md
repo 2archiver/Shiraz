@@ -30,8 +30,9 @@
   update as usual. If you're on Shiraz 3.0 or older, your launcher can't see this release:
   download 3.5 by hand once from this page.
 
-Not run on a GTX 1650 yet: the startup cache read and the new log lines. The late slowdown and
-the missing rain drops aren't fixed; the new lines are there to find their causes.
+Not run on a GTX 1650 yet: the startup cache read, the memory changes, the bounce light's new
+depth and the new log lines. How much of the late slowdown the memory changes take away isn't
+measured; the missing rain drops aren't fixed, and the new lines are there to find their cause.
 
 ## 3.5 details
 
