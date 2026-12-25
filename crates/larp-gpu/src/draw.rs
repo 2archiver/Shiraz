@@ -7028,6 +7028,20 @@ impl State {
                 if (seen.Width, seen.Height) != (of.Width, of.Height) {
                     return;
                 }
+                // Shiraz 3.5: what the depth the ambient light reads is, once. In the first 3.4
+                // log the bounce light found every pixel 200 m away or more, all run.
+                static SAID_DEPTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !SAID_DEPTH.swap(true, Ordering::Relaxed) {
+                    tracing::info!(
+                        format = seen.Format.0,
+                        flags = format_args!("{:#x}", seen.Flags.0),
+                        w = seen.Width,
+                        h = seen.Height,
+                        mips = seen.MipLevels,
+                        light_format = of.Format.0,
+                        "RT-off ambient light: the depth it reads (its texture's format and flags; 40 R32 float, 39 R32 typeless, 19 R32G8X24, 44 R24G8)"
+                    );
+                }
                 (Some(h), Some(r))
             }
             Role::Radiance | Role::Air | Role::Reflect | Role::Alpha => (None, None),

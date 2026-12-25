@@ -301,9 +301,11 @@ const TALLY_AT: u64 = 32;
 /// nothing (both long 3.3 logs said 0% added on High all session, with the tally read): the
 /// pixels it reached (near enough, and room for samples), the samples it took, those it kept
 /// (facing the pixel, within reach), and the depth looked at in tenths of a metre (to 200 m).
-const TALLY_WORDS: usize = 7;
+/// Shiraz 3.5: and the raw depth of the pixels looked at: how many read exactly 0 (a cleared
+/// reversed depth, or one not written yet) and the largest read (as its bits).
+const TALLY_WORDS: usize = 9;
 /// Shiraz 3.4: the tally's bytes, the words rounded up to 16.
-const TALLY_BYTES: u64 = 32;
+const TALLY_BYTES: u64 = 48;
 
 fn make_timer() -> Option<Timer> {
     let h = host()?;
@@ -366,6 +368,9 @@ fn timer_begin(list: &ID3D12GraphicsCommandList, what: Timed) -> bool {
         };
         tally = tally_since([t.tally[0], t.tally[1], t.tally[2]], [now[0], now[1], now[2]]);
         REACH.store(reach_since(&t.tally, &now).map_or(0, pack_reach), Ordering::Relaxed);
+        if let Some((zero, most)) = raw_depth(&t.tally, &now) {
+            RAW_DEPTH.store(((zero * 10000.0).round() as u64) << 32 | u64::from(most.to_bits()), Ordering::Relaxed);
+        }
         LOOKED.store(now[0].wrapping_sub(t.tally[0]), Ordering::Relaxed);
         t.tally = now;
     }
@@ -450,6 +455,16 @@ fn pack_reach(r: [f32; 3]) -> u64 {
     packed
 }
 
+/// Shiraz 3.5: of the pixels looked at since the last read, the share whose raw depth was 0, and
+/// the largest raw depth read since the start.
+fn raw_depth(was: &[u32; TALLY_WORDS], now: &[u32; TALLY_WORDS]) -> Option<(f32, f32)> {
+    let looked = now[0].wrapping_sub(was[0]);
+    (looked > 0).then(|| (now[7].wrapping_sub(was[7]) as f32 / looked as f32, f32::from_bits(now[8])))
+}
+
+/// Shiraz 3.5: the last [`raw_depth`]: the share at 0 in hundredths, then the largest's bits.
+static RAW_DEPTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Shiraz 3.4: the last [`reach_since`], packed in 16-bit hundredths (0 before any).
 static REACH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -467,6 +482,8 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
         let [added, shows] = tally.unwrap_or([0.0; 2]).map(|v| v * 100.0);
         let reach = REACH.load(Ordering::Relaxed);
         let part = |i: u32| ((reach >> (16 * i)) & 0xFFFF) as f32 / 100.0;
+        let raw = RAW_DEPTH.load(Ordering::Relaxed);
+        let (raw_zero, raw_most) = ((raw >> 32) as f32 / 100.0, f32::from_bits(raw as u32));
         tracing::info!(
             looked = LOOKED.load(Ordering::Relaxed),
             tally_read = tally.is_some(),
@@ -478,7 +495,9 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
             reached_pct = format_args!("{:.0}", part(0) * 100.0),
             samples_kept_pct = format_args!("{:.0}", part(1) * 100.0),
             mean_depth_m = format_args!("{:.1}", part(2)),
-            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back); the share it reached (near enough, with room to look around), the share of its samples kept (facing the point, within reach) and the mean depth looked at"
+            raw_depth_zero_pct = format_args!("{raw_zero:.0}"),
+            raw_depth_most = format_args!("{raw_most:e}"),
+            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back); the share it reached (near enough, with room to look around), the share of its samples kept (facing the point, within reach) and the mean depth looked at; of the depth as read, the share at exactly 0 and the largest value"
         );
     } else {
         tracing::info!(
@@ -949,6 +968,10 @@ void raise(uint3 at : SV_DispatchThreadID) {
         tally.InterlockedAdd(16, b_taken, _t);
         tally.InterlockedAdd(20, b_kept, _t);
         tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);
+        // Shiraz 3.5: the raw depth.
+        float raw = depth.Load(int3(clamp(int2(p), int2(0, 0), int2(size) - 1), 0));
+        if (raw == 0.0) tally.InterlockedAdd(28, 1, _t);
+        tally.InterlockedMax(32, asuint(max(raw, 0.0)), _t);
     }
 }
 #endif
@@ -1334,6 +1357,12 @@ mod tests {
         assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000]), Some([0.5, 0.25, 3.0]));
         assert_eq!(reach_since(&[5; TALLY_WORDS], &[5; TALLY_WORDS]), None);
         assert_eq!(pack_reach([0.5, 0.25, 3.0]), 50 | (25 << 16) | (300 << 32));
+        let mut now = [0; TALLY_WORDS];
+        now[0] = 200;
+        now[7] = 50;
+        now[8] = 0.25f32.to_bits();
+        assert_eq!(raw_depth(&[0; TALLY_WORDS], &now), Some((0.25, 0.25)));
+        assert!(SOURCE.contains("tally.InterlockedMax(32, asuint(max(raw, 0.0)), _t);"));
         assert!(SOURCE.contains("tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);"));
         assert!(TALLY_BYTES >= 4 * TALLY_WORDS as u64 && TALLY_BYTES % 16 == 0 && TALLY_AT + TALLY_BYTES <= 256);
         assert_eq!(tally_since([u32::MAX - 99, 0, 0], [100, 50, 20]), Some([0.25, 0.1]));
