@@ -536,12 +536,12 @@ pub(crate) fn ensure_twin(this: This) -> Option<std::sync::Arc<Twin>> {
     }
 }
 
-/// Shiraz 3.4: with `SHIRAZ_LAZY_TWINS` unset, twins are made with their depth texture's copy,
-/// as in 3.3.
+/// Shiraz 3.5: with `SHIRAZ_LAZY_TWINS` unset, twins are made at their first use (3.4 made them
+/// with their depth texture's copy unless set to 1).
 #[test]
-fn twins_are_made_with_the_texture_unless_asked() {
-    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() {
-        assert!(!lazy_twins());
+fn twins_are_made_at_their_first_use_unless_asked() {
+    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() && !crate::bench::on() {
+        assert!(lazy_twins());
     }
 }
 

@@ -1408,7 +1408,7 @@ mod tests {
     fn the_bounce_light_reaches_and_tallies() {
         assert!(SOURCE.contains("UAV(u3), UAV(u4)"));
         assert!(SOURCE.contains("RWByteAddressBuffer tally : register(u4);"));
-        assert!(SOURCE.contains("min(bounce_radius * size.y / (2.0 * tan_y * c.z), 160.0)"));
+        assert!(SOURCE.contains("min(bounce_radius * size.y / (2.0 * tan_y * bc.z), 160.0)"));
         assert!(SOURCE.contains("float most_add = bounce * max(dot(found, LUMA), 0.02);"));
         assert!(SOURCE.contains("float3 alone = found;"));
         assert!(SOURCE.contains("float top = max(dot(alone, LUMA) * bound, 1e-6);"));
