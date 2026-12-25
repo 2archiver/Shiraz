@@ -1846,17 +1846,16 @@ mod warp_bounce {
         assert!(tally_on[0] > 0, "the tally looked at no pixel: {tally_on:?}");
         assert!(brighter > 0, "the bounce light made no pixel brighter in a corner");
         assert!(tally_on[1] > 0, "the tally counted no added light though pixels got brighter: {tally_on:?}");
+        the_ambient_light_keeps_its_depth_and_the_bounce_light_reads_its_own(&d);
     }
 
     /// Shiraz 3.5: the ambient light reads its own depth (`t0`) and comes out the same whatever
     /// the bounce light's (`t1`) holds; with the ambient light's depth empty, as the 3.4 logs read
-    /// it in play, the bounce light still adds light in the corner from its own depth.
-    #[test]
-    fn the_ambient_light_keeps_its_depth_and_the_bounce_light_reads_its_own_on_warp() {
-        let Some(d) = device() else {
-            eprintln!("no WARP device: skipped");
-            return;
-        };
+    /// it in play, the bounce light still adds light in the corner from its own depth. Run from
+    /// the test above, on its thread: WARP's device is one per process, and a third test using it
+    /// beside the crate's others crashed the parallel run (it passes one test at a time).
+    fn the_ambient_light_keeps_its_depth_and_the_bounce_light_reads_its_own(d: &ID3D12Device) {
+        let d = d.clone();
         let empty = vec![0f32; (W * H) as usize];
         let room = room_depth();
         // Bounce off: the bounce depth changes nothing, bit for bit.
