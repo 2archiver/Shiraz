@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.5 — Shiraz 3.5: no more first-cutscene freeze from the driver's shader cache, the first-load wait fixed, and logs for the slowdown and rain
+## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 
 - **No more long freeze at the first new shader in play.** With Spare RAM on, the NVIDIA driver
   read its whole 16 GB shader cache file at the first shader it didn't know, which in a 3.4 log
@@ -17,8 +17,8 @@
   card first: 3.2's order stays.
 - **The bounce light can work now.** It read the same depth as the RT-off ambient light, which in
   the 3.4 logs was empty (every pixel 200 m away or more), so it never added anything. It now reads
-  the scene depth the game gives XeSS, FSR or DLSS. The ambient light you like reads what it did,
-  so it looks the same.
+  the scene depth the game gives its upscaler, so it needs XeSS or FSR upscaling on. The RT-off
+  ambient light reads what it did, so it looks the same.
 - **More in the log for the slowdown late in long sessions:** the game's streaming pool and
   category budgets every 30 s, and what may make up the card memory no pool accounts for (it
   grows in every version, about 30 to 500 MB over a session).
