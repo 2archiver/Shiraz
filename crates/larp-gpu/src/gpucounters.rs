@@ -157,6 +157,12 @@ fn run() {
                     let [streamed, read_only] = crate::hostmem::normal_priority_card();
                     ((streamed + read_only) >> 20) as i64
                 };
+                // Shiraz 3.4 (after Mandy's demoted.rs): Windows' own count by priority.
+                let demoted = crate::host::made_host().and_then(|h| {
+                    // SAFETY: a plain query of the live device.
+                    let luid = unsafe { h.device.GetAdapterLuid() };
+                    crate::demoted::now(luid).map(|g| crate::demoted::line(&g))
+                });
                 let busy = engines.map(|e| busy_by_engine(&items(e), &ours_prefix, luid.as_deref())).unwrap_or_default();
                 tracing::info!(
                     card_in_use_mb = mb(s.all),
@@ -170,6 +176,7 @@ fn run() {
                     far_textures = crate::texheap::far_line().as_deref(),
                     normal_priority_mb = normal_mb,
                     moved_past_normal_mb = asked.map(|a| (mb((a - s.ours).max(0)) - normal_mb).max(0)),
+                    windows_moved_by_priority = demoted.as_deref(),
                     "card memory by Windows' counters (every 30 s, and at once when other apps take {JUMP_MB} MB or more; \
                      SHIRAZ_GPU_COUNTERS=0 turns it off)"
                 );

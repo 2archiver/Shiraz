@@ -138,6 +138,7 @@ pub mod exposure;
 pub mod gamespeed;
 pub mod screentimes;
 pub mod firstworld;
+mod demoted;
 mod memory;
 mod shadow;
 mod safecopy;

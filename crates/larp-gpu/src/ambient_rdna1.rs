@@ -283,12 +283,12 @@ struct Timing {
     made: bool,
     frames: [u64; 2],
     has: [bool; 2],
-    tally: [u32; 3],
+    tally: [u32; TALLY_WORDS],
     tallied: bool,
 }
 
 static TIMER: Mutex<Timing> =
-    Mutex::new(Timing { timer: None, made: false, frames: [0; 2], has: [false; 2], tally: [0; 3], tallied: false });
+    Mutex::new(Timing { timer: None, made: false, frames: [0; 2], has: [false; 2], tally: [0; TALLY_WORDS], tallied: false });
 
 /// Shiraz 3.3: the pixels the bounce light's last tally looked at (0: none, or no tally read
 /// yet). The first long 3.2 log said 0% added and 0% brighter on every line, which a tally that
@@ -297,6 +297,13 @@ static LOOKED: AtomicU32 = AtomicU32::new(0);
 
 /// Where the bounce light's tally is copied in the read-back buffer, after the two stamp pairs.
 const TALLY_AT: u64 = 32;
+/// Shiraz 3.4: the tally's words: looked, added, brighter, then why the bounce light added
+/// nothing (both long 3.3 logs said 0% added on High all session, with the tally read): the
+/// pixels it reached (near enough, and room for samples), the samples it took, those it kept
+/// (facing the pixel, within reach), and the depth looked at in tenths of a metre (to 200 m).
+const TALLY_WORDS: usize = 7;
+/// Shiraz 3.4: the tally's bytes, the words rounded up to 16.
+const TALLY_BYTES: u64 = 32;
 
 fn make_timer() -> Option<Timer> {
     let h = host()?;
@@ -308,7 +315,7 @@ fn make_timer() -> Option<Timer> {
     let back = h.read_back_buffer(crate::hostmem::Pool::Diagnostics, 256)?;
     let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
     // SAFETY: a read-back buffer, mapped for its life.
-    unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 48 }), Some(&mut ptr)) }.ok()?;
+    unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: (TALLY_AT + TALLY_BYTES) as usize }), Some(&mut ptr)) }.ok()?;
     Some(Timer { heap: heap?, back, ptr: ptr.cast(), freq })
 }
 
@@ -352,12 +359,13 @@ fn timer_begin(list: &ID3D12GraphicsCommandList, what: Timed) -> bool {
     }
     let mut tally = None;
     if what == Timed::Pass && tallied {
-        // SAFETY: the mapped buffer holds the tally copied 16 frames ago, three u32s.
-        let now: [u32; 3] = unsafe {
+        // SAFETY: the mapped buffer holds the tally copied 16 frames ago, its words.
+        let now: [u32; TALLY_WORDS] = unsafe {
             let at = ptr.cast::<u8>().add(TALLY_AT as usize).cast::<u32>();
-            [*at, *at.add(1), *at.add(2)]
+            std::array::from_fn(|i| *at.add(i))
         };
-        tally = tally_since(t.tally, now);
+        tally = tally_since([t.tally[0], t.tally[1], t.tally[2]], [now[0], now[1], now[2]]);
+        REACH.store(reach_since(&t.tally, &now).map_or(0, |r| r.map(|v| (v * 100.0).round() as u64).iter().enumerate().fold(0, |a, (i, v)| a | (v.min(0xFFFF) << (16 * i)))), Ordering::Relaxed);
         LOOKED.store(now[0].wrapping_sub(t.tally[0]), Ordering::Relaxed);
         t.tally = now;
     }
@@ -410,7 +418,7 @@ fn copy_tally(list: &HostList, tally: &ID3D12Resource) {
     // buffer by `TIMER`; the barriers live through each call.
     unsafe {
         list.list7.Barrier(&[group(&before)]);
-        list.list.CopyBufferRegion(&timer.back, TALLY_AT, tally, 0, 16);
+        list.list.CopyBufferRegion(&timer.back, TALLY_AT, tally, 0, TALLY_BYTES);
         list.list7.Barrier(&[group(&after)]);
     }
     t.tallied = true;
@@ -422,6 +430,18 @@ fn tally_since(was: [u32; 3], now: [u32; 3]) -> Option<[f32; 2]> {
     let [seen, added, shows] = [0, 1, 2].map(|i| now[i].wrapping_sub(was[i]));
     (seen > 0).then(|| [added as f32 / seen as f32, shows as f32 / seen as f32])
 }
+
+/// Shiraz 3.4: of the pixels looked at since the last read, the share the bounce light reached,
+/// of the samples it took the share it kept, and the mean depth looked at in metres.
+fn reach_since(was: &[u32; TALLY_WORDS], now: &[u32; TALLY_WORDS]) -> Option<[f32; 3]> {
+    let d: [u32; TALLY_WORDS] = std::array::from_fn(|i| now[i].wrapping_sub(was[i]));
+    (d[0] > 0).then(|| {
+        [d[3] as f32 / d[0] as f32, if d[4] > 0 { d[5] as f32 / d[4] as f32 } else { 0.0 }, d[6] as f32 / d[0] as f32 / 10.0]
+    })
+}
+
+/// Shiraz 3.4: the last [`reach_since`], packed in 16-bit hundredths (0 before any).
+static REACH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Says the pass's time every 30 s, with the bounce light's strength and, with it on,
 /// its cost and how much of the picture it reaches.
@@ -435,6 +455,8 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
     let near = NEAR_US.load(Ordering::Relaxed);
     if bounce() > 0.0 {
         let [added, shows] = tally.unwrap_or([0.0; 2]).map(|v| v * 100.0);
+        let reach = REACH.load(Ordering::Relaxed);
+        let part = |i: u32| ((reach >> (16 * i)) & 0xFFFF) as f32 / 100.0;
         tracing::info!(
             looked = LOOKED.load(Ordering::Relaxed),
             tally_read = tally.is_some(),
@@ -443,7 +465,10 @@ fn log_time(us: u32, tally: Option<[f32; 2]>) {
             near_ms = format_args!("{:.2}", near as f32 / 1000.0),
             added_pct = format_args!("{added:.0}"),
             brighter_pct = format_args!("{shows:.0}"),
-            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back)"
+            reached_pct = format_args!("{:.0}", part(0) * 100.0),
+            samples_kept_pct = format_args!("{:.0}", part(1) * 100.0),
+            mean_depth_m = format_args!("{:.1}", part(2)),
+            "RT-off ambient light: its whole last pass on the card; the bounce light's own copy of the screen's light (near_ms); the share of the picture it added light to, and the share it made brighter in the end (more than 5%), of the pixels looked at (looked; tally_read=false: no tally came back); the share it reached (near enough, with room to look around), the share of its samples kept (facing the point, within reach) and the mean depth looked at"
         );
     } else {
         tracing::info!(
@@ -856,9 +881,12 @@ void raise(uint3 at : SV_DispatchThreadID) {
     // Still raised to with `max`, never added on top of the title's light, so a frame's
     // result fed back as the next frame's history cannot build up.
     float3 alone = found;
+    // Shiraz 3.4: for the tally, why it added nothing (reached, samples taken, kept).
+    uint b_reach = 0, b_taken = 0, b_kept = 0;
     if (bounce > 0.0 && c.z < 180.0) {
         float bpx = min(bounce_radius * size.y / (2.0 * tan_y * c.z), 160.0);
         if (bpx >= 2.0) {
+            b_reach = 1;
             float3 got = 0;
             const int M = 8;
             float inv_b2 = rcp(bounce_radius * bounce_radius);
@@ -869,12 +897,14 @@ void raise(uint3 at : SV_DispatchThreadID) {
                 sincos(a, sa, ca);
                 int2 q = p + int2(round(float2(ca, sa) * (sqrt((i + 0.5) / M) * bpx)));
                 float3 sp = seen(q, size);
+                b_taken++;
                 if (sp.z >= 180.0) continue;
                 float3 v = sp - c;
                 float vv = dot(v, v);
                 float cosr = dot(n, v) * rsqrt(vv + 1e-6);
                 if (cosr <= 0.05) continue;
                 float w = saturate(1.0 - vv * inv_b2);
+                if (w > 0.0) b_kept++;
                 int2 nq = clamp(int2((float2(q) + 0.5) / size * float2(NX, NY)), int2(0, 0), int2(NX, NY) - 1);
                 got += nearby[nq.y * NX + nq.x].rgb * (cosr * w);
             }
@@ -905,6 +935,10 @@ void raise(uint3 at : SV_DispatchThreadID) {
         tally.InterlockedAdd(0, 1, _t);
         if (dot(found - alone, LUMA) > 0.01 * dot(alone, LUMA)) tally.InterlockedAdd(4, 1, _t);
         if (dot(result, LUMA) > 1.05 * dot(max(was, alone), LUMA)) tally.InterlockedAdd(8, 1, _t);
+        tally.InterlockedAdd(12, b_reach, _t);
+        tally.InterlockedAdd(16, b_taken, _t);
+        tally.InterlockedAdd(20, b_kept, _t);
+        tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);
     }
 }
 #endif
@@ -930,7 +964,7 @@ struct Pass {
     /// Shiraz 3.1 bounce light: `keep_near` and its NX x NY light.
     keep_near: ID3D12PipelineState,
     nearby: ID3D12Resource,
-    /// Shiraz 3.2: the bounce light's tally (`raise`, u4), 16 bytes.
+    /// Shiraz 3.2: the bounce light's tally (`raise`, u4), [`TALLY_BYTES`].
     tally: ID3D12Resource,
 }
 
@@ -968,7 +1002,7 @@ fn make() -> windows::core::Result<Pass> {
     let cells = h.uav_buffer(crate::hostmem::Pool::Copies, CELL_BYTES).ok_or_else(windows::core::Error::empty)?;
     let points = h.uav_buffer(crate::hostmem::Pool::Copies, POINT_BYTES).ok_or_else(windows::core::Error::empty)?;
     let nearby = h.uav_buffer(crate::hostmem::Pool::Copies, NEAR_BYTES).ok_or_else(windows::core::Error::empty)?;
-    let tally = h.uav_buffer(crate::hostmem::Pool::Copies, 16).ok_or_else(windows::core::Error::empty)?;
+    let tally = h.uav_buffer(crate::hostmem::Pool::Copies, TALLY_BYTES).ok_or_else(windows::core::Error::empty)?;
     Ok(Pass {
         root: root.ok_or_else(windows::core::Error::empty)?,
         keep,
@@ -1286,6 +1320,11 @@ mod tests {
         assert_eq!(stamp_us(0, 10, 0), None);
         assert_eq!(stamp_us(0, 60_000_000, 1_000_000), None);
         assert_eq!(tally_since([0; 3], [200, 50, 20]), Some([0.25, 0.1]));
+        // Shiraz 3.4: why it added nothing.
+        assert_eq!(reach_since(&[0; TALLY_WORDS], &[200, 0, 0, 100, 800, 200, 6000]), Some([0.5, 0.25, 3.0]));
+        assert_eq!(reach_since(&[5; TALLY_WORDS], &[5; TALLY_WORDS]), None);
+        assert!(SOURCE.contains("tally.InterlockedAdd(24, uint(min(c.z, 200.0) * 10.0), _t);"));
+        assert!(TALLY_BYTES >= 4 * TALLY_WORDS as u64 && TALLY_BYTES % 16 == 0 && TALLY_AT + TALLY_BYTES <= 256);
         assert_eq!(tally_since([u32::MAX - 99, 0, 0], [100, 50, 20]), Some([0.25, 0.1]));
         assert_eq!(tally_since([7, 7, 7], [7, 7, 7]), None);
     }
@@ -1518,7 +1557,7 @@ mod warp_bounce {
                 p[3] = 0.5;
             }
             let nearby = vec![1.0f32; (NEAR_BYTES / 4) as usize];
-            let bufs: Vec<(ID3D12Resource, ID3D12Resource)> = [to_bytes(&cells), to_bytes(&points), to_bytes(&nearby), vec![0u8; 16]]
+            let bufs: Vec<(ID3D12Resource, ID3D12Resource)> = [to_bytes(&cells), to_bytes(&points), to_bytes(&nearby), vec![0u8; TALLY_BYTES as usize]]
                 .iter()
                 .map(|b| (buffer(d, D3D12_HEAP_TYPE_DEFAULT, b.len() as u64, true), upload(d, b)))
                 .collect();
@@ -1600,14 +1639,14 @@ mod warp_bounce {
             list.Dispatch(W.div_ceil(8), H.div_ceil(8), 1);
 
             let back = buffer(d, D3D12_HEAP_TYPE_READBACK, (W * H * 4) as u64 + 16, false);
-            let tally_back = buffer(d, D3D12_HEAP_TYPE_READBACK, 16, false);
+            let tally_back = buffer(d, D3D12_HEAP_TYPE_READBACK, TALLY_BYTES, false);
             list.ResourceBarrier(&[
                 transition(&light, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
                 transition(&bufs[3].0, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
             ]);
             let [src, dst] = footprint(&light, &back, DXGI_FORMAT_R32_UINT);
             list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
-            list.CopyBufferRegion(&tally_back, 0, &bufs[3].0, 0, 16);
+            list.CopyBufferRegion(&tally_back, 0, &bufs[3].0, 0, TALLY_BYTES);
             list.Close().expect("close");
             queue.ExecuteCommandLists(&[Some(list.cast().expect("command list"))]);
             let fence: ID3D12Fence = d.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("fence");
@@ -1629,7 +1668,8 @@ mod warp_bounce {
             let lum: Vec<f32> = words.iter().map(|&v| unpack(v)).collect();
             back.Unmap(0, None);
             tally_back.Map(0, None, Some(&mut p)).expect("map");
-            let t = std::slice::from_raw_parts(p.cast::<u32>(), 3);
+            let t = std::slice::from_raw_parts(p.cast::<u32>(), TALLY_WORDS);
+            println!("bounce tally on WARP: {t:?} (looked, added, brighter, reached, samples, kept, depth dm)");
             let tally = [t[0], t[1], t[2]];
             tally_back.Unmap(0, None);
             (lum, tally)

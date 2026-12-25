@@ -339,14 +339,18 @@ pub fn run(
         let set = |key: &str, yes: &[&str]| {
             std::env::var(key).ok().is_some_and(|v| yes.iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
         };
-        let default_on = |key: &str| !bench && !set(key, &["0", "off", "false", "no"]);
         let default_off = |key: &str| !bench && set(key, &["1", "on", "true", "yes"]);
+        let only_1 = |key: &str| set(key, &["1"]);
+        // Shiraz 3.4: all off unless set by hand; 3.3's three as well, so 3.4 runs as 3.2 did there.
         tracing::info!(
-            far_textures = default_on("SHIRAZ_FAR_TEXTURES"),
-            lazy_twins = default_on("SHIRAZ_LAZY_TWINS"),
+            far_textures = !bench && only_1("SHIRAZ_FAR_TEXTURES"),
+            lazy_twins = !bench && only_1("SHIRAZ_LAZY_TWINS"),
             refuse_small_texture_pages = default_off("SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES"),
             buffer_ahead = default_off("SHIRAZ_BUFFER_AHEAD"),
-            "long session fixes this run (SHIRAZ_FAR_TEXTURES, SHIRAZ_LAZY_TWINS, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD)"
+            darner_ranks_of_3_3 = only_1("SHIRAZ_DARNER_RANKS"),
+            geometry_moves_of_3_3 = only_1("SHIRAZ_GEOMETRY_COMPACT"),
+            queue_put_of_3_3 = only_1("SHIRAZ_QUEUE_PUT_YIELD"),
+            "memory fixes this run, each off unless set by hand (SHIRAZ_FAR_TEXTURES, SHIRAZ_LAZY_TWINS, SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES, SHIRAZ_BUFFER_AHEAD; 3.3's SHIRAZ_DARNER_RANKS, SHIRAZ_GEOMETRY_COMPACT, SHIRAZ_QUEUE_PUT_YIELD)"
         );
     }
     // Shiraz 3.4: whether the first entries into the world wait for the disk (one line).

@@ -6,7 +6,7 @@
 
 //! A thread that puts an entry into one of the title's queues and waits for
 //! the thread ahead of it gives up its core while it waits
-//! (`SHIRAZ_QUEUE_PUT_YIELD`, on by default since Shiraz 3.3 as in clancy 2.0, `0` off; build
+//! (`SHIRAZ_QUEUE_PUT_YIELD`, on by default in Shiraz 3.3 as in clancy 2.0, off since 3.4: `1` on; build
 //! 1.0.2.1).
 //!
 //! The title's put (title+0x2425D0, `(queue, entry)`) takes a place with one
@@ -203,7 +203,9 @@ fn stub() -> Vec<u8> {
 /// Places the call unless [`SWITCH`] is off, in the image at `base`.
 /// Call before the title runs.
 pub fn install(blake3_hex: &str, base: usize) {
-    if std::env::var(SWITCH).is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false")) {
+    // Shiraz 3.4: off unless `SHIRAZ_QUEUE_PUT_YIELD=1` (3.2 had none): new in 3.3, whose two long
+    // logs fell to 3 fps, and never run on a GTX 1650 before.
+    if !std::env::var(SWITCH).is_ok_and(|v| v.trim() == "1") {
         return;
     }
     if blake3_hex != RETAIL_BUILD {

@@ -1221,7 +1221,8 @@ fn try_layout(
             // Shiraz 3.3 (Darner 67f13888, TrustNo1/Darner GPL-3.0): HIGH plus the heap's size in
             // 10 MB steps, as Windows ranks committed targets of that size; at HIGH alone this
             // heap of the title's targets ranked under every committed target over 10 MB.
-            let steps = (desc.SizeInBytes / 10_000_000).min(0xFFFF) as i32;
+            // Shiraz 3.4: HIGH alone again (3.2) unless `SHIRAZ_DARNER_RANKS=1`.
+            let steps = if crate::residency_priority::darner_ranks() { (desc.SizeInBytes / 10_000_000).min(0xFFFF) as i32 } else { 0 };
             let priorities = [D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | steps)];
             // SAFETY: single valid heap pageable and matching priority pointer.
             let _ = unsafe { dev1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) };

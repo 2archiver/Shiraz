@@ -481,9 +481,11 @@ pub(crate) static PLANES: [std::sync::atomic::AtomicU64; 2] =
 pub(crate) fn lazy_twins() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        // Shiraz 3.4: on by default (the user: fixes are normal behavior). Never with Benchmark mode.
-        let on = !crate::texheap::switch_off(std::env::var("SHIRAZ_LAZY_TWINS").ok().as_deref()) && !crate::bench::on();
-        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS=0 makes them with the texture)");
+        // Shiraz 3.4: off unless `SHIRAZ_LAZY_TWINS=1`: it changes when card memory is made, mid
+        // frame, and 3.4 goes back to 3.2's memory handling after 3.3's drops to 3 fps; it waits
+        // for a log of its own. Never with Benchmark mode.
+        let on = std::env::var("SHIRAZ_LAZY_TWINS").is_ok_and(|v| v.trim() == "1") && !crate::bench::on();
+        tracing::info!(on, "depth textures: colour twins made at their first use (SHIRAZ_LAZY_TWINS=1 turns it on)");
         on
     })
 }
@@ -533,9 +535,9 @@ pub(crate) fn ensure_twin(this: This) -> Option<std::sync::Arc<Twin>> {
 /// Shiraz 3.4: with `SHIRAZ_LAZY_TWINS` unset, twins are made with their depth texture's copy,
 /// as in 3.3.
 #[test]
-fn twins_are_made_at_first_use_unless_turned_off() {
-    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() && !crate::bench::on() {
-        assert!(lazy_twins());
+fn twins_are_made_with_the_texture_unless_asked() {
+    if std::env::var_os("SHIRAZ_LAZY_TWINS").is_none() {
+        assert!(!lazy_twins());
     }
 }
 
@@ -652,6 +654,10 @@ fn twin_texture(
     };
     crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &texture);
     // Shiraz 3.3 (Darner 5cc16033): no priority set; Windows' own is the highest it gives.
+    // Shiraz 3.4: 3.2's Critical again unless `SHIRAZ_DARNER_RANKS=1`.
+    if !crate::residency_priority::darner_ranks() {
+        crate::residency_priority::set_resource(&host.device, &texture, crate::residency_priority::Priority::Critical);
+    }
     crate::host::name(&texture, || {
         format!("depth twin {}x{} f{}", d.width, d.height, d.format)
     });
@@ -712,6 +718,10 @@ fn twin_texture(
         texture.map(|texture| {
             crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &texture);
             // Shiraz 3.3 (Darner 5cc16033): no priority set; Windows' own is the highest it gives.
+            // Shiraz 3.4: 3.2's Critical again unless `SHIRAZ_DARNER_RANKS=1`.
+            if !crate::residency_priority::darner_ranks() {
+                crate::residency_priority::set_resource(&host.device, &texture, crate::residency_priority::Priority::Critical);
+            }
             crate::host::name(&texture, || {
                 format!("depth plane twin {}x{} f{}", d.width, d.height, d.format)
             });
@@ -2645,6 +2655,12 @@ fn host_texture(
                 crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
                 // Shiraz 3.3 (Darner 5cc16033): targets and written textures keep Windows' own
                 // priority (the highest it gives); read-only ones keep its NORMAL.
+                // Shiraz 3.4: 3.2's tiers again unless `SHIRAZ_DARNER_RANKS=1`.
+                if !crate::residency_priority::darner_ranks()
+                    && let Some(priority) = crate::residency_priority::for_texture_flags(d.flags)
+                {
+                    crate::residency_priority::set_resource(&host.device, &t, priority);
+                }
             }
             name(&t, !casts.is_empty());
             crate::host::note_texture(what, &t);

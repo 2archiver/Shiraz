@@ -18314,6 +18314,10 @@ impl Host {
             Ok(()) => buffer.inspect(|b| {
                 crate::hostmem::committed(pool, &heap, b);
                 // Shiraz 3.3 (Darner 5cc16033): Windows' own priority, the highest it gives.
+                // Shiraz 3.4: 3.2's Elevated again unless `SHIRAZ_DARNER_RANKS=1`.
+                if !crate::residency_priority::darner_ranks() {
+                    crate::residency_priority::set_resource(&self.device, b, crate::residency_priority::Priority::Elevated);
+                }
                 note_buffer("unordered access", b, size);
             }),
             Err(e) => {
@@ -18440,7 +18444,8 @@ impl Host {
         crate::hostmem::heap(pool, &heap);
         // Shiraz 3.3 (Darner f53993eb): as Windows ranks a committed buffer for unordered access
         // of this size; draws read the title's graphics memory all through a frame.
-        crate::residency_priority::set_heap(&self.device, &heap, crate::residency_priority::Priority::Critical);
+        // Shiraz 3.4: 3.2's Elevated unless `SHIRAZ_DARNER_RANKS=1`.
+        crate::residency_priority::set_heap(&self.device, &heap, crate::residency_priority::graphics_memory_heap());
         let buffer = self.uav_buffer_from(&heap, 0, size)?;
         note_buffer("unordered access, over a heap of its own", &buffer, size);
         Some((buffer, heap))
@@ -18491,7 +18496,7 @@ impl Host {
         }
         crate::hostmem::heap(pool, &heap);
         // Shiraz 3.3 (Darner f53993eb): as the heap above.
-        crate::residency_priority::set_heap(&self.device, &heap, crate::residency_priority::Priority::Critical);
+        crate::residency_priority::set_heap(&self.device, &heap, crate::residency_priority::graphics_memory_heap());
         note_buffer("unordered access, over a heap of its own the CPU maps", &buffer, size);
         Some((buffer, heap, data.cast()))
     }

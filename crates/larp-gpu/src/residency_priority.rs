@@ -188,6 +188,30 @@ fn enabled() -> bool {
     })
 }
 
+/// Shiraz 3.4: whether 3.3's ranks are used (Darner 5cc16033, 67f13888, f53993eb, f0a800f8):
+/// written resources left at Windows' own, heaps counting their size, the title's graphics
+/// memory heaps Critical, the small copies' heaps last. Only with `SHIRAZ_DARNER_RANKS=1`;
+/// otherwise 3.2's, as every Shiraz before 3.3. Both long 3.3 logs fell to 3 fps for minutes
+/// with no more memory moved off the card than 3.2 logs that never went under 7 (inferred to be
+/// these ranks, not proven), so 3.4 goes back to 3.2's and keeps this to compare.
+pub(crate) fn darner_ranks() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("SHIRAZ_DARNER_RANKS").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(
+            on,
+            "residency priority: 3.3's ranks for written memory (SHIRAZ_DARNER_RANKS=1; off: 3.2's)"
+        );
+        on
+    })
+}
+
+/// Shiraz 3.4: the tier of the heaps of the title's graphics memory (`Host::uav_buffer_in_heap`):
+/// 3.2's Elevated, or 3.3's Critical with `SHIRAZ_DARNER_RANKS=1`.
+pub(crate) fn graphics_memory_heap() -> Priority {
+    if darner_ranks() { Priority::Critical } else { Priority::Elevated }
+}
+
 /// The tier of a committed texture by its `D3D12_RESOURCE_FLAGS`, `None` to
 /// leave a read-only or streamed texture at the default.
 pub(crate) fn for_texture_flags(flags: u32) -> Option<Priority> {
@@ -255,7 +279,7 @@ pub(crate) fn set_resource(device: &ID3D12Device, resource: &ID3D12Resource, pri
         return;
     }
     // SAFETY: a live resource.
-    if priority != Priority::Low && windows_high(unsafe { resource.GetDesc() }.Flags.0 as u32) {
+    if darner_ranks() && priority != Priority::Low && windows_high(unsafe { resource.GetDesc() }.Flags.0 as u32) {
         return;
     }
     RESIDENCY_COUNTERS[0].fetch_add(1, Ordering::Relaxed);
@@ -275,7 +299,8 @@ pub(crate) fn set_heap(device: &ID3D12Device, heap: &ID3D12Heap, priority: Prior
     if let Ok(pageable) = heap.cast::<ID3D12Pageable>() {
         // SAFETY: a live heap.
         let bytes = unsafe { heap.GetDesc() }.SizeInBytes;
-        set_pageable(device, &pageable, priority, priority.raw_of_heap(bytes));
+        let raw = if darner_ranks() { priority.raw_of_heap(bytes) } else { priority.raw() };
+        set_pageable(device, &pageable, priority, raw);
     }
 }
 

@@ -117,9 +117,10 @@ pub(crate) fn far_textures() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         // Never with Benchmark mode, whose runs are compared with the reviewers' rubric.
-        // Shiraz 3.4: on by default (the user: fixes are normal behavior, no settings).
-        let on = !switch_off(std::env::var("SHIRAZ_FAR_TEXTURES").ok().as_deref()) && !crate::bench::on();
-        tracing::info!(on, "placed textures: far streamed textures leave the card first (SHIRAZ_FAR_TEXTURES=0 turns it off)");
+        // Shiraz 3.4: off unless `SHIRAZ_FAR_TEXTURES=1`. It changes which memory Windows moves
+        // off the card first, as 3.3's ranks did, and 3.4 goes back to 3.2's handling of that.
+        let on = std::env::var("SHIRAZ_FAR_TEXTURES").is_ok_and(|v| v.trim() == "1") && !crate::bench::on();
+        tracing::info!(on, "placed textures: far streamed textures leave the card first (SHIRAZ_FAR_TEXTURES=1 turns it on)");
         on
     })
 }
@@ -642,9 +643,9 @@ mod tests {
         }
     }
 
-    /// Shiraz 3.4: `SHIRAZ_FAR_TEXTURES` is off unless asked for.
+    /// Shiraz 3.4: `switch_off`, for the switches on by default (`SHIRAZ_FIRST_WORLD_WAIT`).
     #[test]
-    fn the_far_textures_switch_is_on_unless_turned_off() {
+    fn an_on_by_default_switch_is_on_unless_turned_off() {
         for on in [None, Some(""), Some("1"), Some("on"), Some("2")] {
             assert!(!switch_off(on), "{on:?}");
         }

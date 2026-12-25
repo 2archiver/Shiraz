@@ -549,15 +549,16 @@ pub(crate) fn send(host: &crate::host::Host) {
 }
 
 /// Shiraz 3.3: whether live chunks of the pieces' buffers are moved out of nearly empty heaps
-/// ([`moves`]); `SHIRAZ_GEOMETRY_COMPACT=0` leaves them where they are (3.2).
+/// ([`moves`]). Shiraz 3.4: only with `SHIRAZ_GEOMETRY_COMPACT=1`; otherwise they stay where they
+/// are, as in 3.2 (new in 3.3, whose two long logs fell to 3 fps; never run on a 1650 before).
 fn moves_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = !std::env::var("SHIRAZ_GEOMETRY_COMPACT").is_ok_and(|v| v.trim() == "0");
+        let on = std::env::var("SHIRAZ_GEOMETRY_COMPACT").is_ok_and(|v| v.trim() == "1");
         tracing::info!(
             on,
             "geometry chunks: live ones are moved out of heaps that are at least half empty, so that \
-             those heaps can go (SHIRAZ_GEOMETRY_COMPACT=0 leaves them)"
+             those heaps can go (SHIRAZ_GEOMETRY_COMPACT=1 turns it on)"
         );
         on
     })
@@ -713,7 +714,7 @@ fn say_moves(now: u64, free: u64) {
         free_in_geometry_heaps_mb = free >> 20,
         heaps_held = held,
         heaps_released_since_start = released,
-        "geometry chunks moved out of half-empty heaps since the start (SHIRAZ_GEOMETRY_COMPACT=0 turns it off)"
+        "geometry chunks moved out of half-empty heaps since the start (SHIRAZ_GEOMETRY_COMPACT=1 turns it on)"
     );
 }
 

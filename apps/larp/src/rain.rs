@@ -319,6 +319,55 @@ fn mapped(addr: usize, len: usize, write: bool) -> bool {
     query_mapped_region(addr, len, write).is_some()
 }
 
+/// Shiraz 3.4, from Mandy 19f972918 and bcc524994 (OreoFR, GPL-3.0): where build 1.0.2.1 keeps
+/// what it works out of the rain each frame. The drops follow an amount worked out at the camera
+/// (`RAIN_LEVEL`), from the time cycle's rain (`RAIN_CYCLE`) or, where `RAIN_FROM_CLOUDS` says so,
+/// the clouds' grid; two values can stop it (`RAIN_STOPS`); and with the camera of `RAIN_CAMERA`
+/// in state `RAIN_CAMERA_DRY` the title makes no drops at all.
+const RAIN_CYCLE: usize = 0x0AB4_A03C;
+const RAIN_STOPS: [usize; 2] = [0x0AB4_A01C, 0x0AB4_A020];
+const RAIN_FROM_CLOUDS: usize = 0x0AB4_A050;
+const RAIN_LEVEL: usize = 0x0AB4_6204;
+const RAIN_CAMERA: usize = 0x0A02_D000;
+const RAIN_CAMERA_DRY: u32 = 2;
+
+/// Shiraz 3.4: one line every 30 s while falling rain is driven: what the title made of it, so a
+/// log of rain with no drops shows whether the amount reaches the camera, what stops it, or the
+/// camera's state.
+///
+/// # Safety
+/// On the weather thread; `base` is the mapped image of build 1.0.2.1 (the tick's site).
+unsafe fn say_rain_found(base: usize) {
+    use std::sync::atomic::AtomicU64;
+    static LAST_S: AtomicU64 = AtomicU64::new(0);
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_secs() + 1;
+    let last = LAST_S.load(Ordering::Relaxed);
+    if last != 0 && now < last + 30 {
+        return;
+    }
+    LAST_S.store(now, Ordering::Relaxed);
+    let float = |rva: usize| {
+        let at = base + rva;
+        // SAFETY: checked aligned and mapped just before the read.
+        (at.is_multiple_of(4) && mapped(at, 4, false)).then(|| f32::from_bits(unsafe { word(at) }))
+    };
+    let show = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.2}"));
+    let camera_at = base + RAIN_CAMERA;
+    // SAFETY: checked aligned and mapped just before each read.
+    let camera = (camera_at.is_multiple_of(8) && mapped(camera_at, 8, false)).then(|| unsafe { pointer(camera_at) });
+    let state = camera.and_then(|c| (c != 0 && c.is_multiple_of(4) && mapped(c, 4, false)).then(|| unsafe { word(c) }));
+    tracing::info!(
+        time_cycle_rain = %show(float(RAIN_CYCLE)),
+        stops = %format!("{} {}", show(float(RAIN_STOPS[0])), show(float(RAIN_STOPS[1]))),
+        from_clouds = float(RAIN_FROM_CLOUDS).map_or("-", |v| if v != 0.0 { "yes" } else { "no" }),
+        at_the_camera = %show(float(RAIN_LEVEL)),
+        camera_state = %state.map_or_else(|| "-".to_owned(), |s| s.to_string()),
+        camera_makes_no_drops = state == Some(RAIN_CAMERA_DRY),
+        "rain: what the game makes of the falling rain asked for, every 30 s while it is driven (Shiraz 3.4, places from Mandy)"
+    );
+}
+
 /// Read an aligned word from a live, checked title range.
 ///
 /// # Safety
@@ -1041,6 +1090,12 @@ pub(crate) unsafe fn tick() {
         // a rain were all spent in the first three minutes of a shower, the falling rain driven
         // at 0.0004 as it began, and none came at 0.8 six minutes later.
         larp_gpu::raindraws::raining(state.fx.is_some_and(|(_, mine)| f32::from_bits(mine) >= RAIN_DRAWS_FROM));
+        // Shiraz 3.4: what the title makes of the falling rain asked for, every 30 s while it is
+        // driven at 0.3 or more: from Mandy (OreoFR, GPL-3.0) 19f972918 and bcc524994, which read
+        // these places of build 1.0.2.1 for its own rain fix (log only here).
+        if state.fx.is_some_and(|(_, mine)| f32::from_bits(mine) >= RAIN_DRAWS_FROM) {
+            say_rain_found(base);
+        }
         // Shiraz 2.4: say when rainy weather meets a falling rain value the game set itself
         // (a script's own rain, or none), which the fix leaves alone, so a log of wet roads
         // with no drops shows whether this is why.

@@ -101,7 +101,8 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `LARP_GEOMETRY_CHUNK_MB` | `0.25` on small cards, else `4` | Size in MB of each streamed geometry chunk: `0.25`, `0.5`, `1`, `2` or `4`. `1` is 3.0's size on small cards. |
-| `SHIRAZ_GEOMETRY_COMPACT` | on | Moves geometry out of half-empty blocks of video memory so they can be given back. |
+| `SHIRAZ_GEOMETRY_COMPACT` | off | `1` moves geometry out of half-empty blocks of video memory so they can be given back. On in 3.3, off again in 3.4. |
+| `SHIRAZ_DARNER_RANKS` | off | `1` uses 3.3's order for what Windows moves off the card first when it runs out (from Darner). 3.4 uses 3.2's again. |
 | `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between memory blocks as 1.8.1 did, even when it frees nothing. |
 | `SHIRAZ_UPLOAD_CHANGED` | on | Sends only the parts of a buffer that changed. `0` sends it whole. |
 | `SHIRAZ_ALIAS_SYNC` | on | A texture that takes over shared memory waits for the work before it, a likely cause of shadow flicker. |
@@ -111,12 +112,12 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 
 ## Long session fixes
 
-New in 3.4, aimed at the slowdown late in long sessions and the start on top of your car. They have no setting. None of them works while Benchmark mode is on, and the log says at launch which ones are on.
+New in 3.4, aimed at the slowdown late in long sessions and the start on top of your car. They have no setting. Only the first world wait is on: the others change how video memory is used, and 3.4 goes back to 3.2's handling after 3.3 could drop to 3 fps, so they wait for logs of their own. None of them works while Benchmark mode is on, and the log says at launch which ones are on.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `SHIRAZ_FAR_TEXTURES` | on | Puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. `0` turns it off. |
-| `SHIRAZ_LAZY_TWINS` | on | Makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). `0` makes them with the texture, as before 3.4. |
+| `SHIRAZ_FAR_TEXTURES` | off | `1` puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. |
+| `SHIRAZ_LAZY_TWINS` | off | `1` makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). |
 | `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up, at most twice a run. `0` turns it off. |
 | `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES` | off | `1` turns down the game's asks for a whole 2 MB page for a texture under 64 KB (from OceanDrive). Off until a run shows the game copes; the log counts them either way. |
 | `SHIRAZ_BUFFER_AHEAD` | off | `1` copies buffers the game has just written in the background, so a draw finds its copy ready (Shiraz's own version, after Vertex). Off: it isn't aimed at the slowdown. |
@@ -127,7 +128,7 @@ New in 3.4, aimed at the slowdown late in long sessions and the start on top of 
 | --- | --- | --- |
 | `SHIRAZ_SCRIPT_NULL` | on | Answers a mission script's call on something that is gone, instead of crashing (from Darner). |
 | `SHIRAZ_POOL_RACE_FIX` | on | Waits for the game's memory pools to be set up, which could stop the game at launch (from Darner). |
-| `SHIRAZ_QUEUE_PUT_YIELD` | on | Threads waiting for a turn in the game's queues give up their CPU core (from clancy-larp). |
+| `SHIRAZ_QUEUE_PUT_YIELD` | off | `1` has threads waiting for a turn in the game's queues give up their CPU core (from clancy-larp). On in 3.3, off again in 3.4. |
 
 ## Log lines
 
