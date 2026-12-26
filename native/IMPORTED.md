@@ -9,7 +9,7 @@ this file. Shiraz's own changes come after it, each in its own commit.
   GPL-3.0-or-later), which Darner builds under its own names. TrueKeys by FiveNine is GPL-3.0-only
   (`native/truekeys/LICENSE`), so a program with it is under the GPL version 3.
 - `native/darner/crates/`: Darner's `darner-shader` (the converter its pack is made with),
-  `darner-archive`, `darner-pack`, and `darner-coop` and `darner-mp`, which the native program
+  `darner-archive`, `darner-pack`, and `darner-coop`, `darner-mp` and `darner-mp-relay`, which the native program
   links.
 - `native/darner/shaders/replace`: Darner's own programs, compiled into the pack.
 - `native/darner/apps/darner/src/`: the part of `darner.exe` that makes and starts the native
