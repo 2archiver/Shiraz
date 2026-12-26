@@ -39,8 +39,6 @@ const CPP: [&str; 3] = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"
 const CANNOT: u8 = 75;
 /// The data folder of Shiraz's other renderer, whose saves and settings are copied in once (the launcher sets it).
 const IMPORT_FROM: &str = "SHIRAZ_NATIVE_IMPORT_FROM";
-/// What the program's log says once everything of the native program is in place, and how long a start may take to get there.
-const BEGINS: &str = "everything is in place; the game begins";
 
 fn main() -> ExitCode {
     let given: Vec<_> = std::env::args_os().skip(1).collect();
@@ -53,7 +51,8 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     match start(Path::new(game)) {
-        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        // (The game's own code, whole, as Windows has it: a crash's too.)
+        Ok(code) => std::process::exit(code),
         Err(why) => {
             println!("shiraz-native cannot start: {why:#}");
             ExitCode::from(CANNOT)
@@ -314,31 +313,25 @@ fn program(game: &Path, folder: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Starts the game's PC program in its folder and waits for it to end: its exit code.
+/// Starts the game's PC program in its folder and waits for it to end: its exit code. Its log goes to `logs\native.log` there (with the user's name
+/// masked) and, through this start's own output, to the launcher's log.
 fn play(folder: &Path, game: &Path) -> Result<i32> {
     let program = folder.join(PROGRAM);
+    let logs = folder.join("logs");
+    let _ = std::fs::create_dir_all(&logs);
     let mut run = Command::new(&program);
-    run.current_dir(folder).env("SHIRAZ_NATIVE_GAME_DIR", game);
+    run.current_dir(folder)
+        .env("SHIRAZ_NATIVE_GAME_DIR", game)
+        .env("SHIRAZ_NATIVE_LOG_FILE", logs.join("native.log"));
     let began = Instant::now();
     let mut running = run
         .spawn()
         .with_context(|| format!("starting {}", program.display()))?;
     say(format_args!("started {}", program.display()));
-    let log = folder.join("logs/native.log");
-    let mut told = false;
-    loop {
-        if let Some(ended) = running.try_wait()? {
-            let code = ended.code().unwrap_or(1);
-            say(format_args!(
-                "the game ended after {:.0} s ({ended})",
-                began.elapsed().as_secs_f64()
-            ));
-            return Ok(code);
-        }
-        if !told && std::fs::read_to_string(&log).is_ok_and(|text| text.contains(BEGINS)) {
-            told = true;
-            say("the game begins");
-        }
-        std::thread::sleep(Duration::from_millis(if told { 1000 } else { 200 }));
-    }
+    let ended = running.wait()?;
+    say(format_args!(
+        "the game ended after {:.0} s ({ended})",
+        began.elapsed().as_secs_f64()
+    ));
+    Ok(ended.code().unwrap_or(1))
 }
