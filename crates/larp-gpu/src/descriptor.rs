@@ -360,6 +360,15 @@ impl Drop for Heap {
             crate::draw::forget_heap(host);
             crate::memory::forget_heap(host);
         }
+        // Shiraz 3.6, from LarpCity 6084426c (#1376, by gamingwithhomie, GPL-3.0-or-later): the host
+        // heap is let go only once the submissions running now have finished. A list keeps the
+        // host's heap object, but its shaders index the slots directly and nothing tells which, so
+        // what only the slots hold may still be read until then. It went at once before, with this
+        // heap's fields. (LarpCity's wait for lists recorded before, where freed memory is held on
+        // AMD, is left out: Shiraz doesn't hold freed memory so.)
+        if let Some(Some(host)) = self.host.take() {
+            crate::host::retire(host);
+        }
     }
 }
 

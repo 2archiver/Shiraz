@@ -40,6 +40,16 @@
   now sets the normal-priority memory Windows moved to the PC's memory against Shiraz's own
   normal-priority textures, and names the copies of the game's memory and what lies outside the
   pools (XeSS, frame generation, the driver), which every frame reads, with their sizes.
+- **A released view heap waits for the card.** When the game let go of a shader view heap, the
+  layer's copy of it went at once, though lists still on the card could read the textures and
+  buffers its slots show. Now it goes once the running submissions have finished, from
+  LarpCity 6084426c (#1376, gamingwithhomie, GPL-3.0-or-later). It guards against a rare wrong
+  read or card fault and costs nothing a frame.
+- **Not in 3.6: higher priority for the copies of the game's memory.** The 3.5 log says Windows
+  moves 0.7 to 1.0 GB of normal-priority memory that isn't textures off the card. Raising the
+  copies (about 500 MB) would have put up to 3,840 MB above normal in late play, past the
+  3,344 MB budget before XeSS and frame generation, which is what 3.3's 3 fps collapse is
+  suspected of. The new log line measures it first.
 - **The rain log measures every new draw in rain.** The card's counts were taken by whichever
   draw came first after each pause, so the instanced draw that is new in rain (up to 25,000
   copies a frame in the 3.5 log) was never measured. Now the draw measured least goes first.
