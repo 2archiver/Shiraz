@@ -272,10 +272,26 @@ pub(crate) mod stats {
         pending: Option<(usize, Instant)>,
         sums: Option<HashMap<usize, Sums>>,
         tried: bool,
+        /// Shiraz 3.6: when each pipeline last asked for a query, so the one query goes to the
+        /// least measured of those drawing now (`fair`).
+        asked: Option<HashMap<usize, Instant>>,
     }
 
     static STATE: Mutex<State> =
-        Mutex::new(State { query: None, pending: None, sums: None, tried: false });
+        Mutex::new(State { query: None, pending: None, sums: None, tried: false, asked: None });
+
+    /// Shiraz 3.6: how long a pipeline's last ask counts as drawing now.
+    const DRAWING: Duration = Duration::from_secs(2);
+
+    /// Shiraz 3.6: whether the free query goes to `pipeline`: none of the pipelines that asked in
+    /// the last [`DRAWING`] has fewer samples. In the long 3.5 log the instanced draw new in rain
+    /// (vertex ae6c164eea5aa84b, pixel 2d0cace65bc05bb2, 13 draws a frame, up to 25,000
+    /// instances) was never measured, as the first to draw after each gap took the query.
+    fn fair(asked: &HashMap<usize, Instant>, sums: Option<&HashMap<usize, Sums>>, pipeline: usize, now: Instant) -> bool {
+        let count = |p: &usize| sums.and_then(|s| s.get(p)).map_or(0, |s| s.n + s.lost);
+        let mine = count(&pipeline);
+        !asked.iter().any(|(p, at)| *p != pipeline && now.duration_since(*at) < DRAWING && count(p) < mine)
+    }
 
     pub(super) fn candidates(set: HashSet<usize>) {
         *CANDIDATES.write().unwrap_or_else(|e| e.into_inner()) = (!set.is_empty()).then_some(set);
@@ -370,6 +386,12 @@ pub(crate) mod stats {
         }
         let Ok(mut st) = STATE.try_lock() else { return false };
         let st = &mut *st;
+        let now = Instant::now();
+        let asked = st.asked.get_or_insert_with(HashMap::new);
+        asked.insert(pipeline, now);
+        if asked.len() > 256 {
+            asked.retain(|_, at| now.duration_since(*at) < DRAWING);
+        }
         if let Some((was, at)) = st.pending {
             if at.elapsed() < GAP {
                 return false;
@@ -378,6 +400,9 @@ pub(crate) mod stats {
                 take(q, was, st.sums.get_or_insert_with(HashMap::new));
             }
             st.pending = None;
+        }
+        if !fair(st.asked.as_ref().expect("noted above"), st.sums.as_ref(), pipeline, now) {
+            return false;
         }
         if st.query.is_none() && !st.tried {
             st.tried = true;
@@ -459,5 +484,31 @@ pub(crate) mod stats {
              SHIRAZ_RAIN_DRAWS=0 turns it off): {}",
             lines.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("; ")
         );
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_query_goes_to_the_least_measured_pipeline_drawing_now() {
+            let now = Instant::now();
+            let (mesh, instanced, gone) = (1usize, 2usize, 3usize);
+            let mut sums = HashMap::new();
+            sums.insert(mesh, Sums { n: 5, ..Default::default() });
+            sums.insert(gone, Sums { n: 0, ..Default::default() });
+            let mut asked = HashMap::new();
+            asked.insert(mesh, now);
+            asked.insert(instanced, now);
+            // The draw measured five times waits while the one never measured draws too.
+            assert!(!fair(&asked, Some(&sums), mesh, now));
+            assert!(fair(&asked, Some(&sums), instanced, now));
+            // A pipeline that last drew long ago doesn't hold the others back.
+            asked.insert(gone, now.checked_sub(DRAWING * 2).expect("a clock past four seconds"));
+            asked.remove(&instanced);
+            assert!(fair(&asked, Some(&sums), mesh, now));
+            // Nothing measured yet: the first to ask takes it.
+            assert!(fair(&asked, None, mesh, now));
+        }
     }
 }

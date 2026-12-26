@@ -24,7 +24,14 @@
   that was written. The RT-off ambient light keeps the game's own view, so its look is unchanged.
   The log names the format and plane of the game's own view once, to show whether that view was
   the cause (inferred, not proven: it may read the stencil plane, which as a float reads as 0).
-  Not run on the 1650 yet.
+  Not run on the 1650 yet. Where the game left only the stencil plane readable and the depth
+  plane still in its depth-writing layout, the bounce light now makes the depth plane readable
+  for its own pass and puts it back right after; on a compute queue, where that isn't allowed,
+  it keeps the ambient light's depth as before. The log says once which layout it found.
+- **The rain log measures every new draw in rain.** The card's counts were taken by whichever
+  draw came first after each pause, so the instanced draw that is new in rain (up to 25,000
+  copies a frame in the 3.5 log) was never measured. Now the draw measured least goes first.
+  This is logging only; rain itself is unchanged.
 - **Faster versions of six of the game's compute shaders.** These write the same picture as the
   game's own with less card work, and all of them run with ray tracing off:
   - The sky and air light (cf7a9d328289d2a8), from **Coroq 1.5.1** (f0fef15,

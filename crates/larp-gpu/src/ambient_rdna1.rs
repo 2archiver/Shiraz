@@ -1575,6 +1575,29 @@ mod warp_bounce {
         r.expect("texture")
     }
 
+    /// Shiraz 3.6: the bounce light's depth as a depth-stencil texture ([`run_full`]): its depth,
+    /// and whether only its stencil plane was made readable, as a title's view of that plane needs.
+    #[derive(Clone, Copy)]
+    struct Ds {
+        depth: f32,
+        stencil_only: bool,
+    }
+
+    /// Whether the device takes enhanced barriers (the layer's own, `crate::barriers`).
+    fn enhanced_barriers(d: &ID3D12Device) -> bool {
+        let mut o = D3D12_FEATURE_DATA_D3D12_OPTIONS12::default();
+        // SAFETY: a plain query into a struct of its size.
+        unsafe {
+            d.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS12,
+                std::ptr::from_mut(&mut o).cast(),
+                std::mem::size_of_val(&o) as u32,
+            )
+        }
+        .is_ok()
+            && o.EnhancedBarriersSupported.as_bool()
+    }
+
     /// Shiraz 3.6: a depth-stencil texture like the one the title gives its upscaler in play
     /// (R32G8X24, format 19, depth-stencil use, 0x2), cleared on `list` to `depth` and `stencil`;
     /// left in the depth-write state.
@@ -1712,7 +1735,7 @@ mod warp_bounce {
         bounce: f32,
         ambient_depth: &[f32],
         bounce_depth: &[f32],
-        ds: Option<f32>,
+        ds: Option<Ds>,
     ) -> (Vec<f32>, [u32; TALLY_WORDS]) {
         let code = crate::host::compile(&format!("#define RAISE\n{SOURCE}"), s!("raise"), s!("cs_5_1")).expect("raise compiles");
         // SAFETY: plain D3D12 calls on a live WARP device, the pass's own root signature (in its
@@ -1735,10 +1758,29 @@ mod warp_bounce {
 
             let depth = texture(d, DXGI_FORMAT_R32_FLOAT, false);
             let depth_b = match ds {
-                Some(v) => depth_stencil(d, &list, v, 7),
+                Some(ds) => depth_stencil(d, &list, ds.depth, 7),
                 None => texture(d, DXGI_FORMAT_R32_FLOAT, false),
             };
             let depth_b_from = if ds.is_some() { D3D12_RESOURCE_STATE_DEPTH_WRITE } else { D3D12_RESOURCE_STATE_COPY_DEST };
+            let stencil_only = ds.is_some_and(|ds| ds.stencil_only);
+            // Shiraz 3.6: as the title may leave it, the stencil plane alone made readable (for its
+            // own view of it) and the depth plane still in depth write; then the bounce light's
+            // own barriers (`crate::draw::depth_plane_bracket_for`) around its pass.
+            let around_pass = if stencil_only {
+                use crate::barriers::{LAYOUT_DEPTH_STENCIL_WRITE, LAYOUT_SHADER_RESOURCE, record_textures, resolve_subresource_layout};
+                let stencil_plane = [0, 1, 0, 1, 1, 1];
+                let [stencil_read, _] = crate::barriers::around(&depth_b, stencil_plane, LAYOUT_DEPTH_STENCIL_WRITE, crate::barriers::ACCESS_SHADER_RESOURCE);
+                record_textures(&list, &[stencil_read]);
+                let depth_plane = resolve_subresource_layout([1, 1, 2], LAYOUT_DEPTH_STENCIL_WRITE, [(stencil_plane, LAYOUT_SHADER_RESOURCE)], 0);
+                assert_eq!(depth_plane, Some(LAYOUT_DEPTH_STENCIL_WRITE), "the stencil plane's barrier moved the depth plane");
+                let bracket = crate::draw::depth_plane_bracket_for(&depth_b, LAYOUT_DEPTH_STENCIL_WRITE, false);
+                let bracket = bracket.expect("a direct list").expect("the depth plane needs moving");
+                assert!(crate::draw::depth_plane_bracket_for(&depth_b, LAYOUT_DEPTH_STENCIL_WRITE, true).is_err());
+                assert!(matches!(crate::draw::depth_plane_bracket_for(&depth_b, LAYOUT_SHADER_RESOURCE, false), Ok(None)));
+                Some(bracket)
+            } else {
+                None
+            };
             let light = texture(d, DXGI_FORMAT_R32_UINT, true);
             let to_bytes = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
             let depth_up = upload(d, &to_bytes(ambient_depth));
@@ -1770,9 +1812,11 @@ mod warp_bounce {
             list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
             let mut barriers = vec![
                 transition(&depth, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-                transition(&depth_b, depth_b_from, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
                 transition(&light, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
             ];
+            if !stencil_only {
+                barriers.push(transition(&depth_b, depth_b_from, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE));
+            }
             for (b, _) in &bufs {
                 barriers.push(transition(b, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
             }
@@ -1844,7 +1888,13 @@ mod warp_bounce {
                 list.SetComputeRootUnorderedAccessView(3 + i as u32, b.GetGPUVirtualAddress());
             }
             list.SetPipelineState(&pso);
+            if let Some([to, _]) = around_pass {
+                crate::barriers::record_textures(&list, &[to]);
+            }
             list.Dispatch(W.div_ceil(8), H.div_ceil(8), 1);
+            if let Some([_, back]) = around_pass {
+                crate::barriers::record_textures(&list, &[back]);
+            }
 
             let back = buffer(d, D3D12_HEAP_TYPE_READBACK, (W * H * 4) as u64 + 16, false);
             let tally_back = buffer(d, D3D12_HEAP_TYPE_READBACK, TALLY_BYTES, false);
@@ -1945,12 +1995,24 @@ mod warp_bounce {
         // Shiraz 3.6: in play the title gives its upscaler the ambient light's own depth texture,
         // a depth-stencil one (R32G8X24), and the bounce light makes its own view of that
         // texture's depth plane. Through that view it reads the depth itself, not zeros.
-        let (_, t) = run_full(&d, 1.5, &empty, &empty, Some(0.25));
+        let (_, t) = run_full(&d, 1.5, &empty, &empty, Some(Ds { depth: 0.25, stencil_only: false }));
         println!("bounce depth on WARP from a depth-stencil texture's depth plane: {t:?}");
         assert!(t[0] > 0, "the bounce light looked at nothing: {t:?}");
         assert_eq!(t[9], 0, "the bounce light read zeros from the depth plane: {t:?}");
         assert_eq!(f32::from_bits(t[10]), 0.25, "the bounce light read another depth than the one written: {t:?}");
         // And the ambient light's depth stays its own: still all zeros here.
         assert_eq!(t[7], t[0], "the ambient light's depth changed: {t:?}");
+        // The title made only the stencil plane readable (for a view of it); the depth plane is
+        // still in depth write. The bounce light's own barriers make it readable for its pass and
+        // put it back, and it still reads the depth.
+        if enhanced_barriers(&d) {
+            let (_, t) = run_full(&d, 1.5, &empty, &empty, Some(Ds { depth: 0.25, stencil_only: true }));
+            println!("bounce depth on WARP, the depth plane left in depth write: {t:?}");
+            assert!(t[0] > 0, "the bounce light looked at nothing: {t:?}");
+            assert_eq!(t[9], 0, "the bounce light read zeros from the depth plane: {t:?}");
+            assert_eq!(f32::from_bits(t[10]), 0.25, "the bounce light read another depth than the one written: {t:?}");
+        } else {
+            eprintln!("WARP takes no enhanced barriers here: the depth plane left in depth write not run");
+        }
     }
 }
