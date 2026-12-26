@@ -4,7 +4,10 @@
 //! a photograph, a scope or a lamp in some room once needed stays. A player's card had 1268 MiB of them after five minutes and 1794 after an hour and a
 //! half. The log says how many are old, of which sizes, and how much of that is surely no part of the picture any more ([`over_with`]).
 //!
-//! (Nothing is done about them. On that card frames took no longer at 1.08 of its limit than at 0.88; on another one long frames became more.)
+//! (Darner did nothing about them: on that card frames took no longer at 1.08 of its limit than at 0.88; on another one long frames became more.
+//! Shiraz: on a 4 GB GTX 1650 Darner's log had the card at up to 1.9 times its limit, with 564 MiB of them unwritten for two minutes. Those that are
+//! surely over with go to the bottom of Windows' list of what stays on the card ([`put_away`]): nothing of them is freed or changed, so one the game
+//! reads again is only brought back, and once it is written again it goes back to where it was. `SHIRAZ_NATIVE_STALE_AWAY=0` leaves them.)
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// Nobody wrote it for so many frames: two minutes at thirty a second. (Frames and not a clock: while the game stands still, nothing grows old.)
@@ -14,6 +17,35 @@ const LATELY: u32 = 600;
 /// A size so many were written in lately is one of the frame's pictures, from this width on; what is square is as a rule a map of shadows or of the world.
 const PICTURES: usize = 8;
 const WIDE: u64 = 640;
+
+/// Shiraz: gives Windows' lowest place in what stays on the card to the textures marked `true`, and the usual one back to those that had it and are
+/// no longer marked. How many are there now, and their bytes.
+pub(super) fn put_away<'a>(all: impl Iterator<Item = (&'a super::textures::Tex, bool)>) -> [u64; 2] {
+    use std::sync::atomic::Ordering::Relaxed as R;
+    use windows::Win32::Graphics::Direct3D12::*;
+    use windows::core::Interface;
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| std::env::var("SHIRAZ_NATIVE_STALE_AWAY").map_or(true, |v| v.trim() != "0"));
+    let device = super::card::get().and_then(|card| card.device.cast::<ID3D12Device1>().ok());
+    let mut there = [0, 0];
+    for (t, away) in all {
+        let away = away && on;
+        if t.put_away.load(R) != away {
+            if let Some(device) = &device {
+                let how = if away { D3D12_RESIDENCY_PRIORITY_MINIMUM } else { D3D12_RESIDENCY_PRIORITY_NORMAL };
+                // SAFETY: a live texture of ours; both lists live for the call. (If it fails it stays where it was.)
+                let set = unsafe { device.SetResidencyPriority(1, &t.resource.cast::<ID3D12Pageable>().ok(), &how) };
+                if set.is_ok() {
+                    t.put_away.store(away, R);
+                }
+            }
+        }
+        if t.put_away.load(R) {
+            there = [there[0] + 1, there[1] + t.bytes];
+        }
+    }
+    there
+}
 
 /// Frames since the start.
 static NOW: AtomicU32 = AtomicU32::new(0);

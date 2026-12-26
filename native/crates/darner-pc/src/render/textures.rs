@@ -162,6 +162,8 @@ pub(crate) struct Tex {
     /// How the title lays it out in its memory (`D3D12_TEXTURE_LAYOUT`, its own numbers and all).
     pub(crate) laid: u32,
     pub(super) used: stale::Used,
+    /// Shiraz: it is at the bottom of Windows' list of what stays on the card ([`stale::put_away`]).
+    pub(super) put_away: std::sync::atomic::AtomicBool,
 }
 
 // SAFETY: D3D12 resources are free-threaded.
@@ -620,7 +622,7 @@ impl Textures {
                 let _ = unsafe { r.SetName(&name) };
             }
         }
-        Ok(Tex { resource, id, title: Shape { mips, ..title }, format: used, casts, flags, planes, twins, bytes: all, in_place: None, laid: 0, used: stale::Used::now() })
+        Ok(Tex { resource, id, title: Shape { mips, ..title }, format: used, casts, flags, planes, twins, bytes: all, in_place: None, laid: 0, used: stale::Used::now(), put_away: std::sync::atomic::AtomicBool::new(false) })
     }
 
     /// Whether the title's processor reads the texture in place, and where: the title lays those out in plain rows (which begin on 256 bytes, as a
@@ -887,9 +889,12 @@ impl Textures {
                 stale::Lies { at, bytes, size: [t.title.width, t.title.height.into()], last: t.used.last() }
             })
             .collect();
+        let over_with = stale::over_with(&lies, now);
+        // Shiraz: what is surely over with goes to the bottom of Windows' list of what stays on the card, and back once it is written again.
+        let away = stale::put_away(all.iter().zip(&over_with).map(|((_, t), &over)| (&**t, stale::is_old(t.used.last(), now) && over)));
         let mut kinds: Vec<([u64; 4], u64, u64)> = Vec::new();
         let (mut old, mut over) = ([0; 2], [0; 2]);
-        for ((_, t), over_with) in all.iter().zip(stale::over_with(&lies, now)).filter(|((_, t), _)| stale::is_old(t.used.last(), now)) {
+        for ((_, t), over_with) in all.iter().zip(over_with).filter(|((_, t), _)| stale::is_old(t.used.last(), now)) {
             old = [old[0] + 1, old[1] + t.bytes];
             if over_with {
                 over = [over[0] + 1, over[1] + t.bytes];
@@ -902,7 +907,17 @@ impl Textures {
         }
         kinds.sort_by_key(|&(_, _, bytes)| std::cmp::Reverse(bytes));
         let most: Vec<String> = kinds.iter().take(8).map(|([w, h, d, f], n, bytes)| format!("{n}x {w}x{h}x{d} f{f} {}", bytes >> 20)).collect();
-        format!("; {} with {} MiB nobody wrote for {} frames ({}), {} of them with {} MiB are surely over with", old[0], old[1] >> 20, stale::OLD, most.join(", "), over[0], over[1] >> 20)
+        format!(
+            "; {} with {} MiB nobody wrote for {} frames ({}), {} of them with {} MiB are surely over with; {} with {} MiB at the bottom of what stays on the card",
+            old[0],
+            old[1] >> 20,
+            stale::OLD,
+            most.join(", "),
+            over[0],
+            over[1] >> 20,
+            away[0],
+            away[1] >> 20
+        )
     }
 
     /// The log hears of a frame in which the game made its pictures anew (after some of its settings changed): both the old and the new ones take
