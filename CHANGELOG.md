@@ -1,7 +1,61 @@
 # Changelog
 
-## 3.6 (in progress, not released)
+## 3.6 — Shiraz 3.6: a native renderer
 
+**Shiraz now draws with a native renderer.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12. It is Darner's native renderer, whose first form is Hustler by CoinTosser, brought into Shiraz with its credits and under Shiraz's own names and folders. There is no setting for it: it is simply how Shiraz runs now. The native renderer is new in Shiraz.
+
+- **The first start prepares the shaders, and it can take a while.** Shiraz makes every shader in your game files into programs for your card once, with its progress in the launcher, and then the game prepares its pipelines before play in a window of its own. Closing it partway is safe: the next start goes on where it stopped.
+- **Your saves and in-game settings come along.** On its first start the native renderer copies the saves, the game's kept storage and `settings.ini` from 3.5 into its own folder, `%LOCALAPPDATA%\Shiraz\native\data`, before the game writes anything. The originals stay as they are, so going back to 3.5 still has them. What you save from now on stays in the native folder and doesn't go back to 3.5.
+- **Shiraz's older renderer stays as a backup.** If the native renderer can't start on a PC (an older card without mesh shaders, another game build, a missing file), the launcher starts the older one by itself and says why.
+- **Lighting, night and car lights, the phone and the menus are Darner's native ones.** Press F10 or F1 in the game for its menu.
+- **Your console choice carries over** (Series S by default).
+- **Nothing of an installed Darner is read or written.** Saves, caches, screenshots and the log stay in Shiraz's own folders.
+- **No DLSS 5 page on a card without DLSS**, and the window says Shiraz.
+- **Less of a white flash when turning into the sun**, from Tequila (recompdev).
+- **Update takes one click.** The launcher no longer throws the click away while it is checking your PC, and the PC checks can't hang. Updating from 3.5 still uses 3.5's own launcher once: wait for the Setup page's results before clicking Update.
+
+**What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the focus fix ("sharper focus slow motion"), the galaxy eyes clamp, XeSS upscaling, optical flow frame generation, Max FPS, the bounce light, the first-load wait, Benchmark mode and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
+
+Credits: Darner (TrustNo1, Khaled Abbas and contributors), Hustler (CoinTosser), TrueKeys (FiveNine), Tequila (recompdev) and VODKA (skuza). Full list in docs/CREDITS.md.
+
+Not yet run on a GTX 1650: the native start inside Shiraz, the save copy and the fall-back. No fps numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds.
+
+## 3.6 details
+
+
+- **Shiraz now draws with a native renderer.** The game's own program is made into a Windows
+  program on your PC and draws straight through Direct3D 12, instead of through Shiraz's
+  compatibility layer. This is Darner's native program (its first form is Hustler by
+  CoinTosser), imported with its history and credits, under Shiraz's own names and folders. It is
+  the only renderer you see: there is no setting for it. Lighting, the night and car lights, the
+  phone and the menus are Darner's native ones.
+- **Shiraz's older renderer is kept as a fall-back.** Where the native renderer can't start on a
+  PC at all (a card without mesh shaders, enhanced barriers, tiled resources tier 2 or resource
+  binding tier 3, another build of the game, or a missing part), the launcher starts the older
+  renderer by itself, once, and says why. `SHIRAZ_RENDERER=current` starts it directly.
+- **The first start makes the shader pack.** Shiraz reads every shader in your game files once and
+  makes them into programs for your kind of card (`native\render.pack`), with its progress in the
+  launcher; then the game compiles its pipelines before play with its own window. Closing it
+  partway is safe: a pack is only used once it is whole and noted as made, and the next start
+  goes on where the last one stopped. It is made again only for another kind of card.
+- **Your saves and in-game settings come along.** On its first start the native renderer copies
+  the older renderer's saves (the newest version of each), the game's kept storage and
+  `settings.ini` into its own folder, `%LOCALAPPDATA%\Shiraz\native\data`, before the game writes
+  anything. The originals are only read, so 3.5 and the older renderer keep playing from them,
+  and nothing is copied over saves the native renderer already has. The copy is made once; if it
+  fails, the native renderer doesn't start and the older one plays from the original saves.
+  Progress made in the native renderer does not flow back to the older one.
+- **The launcher's console choice carries over** (Series S by default), and so does the cap on
+  unpacked textures kept on the disk.
+- **Nothing of an installed Darner is read or written.** The native renderer keeps its saves,
+  settings, caches, screenshots (`Pictures\Shiraz`) and log (`native\logs\native.log`) in
+  Shiraz's own folders, and its NVIDIA profile is "Shiraz Native".
+- **No DLSS 5 page on a card without DLSS.** The native menu's DLSS 5 page shows only where
+  NVIDIA's library is there and the card traces rays, which every RTX card does and no GTX does.
+- **The window says Shiraz.**
+- **Less of a white flash when turning into the sun** (native): the exposure's sum waits for its
+  emptied histogram, from Tequila f8be5fa3 (recompdev, GPL-3.0, after larp-more-better v0.6.1).
+  `SHIRAZ_EXPOSURE_WAIT=0` turns it off.
 - **Update takes one click.** In 3.5 a click on Update while the launcher's PC checks were still
   running was thrown away with "Checking your PC…", so it could take many clicks. Now the click
   always counts: the launcher stops its own running check (ending only the program that check
@@ -16,8 +70,19 @@
   launcher as before.
 - **Updating from 3.5 to 3.6 still uses 3.5's own launcher**, which has the old behaviour one last
   time. Waiting until the Setup page shows its results before clicking Update avoids it.
-- **XeSS's and frame generation's working memory stays on the card ahead of the game's
-  textures.** Both libraries used to make the memory for a frame's own work themselves, at the
+- **The downloads carry the native renderer.** The zip, the installer and the in-launcher update
+  (also from 3.5) now put its three files in a `native` folder in Shiraz's folder:
+  `shiraz-native-start.exe`, `shiraz-native.exe` and `shiraz_native.dll`. What it makes there
+  itself (the shader pack, the game's PC program, its log) is kept by updates and by uninstalling.
+
+
+### Shiraz's older renderer (now only the fall-back)
+
+These changes went into the older renderer before native became Shiraz's renderer. They only take
+effect where the native renderer can't start.
+
+- **XeSS's and frame generation's working memory can stay on the card ahead of the game's
+  textures (off by default).** Both libraries used to make the memory for a frame's own work themselves, at the
   same priority as the game's streamed textures, so Windows could move it off the card as a
   session went on. In the long 3.5 logs frames slowed as Windows moved memory other than the
   streamed textures off the card, and Darner Native and VODKA 0.9.1, with frame generation off,
@@ -26,7 +91,9 @@
   already high, so nothing high is pushed off sooner. If Windows starts moving more than 400 MB of
   high priority memory, or frames stay over 250 ms, it goes back to normal by itself for the rest
   of the run. Picture unchanged, frame generation's default unchanged. Whether it stops the
-  slowdown needs a long run; the log says how big the heaps are.
+  slowdown needs a long run; the log says how big the heaps are. Off by default since native became the
+  renderer: `SHIRAZ_UPSCALER_HEAPS=1` turns it on, as the raised heaps can go past a 4 GB card's
+  budget.
 - **The first load now also waits where the game hands you control.** On 3.5 you were still put
   inside your car on the first load. In that log the two waits came on the first, near-empty
   world frames, and then 3.5 took the game's own camera that comes next as the end of the first
@@ -122,11 +189,6 @@
   game's call took, and the hot thread line shows whether the busy game thread gets lighter.
   The GTX 1650 is mostly held back by its card, so the fps gain may be small. Not run on the
   GTX 1650 yet.
-- **The downloads carry the native renderer.** The zip, the installer and the in-launcher update
-  (also from 3.5) now put its three files in a `native` folder in Shiraz's folder:
-  `shiraz-native-start.exe`, `shiraz-native.exe` and `shiraz_native.dll`. What it makes there
-  itself (the shader pack, the game's PC program, its log) is kept by updates and by uninstalling.
-
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 
 - **No more long freeze at the first new shader in play.** With Spare RAM on, the NVIDIA driver
