@@ -570,6 +570,11 @@ mod tests {
         fn larp_d3d12ma_fail_growths(count: i32);
     }
 
+    /// Shiraz 3.6: the shim's count of growths to fail is one for the process, so the two tests
+    /// that place through the shim take turns (the Windows checks on 90be24dc3 failed both when
+    /// one took the other's failures).
+    static SHIM_FAILS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The shim's counts of its heaps grow a map and a list, which throw where
     /// memory is short: the shim answers a failure and gives the allocator's
     /// piece back, and nothing is thrown across to Rust (which would end the
@@ -577,6 +582,7 @@ mod tests {
     /// (LarpCity PR #5691.)
     #[test]
     fn a_failed_growth_of_the_shims_counts_is_an_answer_and_gives_the_piece_back() {
+        let _alone = SHIM_FAILS.lock().unwrap_or_else(|e| e.into_inner());
         use windows::Win32::Foundation::E_OUTOFMEMORY;
         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
         use windows::Win32::Graphics::Direct3D12::*;
@@ -660,6 +666,7 @@ mod tests {
     /// would not be made without the twins. On WARP.
     #[test]
     fn far_textures_go_to_their_own_heaps_only_when_one_is_made_for_them_on_warp() {
+        let _alone = SHIM_FAILS.lock().unwrap_or_else(|e| e.into_inner());
         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
         use windows::Win32::Graphics::Direct3D12::*;
         use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
