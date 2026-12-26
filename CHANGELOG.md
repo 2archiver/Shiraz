@@ -16,6 +16,17 @@
   launcher as before.
 - **Updating from 3.5 to 3.6 still uses 3.5's own launcher**, which has the old behaviour one last
   time. Waiting until the Setup page shows its results before clicking Update avoids it.
+- **XeSS's and frame generation's working memory stays on the card ahead of the game's
+  textures.** Both libraries used to make the memory for a frame's own work themselves, at the
+  same priority as the game's streamed textures, so Windows could move it off the card as a
+  session went on. In the long 3.5 logs frames slowed as Windows moved memory other than the
+  streamed textures off the card, and Darner Native and VODKA 0.9.1, with frame generation off,
+  slowed far less over a session on the same PC. Shiraz now makes that memory itself, one step
+  above normal: Windows moves the streamed textures first, and this before anything that was
+  already high, so nothing high is pushed off sooner. If Windows starts moving more than 400 MB of
+  high priority memory, or frames stay over 250 ms, it goes back to normal by itself for the rest
+  of the run. Picture unchanged, frame generation's default unchanged. Whether it stops the
+  slowdown needs a long run; the log says how big the heaps are.
 - **The first load now also waits where the game hands you control.** On 3.5 you were still put
   inside your car on the first load. In that log the two waits came on the first, near-empty
   world frames, and then 3.5 took the game's own camera that comes next as the end of the first

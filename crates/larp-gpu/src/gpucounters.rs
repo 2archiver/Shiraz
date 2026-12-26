@@ -161,7 +161,12 @@ fn run() {
                 let demoted = crate::host::made_host().and_then(|h| {
                     // SAFETY: a plain query of the live device.
                     let luid = unsafe { h.device.GetAdapterLuid() };
-                    crate::demoted::now(luid).map(|g| crate::demoted::line(&g))
+                    crate::demoted::now(luid).map(|g| {
+                        // Shiraz 3.6: the upscaler heaps go back to normal if Windows moves high
+                        // priority memory (`crate::upscaler_heaps`).
+                        crate::upscaler_heaps::check(Some((g.demoted[3] + g.demoted[4]) >> 20));
+                        crate::demoted::line(&g)
+                    })
                 });
                 let busy = engines.map(|e| busy_by_engine(&items(e), &ours_prefix, luid.as_deref())).unwrap_or_default();
                 tracing::info!(

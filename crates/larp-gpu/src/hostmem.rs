@@ -81,7 +81,8 @@ pub(crate) enum Pool {
     /// (`crate::descriptor::host`), the walks' directory and tables
     /// (`crate::memory`), buffers a list's copy goes through.
     Bind,
-    /// Frame generation's own textures (`crate::dlssfg`).
+    /// Frame generation's own textures (`crate::dlssfg`), and since Shiraz 3.6 the
+    /// work heaps made for XeSS and XeSS frame generation (`crate::upscaler_heaps`).
     FrameGen,
     /// The sharpening pass's copy of the upscaled picture (`crate::sharpen`).
     Sharpen,

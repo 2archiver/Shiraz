@@ -68,6 +68,7 @@ pub mod ffx;
 pub mod fsr;
 pub mod xess;
 pub mod xefg;
+pub(crate) mod upscaler_heaps;
 mod fsrfg;
 mod fg_guard;
 mod flowfg;

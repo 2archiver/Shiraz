@@ -16973,6 +16973,7 @@ impl Meter {
                 w.draws / w.frames.max(1.0),
             );
             let (slowest_fps, slowest_ms) = w.slowest.unwrap_or((fps, ms));
+            crate::upscaler_heaps::note_frame(ms, draws);
             self.intervals_line();
             crate::submitahead::line(frames);
             crate::reflex::line();
