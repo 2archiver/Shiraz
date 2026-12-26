@@ -10,15 +10,18 @@
 - **Lighting, night and car lights, the phone and the menus are Darner's native ones.** Press F10 or F1 in the game for its menu.
 - **Your console choice carries over** (Series S by default).
 - **Nothing of an installed Darner is read or written.** Saves, caches, screenshots and the log stay in Shiraz's own folders.
-- **No DLSS 5 page on a card without DLSS**, and the window says Shiraz.
+- **No DLSS 5 page or DLSS note on a card without DLSS**, and the window says Shiraz.
+- **XeSS upscaling in the native renderer**, ported from Tequila's native renderer (recompdev). Pick XeSS as the upscaler in F10; a 3.5 `settings.ini` with XeSS chosen keeps it. XeSS and FSR frame generation are there too.
+- **Reads for loading:** a read the game stands still for now goes before the streamed reads already waiting, and the next piece of a file is joined to a read from further down the line, so a hard disk seeks less.
+- **Card memory:** textures the game has surely finished with go to the bottom of what Windows keeps on the card, so they are moved off before anything a frame uses. Nothing is freed or changed.
 - **Less of a white flash when turning into the sun**, from Tequila (recompdev).
 - **Update takes one click.** The launcher no longer throws the click away while it is checking your PC, and the PC checks can't hang. Updating from 3.5 still uses 3.5's own launcher once: wait for the Setup page's results before clicking Update.
 
-**What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the focus fix ("sharper focus slow motion"), the galaxy eyes clamp, XeSS upscaling, optical flow frame generation, Max FPS, the bounce light, the first-load wait, Benchmark mode and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
+**What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the focus fix ("sharper focus slow motion"), the galaxy eyes clamp, optical flow frame generation, Max FPS, the bounce light, the first-load wait, Benchmark mode and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
 
 Credits: Darner (TrustNo1, Khaled Abbas and contributors), Hustler (CoinTosser), TrueKeys (FiveNine), Tequila (recompdev) and VODKA (skuza). Full list in docs/CREDITS.md.
 
-Not yet run on a GTX 1650: the native start inside Shiraz, the save copy and the fall-back. No fps numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds.
+Not yet run on a GTX 1650: the native start inside Shiraz, the save copy, the fall-back, XeSS upscaling, the read changes and the card memory change. No fps or loading numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds. Progress saved in 3.6 doesn't go back to 3.5. DLSS still shows in the upscaler's list on GTX cards; picking it there gives the game's own upscaler.
 
 ## 3.6 details
 
@@ -53,6 +56,27 @@ Not yet run on a GTX 1650: the native start inside Shiraz, the save copy and the
 - **No DLSS 5 page on a card without DLSS.** The native menu's DLSS 5 page shows only where
   NVIDIA's library is there and the card traces rays, which every RTX card does and no GTX does.
 - **The window says Shiraz.**
+- **XeSS upscaling** (native). XeSS takes the engine's upscaler's place as FSR does, reading the
+  engine's description as for DLSS, with Intel's `libxess.dll` from Shiraz's own `xess` folder.
+  Ported from Tequila's native renderer, `native/crates/tequila-pc/src/render/xess.rs` at 4d7b4091
+  (recompdev, GPL-3.0-or-later), with its wiring in `dlss.rs`. The upscaler setting gains `xess`, so
+  a 3.5 `settings.ini` with XeSS chosen keeps it. On a card without DLSS the F1 upscaler row steps
+  over DLSS and its note isn't shown; the drop-down list still has it, and picking it gives the
+  game's own upscaler.
+- **Reads the game waits on go first** (native). A read a thread of the engine stands still for
+  went to the back of the urgent line, behind up to some 2,000 streamed reads on a hard disk; now it
+  goes in front, in its order.
+- **Joined reads look further** (native). The next piece of the same file is now looked for 32
+  places down its line, not only right behind, and read with the one before (same 256 KiB and 4 KiB
+  limits). Darner's own fresh-save prologue on the GTX 1650 laptop did 515,371 reads of about 30 KB
+  in 8 minutes, 29% of them joined; every other one is a seek on a hard disk. Not measured.
+- **Textures surely over with go to the bottom of what stays on the card** (native). Darner's log
+  on the GTX 1650 had card memory at up to 1.9 times Windows' budget, with 564 MiB of drawn textures
+  nobody wrote for two minutes, 147 MiB of them surely no part of the picture any more. Those now get
+  Windows' lowest residency priority, so Windows moves them off the card first; one written again
+  gets the usual priority back at the next log interval. Nothing is freed or changed, so one the game
+  reads again is only brought back. Darner saw no frame time change from card memory over budget on
+  its card, so the gain on a GTX 1650 needs a run. `SHIRAZ_NATIVE_STALE_AWAY=0` leaves them.
 - **Less of a white flash when turning into the sun** (native): the exposure's sum waits for its
   emptied histogram, from Tequila f8be5fa3 (recompdev, GPL-3.0, after larp-more-better v0.6.1).
   `SHIRAZ_EXPOSURE_WAIT=0` turns it off.
