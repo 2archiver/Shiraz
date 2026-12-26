@@ -260,18 +260,25 @@ const FIRST_LOAD_OVER_AFTER: Duration = Duration::from_secs(30);
 const FIRST_CUT_WITHIN: Duration = Duration::from_secs(3 * 60);
 
 /// Whether the first load is over from the world alone: up [`FIRST_LOAD_OVER_AFTER`] without a
-/// break.
-fn first_load_over(world_up_for: Option<Duration>) -> bool {
-    world_up_for.is_some_and(|d| d >= FIRST_LOAD_OVER_AFTER)
+/// break, once the first load's scripted camera can no longer come (`since_world`: since the world
+/// first came up). In the 3.3, 3.4 and first 3.5 logs the world was up 47 to 86 s before that
+/// camera, which 3.5's rule would have left unheld.
+fn first_load_over(world_up_for: Option<Duration>, since_world: Option<Duration>) -> bool {
+    world_up_for.is_some_and(|d| d >= FIRST_LOAD_OVER_AFTER) && since_world.is_some_and(|d| d >= FIRST_CUT_WITHIN)
 }
 
 #[test]
-fn the_first_load_is_over_once_the_world_has_been_up() {
+fn the_first_load_is_over_once_the_world_has_been_up_past_the_first_camera() {
     let s = Duration::from_secs;
-    assert!(!first_load_over(Some(s(13))));
-    assert!(first_load_over(Some(s(31))));
-    assert!(!first_load_over(None));
+    assert!(!first_load_over(Some(s(13)), Some(s(200))));
+    assert!(first_load_over(Some(s(31)), Some(s(200))));
+    assert!(!first_load_over(Some(s(47)), Some(s(78))), "the 3.4 log's first camera came 78 s in");
+    assert!(!first_load_over(None, Some(s(200))));
 }
+
+/// Shiraz 3.6: holds at entries into the world on the first load, as many as 3.5 had: the rest
+/// of [`larp_gpu::firstworld::MOST`] is kept for the first load's scripted camera.
+const ENTRY_HOLDS: u32 = 2;
 
 /// Shiraz 3.6: what a change of screen means for the first load, while it lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,6 +362,7 @@ fn watch(base: usize, lines: bool) {
     let mut world_run: Option<Instant> = None;
     let mut world_first: Option<Instant> = None;
     let mut in_first_cut = false;
+    let mut entry_holds = 0u32;
     let mut first_load_done = false;
     loop {
         std::thread::sleep(EVERY);
@@ -367,7 +375,10 @@ fn watch(base: usize, lines: bool) {
         } else {
             world_run = None;
         }
-        if !first_load_done && !in_first_cut && first_load_over(world_run.map(|t| at.duration_since(t))) {
+        if !first_load_done
+            && !in_first_cut
+            && first_load_over(world_run.map(|t| at.duration_since(t)), world_first.map(|t| at.duration_since(t)))
+        {
             first_load_done = true;
             larp_gpu::firstworld::first_load_over();
         }
@@ -409,9 +420,11 @@ fn watch(base: usize, lines: bool) {
                 world_first.map(|t| at.duration_since(t)),
                 in_first_cut,
             );
-            if matches!(step, FirstLoad::Hold | FirstLoad::HoldThenOver) {
+            let entry = step == FirstLoad::Hold && screen == Screen::World;
+            if matches!(step, FirstLoad::Hold | FirstLoad::HoldThenOver) && (!entry || entry_holds < ENTRY_HOLDS) {
                 let (waiting, _) = larp_gpu::screentimes::reads_waiting();
                 if waiting > larp_gpu::firstworld::LEFT {
+                    entry_holds += u32::from(entry);
                     larp_gpu::firstworld::ask();
                 }
             }

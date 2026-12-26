@@ -21,7 +21,7 @@
   world frames, and then 3.5 took the game's own camera that comes next as the end of the first
   load: that camera started with 4,910 of the game's disk reads still waiting and gave you
   control 24 seconds later with 542 still waiting. Now the first load's camera waits where it
-  starts and again where it hands you control, before the first load counts as over. A wait ends
+  starts and again where it hands you control. The first load counts as over only after that camera, or 3 minutes after the world first came up; in the 3.3, 3.4 and first 3.5 logs 3.5's rule would have ended it before that camera, unheld, every time. A wait ends
   early once the reads stop going down for 4 seconds, since a stuck read would otherwise keep it
   to its 15 second cap, and all of a run's waits together last at most 30 seconds. Later
   cutscenes and play never wait, as in 3.5. The log line now says how far the game's own clock
