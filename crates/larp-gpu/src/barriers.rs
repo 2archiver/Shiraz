@@ -1206,6 +1206,18 @@ impl Read {
         } else {
             self.told.push((r.resource, self.textures.len()));
         }
+        // Shiraz 3.6: the depth texture the rain tests against, taken into use with a discard
+        // (`crate::raindraws::depth`).
+        if r.flags & 1 != 0 && r.layout[0] == LAYOUT_UNDEFINED && crate::raindraws::depth::is(r.resource as usize) {
+            let pooled = crate::poolheap::pooled(&self.copies[at].texture);
+            crate::raindraws::depth::say("taken into use with a discard", r.resource as usize, || {
+                format!(
+                    "into layout {}, {}",
+                    r.layout[1],
+                    if pooled { "in the alias pool's shared memory, left holding its bytes" } else { "memory of its own" }
+                )
+            });
+        }
         let mut zeros = false;
         // (Only a discard out of the undefined layout on a direct list can
         // be given zeros: the others cost no query of the resource.)

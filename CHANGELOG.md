@@ -16,6 +16,23 @@
   launcher as before.
 - **Updating from 3.5 to 3.6 still uses 3.5's own launcher**, which has the old behaviour one last
   time. Waiting until the Setup page shows its results before clicking Update avoids it.
+- **The first load now also waits where the game hands you control.** On 3.5 you were still put
+  inside your car on the first load. In that log the two waits came on the first, near-empty
+  world frames, and then 3.5 took the game's own camera that comes next as the end of the first
+  load: that camera started with 4,910 of the game's disk reads still waiting and gave you
+  control 24 seconds later with 542 still waiting. Now the first load's camera waits where it
+  starts and again where it hands you control, before the first load counts as over. A wait ends
+  early once the reads stop going down for 4 seconds, since a stuck read would otherwise keep it
+  to its 15 second cap, and all of a run's waits together last at most 30 seconds. Later
+  cutscenes and play never wait, as in 3.5. The log line now says how far the game's own clock
+  moved during each wait, which shows whether the game really stands still while it waits. That
+  the spawn comes from the disk being behind is still a guess.
+- **The rain log says what fills the depth the rain is tested against.** In the second long 3.5
+  log the rain's own draws (39 measured) reached the screen with triangles and ran no pixel at
+  all. They test depth against a 960x544 depth texture that isn't the scene's main one. The log
+  now says once each what clears it (and to what), what copies into it, which draws write depth
+  into it and whether it is taken into use from shared memory without being cleared. Logging
+  only; the rain isn't fixed.
 - **Bounce light gets real depth.** In the long 3.5 log the bounce light read nothing but zeros
   as depth (mean depth 200 m, the largest value 0), so it never added light. The depth the game
   gives its upscaler turned out to be the very texture the ambient light reads, so 3.5's fix

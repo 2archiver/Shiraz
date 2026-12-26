@@ -512,3 +512,77 @@ pub(crate) mod stats {
         }
     }
 }
+
+/// Shiraz 3.6: what fills the depth texture the rain's own draws test against.
+///
+/// In the second long 3.5 log every draw of the pipelines new in rain that blend into the
+/// 960x544 float target (vertex 6e3497eb with pixel eb015646 or bd350228, 0260409b with
+/// d2ea1a5e) reached the rasterizer with triangles left after clipping and ran no pixel at all,
+/// in 39 measured draws. They test depth with GREATER_EQUAL and write none, against a 960x544
+/// depth texture with no unordered access (the title's flags 0x1800002), not the scene's main
+/// one. Every fragment failing that test would give exactly this; so would a depth texture that
+/// holds something other than the scene's depth. What fills it is not in any log. This says,
+/// once each and at most [`MOST`] lines: a clear of it (with its value), a copy into it (with the
+/// source), a draw that writes depth into it (with the pipeline), and a discard that takes it
+/// into use from the alias pool's shared memory, which Shiraz leaves holding the other members'
+/// bytes for a depth texture where the console's discard reads as cleared. Logging only: it
+/// changes nothing that is drawn. Off with `SHIRAZ_RAIN_DRAWS=0`, as the other rain lines.
+pub(crate) mod depth {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
+
+    /// Lines at most, for the run.
+    const MOST: u32 = 16;
+    /// The title's handle of the depth texture the last measured rain draw tested against.
+    static TEXTURE: AtomicUsize = AtomicUsize::new(0);
+    static SAID: AtomicU32 = AtomicU32::new(0);
+
+    /// A rain draw is measured with `texture` (a title handle) as its depth: from here on what
+    /// writes it is said.
+    pub(crate) fn tested_against(texture: usize) {
+        if texture != 0 && SAID.load(Relaxed) < MOST && TEXTURE.swap(texture, Relaxed) != texture {
+            say("tested against by the rain's own draws", texture, String::new);
+        }
+    }
+
+    /// Whether `texture` (a title handle) is that depth texture, while lines are left to say:
+    /// one load for every other texture.
+    pub(crate) fn is(texture: usize) -> bool {
+        texture != 0 && TEXTURE.load(Relaxed) == texture && SAID.load(Relaxed) < MOST
+    }
+
+    /// Says `what` once (with `detail`) for that depth texture.
+    pub(crate) fn say(what: &str, texture: usize, detail: impl FnOnce() -> String) {
+        static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+        if !super::on() || SAID.load(Relaxed) >= MOST {
+            return;
+        }
+        let Ok(mut seen) = SEEN.try_lock() else { return };
+        let detail = detail();
+        let key = format!("{what} {detail}");
+        if !seen.get_or_insert_with(HashSet::new).insert(key) {
+            return;
+        }
+        SAID.fetch_add(1, Relaxed);
+        tracing::info!(
+            "rain draws: the depth texture the rain tests against, {}: {what}{}{detail} (once each; \
+             SHIRAZ_RAIN_DRAWS=0 turns it off)",
+            crate::resource::shape(texture as crate::object::This),
+            if detail.is_empty() { "" } else { ": " },
+        );
+    }
+
+    /// Whether a pipeline's state in short (`crate::pipeline::host::HostPipeline::state`) writes
+    /// depth: "depth true write 1".
+    pub(crate) fn state_writes_depth(state: &str) -> bool {
+        state.starts_with("depth true write 1")
+    }
+
+    #[test]
+    fn a_pipeline_that_writes_depth_is_told_by_its_state() {
+        assert!(state_writes_depth("depth true write 1 func 7; stencil false"));
+        assert!(!state_writes_depth("depth true write 0 func 7; stencil false"));
+        assert!(!state_writes_depth("depth false write 1 func 7"));
+    }
+}

@@ -249,26 +249,83 @@ impl Watch {
 /// Shiraz 3.4: how long after the start an entry into the world can still be the first load's.
 const FIRST_LOAD_WITHIN: Duration = Duration::from_secs(20 * 60);
 
-/// Shiraz 3.5: once the world has been up this long without a break, or a cutscene has come after
-/// the world was first up, the first load is over ([`larp_gpu::firstworld::first_load_over`]).
-/// In the 3.4 logs the first load's holds came within the first world stretches of 2 to 28 s; the
-/// stretch after the last of them was 13 and 47 s.
+/// Shiraz 3.5: once the world has been up this long without a break, the first load is over
+/// ([`larp_gpu::firstworld::first_load_over`]). In the 3.4 logs the first load's holds came within
+/// the first world stretches of 2 to 28 s; the stretch after the last of them was 13 and 47 s.
 const FIRST_LOAD_OVER_AFTER: Duration = Duration::from_secs(30);
 
-/// Whether the first load is over, from what the screen watch has seen: the world up for
-/// [`FIRST_LOAD_OVER_AFTER`] without a break, or a cutscene after the world was up.
-fn first_load_over(screen: Screen, world_up_for: Option<Duration>, world_seen: bool) -> bool {
-    (screen == Screen::ScriptedCamera && world_seen) || world_up_for.is_some_and(|d| d >= FIRST_LOAD_OVER_AFTER)
+/// Shiraz 3.6: a scripted camera that starts this soon after the world first came up is the first
+/// load's own (the game's camera before it hands the player control): in the second long 3.5 log
+/// it came 74 s after the first world frame (00:25:22 to 00:26:36), after two system pauses.
+const FIRST_CUT_WITHIN: Duration = Duration::from_secs(3 * 60);
+
+/// Whether the first load is over from the world alone: up [`FIRST_LOAD_OVER_AFTER`] without a
+/// break.
+fn first_load_over(world_up_for: Option<Duration>) -> bool {
+    world_up_for.is_some_and(|d| d >= FIRST_LOAD_OVER_AFTER)
 }
 
 #[test]
-fn the_first_load_is_over_once_the_world_has_been_up_or_a_cutscene_came() {
+fn the_first_load_is_over_once_the_world_has_been_up() {
     let s = Duration::from_secs;
-    assert!(!first_load_over(Screen::World, Some(s(13)), true));
-    assert!(first_load_over(Screen::World, Some(s(31)), true));
-    assert!(first_load_over(Screen::ScriptedCamera, None, true));
-    assert!(!first_load_over(Screen::ScriptedCamera, None, false), "the intro before any world");
-    assert!(!first_load_over(Screen::SystemPause, None, true));
+    assert!(!first_load_over(Some(s(13))));
+    assert!(first_load_over(Some(s(31))));
+    assert!(!first_load_over(None));
+}
+
+/// Shiraz 3.6: what a change of screen means for the first load, while it lasts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FirstLoad {
+    /// Nothing.
+    Nothing,
+    /// The next present holds for the reads ([`larp_gpu::firstworld::ask`]): an entry into the
+    /// world, or the start of the first load's scripted camera.
+    Hold,
+    /// The first load's scripted camera hands the player control: one more hold, and the first
+    /// load is over.
+    HoldThenOver,
+    /// A scripted camera that is not the first load's own: the first load is over (3.5's rule,
+    /// against the hold 13 minutes into play in the long 3.4 log).
+    Over,
+}
+
+/// `since_world`: how long since the world first came up, if it has. `in_first_cut`: the first
+/// load's scripted camera is up.
+fn first_load_step(
+    was: Screen,
+    now: Screen,
+    since_start: Duration,
+    since_world: Option<Duration>,
+    in_first_cut: bool,
+) -> FirstLoad {
+    if in_first_cut && was == Screen::ScriptedCamera && now == Screen::World {
+        FirstLoad::HoldThenOver
+    } else if first_world_entry(was, now, since_start) {
+        FirstLoad::Hold
+    } else if now == Screen::ScriptedCamera && !in_first_cut {
+        match since_world {
+            Some(d) if d < FIRST_CUT_WITHIN && since_start < FIRST_LOAD_WITHIN => FirstLoad::Hold,
+            Some(_) => FirstLoad::Over,
+            None => FirstLoad::Nothing,
+        }
+    } else {
+        FirstLoad::Nothing
+    }
+}
+
+#[test]
+fn the_first_loads_scripted_camera_is_held_where_it_starts_and_ends() {
+    let s = Duration::from_secs;
+    let (w, c, p) = (Screen::World, Screen::ScriptedCamera, Screen::SystemPause);
+    // The second long 3.5 log: world at 00:25:22, the camera at 00:26:36, control at 00:27:00.
+    assert_eq!(first_load_step(p, w, s(120), Some(s(36)), false), FirstLoad::Hold);
+    assert_eq!(first_load_step(w, c, s(157), Some(s(74)), false), FirstLoad::Hold);
+    assert_eq!(first_load_step(c, w, s(181), Some(s(98)), true), FirstLoad::HoldThenOver);
+    // The intro before any world, and a mission's cutscene later in play.
+    assert_eq!(first_load_step(Screen::Loading, c, s(30), None, false), FirstLoad::Nothing);
+    assert_eq!(first_load_step(w, c, s(900), Some(s(13 * 60)), false), FirstLoad::Over);
+    // A pause inside the first load's camera changes nothing.
+    assert_eq!(first_load_step(c, Screen::PauseMenu, s(170), Some(s(80)), true), FirstLoad::Nothing);
 }
 
 /// Whether a change from `was` to `now`, `since_start` into the run, is an entry into the world
@@ -296,7 +353,8 @@ fn watch(base: usize, lines: bool) {
     // Shiraz 3.5: the world's present stretch, whether it has been up, and whether the first
     // load is over.
     let mut world_run: Option<Instant> = None;
-    let mut world_seen = false;
+    let mut world_first: Option<Instant> = None;
+    let mut in_first_cut = false;
     let mut first_load_done = false;
     loop {
         std::thread::sleep(EVERY);
@@ -304,12 +362,12 @@ fn watch(base: usize, lines: bool) {
         let screen = screen_of(unsafe { read(base) });
         let at = Instant::now();
         if screen == Screen::World {
-            world_seen = true;
+            world_first.get_or_insert(at);
             world_run.get_or_insert(at);
         } else {
             world_run = None;
         }
-        if !first_load_done && first_load_over(screen, world_run.map(|t| at.duration_since(t)), world_seen) {
+        if !first_load_done && !in_first_cut && first_load_over(world_run.map(|t| at.duration_since(t))) {
             first_load_done = true;
             larp_gpu::firstworld::first_load_over();
         }
@@ -342,10 +400,28 @@ fn watch(base: usize, lines: bool) {
         let Some((was, for_ms, said)) = w.step(screen, at) else { continue };
         // Shiraz 3.4 (SHIRAZ_FIRST_WORLD_WAIT=0 turns it off): the first entries into the world,
         // with the disk still behind, hold at the next present until the reads are done.
-        if !first_load_done && first_world_entry(was, screen, at.duration_since(started)) {
-            let (waiting, _) = larp_gpu::screentimes::reads_waiting();
-            if waiting > larp_gpu::firstworld::LEFT {
-                larp_gpu::firstworld::ask();
+        // Shiraz 3.6: and where the first load's scripted camera starts and hands back control.
+        if !first_load_done {
+            let step = first_load_step(
+                was,
+                screen,
+                at.duration_since(started),
+                world_first.map(|t| at.duration_since(t)),
+                in_first_cut,
+            );
+            if matches!(step, FirstLoad::Hold | FirstLoad::HoldThenOver) {
+                let (waiting, _) = larp_gpu::screentimes::reads_waiting();
+                if waiting > larp_gpu::firstworld::LEFT {
+                    larp_gpu::firstworld::ask();
+                }
+            }
+            if step == FirstLoad::Hold && screen == Screen::ScriptedCamera {
+                in_first_cut = true;
+            }
+            if matches!(step, FirstLoad::HoldThenOver | FirstLoad::Over) {
+                in_first_cut = false;
+                first_load_done = true;
+                larp_gpu::firstworld::first_load_over_after_hold();
             }
         }
         let (frames, longest_frame_ms) = larp_gpu::screentimes::take();

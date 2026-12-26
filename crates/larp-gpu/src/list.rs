@@ -1362,6 +1362,11 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
         crate::resource::host_resource(dst),
         crate::resource::host_resource(src),
     ) {
+        if crate::raindraws::depth::is(dst as usize) {
+            crate::raindraws::depth::say("copied into whole", dst as usize, || {
+                format!("from {}{}", crate::resource::shape(src), if unlike(dst, src) { " (skipped)" } else { "" })
+            });
+        }
         if unlike(dst, src) {
             return;
         }
@@ -1497,6 +1502,16 @@ pub(super) fn copy_texture_region_snapshot(
         }
         return;
     };
+    if crate::raindraws::depth::is(dst.resource as usize) {
+        crate::raindraws::depth::say("copied into in part", dst.resource as usize, || {
+            let from = if crate::resource::host_resource(src.resource).is_some() {
+                crate::resource::shape(src.resource)
+            } else {
+                "a buffer".to_owned()
+            };
+            format!("from {from} at {x},{y}{}", if unlike(dst.resource, src.resource) { " (skipped)" } else { "" })
+        });
+    }
     if unlike(dst.resource, src.resource) {
         return;
     }
@@ -1996,6 +2011,11 @@ extern "system" fn clear_dsv(
     crate::passrec::clear(list, record.resource as usize, || {
         format!("depth flags {flags:#x} to {depth} stencil {stencil}, {count} rectangles")
     });
+    if crate::raindraws::depth::is(record.resource as usize) {
+        crate::raindraws::depth::say("cleared", record.resource as usize, || {
+            format!("flags {flags:#x} to {depth} stencil {stencil}, {count} rectangles")
+        });
+    }
     const DEPTH_WRITE: u32 = 0x10;
     uses(list, record.resource, DEPTH_WRITE);
     if crate::resource::depth_and_unordered(record.resource) {

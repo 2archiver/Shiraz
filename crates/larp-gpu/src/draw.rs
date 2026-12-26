@@ -7997,9 +7997,18 @@ impl State {
     /// Shiraz 3.5: before a direct draw: for a pipeline new in rain, says its state and targets
     /// once and begins the card's counts for this draw (whether a query began, to end after it).
     fn rain_measure(&self, list: &HostList) -> bool {
+        // Shiraz 3.6: a draw that writes depth into the texture the rain tests against, said once
+        // per pipeline (`crate::raindraws::depth`).
+        if crate::raindraws::depth::is(self.depth)
+            && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+            && crate::raindraws::depth::state_writes_depth(&p.state)
+        {
+            crate::raindraws::depth::say("depth drawn into", self.depth, || p.name.to_string());
+        }
         if !crate::raindraws::stats::wanted(self.pipeline) {
             return false;
         }
+        crate::raindraws::depth::tested_against(self.depth);
         crate::raindraws::stats::describe_once(self.pipeline, || {
             let p = crate::pipeline::host_pipeline(self.pipeline as This);
             let targets = self
