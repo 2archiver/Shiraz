@@ -420,6 +420,8 @@ export default {
   "Game files": "游戏文件",
   "Game folder": "游戏文件夹",
   "Game running": "游戏运行中",
+  "Starting Shiraz": "正在启动 Shiraz",
+  "Preparing Shiraz's shaders for this card (once)": "正在为此显卡准备 Shiraz 着色器（仅一次）",
   "Game stopped": "游戏已停止",
   "Gamma": "伽马",
   "Get the latest driver": "获取最新驱动",

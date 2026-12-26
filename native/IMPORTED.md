@@ -16,3 +16,12 @@ this file. Shiraz's own changes come after it, each in its own commit.
   program, kept as the source Shiraz's own starter is written from; it is not built as it is.
 - `native/darner/NOTICE.md`, `CREDITS.md`, `THIRD-PARTY-NOTICES.md` and `LICENSE`: Darner's, for
   everyone whose work this is.
+
+## A test of Darner's that is left out
+
+`darner-formats`' `bcpack::parity::cache_identity_matches_the_reference` compares an FNV-1a hash of
+`bcpack/bcpack.rs` and its tables with fixed numbers. Darner's own file at 152ae6a2a does not give
+those numbers (checked byte for byte, with LF and with CRLF line ends), so the test fails in Darner's
+tree as imported, before any change of Shiraz's. The native checks skip it. It guards only against
+one of the two BCPack decoders being edited without the other; what it hashes names the cache of
+unpacked textures, so a mismatch only makes that cache be filled again.

@@ -443,6 +443,8 @@ export default {
   "Game files": "Файлы игры",
   "Game folder": "Папка игры",
   "Game running": "Игра запущена",
+  "Starting Shiraz": "Запуск Shiraz",
+  "Preparing Shiraz's shaders for this card (once)": "Подготовка шейдеров Shiraz для этой видеокарты (один раз)",
   "Game stopped": "Игра остановлена",
   "Gamma": "Гамма",
   "Get the latest driver": "Скачать свежий драйвер",

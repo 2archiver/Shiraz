@@ -13,9 +13,31 @@ const LINE: &str = "shiraz-native ";
 /// The message while the shader pack is made.
 pub const MAKING: &str = "Preparing Shiraz's shaders for this card (once)";
 
-/// The start of the native renderer in Shiraz's folder `root`, for the game in `game`; `None` where there is none or the switch asks for the other.
-pub fn start(root: &Path, game: &Path) -> Option<Command> {
-    start_with(root, game, std::env::var("SHIRAZ_RENDERER").ok().as_deref())
+/// The start of the native renderer in Shiraz's folder `root`, for the game of `config`; `None` where there is none or the switch asks for the other.
+pub fn start(root: &Path, config: &crate::config::Config) -> Option<Command> {
+    let mut start = start_with(
+        root,
+        &config.paths.game_dir,
+        std::env::var("SHIRAZ_RENDERER").ok().as_deref(),
+    )?;
+    start.envs(carried(config));
+    Some(start)
+}
+
+/// What the launcher's settings mean for the native renderer: the console it plays as, the cap on unpacked textures kept on the disk, and the data
+/// folder of the other renderer, whose saves and in-game settings the native start copies in once (native/apps/start/src/import.rs).
+fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
+    let mut all = vec![
+        (
+            "SHIRAZ_NATIVE_IMPORT_FROM",
+            config.paths.data_dir.to_string_lossy().into_owned(),
+        ),
+        ("DARNER_CONSOLE", config.launch.console.clone()),
+    ];
+    if let Some(cap) = config.launch.dstorage_cache_gb {
+        all.push(("DARNER_DSTORAGE_CACHE_GB", cap.to_string()));
+    }
+    all
 }
 
 fn start_with(root: &Path, game: &Path, asked: Option<&str>) -> Option<Command> {
@@ -127,6 +149,23 @@ mod tests {
         );
         assert_eq!(said.fall_back(Some(1)), None);
         assert_eq!(said.fall_back(None), None);
+    }
+
+    #[test]
+    fn the_console_and_the_saves_folder_are_carried_over() {
+        let mut config = crate::config::Config::default();
+        config.paths.data_dir = "D:\\data".into();
+        let all = carried(&config);
+        assert!(
+            all.contains(&("DARNER_CONSOLE", "series-s".to_owned())),
+            "{all:?}"
+        );
+        assert!(
+            all.contains(&("SHIRAZ_NATIVE_IMPORT_FROM", "D:\\data".to_owned())),
+            "{all:?}"
+        );
+        config.launch.dstorage_cache_gb = Some(0);
+        assert!(carried(&config).contains(&("DARNER_DSTORAGE_CACHE_GB", "0".to_owned())));
     }
 
     #[test]

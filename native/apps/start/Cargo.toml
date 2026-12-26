@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 blake3.workspace = true
+darner-core.workspace = true
 darner-pack.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",

@@ -8,6 +8,7 @@
 //! again for Shiraz.
 
 mod card;
+mod import;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -36,6 +37,8 @@ const CPP: [&str; 3] = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"
 /// What this start ends with where the native mode cannot start at all (no such card, another build of the game, a part missing): the launcher then
 /// starts Shiraz's other renderer and says why. Anything the game program itself ends with comes after the line `shiraz-native started`.
 const CANNOT: u8 = 75;
+/// The data folder of Shiraz's other renderer, whose saves and settings are copied in once (the launcher sets it).
+const IMPORT_FROM: &str = "SHIRAZ_NATIVE_IMPORT_FROM";
 /// What the program's log says once everything of the native program is in place, and how long a start may take to get there.
 const BEGINS: &str = "everything is in place; the game begins";
 
@@ -108,6 +111,32 @@ fn start(given: &Path) -> Result<i32> {
     }
     pack(&game_dir, &folder, &format!("{build} {kind}"), made_for)?;
     program(&game, &folder)?;
+    // Before the game program writes anything: the other renderer's saves and settings, once. Where that fails, the native renderer does not start,
+    // so that nothing is played without them.
+    if let Some(from) = std::env::var_os(IMPORT_FROM).filter(|from| !from.is_empty()) {
+        let to = darner_core::Config::load()
+            .context("the native renderer's folders")?
+            .data_dir;
+        match import::once(Path::new(&from), &to)
+            .context("copying the saves of Shiraz's other renderer")?
+        {
+            Some(copied) => say(format_args!(
+                "copied {} saves{}{} of Shiraz's other renderer; the originals are as they were",
+                copied.saves,
+                if copied.storage {
+                    ", the game's kept storage"
+                } else {
+                    ""
+                },
+                if copied.settings {
+                    " and the in-game settings"
+                } else {
+                    ""
+                }
+            )),
+            None => {}
+        }
+    }
     play(&folder, &game_dir)
 }
 

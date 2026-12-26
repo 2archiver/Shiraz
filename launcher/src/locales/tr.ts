@@ -375,6 +375,8 @@ export default {
   "Game files": "Oyun dosyaları",
   "Game folder": "Oyun klasörü",
   "Game running": "Oyun çalışıyor",
+  "Starting Shiraz": "Shiraz başlatılıyor",
+  "Preparing Shiraz's shaders for this card (once)": "Shiraz gölgelendiricileri bu kart için hazırlanıyor (bir kez)",
   "Game stopped": "Oyun durduruldu",
   "Gamma": "Gama",
   "Get the latest driver": "En son sürücüyü indir",

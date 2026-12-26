@@ -1686,7 +1686,7 @@ impl Runner {
             Kind::Play => {
                 // Shiraz 3.6: the native renderer first; Shiraz's other renderer only where it
                 // cannot start here.
-                if let Some(start) = native::start(root, &config.paths.game_dir) {
+                if let Some(start) = native::start(root, config) {
                     output.note(format!(
                         "Native renderer: {}",
                         root.join("native").display()
