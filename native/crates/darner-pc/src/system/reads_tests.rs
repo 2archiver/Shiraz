@@ -109,10 +109,13 @@ fn what_lies_behind_a_read_goes_with_it() {
     let (stream, plain) = (Packing::Stream, Packing::None);
     // (Up to fifteen bytes between two of them belong to nobody.)
     assert_eq!(with(&[(a, 100, 1000, stream), (a, 1100, 500, plain), (a, 1608, 10, stream), (a, 1618, 9, stream)]), 3);
-    // One that lies elsewhere, before it, in it or in another file ends that, though one behind it would fit again.
+    // One that lies elsewhere, before it, in it or in another file stays where it is, and one behind it that fits goes with it (Shiraz).
     for (file, at) in [(a, 9000), (a, 0), (a, 1099), (b, 1100)] {
-        assert_eq!(with(&[(a, 100, 1000, stream), (file, at, 100, stream), (a, 1100, 100, stream)]), 0);
+        assert_eq!(with(&[(a, 100, 1000, stream), (file, at, 100, stream), (a, 1100, 100, stream)]), 1);
     }
+    // Only so far down the line.
+    let far: Vec<_> = std::iter::once((a, 100, 1000, stream)).chain((0..40).map(|i| (b, i * 1000, 100, stream))).chain([(a, 1100, 100, stream)]).collect();
+    assert_eq!(with(&far), 0);
     // Large ones are read by themselves, and a texture the console's way always is.
     assert_eq!(with(&(0..20).map(|i| (a, i * 40_000, 40_000, stream)).collect::<Vec<_>>()), 5);
     assert_eq!(with(&[(a, 0, 300_000, stream), (a, 300_000, 100, stream)]), 0);
@@ -123,6 +126,21 @@ fn what_lies_behind_a_read_goes_with_it() {
     lanes = Lanes::default();
     lanes.add(SOON, (0..3).map(|_| Underway::new(read, left.clone())));
     assert!(lanes.behind(SOON, &read).is_empty() && lanes.waiting() == 3);
+}
+
+/// Reads the engine stands still for go before those that wait, in their own order (Shiraz).
+#[test]
+fn reads_waited_for_go_first() {
+    let folder = Folder::new("first");
+    let a = folder.file("a.bin", &bytes(100, 1)).file();
+    let mut there = [0; 64];
+    let left = Arc::new(Left::default());
+    let mut lanes = Lanes::default();
+    let read = |at: u64, there: &mut [u8; 64]| Underway::new(read_from(Source::File(a, at), 10, Packing::None, there), left.clone());
+    lanes.add(URGENT, [0, 1000, 2000].map(|at| read(at, &mut there)).into_iter());
+    lanes.add_first(URGENT, vec![read(5000, &mut there), read(6000, &mut there)]);
+    let order: Vec<u64> = std::iter::from_fn(|| lanes.next()).map(|u| u.read.piece().unwrap().1).collect();
+    assert_eq!(order, [5000, 6000, 0, 1000, 2000]);
 }
 
 /// Pieces that were read together are as if each had been read by itself, also where one is damaged or the file ends too soon.

@@ -136,13 +136,26 @@ impl Lanes {
     const PRICE: [u64; 3] = [1, 4, 16];
 
     fn add(&mut self, lane: usize, reads: impl Iterator<Item = Underway>) {
-        // (One that had nothing to do cannot save up for later.)
+        self.catch_up(lane);
+        self.waiting[lane].extend(reads);
+    }
+
+    /// Shiraz: as [`Self::add`], but in front of those that wait in the lane, in their order: reads a thread of the engine stands still for until
+    /// they are done ([`now`]), which would otherwise wait behind every streamed read already in line (up to some 2,000 on a hard disk).
+    fn add_first(&mut self, lane: usize, reads: Vec<Underway>) {
+        self.catch_up(lane);
+        for read in reads.into_iter().rev() {
+            self.waiting[lane].push_front(read);
+        }
+    }
+
+    /// (One that had nothing to do cannot save up for later.)
+    fn catch_up(&mut self, lane: usize) {
         if self.waiting[lane].is_empty()
             && let Some(least) = (0..3).filter(|&other| !self.waiting[other].is_empty()).map(|other| self.paid[other]).min()
         {
             self.paid[lane] = self.paid[lane].max(least);
         }
-        self.waiting[lane].extend(reads);
     }
 
     #[cfg(test)]
@@ -170,12 +183,17 @@ impl Lanes {
         const TOGETHER: u64 = 256 << 10;
         /// What lies between two of them is read, too.
         const GAP: u64 = 4 << 10;
+        /// Shiraz: how far down its line the next piece is looked for. The engine's streams put their reads in line by turns, so the piece that follows
+        /// in the file is often a few places down; on a hard disk each read that is not joined costs a seek (Darner's own fresh-save prologue on a GTX
+        /// 1650 laptop: 515,371 reads of 30 KB on average in 8 minutes, 29% of them joined). Taken from there, it is only read sooner.
+        const LOOK: usize = 32;
         let mut all = Vec::new();
         let Some((file, from, mut end)) = first.piece() else { return all };
-        while let Some((_, _, its_end)) = self.waiting[lane].front().and_then(|next| next.read.piece()).filter(|&(other, at, its_end)| {
-            std::ptr::eq(file, other) && (end..=end + GAP).contains(&at) && its_end - from <= TOGETHER
-        }) {
-            let Some(next) = self.waiting[lane].pop_front() else { break };
+        let fits = |next: &Underway, end: u64| {
+            next.read.piece().filter(|&(other, at, its_end)| std::ptr::eq(file, other) && (end..=end + GAP).contains(&at) && its_end - from <= TOGETHER)
+        };
+        while let Some((at, its_end)) = self.waiting[lane].iter().take(LOOK).enumerate().find_map(|(i, next)| fits(next, end).map(|(_, _, its_end)| (i, its_end))) {
+            let Some(next) = self.waiting[lane].remove(at) else { break };
             self.paid[lane] += next.cost() * Self::PRICE[lane];
             end = its_end;
             all.push(next);
@@ -353,7 +371,12 @@ impl Reads {
     }
 
     /// Begins with these, when their turn comes.
-    fn start(&self, lane: usize, mut reads: Vec<Underway>) {
+    fn start(&self, lane: usize, reads: Vec<Underway>) {
+        self.start_in(lane, reads, false);
+    }
+
+    /// `first_in_line`: in front of those that wait in the lane ([`Lanes::add_first`]).
+    fn start_in(&self, lane: usize, mut reads: Vec<Underway>, first_in_line: bool) {
         let first = self.numbers.fetch_add(reads.len() as u64, Relaxed);
         {
             let mut places = lock(&self.places);
@@ -367,7 +390,7 @@ impl Reads {
         let n = reads.len();
         let waiting = {
             let mut lanes = lock(&self.lanes);
-            lanes.add(lane, reads.into_iter());
+            if first_in_line { lanes.add_first(lane, reads) } else { lanes.add(lane, reads.into_iter()) }
             lanes.waiting()
         };
         if n == 1 { self.more.notify_one() } else { self.more.notify_all() }
@@ -640,7 +663,8 @@ pub(super) fn now(all: Vec<Read>) -> bool {
     let mut all: Vec<Underway> = all.into_iter().map(|read| Underway::new(read, left.clone())).collect();
     let mine = if all.len() <= ALONE { all.split_off(0) } else { Vec::new() };
     if !all.is_empty() {
-        start(URGENT, all);
+        // (Shiraz: a thread of the engine stands still for these, so they go before the streamed ones that wait.)
+        reads().start_in(URGENT, all, true);
     }
     for read in mine {
         ROOM.with_borrow_mut(|room| reads().finish(read, None, room));
