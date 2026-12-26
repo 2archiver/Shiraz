@@ -2925,7 +2925,13 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 None => {
                     let count = s.opts[o].def.choices.len() + 1;
                     let now = menu::index(s.opts[o].wanted);
-                    let next = if back { (now + count - 1) % count } else { (now + 1) % count };
+                    let step = |at: usize| if back { (at + count - 1) % count } else { (at + 1) % count };
+                    let mut next = step(now);
+                    // Shiraz: on a card without DLSS the upscaler row steps over DLSS.
+                    let def = s.opts[o].def;
+                    if def.key == "upscaler" && !crate::render::dlss::offered() && menu::pick(next).is_some_and(|i| def.choices[i].text == "dlss") {
+                        next = step(next);
+                    }
                     menu::change(s, o, menu::pick(next));
                 }
             },
@@ -3711,7 +3717,7 @@ fn view(s: &State) -> View {
             let mut options = vec![(with_size(s, opt, None, default_text), opt.wanted.is_none())];
             options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))));
             let mut notes = Vec::new();
-            if opt.def.key == "upscaler" {
+            if opt.def.key == "upscaler" && crate::render::dlss::offered() {
                 notes.push("Select DLSS and use the DLSS 5 tab for optional neural rendering.".to_owned());
             }
             if matches!(opt.def.key, "scaling_mode" | "upscaler_mode") {

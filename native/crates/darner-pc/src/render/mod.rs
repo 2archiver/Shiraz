@@ -134,6 +134,8 @@ mod turns;
 pub(crate) mod views;
 pub(crate) mod warp;
 pub(crate) mod xess;
+// Shiraz: XeSS upscaling, from Tequila's native renderer.
+mod xess_sr;
 mod work;
 #[cfg(test)]
 pub(crate) mod testgpu;
