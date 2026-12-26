@@ -666,6 +666,28 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
             waiting_to_drop = crate::host::retired_waiting(),
             "card memory: what may make up the untracked part (Windows' own count against Shiraz's, and what the driver holds memory for; Shiraz 3.5)"
         );
+        // Shiraz 3.6: what of normal priority Windows keeps off the card, against what of it Shiraz
+        // knows to be cold-capable textures. In the long 3.5 log Windows had moved 1.5 to 2.0 GB
+        // of normal priority (render targets' and the layer's heaps', high, only 45 to 173 MB),
+        // while Shiraz's own normal-priority textures were 0.8 to 1.3 GB: 0.7 to 1.0 GB moved was
+        // something else, and frame times grew with it. What else is at normal priority and read
+        // every frame: the copies of title memory and what lies outside the pools (XeSS's and
+        // frame generation's own memory, the driver's).
+        if let Some(g) = windows {
+            let [streamed, read_only] = crate::hostmem::normal_priority_card();
+            let textures = streamed + read_only;
+            let moved_normal = g.demoted[2];
+            tracing::info!(
+                moved_normal_mb = moved_normal >> 20,
+                normal_textures_mb = textures >> 20,
+                moved_beyond_them_mb = moved_normal.saturating_sub(textures) >> 20,
+                title_memory_copies_mb = a.pools[crate::hostmem::Pool::Copies as usize][crate::hostmem::Place::Card as usize] >> 20,
+                outside_pools_mb = hint.no_pool_bytes.max(0) >> 20,
+                "card memory: normal priority Windows keeps off the card, against Shiraz's own normal-priority \
+                 textures; what is moved beyond them is among the title memory copies and what lies outside the pools \
+                 (XeSS, frame generation, the driver), all read with every frame (Shiraz 3.6)"
+            );
+        }
     }
     // Shiraz 2.9: other apps' use of the card, and the alias pool's
     // replaced placements still held.

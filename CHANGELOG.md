@@ -36,6 +36,10 @@
   the card has finished with it. One heap at a time, and one that doesn't empty is given up after
   two minutes. `SHIRAZ_BUFFER_HEAP_DRAIN=0` turns it off. The geometry heaps are left as they
   are. The card memory summary counts the heaps released this way. Not run on the 1650 yet.
+- **A log line for what Windows keeps off the card.** Every 30 seconds the card memory summary
+  now sets the normal-priority memory Windows moved to the PC's memory against Shiraz's own
+  normal-priority textures, and names the copies of the game's memory and what lies outside the
+  pools (XeSS, frame generation, the driver), which every frame reads, with their sizes.
 - **The rain log measures every new draw in rain.** The card's counts were taken by whichever
   draw came first after each pause, so the instanced draw that is new in rain (up to 25,000
   copies a frame in the 3.5 log) was never measured. Now the draw measured least goes first.
