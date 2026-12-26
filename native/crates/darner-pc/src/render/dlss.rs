@@ -118,6 +118,12 @@ pub(super) fn there() -> bool {
     NGX.get().is_some()
 }
 
+/// Shiraz: whether a card can run DLSS at all, so that its menu rows are shown: NVIDIA's library is there and the card traces rays (DXR 1.1), which
+/// every RTX card does and no GTX does. Elsewhere nothing of DLSS is shown.
+pub(crate) fn offered() -> bool {
+    there() && super::card::traces()
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }

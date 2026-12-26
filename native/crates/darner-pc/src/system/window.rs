@@ -323,6 +323,12 @@ fn change(window: HWND, whole: bool) {
     says_screen(window);
 }
 
+/// The window's title: the game's own name and Shiraz's.
+fn shiraz_title(own: &str) -> String {
+    let own = own.trim();
+    if own.is_empty() { "Shiraz".to_owned() } else { format!("{own} | Shiraz") }
+}
+
 // ---- What the engine calls ---------------------------------------------------------------------------------------------------------------
 
 /// The engine asks for a window as large as its pictures.
@@ -349,6 +355,12 @@ extern "system" fn create(
     // SAFETY: the engine's class and name; a window of the thread that asks for it.
     let window = unsafe { CreateWindowExA(more, class, name, style, at.left, at.top, w, h, none, none, instance, std::ptr::null()) };
     if !window.is_null() {
+        // Shiraz: the window's title says Shiraz, behind the game's own name.
+        // SAFETY: the engine's name, a text with an end, or none; a window of this thread.
+        let own = if name.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(name.cast()) }.to_string_lossy().into_owned() };
+        let title: Vec<u16> = shiraz_title(&own).encode_utf16().chain([0]).collect();
+        // SAFETY: the window just made, and a wide text with an end.
+        unsafe { SetWindowTextW(window, title.as_ptr()) };
         WHOLE.store(whole, Release);
         *lock(&SCREEN) = its_screen(window);
         WINDOW.store(window as isize, Release);

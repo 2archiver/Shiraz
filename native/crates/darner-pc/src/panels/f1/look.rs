@@ -1129,13 +1129,16 @@ fn tabs(s: &State) -> Vec<Tab> {
         })
         .collect();
     let after_picture = tabs.iter().position(|t| t.name == "look.tab.picture").map_or(1, |i| i+1);
-    tabs.insert(after_picture, Tab {
-        name: "DLSS 5",
-        sections: vec![Section {
-            title: "Neural rendering",
-            items: neural::rows().map(Item::Neural).collect(),
-        }],
-    });
+    // Shiraz: no DLSS 5 page on a card that has no DLSS (a GTX, AMD, Intel).
+    if crate::render::dlss::offered() {
+        tabs.insert(after_picture, Tab {
+            name: "DLSS 5",
+            sections: vec![Section {
+                title: "Neural rendering",
+                items: neural::rows().map(Item::Neural).collect(),
+            }],
+        });
+    }
     // The trainer's tab, after Controls (`super::trainer`).
     let after_controls = tabs.iter().position(|t| t.name == "look.tab.controls").map_or(tabs.len(), |i| i + 1);
     // Don't tempt me: no Trainer tab.

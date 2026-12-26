@@ -28,7 +28,7 @@
 //! new size or mode the title asks for, so its heaps live and go with that context; frame
 //! generation's swap chain lives for the run, and F10 only turns its generation on and off. Where
 //! a heap can't be made, or a library refuses the ones given, it is initialised again without
-//! them and makes its own, as in 3.5. `SHIRAZ_UPSCALER_HEAPS=0` leaves both to make their own.
+//! them and makes its own, as in 3.5. Off unless `SHIRAZ_UPSCALER_HEAPS=1`: both make their own, as in 3.5.
 
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -57,15 +57,16 @@ static SLOW_CHECKS: AtomicU32 = AtomicU32::new(0);
 /// The frame line's last ms a frame (upper half) and draws a frame (lower half).
 static LAST_FRAME: AtomicU64 = AtomicU64::new(0);
 
-/// `SHIRAZ_UPSCALER_HEAPS=0` turns it off.
+/// `SHIRAZ_UPSCALER_HEAPS=1` turns it on.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = !crate::texheap::switch_off(std::env::var("SHIRAZ_UPSCALER_HEAPS").ok().as_deref());
+        // (Off unless asked for: in 3.6 this renderer is only the fall-back, and the raised heaps can go past a 4 GB card's budget.)
+        let on = std::env::var("SHIRAZ_UPSCALER_HEAPS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true" | "yes"));
         tracing::info!(
             on,
             "XeSS and XeSS frame generation: their memory for a frame's own work in heaps Shiraz makes, one step \
-             above the normal residency priority (Shiraz 3.6; SHIRAZ_UPSCALER_HEAPS=0 lets them make their own)"
+             above the normal residency priority (Shiraz 3.6; off unless SHIRAZ_UPSCALER_HEAPS=1)"
         );
         on
     })
