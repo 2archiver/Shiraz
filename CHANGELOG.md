@@ -23,6 +23,10 @@
   This is the one rank taken from Vodka Continued d4c75ba (ClemEsBot1, GPL-3.0, after Darner
   pull request 1180 by Baphomet), not 3.3's other ranks. The log says once what the heap was
   made with. Not measured on the GTX 1650 yet.
+- **The log says what goes up of the game's graphics heap each frame, by kind.** The line was
+  only in debug builds. It shows how much of the roughly 28 MB a frame is the game's kept data,
+  which it sends whole at every cache write-back. Coroq 1.5.1 sends only the pages of it that
+  changed, and the next log shows whether that is worth bringing in.
 
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 

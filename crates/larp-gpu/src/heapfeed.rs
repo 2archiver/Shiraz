@@ -3481,7 +3481,9 @@ pub(crate) fn line(frames: f64) {
     let timing = format_args!(" the feed's lock held by announcements {held:.0} microseconds;");
     #[cfg(not(feature = "diagnostics"))]
     let timing = "";
-    tracing::debug!(
+    // Shiraz 3.6: in every log (it was a debug line), to size Coroq 1.5.1's changed-page sends of
+    // the title's lasting data, which it announces whole at each cache write-back.
+    tracing::info!(
         "the fed graphics heap per frame: copies queued (MB) at cache write-backs {:.1} ({:.2}), the frame heaps' flip \
          {:.1} ({:.2}), transient releases {:.1} ({:.2}), transient kicks {:.1} ({:.2}), retired transient pages still held at an \
          enqueue {:.1} ({:.2}), the material constants {:.1} \
