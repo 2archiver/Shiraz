@@ -2,6 +2,20 @@
 
 ## 3.6 (in progress, not released)
 
+- **Update takes one click.** In 3.5 a click on Update while the launcher's PC checks were still
+  running was thrown away with "Checking your PC…", so it could take many clicks. Now the click
+  always counts: the launcher stops its own running check (ending only the program that check
+  started, such as `vodka.exe nvprofile`), starts no new one and installs. A click while a mod
+  change, a runtime download or a PC fix is running waits for it with the update's progress
+  shown, and an update that meets another operation that just started tries again by itself.
+  The Update button is only greyed out while the game runs.
+- **The PC checks can't hang any more.** Every program they start has a time limit (15 seconds
+  for reg, tasklist and PowerShell, 30 for the NVIDIA profile check), they run once at start
+  instead of again for every page that asks meanwhile, and launcher.log gets a line with each
+  step's time, so a slow step shows up. Settings are kept, and a failed install unlocks the
+  launcher as before.
+- **Updating from 3.5 to 3.6 still uses 3.5's own launcher**, which has the old behaviour one last
+  time. Waiting until the Setup page shows its results before clicking Update avoids it.
 - **Faster versions of six of the game's compute shaders.** These write the same picture as the
   game's own with less card work, and all of them run with ray tracing off:
   - The sky and air light (cf7a9d328289d2a8), from **Coroq 1.5.1** (f0fef15,

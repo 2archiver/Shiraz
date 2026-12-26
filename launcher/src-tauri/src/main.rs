@@ -32,6 +32,8 @@ struct Launcher {
     base: PathBuf,
     operations: Arc<Mutex<()>>,
     pc_checks: Arc<Mutex<()>>,
+    /// Shiraz 3.6: lets an update stop the running PC checks.
+    checks_stop: Arc<pcsetup::Stop>,
     settings_io: Arc<Mutex<bool>>,
     runner: process::Runner,
 }
@@ -42,6 +44,7 @@ impl Launcher {
             base,
             operations: Arc::default(),
             pc_checks: Arc::default(),
+            checks_stop: Arc::default(),
             settings_io: Arc::default(),
             runner: process::Runner::default(),
         }
@@ -139,15 +142,59 @@ fn begin_operation<'a>(
     Ok((operation, settings))
 }
 
+/// Shiraz 3.6: how long an update waits for a running PC check to let go once it has been asked to
+/// stop, before it goes on when no program of the check is left running.
+const CHECKS_LET_GO: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long it waits at most for a program of a check to end after being ended.
+const CHECK_PROGRAMS_END: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn freeze_for_update<T>(state: &Launcher, update: impl FnOnce() -> Result<T>) -> Result<T> {
-    let (_operation, mut frozen) =
+    freeze_for_update_within(state, CHECKS_LET_GO, CHECK_PROGRAMS_END, update)
+}
+
+/// Shiraz 3.6: a click on Update is never thrown away because the PC checks are running (3.5
+/// answered "Checking your PC…" and dropped it, so it took many clicks). The checks are asked to
+/// stop: the program a check waits on (`vodka.exe nvprofile`, reg, tasklist, PowerShell) is ended
+/// by its own handle and no new step runs ([`pcsetup::Stop`]). The update then waits for
+/// the checks' lock, which keeps an update from replacing vodka.exe while a check runs it; if a
+/// step without a program of its own still holds it after `let_go`, and no program of a check is
+/// left running, the update goes on. Editing stays open while it waits.
+fn freeze_for_update_within<T>(
+    state: &Launcher,
+    let_go: std::time::Duration,
+    programs_end: std::time::Duration,
+    update: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let (_operation, settings) =
         begin_operation(state, "Another installation or update is already in progress")
             .map_err(anyhow::Error::msg)?;
+    drop(settings);
     ensure!(!state.runner.busy(), "Stop Shiraz before installing an update");
-    // A PC probe may be waiting on the NVIDIA driver. Never freeze editing
-    // behind it. New probes must pass the settings gate after taking this lock.
-    let checks = state.pc_checks.try_lock()
-        .map_err(|_| anyhow::anyhow!("Checking your PC…"))?;
+    state.checks_stop.stop();
+    let began = std::time::Instant::now();
+    let checks = loop {
+        if let Ok(checks) = state.pc_checks.try_lock() {
+            break Some(checks);
+        }
+        let waited = began.elapsed();
+        let programs = state.checks_stop.programs_running();
+        if !programs && waited >= let_go {
+            break None;
+        }
+        if programs && waited >= let_go + programs_end {
+            state.checks_stop.allow();
+            anyhow::bail!("A PC check program did not end. Close it in Task Manager and try again.");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    // New probes must pass the settings gate after taking the checks' lock, so none starts now.
+    let mut frozen = match settings_write(&state.settings_io) {
+        Ok(frozen) => frozen,
+        Err(error) => {
+            state.checks_stop.allow();
+            return Err(anyhow::Error::msg(error));
+        }
+    };
     *frozen = true;
     drop(checks);
     drop(frozen);
@@ -155,19 +202,69 @@ fn freeze_for_update<T>(state: &Launcher, update: impl FnOnce() -> Result<T>) ->
     // On success the replacement process owns settings from now on.
     if result.is_err() {
         *state.settings_io.lock().unwrap() = false;
+        state.checks_stop.allow();
     }
     result
 }
 
 #[test]
-fn updater_rejects_a_busy_pc_probe_without_freezing_settings() {
+fn updater_stops_a_pc_check_that_never_ends_and_installs_on_one_click() {
     let state = Launcher::new(PathBuf::new());
-    guarded_pc_checks(&state, || {
-        let update = freeze_for_update(&state, || -> Result<()> { panic!("overlapped probe") });
-        assert_eq!(update.unwrap_err().to_string(), "Checking your PC…");
-        assert!(settings_write(&state.settings_io).is_ok());
-    }).unwrap();
-    freeze_for_update(&state, || Ok(())).unwrap();
+    let (started, running) = std::sync::mpsc::channel();
+    let check = {
+        let state = state.clone();
+        std::thread::spawn(move || {
+            guarded_pc_checks(&state, || {
+                started.send(()).unwrap();
+                // A check that only ends when the update asks it to.
+                while !state.checks_stop.stopped() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            })
+        })
+    };
+    running.recv().unwrap();
+    // Editing stays open while the check runs.
+    assert!(settings_write(&state.settings_io).is_ok());
+    let installed = freeze_for_update(&state, || Ok("installed"));
+    assert_eq!(installed.unwrap(), "installed");
+    check.join().unwrap().unwrap();
+    // The launcher is frozen for the replacement, and no new check starts.
+    assert!(settings_write(&state.settings_io).is_err());
+    assert!(guarded_pc_checks(&state, || ()).is_err());
+}
+
+#[test]
+fn updater_goes_on_when_a_check_step_without_a_program_holds_on() {
+    let state = Launcher::new(PathBuf::new());
+    let (started, running) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let check = {
+        let state = state.clone();
+        std::thread::spawn(move || {
+            guarded_pc_checks(&state, || {
+                started.send(()).unwrap();
+                // A step (no program of its own) that does not look at the stop.
+                let _ = released.recv_timeout(std::time::Duration::from_secs(20));
+            })
+        })
+    };
+    running.recv().unwrap();
+    let began = std::time::Instant::now();
+    let result = freeze_for_update_within(
+        &state,
+        std::time::Duration::from_millis(200),
+        std::time::Duration::from_secs(1),
+        || -> Result<()> { anyhow::bail!("simulated install failure") },
+    );
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(result.unwrap_err().to_string(), "simulated install failure");
+    // A failed install unlocks the launcher and lets checks run again.
+    assert!(settings_write(&state.settings_io).is_ok());
+    assert!(!state.checks_stop.stopped());
+    release.send(()).unwrap();
+    check.join().unwrap().unwrap();
+    assert!(change_mod(&state, || Ok(())).is_ok());
 }
 
 #[test]
@@ -463,7 +560,7 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
     async_runtime::spawn_blocking(move || {
         guarded_pc_checks(&state, || {
             let root = runtime_root(&state, &config);
-            pcsetup::run_checks(&config, &root, &console, &texture)
+            pcsetup::run_checks(&config, &root, &console, &texture, &state.checks_stop)
         })
     })
     .await

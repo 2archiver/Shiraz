@@ -9,7 +9,14 @@
 
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
@@ -77,8 +84,161 @@ pub fn recommended_preset(vram_gb: f64) -> Option<(&'static str, &'static str)> 
 // ---------------------------------------------------------------------------
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let out = command(program).args(args).output().ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    let mut cmd = command(program);
+    cmd.args(args);
+    let (_, out) = limited(cmd, SMALL_TOOL_LIMIT, true).ok()?;
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+// ---------------------------------------------------------------------------
+// Shiraz 3.6: every program a check starts has a time limit, and an update stops them.
+// ---------------------------------------------------------------------------
+
+/// How long reg.exe, tasklist.exe or PowerShell may take for one check.
+const SMALL_TOOL_LIMIT: Duration = Duration::from_secs(15);
+/// How long `vodka.exe nvprofile` may wait on the NVIDIA driver.
+const NVPROFILE_LIMIT: Duration = Duration::from_secs(30);
+
+/// Shiraz 3.6: the launcher's hold on its PC checks. An update asks them to stop ([`Stop::stop`]):
+/// checks then start no program and skip their remaining steps, and a program a check started is
+/// ended, only by its own handle.
+#[derive(Default)]
+pub struct Stop {
+    stopped: AtomicBool,
+    /// Programs started by checks that are still running.
+    running: AtomicUsize,
+}
+
+impl Stop {
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    /// Lets checks run again (an update that failed).
+    pub fn allow(&self) {
+        self.stopped.store(false, Ordering::SeqCst);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Whether a program a check started is still running.
+    pub fn programs_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst) != 0
+    }
+}
+
+thread_local! {
+    /// The hold of the checks this thread runs ([`run_checks`]); none for a fix.
+    static CURRENT: std::cell::RefCell<Option<Arc<Stop>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn current() -> Option<Arc<Stop>> {
+    CURRENT.with(|c| c.borrow().clone())
+}
+
+fn checks_stopped() -> bool {
+    current().is_some_and(|stop| stop.stopped())
+}
+
+/// Why a check's program gave no answer.
+#[derive(Debug, PartialEq, Eq)]
+enum Limited {
+    NotStarted,
+    TooLong,
+    Stopped,
+}
+
+/// Runs `cmd` to its end, at most `limit`, and ends it early when its checks are asked to stop.
+/// Its exit status and, with `capture`, what it printed.
+fn limited(mut cmd: Command, limit: Duration, capture: bool) -> std::result::Result<(ExitStatus, Vec<u8>), Limited> {
+    if checks_stopped() {
+        return Err(Limited::Stopped);
+    }
+    cmd.stdin(Stdio::null()).stderr(Stdio::null());
+    cmd.stdout(if capture { Stdio::piped() } else { Stdio::null() });
+    let stop = current();
+    let mut child = cmd.spawn().map_err(|_| Limited::NotStarted)?;
+    struct Running(Option<Arc<Stop>>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            if let Some(stop) = &self.0 {
+                stop.running.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+    }
+    if let Some(stop) = &stop {
+        stop.running.fetch_add(1, Ordering::SeqCst);
+    }
+    let _running = Running(stop);
+    // Read the output on a thread of its own, so a full pipe never stalls the program.
+    let reader = child.stdout.take().map(|mut out| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = out.read_to_end(&mut bytes);
+            bytes
+        })
+    });
+    let began = Instant::now();
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {}
+            Err(_) => break Err(Limited::NotStarted),
+        }
+        if checks_stopped() {
+            break Err(Limited::Stopped);
+        }
+        if began.elapsed() >= limit {
+            break Err(Limited::TooLong);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    if ended.is_err() {
+        // Only our own child, by its own handle.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let bytes = reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    ended.map(|status| (status, bytes))
+}
+
+/// The time each step of the checks took, for the launcher's log.
+#[derive(Default)]
+struct Steps(Vec<(&'static str, u128, &'static str)>);
+
+impl Steps {
+    /// Runs step `name` unless the checks were stopped, and notes its time.
+    fn run<T>(&mut self, name: &'static str, step: impl FnOnce() -> T) -> Option<T> {
+        if checks_stopped() {
+            self.0.push((name, 0, " skipped"));
+            return None;
+        }
+        let began = Instant::now();
+        let out = step();
+        let note = if checks_stopped() { " stopped" } else { "" };
+        self.0.push((name, began.elapsed().as_millis(), note));
+        Some(out)
+    }
+
+    fn line(&self) -> String {
+        let all: u128 = self.0.iter().map(|s| s.1).sum();
+        let steps: Vec<String> = self.0.iter().map(|(n, ms, note)| format!("{n} {ms} ms{note}")).collect();
+        format!("PC checks took {all} ms: {}", steps.join(", "))
+    }
+}
+
+/// Appends `line` to `logs/launcher.log` beside vodka.exe (best effort).
+fn note_in_log(root: &Path, line: &str) {
+    use std::io::Write;
+    let logs = root.join("logs");
+    if fs::create_dir_all(&logs).is_err() {
+        return;
+    }
+    if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(logs.join("launcher.log")) {
+        let _ = writeln!(log, "[launcher] {line}");
+    }
 }
 
 /// The data of value `name` under `key` as `reg query` prints it.
@@ -430,7 +590,14 @@ fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
         return None;
     }
     let title = "NVIDIA shader cache profile";
-    let code = command(exe).current_dir(root).arg("nvprofile").status().ok()?.code();
+    let mut cmd = command(exe);
+    cmd.current_dir(root).arg("nvprofile");
+    let code = match limited(cmd, NVPROFILE_LIMIT, false) {
+        Ok((status, _)) => status.code(),
+        // Past its time limit the driver did not answer: said as any other check that could not be made.
+        Err(Limited::TooLong) => None,
+        Err(_) => return None,
+    };
     Some(match code {
         Some(0) => Check::new("nvprofile", title, Status::Ok, "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets)."),
         Some(2) => Check::new("nvprofile", title, Status::Warn, "The driver's shader heap is at its default 512 MB: 8 GB cards can hit 0x887A0005 device resets.")
@@ -866,27 +1033,45 @@ fn setup_runner(exe: &Path) -> Result<&Path> {
 }
 
 /// Every check, for the launcher's config and the settings it read.
-pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
-    let facts = facts();
-    let procs = processes();
+///
+/// Shiraz 3.6: each step's time goes to the launcher's log, and [`Stop::stop`] (an update) ends
+/// the step running and skips the rest.
+pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str, stop: &Arc<Stop>) -> Vec<Check> {
+    CURRENT.with(|c| *c.borrow_mut() = Some(stop.clone()));
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            CURRENT.with(|c| *c.borrow_mut() = None);
+        }
+    }
+    let _done = Done;
+    let mut steps = Steps::default();
+    let checks = run_steps(&mut steps, config, root, console, texture);
+    note_in_log(root, &steps.line());
+    checks
+}
+
+fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+    let facts = steps.run("graphics card", facts).unwrap_or_default();
+    let procs = steps.run("running programs", processes).unwrap_or_default();
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
-    checks.push(check_pagefile(&facts));
+    checks.extend(steps.run("pagefile", || check_pagefile(&facts)));
     if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
         if let Some(reason) = crate::cpu::incompatibility(exe) {
             checks.push(Check::new("cpu", "CPU", Status::Bad, reason));
         } else {
-            checks.extend(check_nvprofile(&facts, exe, root));
+            checks.extend(steps.run("NVIDIA profile", || check_nvprofile(&facts, exe, root)).flatten());
         }
-        checks.extend(check_gpu_preference(&facts, exe));
+        checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, exe)).flatten());
     }
-    checks.extend(check_hags(&facts));
-    checks.push(check_game_files(&config.paths.game_dir));
-    checks.push(check_shader_replace(config, root));
+    checks.extend(steps.run("GPU scheduling", || check_hags(&facts)).flatten());
+    checks.extend(steps.run("game files", || check_game_files(&config.paths.game_dir)));
+    checks.extend(steps.run("shader-replace", || check_shader_replace(config, root)));
     checks.push(check_controllers(&procs));
     checks.extend(check_overlays(&procs));
-    checks.push(check_memory(&facts, &config.paths.cache_dir));
+    checks.extend(steps.run("memory and disk", || check_memory(&facts, &config.paths.cache_dir)));
     checks
 }
 
@@ -1499,5 +1684,53 @@ mod tests {
         // Another value that only starts with the name is not it.
         assert_eq!(parse_reg_value("    PagingFilesOld    REG_SZ    x\r\n", "PagingFiles"), None);
         assert_eq!(parse_reg_value("ERROR: The system was unable to find the specified registry key or value.\r\n", "PagingFiles"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_check_program_that_never_ends_is_ended_when_the_checks_stop() {
+        let stop = std::sync::Arc::new(super::Stop::default());
+        super::CURRENT.with(|c| *c.borrow_mut() = Some(stop.clone()));
+        let stopper = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.programs_running() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                stop.stop();
+            })
+        };
+        let mut cmd = crate::process::command("ping.exe");
+        cmd.args(["-n", "1000", "127.0.0.1"]);
+        let began = std::time::Instant::now();
+        let ended = super::limited(cmd, std::time::Duration::from_secs(600), true);
+        stopper.join().unwrap();
+        assert_eq!(ended.err(), Some(super::Limited::Stopped));
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert!(!stop.programs_running());
+        // Stopped: no new program starts.
+        let mut again = crate::process::command("ping.exe");
+        again.args(["-n", "1", "127.0.0.1"]);
+        assert_eq!(super::limited(again, std::time::Duration::from_secs(5), false).err(), Some(super::Limited::Stopped));
+        super::CURRENT.with(|c| *c.borrow_mut() = None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_check_program_past_its_limit_is_ended() {
+        let mut cmd = crate::process::command("ping.exe");
+        cmd.args(["-n", "1000", "127.0.0.1"]);
+        let began = std::time::Instant::now();
+        assert_eq!(super::limited(cmd, std::time::Duration::from_millis(300), false).err(), Some(super::Limited::TooLong));
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_steps_line_names_each_step_and_its_time() {
+        let mut steps = super::Steps::default();
+        assert_eq!(steps.run("pagefile", || 1), Some(1));
+        let line = steps.line();
+        assert!(line.starts_with("PC checks took "), "{line}");
+        assert!(line.contains("pagefile "), "{line}");
     }
 }
