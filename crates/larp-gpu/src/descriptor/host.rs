@@ -2304,12 +2304,7 @@ impl HostHeap {
     /// depth, `crate::draw`'s `add_indirect_light`).
     pub(crate) fn texture_srv_at(&self, index: u32, texture: &ID3D12Resource, format: DXGI_FORMAT) {
         let Some(host) = host() else { return };
-        let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
-            Format: format,
-            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
-            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
-        };
+        let desc = texture_2d_srv_desc(format);
         // SAFETY: a live texture of the host's device and a slot of this heap.
         unsafe { host.device.CreateShaderResourceView(texture, Some(&desc), self.write_cpu(index)) };
         self.publish_slot(index);
@@ -3259,6 +3254,32 @@ fn srv_desc(words: &[u32; 10]) -> D3D12_SHADER_RESOURCE_VIEW_DESC {
             .cast::<D3D12_SHADER_RESOURCE_VIEW_DESC>()
             .read_unaligned()
     }
+}
+
+/// The shader view [`HostHeap::texture_srv_at`] makes: the first mip of a 2D texture in `format`
+/// (for a depth-stencil texture's depth plane, plane 0; Shiraz 3.6 tests it on WARP).
+pub(crate) fn texture_2d_srv_desc(format: DXGI_FORMAT) -> D3D12_SHADER_RESOURCE_VIEW_DESC {
+    D3D12_SHADER_RESOURCE_VIEW_DESC {
+        Format: format,
+        ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+        Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+        Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+    }
+}
+
+/// Shiraz 3.6: a title's shader view of a texture as the host makes it: its format, dimension and
+/// plane (for a 2D or 2D array view; 0 for any other), or `None` for a view without a description.
+pub(crate) fn shader_view_format(view: &crate::descriptor::View) -> Option<(i32, i32, u32)> {
+    let crate::descriptor::View::Shader(_, Some(words)) = view else { return None };
+    let d = srv_desc(words);
+    let plane = match d.ViewDimension {
+        // SAFETY: the member the dimension names.
+        D3D12_SRV_DIMENSION_TEXTURE2D => unsafe { d.Anonymous.Texture2D.PlaneSlice },
+        // SAFETY: as above.
+        D3D12_SRV_DIMENSION_TEXTURE2DARRAY => unsafe { d.Anonymous.Texture2DArray.PlaneSlice },
+        _ => 0,
+    };
+    Some((d.Format.0, d.ViewDimension.0, plane))
 }
 
 fn uav_desc(words: &[u32; 10]) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {

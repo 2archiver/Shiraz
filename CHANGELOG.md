@@ -16,6 +16,15 @@
   launcher as before.
 - **Updating from 3.5 to 3.6 still uses 3.5's own launcher**, which has the old behaviour one last
   time. Waiting until the Setup page shows its results before clicking Update avoids it.
+- **Bounce light gets real depth.** In the long 3.5 log the bounce light read nothing but zeros
+  as depth (mean depth 200 m, the largest value 0), so it never added light. The depth the game
+  gives its upscaler turned out to be the very texture the ambient light reads, so 3.5's fix
+  never took effect. Now the bounce light makes its own view of that texture's depth plane, and
+  a test on a WARP device with a depth-stencil texture like the game's shows it reading the depth
+  that was written. The RT-off ambient light keeps the game's own view, so its look is unchanged.
+  The log names the format and plane of the game's own view once, to show whether that view was
+  the cause (inferred, not proven: it may read the stencil plane, which as a float reads as 0).
+  Not run on the 1650 yet.
 - **Faster versions of six of the game's compute shaders.** These write the same picture as the
   game's own with less card work, and all of them run with ray tracing off:
   - The sky and air light (cf7a9d328289d2a8), from **Coroq 1.5.1** (f0fef15,

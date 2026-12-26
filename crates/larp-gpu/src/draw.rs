@@ -6987,6 +6987,22 @@ impl State {
             if !ok {
                 return None;
             }
+            // Shiraz 3.6: how the title views the texture the ambient light reads as depth, once:
+            // in the long 3.5 log both lights read nothing but zeros from it, though it is the
+            // depth the upscaler is given. A view of its stencil plane would read so.
+            if (slot, offset) == DEPTH {
+                static SAID_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !SAID_VIEW.swap(true, Ordering::Relaxed) {
+                    let (format, dimension, plane) = crate::descriptor::host::shader_view_format(&view).unwrap_or((-1, -1, 0));
+                    tracing::info!(
+                        format,
+                        dimension,
+                        plane,
+                        "RT-off ambient light: the title's view of the depth it reads (once; format 21 R32 float of a depth-stencil \
+                         texture's depth plane, 22 its stencil plane, 41 R32 float; plane 1 is the stencil plane; -1 no description)"
+                    );
+                }
+            }
             let index = self.single(heap_key, views)?;
             let res = views.make_held(index, &view).ok()?.0?;
             // SAFETY: live D3D12 resource returned by make_held.
@@ -7097,12 +7113,7 @@ impl State {
         }
         // SAFETY: a live host texture.
         let desc = unsafe { crate::resource::host_resource(title)?.GetDesc() };
-        let format = match desc.Format.0 {
-            39 | 40 | 41 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT,
-            19 | 20 | 21 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
-            44 | 45 | 46 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
-            _ => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN,
-        };
+        let format = depth_plane_format(desc.Format.0);
         let same = crate::resource::host_resource(title).is_some_and(|t| t.as_raw() == seen.as_raw());
         let fits = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
             && (desc.Width, desc.Height) == size
@@ -7116,16 +7127,19 @@ impl State {
                 same_texture = same,
                 upscaler_depth = format_args!("{}x{} format {} flags {:#x}", desc.Width, desc.Height, desc.Format.0, desc.Flags.0),
                 ambient_depth = format_args!("{}x{} format {} flags {:#x}", s.Width, s.Height, s.Format.0, s.Flags.0),
-                used = !same && fits,
-                "bounce light: its depth is the one the title gives its upscaler where that is another texture of the \
-                 picture's size (once; the RT-off ambient light keeps its own; SHIRAZ_BOUNCE_DEPTH=0 keeps the ambient light's)"
+                used = fits,
+                "bounce light: its depth is the one the title gives its upscaler, through a view of its own of the depth \
+                 plane, also where that is the ambient light's texture (Shiraz 3.6; once; the RT-off ambient light keeps \
+                 the title's view; SHIRAZ_BOUNCE_DEPTH=0 keeps the ambient light's)"
             );
         }
-        if same || !fits || !bounce_depth_on() {
+        if !fits || !bounce_depth_on() {
             crate::ambient_rdna1::note_bounce_depth(false);
             return None;
         }
-        let texture = crate::dlss::input_resource(list, title)?.clone();
+        // The same texture as the ambient light's: it is in the state the title's own read left
+        // it in, so only a view of our own is made, of its depth plane.
+        let texture = if same { seen.clone() } else { crate::dlss::input_resource(list, title)?.clone() };
         let index = self.single(heap_key, views)?;
         views.texture_srv_at(index, &texture, format);
         crate::ambient_rdna1::note_bounce_depth(true);
@@ -12639,6 +12653,18 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
         // `OMSetDepthBounds` (from List1): no QueryInterface per call.
         // SAFETY: an open list on a device that supports depth bounds.
         unsafe { list.list7.OMSetDepthBounds(min, max) };
+    }
+}
+
+
+/// Shiraz 3.5 (a function of its own since 3.6): the format of a shader view of the depth plane of
+/// a depth texture in `format` (typeless, depth or a depth-stencil family), `UNKNOWN` for another.
+pub(crate) fn depth_plane_format(format: i32) -> windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT {
+    match format {
+        39 | 40 | 41 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT,
+        19 | 20 | 21 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
+        44 | 45 | 46 => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
+        _ => windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN,
     }
 }
 

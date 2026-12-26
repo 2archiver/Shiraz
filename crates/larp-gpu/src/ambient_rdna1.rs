@@ -1575,6 +1575,57 @@ mod warp_bounce {
         r.expect("texture")
     }
 
+    /// Shiraz 3.6: a depth-stencil texture like the one the title gives its upscaler in play
+    /// (R32G8X24, format 19, depth-stencil use, 0x2), cleared on `list` to `depth` and `stencil`;
+    /// left in the depth-write state.
+    fn depth_stencil(d: &ID3D12Device, list: &ID3D12GraphicsCommandList, depth: f32, stencil: u8) -> ID3D12Resource {
+        let mut r: Option<ID3D12Resource> = None;
+        // SAFETY: a depth-stencil texture and a view of it on a live device; the view's heap is
+        // kept to the end of the list's recording, the clear copies its handle.
+        unsafe {
+            d.CreateCommittedResource(
+                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                D3D12_HEAP_FLAG_NONE,
+                &D3D12_RESOURCE_DESC {
+                    Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                    Width: W as u64,
+                    Height: H,
+                    DepthOrArraySize: 1,
+                    MipLevels: 1,
+                    Format: DXGI_FORMAT_R32G8X24_TYPELESS,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Flags: D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+                    ..Default::default()
+                },
+                D3D12_RESOURCE_STATE_DEPTH_WRITE,
+                None,
+                &mut r,
+            )
+            .expect("depth-stencil texture");
+            let r = r.expect("depth-stencil texture");
+            let heap: ID3D12DescriptorHeap = d
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                    NumDescriptors: 1,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                    NodeMask: 0,
+                })
+                .expect("depth view heap");
+            let at = heap.GetCPUDescriptorHandleForHeapStart();
+            d.CreateDepthStencilView(
+                &r,
+                Some(&D3D12_DEPTH_STENCIL_VIEW_DESC {
+                    Format: DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
+                    ViewDimension: D3D12_DSV_DIMENSION_TEXTURE2D,
+                    ..Default::default()
+                }),
+                at,
+            );
+            list.ClearDepthStencilView(at, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, depth, stencil, None);
+            r
+        }
+    }
+
     fn upload(d: &ID3D12Device, bytes: &[u8]) -> ID3D12Resource {
         let b = buffer(d, D3D12_HEAP_TYPE_UPLOAD, bytes.len() as u64, false);
         let mut p = std::ptr::null_mut();
@@ -1647,6 +1698,22 @@ mod warp_bounce {
     /// Shiraz 3.5: [`run`] with the ambient light's depth (`t0`) and the bounce light's (`t1`)
     /// given apart.
     fn run_with(d: &ID3D12Device, bounce: f32, ambient_depth: &[f32], bounce_depth: &[f32]) -> (Vec<f32>, [u32; 3]) {
+        let (lum, t) = run_full(d, bounce, ambient_depth, bounce_depth, None);
+        (lum, [t[0], t[1], t[2]])
+    }
+
+    /// Shiraz 3.6: [`run_with`] with its whole tally, and with the bounce light's depth (`ds`) a
+    /// depth-stencil texture in the format the title gives its upscaler in play (R32G8X24, 19)
+    /// cleared to that depth and stencil 7, read through the view the bounce light makes of it
+    /// (`crate::draw`'s `bounce_depth`: [`crate::draw::depth_plane_format`] and
+    /// [`crate::descriptor::host::texture_2d_srv_desc`]) instead of `bounce_depth`.
+    fn run_full(
+        d: &ID3D12Device,
+        bounce: f32,
+        ambient_depth: &[f32],
+        bounce_depth: &[f32],
+        ds: Option<f32>,
+    ) -> (Vec<f32>, [u32; TALLY_WORDS]) {
         let code = crate::host::compile(&format!("#define RAISE\n{SOURCE}"), s!("raise"), s!("cs_5_1")).expect("raise compiles");
         // SAFETY: plain D3D12 calls on a live WARP device, the pass's own root signature (in its
         // code) and resources made here, waited for with a fence before they are read or dropped.
@@ -1667,7 +1734,11 @@ mod warp_bounce {
                 d.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).expect("list");
 
             let depth = texture(d, DXGI_FORMAT_R32_FLOAT, false);
-            let depth_b = texture(d, DXGI_FORMAT_R32_FLOAT, false);
+            let depth_b = match ds {
+                Some(v) => depth_stencil(d, &list, v, 7),
+                None => texture(d, DXGI_FORMAT_R32_FLOAT, false),
+            };
+            let depth_b_from = if ds.is_some() { D3D12_RESOURCE_STATE_DEPTH_WRITE } else { D3D12_RESOURCE_STATE_COPY_DEST };
             let light = texture(d, DXGI_FORMAT_R32_UINT, true);
             let to_bytes = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
             let depth_up = upload(d, &to_bytes(ambient_depth));
@@ -1691,13 +1762,15 @@ mod warp_bounce {
             }
             let [dst, src] = footprint(&depth, &depth_up, DXGI_FORMAT_R32_FLOAT);
             list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
-            let [dst, src] = footprint(&depth_b, &depth_b_up, DXGI_FORMAT_R32_FLOAT);
-            list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            if ds.is_none() {
+                let [dst, src] = footprint(&depth_b, &depth_b_up, DXGI_FORMAT_R32_FLOAT);
+                list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            }
             let [dst, src] = footprint(&light, &light_up, DXGI_FORMAT_R32_UINT);
             list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
             let mut barriers = vec![
                 transition(&depth, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-                transition(&depth_b, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
+                transition(&depth_b, depth_b_from, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
                 transition(&light, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
             ];
             for (b, _) in &bufs {
@@ -1736,14 +1809,10 @@ mod warp_bounce {
                 }),
                 D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + step },
             );
+            let b_format = if ds.is_some() { crate::draw::depth_plane_format(19) } else { DXGI_FORMAT_R32_FLOAT };
             d.CreateShaderResourceView(
                 &depth_b,
-                Some(&D3D12_SHADER_RESOURCE_VIEW_DESC {
-                    Format: DXGI_FORMAT_R32_FLOAT,
-                    ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
-                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
-                }),
+                Some(&crate::descriptor::host::texture_2d_srv_desc(b_format)),
                 D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + 2 * step },
             );
             list.SetDescriptorHeaps(&[Some(heap.clone())]);
@@ -1809,7 +1878,7 @@ mod warp_bounce {
             tally_back.Map(0, None, Some(&mut p)).expect("map");
             let t = std::slice::from_raw_parts(p.cast::<u32>(), TALLY_WORDS);
             println!("bounce tally on WARP: {t:?} (looked, added, brighter, reached, samples, kept, depth dm)");
-            let tally = [t[0], t[1], t[2]];
+            let tally: [u32; TALLY_WORDS] = std::array::from_fn(|i| t[i]);
             tally_back.Unmap(0, None);
             (lum, tally)
         }
@@ -1873,5 +1942,15 @@ mod warp_bounce {
         assert_eq!(tally_34[1], 0, "with an empty depth the bounce light added light: {tally_34:?}");
         assert!(tally_own[1] > 0, "with its own depth the bounce light added nothing: {tally_own:?}");
         assert!(brighter > 0, "with its own depth the bounce light made no pixel brighter");
+        // Shiraz 3.6: in play the title gives its upscaler the ambient light's own depth texture,
+        // a depth-stencil one (R32G8X24), and the bounce light makes its own view of that
+        // texture's depth plane. Through that view it reads the depth itself, not zeros.
+        let (_, t) = run_full(&d, 1.5, &empty, &empty, Some(0.25));
+        println!("bounce depth on WARP from a depth-stencil texture's depth plane: {t:?}");
+        assert!(t[0] > 0, "the bounce light looked at nothing: {t:?}");
+        assert_eq!(t[9], 0, "the bounce light read zeros from the depth plane: {t:?}");
+        assert_eq!(f32::from_bits(t[10]), 0.25, "the bounce light read another depth than the one written: {t:?}");
+        // And the ambient light's depth stays its own: still all zeros here.
+        assert_eq!(t[7], t[0], "the ambient light's depth changed: {t:?}");
     }
 }
