@@ -185,7 +185,7 @@ pub(crate) enum NoPoolKind {
     /// Third-party upscaler / frame generation runtimes whose allocations
     /// are opaque to the layer (XeSS, XeSS frame generation, FSR). Shiraz:
     /// measured as the card's use before and after each one's start
-    /// ([`runtime_start`]), an estimate.
+    /// ([`runtime_start_from`]), an estimate.
     ExternalRuntime = 0,
     /// Shader-visible CBV/SRV/UAV & sampler heaps.
     DescriptorHeaps,
@@ -272,7 +272,7 @@ pub(crate) fn query_heap(heap: &ID3D12QueryHeap, count: u32) {
     tag_nopool(heap, NoPoolKind::QueryHeaps, u64::from(count) * 8);
 }
 
-/// Shiraz 3.1: the runtimes measured at their start ([`runtime_start`]).
+/// Shiraz 3.1: the runtimes measured at their start ([`runtime_start_from`]).
 #[derive(Debug, Clone, Copy)]
 #[repr(usize)]
 pub(crate) enum Runtime {
@@ -281,19 +281,36 @@ pub(crate) enum Runtime {
 }
 static RUNTIME_BYTES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-/// The card's own memory in use now, for [`runtime_start`] (`None` without
+/// The card's own memory in use now, for [`runtime_mark`] (`None` without
 /// a host device or figures).
 pub(crate) fn card_in_use() -> Option<u64> {
     crate::host::host()?.video_memory_groups().map(|[own, _]| own[1])
 }
 
-/// Shiraz 3.1: what runtime `which` took of the card at its start, as the
-/// card's use before (`before`, [`card_in_use`]) and now. Replaces that
-/// runtime's last figure, so a restart is not counted twice; an estimate
-/// (anything else made meanwhile counts in).
-pub(crate) fn runtime_start(which: Runtime, before: Option<u64>) {
-    let (Some(before), Some(after)) = (before, card_in_use()) else { return };
-    let bytes = after.saturating_sub(before);
+/// Shiraz 3.6: what [`runtime_start_from`] measures from: the card's use, and what of it Shiraz
+/// names (its pools and heaps, [`now`]).
+pub(crate) fn runtime_mark() -> Option<(u64, Option<u64>)> {
+    Some((card_in_use()?, Some(now().total(Place::Card))))
+}
+
+/// Shiraz 3.1: what runtime `which` took of the card at its start, from a [`runtime_mark`]: the
+/// card's use before and now. Replaces that runtime's last figure, so a restart is not counted
+/// twice; an estimate. Shiraz 3.6: less what Shiraz itself made meanwhile, when it says so. XeSS starts as the world loads
+/// (in the long 3.5 log at 10:38:08), and its first figure, 659 MB, held the world's own memory
+/// too: the summary after it found 325 MB fewer than the pools and the runtimes add up to.
+pub(crate) fn runtime_start_from(which: Runtime, before: Option<(u64, Option<u64>)>) {
+    let (Some((before, named_before)), Some(after)) = (before, card_in_use()) else { return };
+    let grown = after.saturating_sub(before);
+    let named_grown = named_before.map(|b| now().total(Place::Card).saturating_sub(b));
+    let bytes = grown.saturating_sub(named_grown.unwrap_or(0));
+    if let Some(named) = named_grown {
+        tracing::info!(
+            runtime = ?which,
+            card_grew_mb = grown >> 20,
+            shiraz_made_meanwhile_mb = named >> 20,
+            "memory account: the runtime's start, less what Shiraz made meanwhile (Shiraz 3.6)"
+        );
+    }
     let old = RUNTIME_BYTES[which as usize].swap(bytes, Ordering::Relaxed);
     if old != 0 {
         sub_nopool(NoPoolKind::ExternalRuntime, old);

@@ -50,6 +50,12 @@
   copies (about 500 MB) would have put up to 3,840 MB above normal in late play, past the
   3,344 MB budget before XeSS and frame generation, which is what 3.3's 3 fps collapse is
   suspected of. The new log line measures it first.
+- **XeSS's and frame generation's memory, measured properly.** Their size was the card's
+  growth while they started, and XeSS starts as the world loads, so in the long 3.5 log it was
+  given 659 MB that was partly the world's own. Now what Shiraz made meanwhile is taken out, and
+  both say once how much memory they take for a frame's own work, as Intel's libraries report
+  it. Together with the new line on what Windows moves off the card, the next long log can say
+  whether their memory is what goes to the PC's memory late in a session. Logging only.
 - **The rain log measures every new draw in rain.** The card's counts were taken by whichever
   draw came first after each pause, so the instanced draw that is new in rain (up to 25,000
   copies a frame in the 3.5 log) was never measured. Now the draw measured least goes first.

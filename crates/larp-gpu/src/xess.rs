@@ -146,7 +146,20 @@ struct Api {
     velocity_scale: SetPair,
     exposure_multiplier: SetOne,
     logging: SetLogging,
+    /// Shiraz 3.6: `xessGetProperties`, where the runtime has it.
+    properties: Option<GetProperties>,
 }
+
+/// Shiraz 3.6: `xess_properties_t` (`xess.h`; as VIctory-xmem lays it out, GPL-3.0).
+#[repr(C)]
+#[derive(Default)]
+struct Properties {
+    required_descriptor_count: u32,
+    temp_buffer_heap_size: u64,
+    temp_texture_heap_size: u64,
+}
+
+type GetProperties = unsafe extern "C" fn(Handle, output: *const [u32; 2], *mut Properties) -> i32;
 
 static API: OnceLock<Api> = OnceLock::new();
 
@@ -249,6 +262,7 @@ fn load() -> Result<String, String> {
             velocity_scale: std::mem::transmute::<usize, SetPair>(export(module, c"xessSetVelocityScale")?),
             exposure_multiplier: std::mem::transmute::<usize, SetOne>(export(module, c"xessSetExposureMultiplier")?),
             logging: std::mem::transmute::<usize, SetLogging>(export(module, c"xessSetLoggingCallback")?),
+            properties: export(module, c"xessGetProperties").ok().map(|f| std::mem::transmute::<usize, GetProperties>(f)),
         }
     };
     let mut version = Version::default();
@@ -556,12 +570,29 @@ pub(crate) fn dispatch(
                 }
             };
             memory("right before the XeSS context is initialised");
-            let before = crate::hostmem::card_in_use();
+            // Shiraz 3.6: the memory XeSS says it takes for its own work in a frame, once: its share
+            // of the card memory outside Shiraz's pools, which Windows moved off the card in long
+            // sessions, was only an estimate.
+            if let Some(properties) = api.properties {
+                let mut p = Properties::default();
+                // SAFETY: a made context, the output size and room for the answer.
+                let result = unsafe { properties(runtime.handle, &ctx.output, &mut p) };
+                if result >= SUCCESS {
+                    tracing::info!(
+                        temp_buffers_mb = p.temp_buffer_heap_size >> 20,
+                        temp_textures_mb = p.temp_texture_heap_size >> 20,
+                        descriptors = p.required_descriptor_count,
+                        output = format_args!("{}x{}", ctx.output[0], ctx.output[1]),
+                        "XeSS: the memory it takes for a frame's own work, as it says (Shiraz 3.6)"
+                    );
+                }
+            }
+            let before = crate::hostmem::runtime_mark();
             // SAFETY: a context the runtime made and parameters alive for
             // the call.
             let result = unsafe { (api.init)(runtime.handle, &params) };
             memory("right after the XeSS context is initialised");
-            crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSS, before);
+            crate::hostmem::runtime_start_from(crate::hostmem::Runtime::XeSS, before);
             if result < SUCCESS {
                 once_failed("initialising", result);
                 return Err(());

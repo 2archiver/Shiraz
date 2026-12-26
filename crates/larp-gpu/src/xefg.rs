@@ -457,7 +457,7 @@ pub(crate) fn swap_chain(
         ui_mode: UI_MODE_BACKBUFFER_HUDLESS,
     };
     let mut chain = null_mut();
-    let before = crate::hostmem::card_in_use();
+    let before = crate::hostmem::runtime_mark();
     // SAFETY: live handles; the description, factory and queue outlive the call.
     let code = unsafe {
         (api.set_logging)(fg, LOG_WARNING, log, null_mut());
@@ -469,10 +469,18 @@ pub(crate) fn swap_chain(
         tracing::warn!(code, "XeSS frame generation: its swap chain could not be made; presenting without it");
         return None;
     }
-    crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSSFrameGeneration, before);
+    crate::hostmem::runtime_start_from(crate::hostmem::Runtime::XeSSFrameGeneration, before);
     let mut props = Properties::default();
     // SAFETY: a made context and room for the answer.
     unsafe { (api.properties)(fg, &mut props) };
+    // Shiraz 3.6: what it takes for its own work, as it says.
+    tracing::info!(
+        temp_buffers_mb = props.temp_buffer_heap_size >> 20,
+        temp_textures_mb = props.temp_texture_heap_size >> 20,
+        constants_kb = props.constant_buffer_size >> 10,
+        descriptors = props.required_descriptor_count,
+        "XeSS frame generation: the memory it takes for its own work, as it says (Shiraz 3.6)"
+    );
     // Off at the start (Shiraz 2.9, [`live`]): made for 2x, generating once F10 turns it on. The number of
     // generated frames is set here only: on NVIDIA and AMD Intel's swap chain makes one at most anyway.
     let wanted = asked().max(2);
