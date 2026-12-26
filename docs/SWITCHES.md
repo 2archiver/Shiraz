@@ -159,6 +159,10 @@ These only change what the log says.
 | `SHIRAZ_DATA_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves settings and saves. In the launcher, use **Settings → Game & Paths**. |
 | `SHIRAZ_CACHE_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves the shader cache. In the launcher, use **Settings → Game & Paths**. |
 | `SHIRAZ_IMPORT_LARP_SAVES` | off | `1` copies larp or VODKA saves in once, if Shiraz has none yet. The originals aren't changed. |
+| `SHIRAZ_RENDERER` | native | `current` starts Shiraz's older renderer (`vodka.exe`) instead of the native one. The launcher also starts it by itself, and says why, where the native renderer can't start on the PC. (3.6) |
+| `SHIRAZ_NATIVE_DATA_DIR` | `%LOCALAPPDATA%\Shiraz\native\data` | Moves the native renderer's saves and settings. (3.6) |
+| `SHIRAZ_NATIVE_CACHE_DIR` | `%LOCALAPPDATA%\Shiraz\native\cache` | Moves the native renderer's pipeline cache. (3.6) |
+| `SHIRAZ_EXPOSURE_WAIT` | on | Native renderer: the exposure's sum waits for its emptied histogram, against a white flash when turning into the sun. (3.6, from Tequila) |
 
 ## No longer used
 
