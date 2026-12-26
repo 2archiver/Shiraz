@@ -475,6 +475,27 @@ fn waits_for_windows(pixel: Option<u64>, work: Work) -> bool {
     pixel == Some(FAR_WINDOWS) && matches!(work, Work::Indirect { .. })
 }
 
+/// Shiraz: the compute program that adds up how many pixels are how bright, for the exposure.
+const EXPOSURE_SUMS: u64 = 0x214c_ae4f_6e1e_f745;
+
+/// Shiraz: whether a dispatch is the exposure's sums, which wait for what the dispatch in front of them wrote. That one (`d511f57ab09c0a90`) empties the
+/// histogram, and the engine says no wait between them: a card that runs both at once empties it behind the sums, the exposure rises to its end and the
+/// picture turns white. From Tequila f8be5fa3 by recompdev (GPL-3.0), after larp-more-better v0.6.1 (GPL-3.0-or-later); Shiraz's other mode has had the
+/// same wait since 3.0 (`LARP_EXPOSURE_WAIT`). `SHIRAZ_EXPOSURE_WAIT=0`: as the engine has it.
+fn sums_exposure(program: Option<u64>) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    program == Some(EXPOSURE_SUMS)
+        && *ON.get_or_init(|| !std::env::var("SHIRAZ_EXPOSURE_WAIT").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false")))
+}
+
+#[test]
+fn only_the_exposures_sums_wait_for_their_empty_histogram() {
+    assert!(sums_exposure(Some(0x214c_ae4f_6e1e_f745)));
+    for other in [None, Some(0), Some(0xd511_f57a_b09c_0a90), Some(FAR_WINDOWS)] {
+        assert!(!sums_exposure(other));
+    }
+}
+
 /// Where a table's entry leads.
 #[derive(Clone, Copy, Debug)]
 struct Cell {
@@ -1232,6 +1253,9 @@ impl Recorder {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(pipe, "LEFT OUT (arguments)", None, None, None);
                 return;
+            }
+            if sums_exposure(self.hashes()[0]) {
+                self.tracker.memory();
             }
             self.tracker.emit(&list);
             let role = self.role();
