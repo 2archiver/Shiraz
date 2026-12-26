@@ -27,6 +27,15 @@
   only in debug builds. It shows how much of the roughly 28 MB a frame is the game's kept data,
   which it sends whole at every cache write-back. Coroq 1.5.1 sends only the pages of it that
   changed, and the next log shows whether that is worth bringing in.
+- **Less CPU work a frame with ray tracing off.** On a card without ray queries, like the GTX
+  1650, every ray already misses and nothing builds or reads the game's ray tracing scene, but
+  the game still prepared it every frame. Now that task rests, in the form the game uses in its
+  menus. Coroq 1.5.1 (the Coroq contributors, GPL-3.0-or-later) measured 6 to 7 ms less CPU work
+  a frame on 6 cores with the same picture. It acts only on game build 1.0.2.1 when every byte
+  of the game's code there matches. The log says in how many frames it rested and how long the
+  game's call took, and the hot thread line shows whether the busy game thread gets lighter.
+  The GTX 1650 is mostly held back by its card, so the fps gain may be small. Not run on the
+  GTX 1650 yet.
 
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 

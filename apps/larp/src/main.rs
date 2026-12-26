@@ -17,6 +17,7 @@ mod pieces;
 mod queue_put;
 mod rage_opt;
 mod rain;
+mod ray_scene;
 mod run;
 mod shader;
 mod subrender;

@@ -158,3 +158,46 @@ pub unsafe fn apply_defaults() -> Option<String> {
         if set.is_empty() { "nothing".to_owned() } else { set.join(" ") }
     ))
 }
+
+/// Shiraz 3.6, for `apps/larp`'s `ray_scene` (after Coroq 1.5.1's `title_structures_unused`,
+/// GPL-3.0-or-later): whether nothing reads the title's ray-tracing scene in this run. True only
+/// once the host device is made and it has no inline ray queries (below DXR tier 1.1, so no host
+/// structures are built: `crate::bvh`'s calls make nothing), every ray of a translated walk
+/// misses (`LARP_SOFT_RT_MISS`, set by [`crate::nort`] below tier 1.1) and the experimental
+/// `SHIRAZ_CONSOLE_BVH` (rays over the console builder's structures) is off. Shiraz's own light
+/// without rays (`crate::ambient_rdna1`, the bounce light) reads depth and the frame's targets,
+/// never a structure. False until the host is made, so the title works as before then.
+pub fn title_structures_unused() -> bool {
+    static UNUSED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(&unused) = UNUSED.get() {
+        return unused;
+    }
+    let Some(host) = crate::host::made_host() else {
+        return false;
+    };
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+    // SAFETY: a plain query of the live device into a struct of its size.
+    let asked = unsafe {
+        host.device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5,
+            (&raw mut options).cast(),
+            size_of_val(&options) as u32,
+        )
+    };
+    let tier = if asked.is_ok() { options.RaytracingTier.0 } else { 0 };
+    *UNUSED.get_or_init(|| structures_unused(tier, larp_shader::soft_rt_miss(), larp_shader::console_bvh()))
+}
+
+fn structures_unused(tier: i32, every_ray_misses: bool, console_bvh: bool) -> bool {
+    tier < D3D12_RAYTRACING_TIER_1_1.0 && every_ray_misses && !console_bvh
+}
+
+#[cfg(test)]
+#[test]
+fn the_scene_is_unused_only_without_queries_and_with_every_ray_a_miss() {
+    assert!(structures_unused(0, true, false));
+    assert!(structures_unused(10, true, false));
+    assert!(!structures_unused(11, true, false));
+    assert!(!structures_unused(0, false, false));
+    assert!(!structures_unused(0, true, true));
+}

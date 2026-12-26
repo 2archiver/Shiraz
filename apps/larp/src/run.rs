@@ -333,6 +333,9 @@ pub fn run(
     // Shiraz 3.3: a thread waiting for its turn to put into a queue of the game gives up its core
     // and is woken by the one ahead (clancy-larp's `queue_put`, ka1qux, GPL-3.0-or-later).
     crate::queue_put::install(&hash, image.base());
+    // Shiraz 3.6: the title's scene for the rays rests while nothing reads it (Coroq 1.5.1's
+    // `ray_scene`, GPL-3.0-or-later).
+    crate::ray_scene::install(&hash, image.base());
     // Shiraz 3.4: which of the long session fixes are on this run. Far textures and lazy twins
     // are on unless set to 0; small texture pages and buffers ahead are off unless set to 1 (not
     // yet shown safe for everyone). None with Benchmark mode on.
