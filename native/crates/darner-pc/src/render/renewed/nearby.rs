@@ -254,9 +254,9 @@ fn launch(
 
 /// The program with its views at registers, compiled here.
 fn ours() -> Option<Vec<u8>> {
-    let shared = include_str!("../../../../../../shaders/replace/view_heap_layout.hlsli");
-    let nearby = include_str!("../../../../../../shaders/replace/light_nearby.hlsli");
-    let program = include_str!("../../../../../../shaders/replace/34fb51b8a0312e82.compute.hlsl");
+    let shared = include_str!("../../../../../darner/shaders/replace/view_heap_layout.hlsli");
+    let nearby = include_str!("../../../../../darner/shaders/replace/light_nearby.hlsli");
+    let program = include_str!("../../../../../darner/shaders/replace/34fb51b8a0312e82.compute.hlsl");
     let program = program.replace("#include \"view_heap_layout.hlsli\"", shared).replace("#include \"light_nearby.hlsli\"", nearby);
     compiled("cs_6_6", &format!("#define DARNER_PACK_TABLES\n{program}"))
 }

@@ -24,7 +24,7 @@ use super::generate::{self, Copies, Inputs, Said, View, single};
 use super::mfg::{self, Arch};
 use super::nvidia_files;
 
-#[path = "../../../../../crates/darner-gpu/src/slfg/abi.rs"]
+#[path = "../../../../darner/crates/darner-gpu/src/slfg/abi.rs"]
 mod abi;
 
 const INTERPOSER: &str = "sl.interposer.dll";

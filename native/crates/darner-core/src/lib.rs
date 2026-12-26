@@ -12,7 +12,7 @@ pub mod config;
 pub mod i18n;
 mod log_behind;
 pub mod logging;
-#[path = "../../../../crates/darner-core/src/masked.rs"]
+#[path = "../../../darner/crates/darner-core/src/masked.rs"]
 pub mod masked;
 pub mod pad;
 pub mod patience;

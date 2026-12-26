@@ -63,8 +63,8 @@ fn leaves_are_cut_out_of_their_cards() {
         (Record { moved: f32::NAN, ..CARD }, 1, [1.0, 0.0], there, "no number"),
         (CARD, 2, [1.0, 0.0], there, "a triangle there is none of"),
     ];
-    let shared = include_str!("../../../../../../shaders/replace/view_heap_layout.hlsli");
-    let test = include_str!("../../../../../../shaders/replace/sun_uv_alpha.hlsli").replace("#include \"view_heap_layout.hlsli\"", shared);
+    let shared = include_str!("../../../../../darner/shaders/replace/view_heap_layout.hlsli");
+    let test = include_str!("../../../../../darner/shaders/replace/sun_uv_alpha.hlsli").replace("#include \"view_heap_layout.hlsli\"", shared);
     let hits: String = cases.iter().map(|(_, triangle, [i, j], ..)| format!("float3({triangle}, {i:?}, {j:?}), ")).collect();
     let source = format!(
         "ByteAddressBuffer view_shifts : register(t0, space2); ByteAddressBuffer records : register(t1, space2);

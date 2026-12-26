@@ -19,7 +19,7 @@ pub(crate) mod page;
 pub(crate) mod pause;
 mod pictures;
 /// (The classic version's own file: one place for the numbers.)
-#[path = "../../../../crates/darner-hle/src/achievements/rarity.rs"]
+#[path = "../../../darner/crates/darner-hle/src/achievements/rarity.rs"]
 mod rarity;
 
 /// `(which, its place in the table, flags)`: the place holds the achievement's number and its percent. Eight registers are saved first.
@@ -38,15 +38,15 @@ const SECRET: std::ops::RangeInclusive<usize> = 46..=49;
 
 /// Darner's own texts, by language.
 const TEXTS: [(&str, &str); 9] = [
-    ("en", include_str!("../../../../locales/en.json")),
-    ("cs", include_str!("../../../../locales/cs.json")),
-    ("de", include_str!("../../../../locales/de.json")),
-    ("es", include_str!("../../../../locales/es.json")),
-    ("fr", include_str!("../../../../locales/fr.json")),
-    ("it", include_str!("../../../../locales/it.json")),
-    ("pl", include_str!("../../../../locales/pl.json")),
-    ("pt", include_str!("../../../../locales/pt-BR.json")),
-    ("ru", include_str!("../../../../locales/ru.json")),
+    ("en", include_str!("../../../darner/locales/en.json")),
+    ("cs", include_str!("../../../darner/locales/cs.json")),
+    ("de", include_str!("../../../darner/locales/de.json")),
+    ("es", include_str!("../../../darner/locales/es.json")),
+    ("fr", include_str!("../../../darner/locales/fr.json")),
+    ("it", include_str!("../../../darner/locales/it.json")),
+    ("pl", include_str!("../../../darner/locales/pl.json")),
+    ("pt", include_str!("../../../darner/locales/pt-BR.json")),
+    ("ru", include_str!("../../../darner/locales/ru.json")),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

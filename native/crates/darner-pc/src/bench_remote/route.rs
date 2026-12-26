@@ -773,7 +773,7 @@ mod tests {
 
     #[test]
     fn the_kits_city_route_is_read() {
-        let text = include_str!("../../../../../tools/bench-kit/routes/cam-city.txt");
+        let text = include_str!("../../../../darner/tools/bench-kit/routes/cam-city.txt");
         let r = Route::parse(text, 0.0).unwrap();
         assert!((r.end() - 172.09).abs() < 1e-9 && r.first() == [-690.0, 300.0, 10.1]);
         assert_eq!([r.segment(5.0), r.segment(76.0), r.segment(100.0)], [1, 0, 2]);
