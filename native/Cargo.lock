@@ -529,6 +529,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "shiraz-native-start"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "darner-pack",
+ "windows",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

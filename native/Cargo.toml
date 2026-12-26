@@ -3,6 +3,8 @@ resolver = "3"
 # The game on a PC: `apps/game` is the library its program begins in, `crates/darner-*` its parts.
 members = [
     "apps/game",
+    # Shiraz: its own start of the native mode (apps/start/README.md).
+    "apps/start",
     "crates/darner-*",
     # TrueKeys (truekeys/README.md): the keyboard and mouse.
     "truekeys/crates/*",
@@ -67,6 +69,7 @@ darner-coop = { path = "darner/crates/darner-coop" }
 darner-mp = { path = "darner/crates/darner-mp" }
 darner-shader = { path = "darner/crates/darner-shader" }
 darner-archive = { path = "darner/crates/darner-archive" }
+darner-pack = { path = "darner/crates/darner-pack" }
 
 # External crates
 anyhow = "1.0.104"
