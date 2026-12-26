@@ -122,6 +122,10 @@
   game's call took, and the hot thread line shows whether the busy game thread gets lighter.
   The GTX 1650 is mostly held back by its card, so the fps gain may be small. Not run on the
   GTX 1650 yet.
+- **The downloads carry the native renderer.** The zip, the installer and the in-launcher update
+  (also from 3.5) now put its three files in a `native` folder in Shiraz's folder:
+  `shiraz-native-start.exe`, `shiraz-native.exe` and `shiraz_native.dll`. What it makes there
+  itself (the shader pack, the game's PC program, its log) is kept by updates and by uninstalling.
 
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 

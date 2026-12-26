@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-Builds and packages the portable Windows x64 release (vodka.exe and vodka-launcher.exe).
+Builds and packages the portable Windows x64 release (vodka.exe and vodka-launcher.exe, and
+from Shiraz 3.6 the native renderer's three files in native\).
 .DESCRIPTION
 Both programs are built from the current checkout with a fresh build ID (commit + time) that is
 compiled into them (apps/larp/build.rs, launcher/src-tauri/build.rs). Before and after zipping,
@@ -10,7 +11,8 @@ vodka.exe that way). It also refuses a checkout with uncommitted changes and ver
 disagree between the launcher manifests and CHANGELOG.md.
 .PARAMETER TargetDir
 Cargo output directory. Defaults to CARGO_TARGET_DIR, then the checkout's target directory.
-The launcher is built into <TargetDir>\launcher.
+The launcher is built into <TargetDir>\launcher, the native renderer (its own workspace,
+native\) into <TargetDir>\native.
 .PARAMETER SkipBuild
 Packages existing builds. Both must carry a build ID of the current commit, from the same run
 of this script.
@@ -199,9 +201,19 @@ if ($WithLinux) {
 
 $exe = Join-Path $TargetDir "$targetTriple\release\vodka.exe"
 $launcherExe = Join-Path $launcherTargetDir 'release\larp-launcher.exe'
+# Shiraz 3.6: the native renderer, a Cargo workspace of its own (native/). The launcher starts
+# native\shiraz-native-start.exe, which needs shiraz-native.exe and shiraz_native.dll beside it.
+# make-pack.exe stays out: the start links the pack maker itself.
+$nativeDir = Join-Path $repo 'native'
+$nativeTargetDir = Join-Path $TargetDir 'native'
+$nativeFiles = [ordered]@{
+    'native/shiraz-native-start.exe' = Join-Path $nativeTargetDir 'release\shiraz-native-start.exe'
+    'native/shiraz-native.exe' = Join-Path $nativeTargetDir 'release\shiraz-native.exe'
+    'native/shiraz_native.dll' = Join-Path $nativeTargetDir 'release\shiraz_native.dll'
+}
 
 if ($SkipBuild) {
-    foreach ($path in @($exe, $launcherExe)) {
+    foreach ($path in @($exe, $launcherExe) + @($nativeFiles.Values)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Release executable missing at '$path'. Run the script without -SkipBuild first."
         }
@@ -260,10 +272,24 @@ if ($SkipBuild) {
         CARGO_TARGET_DIR = $launcherTargetDir
         VODKA_BUILD_ID = $buildId
     } { cargo build --release --locked }
+
+    # The native renderer, as native.yml builds it. darner-pack's build.rs compiles its shaders
+    # with the same DXC. No DARNER_BUILD_ID: a "dev" build never asks Darner's releases for updates.
+    Invoke-Build $nativeDir @{
+        DXC = $dxc
+        RUSTFLAGS = $null
+        CARGO_ENCODED_RUSTFLAGS = $null
+        CARGO_TARGET_DIR = $nativeTargetDir
+        DARNER_BUILD_ID = $null
+    } { cargo build --release --locked -p darner-native -p shiraz-native-start }
 }
 
 Assert-BuildId 'vodka.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
 Assert-BuildId 'vodka-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $buildId
+# The native files carry no build ID: with -SkipBuild they are packaged as found.
+foreach ($path in $nativeFiles.Values) {
+    if ((Get-Item -LiteralPath $path).Length -eq 0) { throw "Native renderer file '$path' is empty." }
+}
 
 # build.rs writes shader output below the checkout, independent of CARGO_TARGET_DIR.
 $shaderSource = Join-Path $repo 'shaders\replace'
@@ -354,6 +380,8 @@ $subfolders = @{
     'xess' = '^(libxess(_fg)?\.dll|libxell\.dll|LICENSE\.txt)$'
     # Vancete/DittoSR 0.7.1 (MIT), for its opt-in frame generation.
     'dittosr' = '^(amd_fidelityfx_dx12\.dll|THIRD-PARTY-NOTICES\.md|LICENSE(-(snapdragon-gsr|ffx_api|cortao|optiscaler))?\.txt)$'
+    # Shiraz 3.6: the native renderer ($nativeFiles).
+    'native' = '^(shiraz-native-start\.exe|shiraz-native\.exe|shiraz_native\.dll)$'
 }
 $copies = [ordered]@{
     'linux/run.sh' = 'linux\run.sh'
@@ -413,6 +441,9 @@ try {
     foreach ($name in $copies.Keys) {
         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination (Join-Path $payload $name)
     }
+    foreach ($name in $nativeFiles.Keys) {
+        Copy-Item -LiteralPath $nativeFiles[$name] -Destination (Join-Path $payload $name)
+    }
     if ($shaderFiles.Contains("nvidia-od/$shadowName")) {
         New-Item -ItemType Directory -Path (Join-Path $payload 'shader-replace\nvidia-od') | Out-Null
     }
@@ -433,7 +464,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
-    $entryNames = @('vodka.exe', 'vodka-launcher.exe') + @($copies.Keys) +
+    $entryNames = @('vodka.exe', 'vodka-launcher.exe') + @($copies.Keys) + @($nativeFiles.Keys) +
         @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" }) + @($runtimeEntries)
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -457,6 +488,11 @@ try {
             $stream = $entries[$name].Open()
             try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
             Assert-BuildId "zipped $name" $memory.ToArray() $buildId
+        }
+        foreach ($name in $nativeFiles.Keys) {
+            if ($entries[$name].Length -ne (Get-Item -LiteralPath $nativeFiles[$name]).Length) {
+                throw "The zipped $name differs from the build."
+            }
         }
     } finally {
         $archive.Dispose()

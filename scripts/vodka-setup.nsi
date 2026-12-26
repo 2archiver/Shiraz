@@ -107,6 +107,10 @@ Section "Uninstall"
   RMDir "$INSTDIR\scripts"
   RMDir "$INSTDIR\linux"
   RMDir "$INSTDIR\licenses"
+  ; The native renderer's three files go with the list above. What it makes there itself
+  ; (D3D12\, logs\, render.pack*, shiraz-game.exe) stays, as cache\ and logs\ do, so this
+  ; RMDir removes native\ only when it is empty.
+  RMDir "$INSTDIR\native"
   RMDir "$INSTDIR"
 
   ; Clean registry entries

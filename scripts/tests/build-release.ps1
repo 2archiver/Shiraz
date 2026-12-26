@@ -65,6 +65,9 @@ try {
     $id = 'VODKA-BUILD-ID:aaaaaaaaaaaa-20260101000000;'
     Set-FixtureFile 'target/x86_64-pc-windows-msvc/release/vodka.exe' $id
     Set-FixtureFile 'target/launcher/release/larp-launcher.exe' $id
+    # Shiraz 3.6: the native renderer's three files (no build ID), from <TargetDir>\native.
+    $native = @('native/shiraz-native-start.exe', 'native/shiraz-native.exe', 'native/shiraz_native.dll')
+    foreach ($file in $native) { Set-FixtureFile "target/native/release/$(Split-Path -Leaf $file)" 'native fixture' }
     & git.exe init --quiet $fixture
     if ($LASTEXITCODE) { throw 'Fixture git init failed.' }
     # Ignore only the baseline files and outputs. New inputs must remain visible.
@@ -152,6 +155,8 @@ try {
     try {
         $scripts = @($archive.Entries.FullName -like 'linux/*')
         if (Compare-Object $linux $scripts) { throw "Unexpected Linux files: $scripts" }
+        $nativeEntries = @($archive.Entries.FullName -like 'native/*')
+        if (Compare-Object $native $nativeEntries) { throw "Unexpected native files: $nativeEntries" }
         $shaders = @($archive.Entries.FullName -like 'shader-replace/*')
         $expected = @('shader-replace/bbbbbbbbbbbbbbbb.compute.dxil', "shader-replace/$shadow.dxil", $odName)
         if (Compare-Object $expected $shaders) {
@@ -178,6 +183,15 @@ try {
     Set-FixtureFile $extra 'user file'
     Assert-PackageFailure 'Move .*nvidia-od.*bbbbbbbbbbbbbbbb'
     Remove-Item -LiteralPath (Join-Path $fixture $extra)
+    $nativeDll = 'target/native/release/shiraz_native.dll'
+    Remove-Item -LiteralPath (Join-Path $fixture $nativeDll)
+    Assert-PackageFailure 'Release executable missing at .*shiraz_native\.dll'
+    Set-FixtureFile $nativeDll ''
+    Assert-PackageFailure 'shiraz_native\.dll.* is empty'
+    Set-FixtureFile $nativeDll 'native fixture'
+    Set-FixtureFile 'dist/shiraz-win64/native/render.pack' 'made by the native start'
+    Assert-PackageFailure 'Move .*native.*render\.pack'
+    Remove-Item -LiteralPath (Join-Path $fixture 'dist/shiraz-win64/native/render.pack')
     & $packager -TargetDir $target -SkipBuild -SkipInstaller
 
     Set-FixtureFile $lock ("[[package]]`n$package" -replace '1\.2\.3', '1.2.4')
