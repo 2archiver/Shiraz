@@ -12,7 +12,7 @@ fn main() -> ExitCode {
         [what, exe, out] => (what, exe, out, String::new()),
         [what, exe, out, name] => (what, exe, out, name.to_string_lossy().into_owned()),
         _ => {
-            eprintln!("darner-native pc-program <the game's {}> <the PC program> [<the version's name>]", title::PROGRAM);
+            eprintln!("shiraz-native pc-program <the game's {}> <the PC program> [<the version's name>]", title::PROGRAM);
             return ExitCode::from(2);
         }
     };

@@ -120,7 +120,7 @@ impl Progress {
 /// Where Darner has them.
 fn file() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(local).join("darner").join("Achievements").join("progress.txt"))
+    Some(PathBuf::from(local).join("Shiraz").join("native").join("Achievements").join("progress.txt"))
 }
 
 /// The value of `key` in one of the files of texts, which have one text a line.

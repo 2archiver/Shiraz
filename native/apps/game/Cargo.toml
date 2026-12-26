@@ -8,14 +8,15 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
-name = "darner_native"
+# Shiraz: its own names, so that nothing of an installed Darner is taken or written over.
+name = "shiraz_native"
 crate-type = ["cdylib"]
 # (The start of a program, called by Windows: nothing a test could call.)
 test = false
 doctest = false
 
 [[bin]]
-name = "darner-native"
+name = "shiraz-native"
 path = "src/main.rs"
 
 [features]

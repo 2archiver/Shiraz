@@ -136,13 +136,13 @@ fn has_a_save(data: &Path) -> bool {
 pub fn zip_logs() -> std::io::Result<PathBuf> {
     let data = shared()?;
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = of("DARNER_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("darner")));
+    let home = of("SHIRAZ_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("Shiraz").join("native")));
     let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("logs")));
     let mut logs: Vec<_> = home.iter().map(|home| ("logs", home.join("logs"))).chain(beside.map(|at| ("logs-beside-the-game", at))).collect();
     let to = home.map_or_else(|| data.to_owned(), |home| home.join("logs"));
     let mut files = vec![("settings.ini", data.join("settings.ini")), ("crashes.log", data.join("crashes.log"))];
     files.extend(darner_input::mnk::bindings_path().map(|path| ("bindings.ini", path)));
-    files.extend(of("DARNER_LOG_FILE").filter(|own| logs.iter().all(|(_, folder)| own.parent() != Some(folder))).map(|own| ("this-run.log", own)));
+    files.extend(of("SHIRAZ_NATIVE_LOG_FILE").filter(|own| logs.iter().all(|(_, folder)| own.parent() != Some(folder))).map(|own| ("this-run.log", own)));
     logs.retain(|(_, folder)| folder.is_dir());
     logs::collect(&logs, &files, &to, &save_share::stamp().replace(' ', "_"), save_share::dos_now())
 }

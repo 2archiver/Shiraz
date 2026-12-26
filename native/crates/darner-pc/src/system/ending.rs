@@ -255,7 +255,7 @@ fn next_log(log: &std::path::Path) -> Option<std::path::PathBuf> {
 /// A name no log has yet, for a process that works for this one beside it: `x-pipelines.log`, `x-pipelines2.log`. (Every process begins its log anew:
 /// with this one's name it would take away what this one has said by then.)
 pub(crate) fn log_beside(what: &str) -> Option<std::path::PathBuf> {
-    free_name(std::path::Path::new(&std::env::var_os("DARNER_LOG_FILE")?), what)
+    free_name(std::path::Path::new(&std::env::var_os("SHIRAZ_NATIVE_LOG_FILE")?), what)
 }
 
 fn free_name(log: &std::path::Path, what: &str) -> Option<std::path::PathBuf> {
@@ -273,8 +273,8 @@ pub(crate) fn waits_for_us(new: &mut std::process::Command) {
         DuplicateHandle(own, own, own, &mut this, 0, 1, DUPLICATE_SAME_ACCESS) != 0
     };
     // (Its log would be written over this one's, which may be the one that matters.)
-    if let Some(log) = std::env::var_os("DARNER_LOG_FILE").and_then(|log| next_log(std::path::Path::new(&log))) {
-        new.env("DARNER_LOG_FILE", log);
+    if let Some(log) = std::env::var_os("SHIRAZ_NATIVE_LOG_FILE").and_then(|log| next_log(std::path::Path::new(&log))) {
+        new.env("SHIRAZ_NATIVE_LOG_FILE", log);
     }
     if handed {
         // (Darner has another name for it, and would hand ours on to a process that has no such handle.)

@@ -471,7 +471,7 @@ fn darner_s(file: &Path) -> bool {
 /// Where players put it: beside `darner.exe`, which lies in the game's folder, or this program, which has one of its own there.
 fn homes() -> impl Iterator<Item = PathBuf> {
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
-    [std::env::var_os("DARNER_GAME_DIR").map(PathBuf::from), program].into_iter().flatten()
+    [std::env::var_os("SHIRAZ_NATIVE_GAME_DIR").map(PathBuf::from), program].into_iter().flatten()
 }
 
 /// It, wherever it is found.

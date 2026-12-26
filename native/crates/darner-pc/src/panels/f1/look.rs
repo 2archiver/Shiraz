@@ -2707,7 +2707,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 if super::tools::folder_fixed(cache) {
                     s.menu.note = Some(crate::panels::f1::base::core::i18n::format(
                         "look.folder.fixed",
-                        &[&if cache { "DARNER_CACHE_DIR" } else { "DARNER_HOME" }],
+                        &[&if cache { "SHIRAZ_NATIVE_CACHE_DIR" } else { "SHIRAZ_NATIVE_HOME" }],
                     ));
                 } else {
                     let choices = super::tools::folder_choices(cache);
@@ -3431,7 +3431,7 @@ fn view(s: &State) -> View {
             let at = super::tools::folder_at(cache, &choices);
             let mut notes = vec![t("look.console.next").to_owned()];
             if super::tools::folder_fixed(cache) {
-                notes.push(crate::panels::f1::base::core::i18n::format("look.folder.fixed", &[&if cache { "DARNER_CACHE_DIR" } else { "DARNER_HOME" }]));
+                notes.push(crate::panels::f1::base::core::i18n::format("look.folder.fixed", &[&if cache { "SHIRAZ_NATIVE_CACHE_DIR" } else { "SHIRAZ_NATIVE_HOME" }]));
             }
             notes.push(format!("	{}", crate::panels::f1::base::core::i18n::format("look.folder.in_use", &[&super::tools::folder_in_use(cache)])));
             (

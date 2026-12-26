@@ -4,14 +4,14 @@
 //! The menu writes them to `%LOCALAPPDATA%\darner\folders.txt`, always there: the settings
 //! live in the Darner folder, so they cannot say where that folder is. At a start, [`apply`]
 //! puts them into the environment and, the first start after a pick, moves what was in the old
-//! folders. The Darner folder (`DARNER_HOME`, default `%LOCALAPPDATA%\darner`) holds the data
-//! folder (`<home>\data`: settings, saves; `DARNER_DATA_DIR`) and, unless a shader cache folder
-//! is picked, the shader cache (`<home>\cache-next`; `DARNER_CACHE_DIR`). If the home copy fails,
+//! folders. The Darner folder (`SHIRAZ_NATIVE_HOME`, default `%LOCALAPPDATA%\darner`) holds the data
+//! folder (`<home>\data`: settings, saves; `SHIRAZ_NATIVE_DATA_DIR`) and, unless a shader cache folder
+//! is picked, the shader cache (`<home>\cache-next`; `SHIRAZ_NATIVE_CACHE_DIR`). If the home copy fails,
 //! that run uses the old home and the next start retries. A variable set in Windows
-//! (`setx DARNER_HOME ...`, a bench's own) wins over the file, and then nothing is moved.
+//! (`setx SHIRAZ_NATIVE_HOME ...`, a bench's own) wins over the file, and then nothing is moved.
 //!
 //! The file's lines (`KEY=value`), the same as Darner's:
-//! - `DARNER_HOME`, `DARNER_CACHE_DIR`: the picked folders, empty for the default;
+//! - `SHIRAZ_NATIVE_HOME`, `SHIRAZ_NATIVE_CACHE_DIR`: the picked folders, empty for the default;
 //! - `MOVE_HOME_FROM`, `MOVE_CACHE_FROM`: the folders in use when the pick was saved, until the
 //!   next start has moved their files.
 
@@ -26,9 +26,9 @@ pub const FILE: &str = "folders.txt";
 pub const PICKED_HOME: &str = "DARNER_HOME_PICKED";
 pub const PICKED_CACHE: &str = "DARNER_CACHE_DIR_PICKED";
 pub const PICKED_DATA: &str = "DARNER_DATA_DIR_PICKED";
-pub const HOME: &str = "DARNER_HOME";
-pub const CACHE: &str = "DARNER_CACHE_DIR";
-pub const DATA: &str = "DARNER_DATA_DIR";
+pub const HOME: &str = "SHIRAZ_NATIVE_HOME";
+pub const CACHE: &str = "SHIRAZ_NATIVE_CACHE_DIR";
+pub const DATA: &str = "SHIRAZ_NATIVE_DATA_DIR";
 /// The cache's folder in a Darner folder (`crate::config`'s default name).
 pub const MOVE_HOME_FROM: &str = "MOVE_HOME_FROM";
 pub const MOVE_CACHE_FROM: &str = "MOVE_CACHE_FROM";
@@ -36,7 +36,7 @@ pub const CACHE_IN_HOME: &str = "cache-next";
 
 /// `%LOCALAPPDATA%\darner`: the default Darner folder, where [`FILE`] is.
 pub fn default_home() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|base| PathBuf::from(base).join("darner"))
+    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|base| PathBuf::from(base).join("Shiraz").join("native"))
 }
 
 /// `%LOCALAPPDATA%\darner\folders.txt`.
@@ -44,7 +44,7 @@ pub fn file() -> Option<PathBuf> {
     default_home().map(|home| home.join(FILE))
 }
 
-/// The Darner folder in use: `DARNER_HOME`, else [`default_home`].
+/// The Darner folder in use: `SHIRAZ_NATIVE_HOME`, else [`default_home`].
 pub fn home() -> Option<PathBuf> {
     std::env::var_os(HOME).filter(|v| !v.is_empty()).map(PathBuf::from).or_else(default_home)
 }
@@ -112,7 +112,7 @@ pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
 }
 
 
-/// Writes the picks `picked` (`(DARNER_HOME or DARNER_CACHE_DIR, folder)`, empty for the default)
+/// Writes the picks `picked` (`(SHIRAZ_NATIVE_HOME or SHIRAZ_NATIVE_CACHE_DIR, folder)`, empty for the default)
 /// and, for the next start to move from, the folders this run uses (`home`, `cache`): an earlier
 /// pick's, when no start has moved it yet, is kept. A cache in the Darner folder goes along when
 /// that folder moves.

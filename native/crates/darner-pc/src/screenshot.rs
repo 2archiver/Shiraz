@@ -20,7 +20,7 @@ const WAITS: Duration = Duration::from_secs(10);
 
 fn folder() -> Option<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = of("DARNER_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("darner")));
+    let home = of("SHIRAZ_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("Shiraz").join("native")));
     let set = std::env::var("DARNER_SCREENSHOT_DIR").ok().filter(|set| !set.trim().is_empty());
     folder_for(Some(set.as_deref().unwrap_or(crate::settings::screenshot_folder())), of("USERPROFILE"), home)
 }
@@ -28,7 +28,7 @@ fn folder() -> Option<PathBuf> {
 fn folder_for(set: Option<&str>, profile: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     match set.map(str::trim).unwrap_or_default() {
         "" | "darner" => home.map(|home| home.join("screenshots")),
-        "pictures" => profile.map(|own| own.join("Pictures").join("Darner")),
+        "pictures" => profile.map(|own| own.join("Pictures").join("Shiraz")),
         "captures" => profile.map(|own| own.join("Videos").join("Captures")),
         path => Some(PathBuf::from(path)),
     }
@@ -36,7 +36,7 @@ fn folder_for(set: Option<&str>, profile: Option<PathBuf>, home: Option<PathBuf>
 
 /// A name nothing in `folder` has yet, for a picture taken at `time`.
 fn name(folder: &Path, time: &str) -> Option<PathBuf> {
-    let of = |n| folder.join(if n == 0 { format!("Darner_{time}.png") } else { format!("Darner_{time}_{n}.png") });
+    let of = |n| folder.join(if n == 0 { format!("Shiraz_{time}.png") } else { format!("Shiraz_{time}_{n}.png") });
     (0..1000).map(of).find(|path| !path.exists())
 }
 
@@ -140,7 +140,7 @@ mod tests {
     fn it_goes_where_darners_go() {
         let of = |set| folder_for(set, Some("U".into()), Some("H".into())).unwrap();
         assert_eq!([of(None), of(Some(" ")), of(Some("darner"))], [(); 3].map(|()| Path::new("H").join("screenshots")));
-        assert_eq!(of(Some("pictures")), Path::new("U").join("Pictures").join("Darner"));
+        assert_eq!(of(Some("pictures")), Path::new("U").join("Pictures").join("Shiraz"));
         assert_eq!(of(Some("captures")), Path::new("U").join("Videos").join("Captures"));
         assert_eq!(of(Some(r"D:\Shots")), Path::new(r"D:\Shots"));
         assert_eq!(folder_for(None, Some("U".into()), None), None);
@@ -149,8 +149,8 @@ mod tests {
     #[test]
     fn the_game_gets_a_name_that_ends() {
         assert_eq!((size_of::<Shot>(), std::mem::offset_of!(Shot, formats)), (252, 250));
-        let shot = Shot::of(&Path::new("H").join("Darner_1.png"));
-        assert_eq!((&shot.name[..13], shot.formats), (&b"Darner_1.png\0"[..], 1));
+        let shot = Shot::of(&Path::new("H").join("Shiraz_1.png"));
+        assert_eq!((&shot.name[..13], shot.formats), (&b"Shiraz_1.png\0"[..], 1));
         let long = Shot::of(Path::new(&"x".repeat(400)));
         assert_eq!((long.name[248], long.name[249]), (b'x', 0));
     }
@@ -160,7 +160,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("hustler-shots-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let first = name(&folder, "2026-12-17_16-35-12").unwrap();
-        assert_eq!(first.file_name().unwrap(), "Darner_2026-12-17_16-35-12.png");
+        assert_eq!(first.file_name().unwrap(), "Shiraz_2026-12-17_16-35-12.png");
         std::fs::write(&first, b"").unwrap();
         assert_eq!(name(&folder, "2026-12-17_16-35-12").unwrap().file_name().unwrap(), "Darner_2026-12-17_16-35-12_1.png");
         std::fs::remove_dir_all(&folder).unwrap();

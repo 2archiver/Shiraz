@@ -14,7 +14,7 @@
 //! A shot is asked for here on the script tick and taken from a frame the window shows a little later
 //! ([`crate::render::pictures`]), at full size; the scene waits for the file before its next step, so a
 //! step after a shot never runs before the picture exists. The shots go to
-//! `DARNER_SCENE_SHOTS`, else the folder of `DARNER_LOG_FILE`, else a `scenes`
+//! `DARNER_SCENE_SHOTS`, else the folder of `SHIRAZ_NATIVE_LOG_FILE`, else a `scenes`
 //! folder beside the title's temp folder.
 //!
 //! `DARNER_SCENE_END=quit` ends the title after the last step (as on a close);
@@ -622,7 +622,7 @@ fn read(file: &Path) -> Result<Vec<Step>, String> {
 }
 
 /// Where the shots go: `DARNER_SCENE_SHOTS`; else the folder of the run's log
-/// file (`DARNER_LOG_FILE`); else `scenes` in `fallback`.
+/// file (`SHIRAZ_NATIVE_LOG_FILE`); else `scenes` in `fallback`.
 fn shots_folder(shots: Option<std::ffi::OsString>, log_file: Option<std::ffi::OsString>, fallback: &Path) -> PathBuf {
     if let Some(shots) = shots.filter(|s| !s.is_empty()) {
         return PathBuf::from(shots);
@@ -693,7 +693,7 @@ fn begin(base: usize, info: &darner_pe::ImageInfo, fallback: &Path) -> Result<()
         tracing::error!("scene: refused, not run: {why}");
         return Err(why);
     }
-    let shots = shots_folder(std::env::var_os("DARNER_SCENE_SHOTS"), std::env::var_os("DARNER_LOG_FILE"), fallback);
+    let shots = shots_folder(std::env::var_os("DARNER_SCENE_SHOTS"), std::env::var_os("SHIRAZ_NATIVE_LOG_FILE"), fallback);
     if let Err(why) = std::fs::create_dir_all(&shots) {
         tracing::warn!("scene: the shots folder {}: {why}", shots.display());
     }

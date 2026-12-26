@@ -332,11 +332,11 @@ mod tests {
         assert_eq!(pick_source(&[], 32), None);
     }
 
-    /// With the game's folder in `DARNER_GAME_DIR`: both sizes can be made from what is there.
+    /// With the game's folder in `SHIRAZ_NATIVE_GAME_DIR`: both sizes can be made from what is there.
     #[test]
     #[ignore = "needs the game's files"]
     fn the_games_own_pictures_make_icons() {
-        let game = std::env::var_os("DARNER_GAME_DIR").expect("DARNER_GAME_DIR");
+        let game = std::env::var_os("SHIRAZ_NATIVE_GAME_DIR").expect("SHIRAZ_NATIVE_GAME_DIR");
         let made = imp::icons(Path::new(&game), [32, 16]).unwrap();
         assert!(made.iter().all(|&icon| icon != 0));
     }

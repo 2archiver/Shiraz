@@ -148,7 +148,7 @@ fn unlocker_places(named: Option<PathBuf>, home: Option<&Path>, program: Option<
 /// The same for this player.
 fn places_of_unlocker() -> Vec<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = of("DARNER_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("darner")));
+    let home = of("SHIRAZ_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("Shiraz").join("native")));
     unlocker_places(of("DARNER_MFG_UNLOCKER_DLL"), home.as_deref(), darners_folder().as_deref())
 }
 
@@ -181,12 +181,12 @@ pub(crate) fn load_unlocker(dll: &Path) {
     }
 }
 
-/// The folders mods are read from, in order, each once: `named` (`DARNER_MODS_DIR`); those Darner reads (`mods` in the folder above `darner.exe`'s,
+/// The folders mods are read from, in order, each once: `named` (`SHIRAZ_NATIVE_MODS_DIR`); those Darner reads (`mods` in the folder above `darner.exe`'s,
 /// beside it, and in `%LOCALAPPDATA%\darner`); and `mods` beside this program, whose folder is `program`.
 fn dirs_of(named: Option<PathBuf>, program: Option<&Path>, local: Option<&Path>) -> Vec<PathBuf> {
     let darner = program.and_then(darners);
     let beside = [darner.and_then(Path::parent), darner].into_iter().flatten().map(|dir| dir.join("mods"));
-    let local = local.map(|dir| dir.join("darner").join("mods"));
+    let local = local.map(|dir| dir.join("Shiraz").join("native").join("mods"));
     let mut dirs: Vec<PathBuf> = Vec::new();
     for dir in named.into_iter().chain(beside).chain(local).chain(program.map(|dir| dir.join("mods"))) {
         if !dirs.contains(&dir) {
@@ -244,7 +244,7 @@ pub fn load_mods() {
         tracing::info!("mods: off (DARNER_NO_MODS=1)");
         return;
     }
-    let dirs = dirs_of(folder("DARNER_MODS_DIR"), program.as_deref(), folder("LOCALAPPDATA").as_deref());
+    let dirs = dirs_of(folder("SHIRAZ_NATIVE_MODS_DIR"), program.as_deref(), folder("LOCALAPPDATA").as_deref());
     let there: Vec<String> = dirs.iter().filter(|dir| dir.is_dir()).map(|dir| dir.display().to_string()).collect();
     tracing::info!("mods: folders read: {}", if there.is_empty() { "none is there".to_owned() } else { there.join(", ") });
     // (Files a mod names without a folder are beside `darner.exe` too, where a start without this program looks for them. Nothing of ours is named so.)
@@ -290,10 +290,10 @@ mod tests {
     fn the_folders_are_darners_wherever_this_program_lies() {
         let local = Path::new("L");
         let below = dirs_of(None, Some(Path::new("root/bin/native")), Some(local));
-        assert_eq!(below, ["root/mods", "root/bin/mods", "L/darner/mods", "root/bin/native/mods"].map(PathBuf::from));
+        assert_eq!(below, ["root/mods", "root/bin/mods", "L/Shiraz/native/mods", "root/bin/native/mods"].map(PathBuf::from));
         // Where `darner.exe` would be: beside it is its own, once.
         let beside = dirs_of(Some("mine".into()), Some(Path::new("root/bin")), Some(local));
-        assert_eq!(beside, ["mine", "root/mods", "root/bin/mods", "L/darner/mods"].map(PathBuf::from));
+        assert_eq!(beside, ["mine", "root/mods", "root/bin/mods", "L/Shiraz/native/mods"].map(PathBuf::from));
         assert!(dirs_of(None, None, None).is_empty());
     }
 

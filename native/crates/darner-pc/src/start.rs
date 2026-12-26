@@ -72,7 +72,7 @@ impl Folders {
         // The game's folder is the one named, else that of the program.
         let game = config.game_dir.clone().unwrap_or_else(|| program.clone());
         if !game.join(title::PROGRAM).is_file() {
-            return Err(format!("the game's files are not in {} (DARNER_GAME_DIR names their folder)", game.display()));
+            return Err(format!("the game's files are not in {} (SHIRAZ_NATIVE_GAME_DIR names their folder)", game.display()));
         }
         let data = config.data_subdir(&format!("{:08X}", title::ID)).map_err(said)?;
         Ok(Folders { game, program, own: data.clone(), data, cache: config })
@@ -150,7 +150,7 @@ fn set_up() -> Result<Option<usize>, String> {
     }
     system::after_the_one_before();
     system::process();
-    let own = system::program::own().ok_or("this is not the game's PC program (`darner-native pc-program` makes it)")?;
+    let own = system::program::own().ok_or("this is not the game's PC program (`shiraz-native pc-program` makes it)")?;
     let is = own.hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     if is != title::BUILD {
         return Err(format!("the program was made from another build of the game ({is})"));

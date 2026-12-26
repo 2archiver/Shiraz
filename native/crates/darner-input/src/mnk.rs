@@ -1248,7 +1248,7 @@ fn resolve_bindings_path(
         candidates.push(dir.join("bindings.ini"));
     }
     if let Some(lad) = local_app_data {
-        candidates.push(lad.join("darner").join("bindings.ini"));
+        candidates.push(lad.join("Shiraz").join("native").join("bindings.ini"));
     }
     for cand in &candidates {
         if cand.is_file() {
@@ -1266,13 +1266,13 @@ fn resolve_bindings_path(
         return (dir.join("bindings.ini"), false);
     }
     if let Some(lad) = local_app_data {
-        return (lad.join("darner").join("bindings.ini"), false);
+        return (lad.join("Shiraz").join("native").join("bindings.ini"), false);
     }
     (PathBuf::from("bindings.ini"), false)
 }
 
 fn fallback_base() -> Option<PathBuf> {
-    std::env::var_os("DARNER_DATA_DIR")
+    std::env::var_os("SHIRAZ_NATIVE_DATA_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
 }
@@ -1377,7 +1377,7 @@ fn begin(path: &mut PathBuf, exists: bool) -> std::io::Result<String> {
     if exists {
         return read(path);
     }
-    let elsewhere = fallback_base().map(|base| base.join("darner").join("bindings.ini"));
+    let elsewhere = fallback_base().map(|base| base.join("Shiraz").join("native").join("bindings.ini"));
     let first = crate::controls_ini::first_bindings(DEFAULT_BINDINGS_INI);
     let mut why = None;
     for place in std::iter::once(path.clone()).chain(elsewhere) {

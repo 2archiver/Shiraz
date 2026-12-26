@@ -4,7 +4,7 @@
 //! `DARNER_LOG=darner_loader=trace,info`. A plain release build logs info
 //! and above whatever the filter asks for; a build with the `diagnostics`
 //! feature can log every level and by default logs the layer's own debug
-//! lines too. Set `DARNER_LOG_FILE` to an absolute path to mirror the same
+//! lines too. Set `SHIRAZ_NATIVE_LOG_FILE` to an absolute path to mirror the same
 //! events to a plain-text file, replacing the previous run's log. If that
 //! file cannot be made, `logs\native.log` beside the program takes its place.
 //!
@@ -74,7 +74,7 @@ pub fn init() {
         .ok()
         .and_then(|v| EnvFilter::try_new(v).ok())
         .unwrap_or_else(|| EnvFilter::new(DEFAULT));
-    let wanted = std::env::var_os("DARNER_LOG_FILE").filter(|path| !path.is_empty()).map(PathBuf::from);
+    let wanted = std::env::var_os("SHIRAZ_NATIVE_LOG_FILE").filter(|path| !path.is_empty()).map(PathBuf::from);
     let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(BESIDE)));
     let (path, why) = place(wanted, beside);
     let _ = subscriber(filter, path.as_deref()).try_init();

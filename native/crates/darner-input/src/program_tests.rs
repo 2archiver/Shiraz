@@ -283,7 +283,7 @@ fn truekeys_finds_its_places_in_the_program() {
     let home = std::env::temp_dir().join(format!("hustler-truekeys-{}", std::process::id()));
     let ini = home.join("bindings.ini");
     let this = concat!(module_path!(), "::truekeys_finds_its_places_in_the_program");
-    if !alone(this, &[("DARNER_MNK", &"1"), ("DARNER_MNK_BINDINGS", &ini), ("DARNER_HOME", &home), ("DARNER_PC_CONTROLS", &"truekeys")]) {
+    if !alone(this, &[("DARNER_MNK", &"1"), ("DARNER_MNK_BINDINGS", &ini), ("SHIRAZ_NATIVE_HOME", &home), ("DARNER_PC_CONTROLS", &"truekeys")]) {
         std::fs::remove_file(home.join("truekeys.ini")).unwrap();
         std::fs::remove_file(home.join("truekeys-status.txt")).unwrap();
         std::fs::remove_dir(home).unwrap();

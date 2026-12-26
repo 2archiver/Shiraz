@@ -471,8 +471,8 @@ fn by_another(mut other: Command, look: &mut dyn FnMut(Far) -> bool) -> Result<(
     other.env(SHARED, format!("{},{}", sheet.memory.number(), own.number())).creation_flags(BELOW_NORMAL_PRIORITY_CLASS.0);
     let mut start = move || {
         match log_beside("pipelines") {
-            Some(log) => other.env("DARNER_LOG_FILE", log),
-            None => other.env_remove("DARNER_LOG_FILE"),
+            Some(log) => other.env("SHIRAZ_NATIVE_LOG_FILE", log),
+            None => other.env_remove("SHIRAZ_NATIVE_LOG_FILE"),
         };
         other.spawn().map_err(|e| format!("another process: {e}"))
     };

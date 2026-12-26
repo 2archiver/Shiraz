@@ -20,7 +20,7 @@ const FETCHED: [&str; 8] =
 pub(super) fn folders() -> Vec<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
-    let home = of("DARNER_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("darner")));
+    let home = of("SHIRAZ_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("Shiraz").join("native")));
     let programs: Vec<_> = program.into_iter().chain(crate::mods::darners_folder()).collect();
     in_order(there(of("DARNER_DLSS_PATH"), &programs, home), signed)
 }

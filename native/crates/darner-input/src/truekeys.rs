@@ -35,8 +35,8 @@ fn plays(asked: Option<&str>, off: bool) -> bool {
 }
 
 fn folder() -> Option<PathBuf> {
-    let named = std::env::var_os("DARNER_HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
-    named.or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("darner")))
+    let named = std::env::var_os("SHIRAZ_NATIVE_HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+    named.or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Shiraz").join("native")))
 }
 
 /// The player's file.

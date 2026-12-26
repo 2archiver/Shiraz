@@ -31,9 +31,9 @@ fn of(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// The Darner folder: `darner.exe` sets `DARNER_HOME` where the player has moved it.
+/// The Darner folder: `darner.exe` sets `SHIRAZ_NATIVE_HOME` where the player has moved it.
 pub(in super::super) fn home() -> Option<PathBuf> {
-    of("DARNER_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("darner")))
+    of("SHIRAZ_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("Shiraz").join("native")))
 }
 
 pub(super) fn places(home: Option<&Path>) -> Vec<Place> {

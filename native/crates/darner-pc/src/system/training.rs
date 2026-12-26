@@ -17,8 +17,8 @@ const EVERY: Duration = Duration::from_secs(60);
 static WRITING: Mutex<bool> = Mutex::new(false);
 
 pub(super) fn begin() {
-    let own = || std::env::var_os("LOCALAPPDATA").map(|folder| std::path::Path::new(&folder).join("darner"));
-    let home = std::env::var_os("DARNER_HOME").filter(|home| !home.is_empty()).map(std::path::PathBuf::from);
+    let own = || std::env::var_os("LOCALAPPDATA").map(|folder| std::path::Path::new(&folder).join("Shiraz").join("native"));
+    let home = std::env::var_os("SHIRAZ_NATIVE_HOME").filter(|home| !home.is_empty()).map(std::path::PathBuf::from);
     let Some(folder) = home.or_else(own).map(|home| home.join("profile")) else { return };
     let file = folder.join(format!("play-{}.profraw", std::process::id()));
     let made = std::fs::create_dir_all(&folder);

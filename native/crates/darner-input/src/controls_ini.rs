@@ -14,7 +14,7 @@ fn file() -> Option<(PathBuf, String)> {
     let named = std::env::var_os("DARNER_CONTROLS_INI").filter(|path| !path.is_empty()).map(PathBuf::from);
     let own = std::env::current_exe().ok();
     let beside = own.iter().flat_map(|exe| exe.ancestors().skip(1).take(3)).map(|folder| folder.join("controls.ini"));
-    let settings = std::env::var_os("DARNER_DATA_DIR").map(|data| PathBuf::from(data).join("7952987A").join("controls.ini"));
+    let settings = std::env::var_os("SHIRAZ_NATIVE_DATA_DIR").map(|data| PathBuf::from(data).join("7952987A").join("controls.ini"));
     named.into_iter().chain(beside).chain(settings).find_map(|path| text_of(&path).ok().map(|text| (path, text)))
 }
 
@@ -41,7 +41,7 @@ pub fn kept(name: &str) -> Option<String> {
 pub fn keep(these: &[(&str, &str)]) -> Result<PathBuf, String> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let first = || std::env::var_os("DARNER_DATA_DIR").map(|data| (PathBuf::from(data).join("7952987A").join("controls.ini"), String::new()));
+    let first = || std::env::var_os("SHIRAZ_NATIVE_DATA_DIR").map(|data| (PathBuf::from(data).join("7952987A").join("controls.ini"), String::new()));
     let (path, text) = file().or_else(first).ok_or("there is no folder for controls.ini")?;
     // (Is there a file that could not be read, it is not written over.)
     if text.is_empty() && std::fs::metadata(&path).is_ok_and(|file| file.len() > 3) {

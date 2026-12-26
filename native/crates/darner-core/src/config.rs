@@ -10,13 +10,13 @@ use crate::policy::{PolicyError, ensure_outside_repo};
 
 #[derive(Debug, Default, Clone)]
 pub struct Config {
-    /// The user's dump of the title (`DARNER_GAME_DIR`).
+    /// The user's dump of the title (`SHIRAZ_NATIVE_GAME_DIR`).
     pub game_dir: Option<PathBuf>,
-    /// Root for all derived data (`DARNER_CACHE_DIR`). Always outside the
+    /// Root for all derived data (`SHIRAZ_NATIVE_CACHE_DIR`). Always outside the
     /// repository.
     pub cache_dir: PathBuf,
     /// What titles write and must keep, persistent local storage
-    /// (`DARNER_DATA_DIR`). Never inside the cache, which may be deleted at
+    /// (`SHIRAZ_NATIVE_DATA_DIR`). Never inside the cache, which may be deleted at
     /// any time.
     pub data_dir: PathBuf,
 }
@@ -25,9 +25,9 @@ impl Config {
     /// Loads configuration from the environment.
     pub fn load() -> Result<Self> {
         let env_path = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let cache_dir = env_path("DARNER_CACHE_DIR").map_or_else(|| default_dir("cache"), Ok)?;
-        let data_dir = env_path("DARNER_DATA_DIR").map_or_else(|| default_dir("data"), Ok)?;
-        Ok(Config { game_dir: env_path("DARNER_GAME_DIR"), cache_dir, data_dir })
+        let cache_dir = env_path("SHIRAZ_NATIVE_CACHE_DIR").map_or_else(|| default_dir("cache"), Ok)?;
+        let data_dir = env_path("SHIRAZ_NATIVE_DATA_DIR").map_or_else(|| default_dir("data"), Ok)?;
+        Ok(Config { game_dir: env_path("SHIRAZ_NATIVE_GAME_DIR"), cache_dir, data_dir })
     }
 
     /// Returns `<cache>/<sub>`, creating it, after checking that it is outside the source tree.
@@ -70,8 +70,8 @@ fn default_dir_from(name: &str, var: impl Fn(&str) -> Option<OsString>) -> Resul
         .or_else(|| var("XDG_CACHE_HOME"))
         .map(PathBuf::from)
         .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".cache")))
-        .context("cannot determine a user directory; set DARNER_CACHE_DIR and DARNER_DATA_DIR")?;
-    Ok(base.join("darner").join(name))
+        .context("cannot determine a user directory; set SHIRAZ_NATIVE_CACHE_DIR and SHIRAZ_NATIVE_DATA_DIR")?;
+    Ok(base.join("Shiraz").join("native").join(name))
 }
 
 /// `<dir>/<name>` when it is an existing folder outside the source tree.
@@ -107,17 +107,18 @@ mod tests {
         ];
         assert_eq!(
             dir(&all).unwrap(),
-            Path::new("/local").join("darner").join("cache")
+            Path::new("/local").join("Shiraz").join("native").join("cache")
         );
         assert_eq!(
             dir(&all[..2]).unwrap(),
-            Path::new("/xdg").join("darner").join("cache")
+            Path::new("/xdg").join("Shiraz").join("native").join("cache")
         );
         assert_eq!(
             dir(&all[..1]).unwrap(),
             Path::new("/home/u")
                 .join(".cache")
-                .join("darner")
+                .join("Shiraz")
+                .join("native")
                 .join("cache")
         );
         assert_eq!(dir(&[]), None);
@@ -136,7 +137,8 @@ mod tests {
             .unwrap(),
             Path::new("/home/u")
                 .join(".cache")
-                .join("darner")
+                .join("Shiraz")
+                .join("native")
                 .join("cache")
         );
         assert_eq!(dir(&[("XDG_CACHE_HOME", "")]), None);

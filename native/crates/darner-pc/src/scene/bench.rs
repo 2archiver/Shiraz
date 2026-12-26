@@ -373,12 +373,12 @@ pub fn ready(goal: usize) -> Result<Vec<(&'static str, String)>, String> {
     let own = DATA.get().ok_or("the game has no data folder yet")?;
     let root = copy(own, &shared().ok_or("the game has no data folder yet")?)?;
     let text = |path: OsString| path.into_string().map_err(|path| format!("{} has letters that cannot be handed on", path.display()));
-    let back = text(std::env::var_os("DARNER_DATA_DIR").unwrap_or_default())?;
-    Ok(vec![("DARNER_DATA_DIR", text(root.into())?), (BACK, back), (RUN, goal.to_string()), ("DARNER_SCENE_END", "quit".into())])
+    let back = text(std::env::var_os("SHIRAZ_NATIVE_DATA_DIR").unwrap_or_default())?;
+    Ok(vec![("SHIRAZ_NATIVE_DATA_DIR", text(root.into())?), (BACK, back), (RUN, goal.to_string()), ("DARNER_SCENE_END", "quit".into())])
 }
 
 const RUN: &str = "DARNER_BENCHMARK";
-/// The player's `DARNER_DATA_DIR`, for the way back; empty: there was none.
+/// The player's `SHIRAZ_NATIVE_DATA_DIR`, for the way back; empty: there was none.
 const BACK: &str = "DARNER_BENCHMARK_BACK";
 /// The results of a run that did not get to its end: the player ended it, the world never came, or whatever else it was.
 const CANCELLED: &str = "# cancelled\n";
@@ -488,8 +488,8 @@ pub(crate) fn runs() -> bool {
 
 /// The run is over: the player's game begins again.
 pub(super) fn goes_back() {
-    let back = std::env::var(BACK).ok().filter(|root| !root.is_empty()).map(|root| ("DARNER_DATA_DIR", root));
-    crate::system::again(back.into_iter().collect(), ["DARNER_DATA_DIR", BACK, RUN, "DARNER_SCENE_END"].map(String::from).to_vec());
+    let back = std::env::var(BACK).ok().filter(|root| !root.is_empty()).map(|root| ("SHIRAZ_NATIVE_DATA_DIR", root));
+    crate::system::again(back.into_iter().collect(), ["SHIRAZ_NATIVE_DATA_DIR", BACK, RUN, "DARNER_SCENE_END"].map(String::from).to_vec());
 }
 
 /// The player ends the run.

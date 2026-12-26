@@ -33,7 +33,7 @@ jobs:
         run: |
           cargo build --locked --release -p darner-native -p darner-pack
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem target\release\darner-native.exe, target\release\darner_native.dll, target\release\make-pack.exe | Format-Table Name, Length
+          Get-ChildItem target\release\shiraz-native.exe, target\release\shiraz_native.dll, target\release\make-pack.exe | Format-Table Name, Length
       - name: Test the parts that need no game files
         run: |
           cargo test --locked --release -p darner-core -p darner-formats -p darner-pe -p darner-deflate -p darner-archive -p darner-pack
