@@ -15,6 +15,14 @@ members = [
     "crates/darner-opus",
     "crates/darner-pe",
     "crates/darner-tracy",
+    # Shiraz: Darner's parts beside its native program, in `darner/` (native/IMPORTED.md): the
+    # converter and the pack it makes, and the multiplayer the program links.
+    "darner/crates/darner-shader",
+    "darner/crates/darner-archive",
+    "darner/crates/darner-pack",
+    "darner/crates/darner-coop",
+    "darner/crates/darner-mp",
+    "darner/crates/darner-mp-relay",
 ]
 # What ran this game before by standing in for a console. Nothing of it is compiled any more.
 exclude = [
@@ -54,8 +62,11 @@ truekeys-controls = { path = "truekeys/crates/controls" }
 truekeys-runtime = { path = "truekeys/crates/runtime" }
 
 # Darner's own, from the workspace this one lies in: the multiplayer (Menyoo DX12's engine, MIT).
-darner-coop = { path = "../crates/darner-coop" }
-darner-mp = { path = "../crates/darner-mp" }
+# Shiraz: in `darner/` beside it (native/IMPORTED.md).
+darner-coop = { path = "darner/crates/darner-coop" }
+darner-mp = { path = "darner/crates/darner-mp" }
+darner-shader = { path = "darner/crates/darner-shader" }
+darner-archive = { path = "darner/crates/darner-archive" }
 
 # External crates
 anyhow = "1.0.104"
