@@ -1,0 +1,40 @@
+name: Native checks
+
+# Shiraz 3.6: the native program (native/IMPORTED.md), a workspace of its own: built, and the
+# tests of its parts that need no game files run.
+on:
+  push:
+    paths:
+      - 'native/**'
+      - '.github/workflows/native.yml'
+      - 'rust-toolchain.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: powershell
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the native program and the pack maker
+        run: |
+          cargo build --locked --release -p darner-native -p darner-pack
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem target\release\darner-native.exe, target\release\darner_native.dll, target\release\make-pack.exe | Format-Table Name, Length
+      - name: Test the parts that need no game files
+        run: |
+          cargo test --locked --release -p darner-core -p darner-formats -p darner-pe -p darner-deflate -p darner-archive -p darner-pack
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
