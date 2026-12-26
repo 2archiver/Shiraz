@@ -298,6 +298,12 @@ struct Pool {
     /// By number; `None`: released, the number free for the next heap made.
     heaps: Vec<Option<Heap>>,
     growth: Growth,
+    /// Shiraz 3.6: the card buffer heap left to empty ([`drain_card_buffers`]): no piece is cut
+    /// from it while another heap has room, and it goes once its last piece does.
+    draining: Option<usize>,
+    /// Shiraz 3.6: since when the card buffer heaps have held more than [`DRAIN_ABOVE`] heaps'
+    /// worth free.
+    spread_since: Option<u64>,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -330,7 +336,7 @@ impl Growth {
 unsafe impl Send for Pool {}
 
 static POOLS: [Mutex<Pool>; KINDS] =
-    [const { Mutex::new(Pool { heaps: Vec::new(), growth: Growth::Ready }) }; KINDS];
+    [const { Mutex::new(Pool { heaps: Vec::new(), growth: Growth::Ready, draining: None, spread_since: None }) }; KINDS];
 
 /// Buffers placed, buffers given back, pieces lost (a buffer that took no
 /// private data), heaps released.
@@ -572,6 +578,8 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     // Some(None) is a refusal, not a request for more space.
     let available = || {
         let mut pool = pool(kind);
+        // Shiraz 3.6: the heap left to empty last, and only where no other has room.
+        let draining = pool.draining;
         let fullest = pool
             .heaps
             .iter()
@@ -579,9 +587,10 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
             .filter_map(|(i, h)| {
                 let h = h.as_ref()?;
                 let (at, n) = h.first_fit(len)?;
-                Some((h.free_bytes, i, at, n))
+                Some((Some(i) == draining, h.free_bytes, i, at, n))
             })
-            .min_by_key(|&(free, ..)| free);
+            .min_by_key(|&(drain, free, ..)| (drain, free))
+            .map(|(_, free, i, at, n)| (free, i, at, n));
         if let Some((_, i, at, n)) = fullest
             && let Some(h) = pool.heaps[i].as_mut()
         {
@@ -704,6 +713,10 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     let number = match pool.heaps.iter().position(Option::is_none) {
         Some(i) => {
             pool.heaps[i] = Some(made);
+            // Shiraz 3.6: a new heap in a drained one's number isn't drained.
+            if pool.draining == Some(i) {
+                pool.draining = None;
+            }
             i
         }
         None => {
@@ -745,6 +758,19 @@ fn put_back(kind: Kind, heap: usize, at: u64, len: u64) {
         if kind.on_card() || kind == Kind::Upload {
             h.empty_since = Some(crate::host::now_ms());
         }
+        // Shiraz 3.6: the drained card buffer heap goes once empty, while another heap is left.
+        if pool.draining == Some(heap) {
+            pool.draining = None;
+            if pool.heaps.iter().flatten().count() > 1 {
+                DRAINED.fetch_add(1, Ordering::Relaxed);
+                let released = pool.heaps[heap].take();
+                drop(pool);
+                if let Some(h) = released {
+                    retire_heaps(vec![(kind, h)]);
+                }
+                return;
+            }
+        }
         let mut others = pool.heaps.iter().enumerate().filter_map(|(i, h)| {
             (i != heap && h.as_ref().is_some_and(Heap::empty)).then_some(i)
         });
@@ -780,6 +806,97 @@ fn card_spare_idle_ms(f: crate::cardmem::Figures, tight: bool) -> Option<u64> {
     }
 }
 
+/// Shiraz 3.6: how much free room, in heaps' worth, the card buffer heaps may hold before the
+/// emptiest of them is left to empty: in the long 3.5 log they held 96 to 192 MB on the GTX 1650
+/// (3 to 6 heaps of 32 MB) with 7 to 29 MB of pieces in them, 70 to 180 MB free. Pieces are cut
+/// from the fullest heap with room, but one that doesn't fit there lands in an emptier heap and
+/// keeps it, so the heaps stay spread.
+const DRAIN_ABOVE: u64 = 2;
+/// Shiraz 3.6: how long they must have held that much free before a heap is left to empty, and
+/// how long one waits before the next: a burst of buffers (a load) isn't drained, and heaps
+/// aren't released and made again every few seconds.
+const DRAIN_AFTER_MS: u64 = 20_000;
+/// Shiraz 3.6: how long a heap is left to empty before the emptiest is picked again.
+const DRAIN_GIVE_UP_MS: u64 = 120_000;
+/// Shiraz 3.6: card buffer heaps released by draining, for the summary.
+static DRAINED: AtomicU64 = AtomicU64::new(0);
+
+/// `SHIRAZ_BUFFER_HEAP_DRAIN=0` turns [`drain_card_buffers`] off.
+fn drain_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("SHIRAZ_BUFFER_HEAP_DRAIN").map_or(true, |v| v.trim() != "0");
+        tracing::info!(
+            on,
+            "card buffer heaps: one left to empty and released when they hold more than {DRAIN_ABOVE} heaps' worth \
+             free for {} s (Shiraz 3.6; SHIRAZ_BUFFER_HEAP_DRAIN=0 turns it off)",
+            DRAIN_AFTER_MS / 1000
+        );
+        on
+    })
+}
+
+/// Shiraz 3.6: once a second (the host's sweep), where the card buffer heaps have held more than
+/// [`DRAIN_ABOVE`] heaps' worth free for [`DRAIN_AFTER_MS`], the emptiest heap (not the only
+/// one) is left to empty: no piece is cut from it while another heap has room ([`take`]), and it
+/// is released once its last piece is given back ([`put_back`]), so never while the card may use
+/// a buffer in it (a piece comes back only once the submissions naming its buffer have finished).
+/// A drained heap that takes a piece anyway (no other had room) stays, and is let go of after the
+/// same wait as a new one.
+fn drain_card_buffers(now: u64) {
+    if !drain_on() {
+        return;
+    }
+    let mut pool = pool(Kind::Card);
+    let pool = &mut *pool;
+    let size = heap_size_of(Kind::Card);
+    let (count, free) = pool.heaps.iter().flatten().fold((0u64, 0u64), |(n, f), h| (n + 1, f + h.free_bytes));
+    pool.draining = pool.draining.filter(|&i| pool.heaps.get(i).is_some_and(Option::is_some));
+    match drain_pick(count, free, size, pool.spread_since, pool.draining.is_some(), now) {
+        Drain::Calm => pool.spread_since = None,
+        Drain::Wait => {
+            pool.spread_since.get_or_insert(now);
+        }
+        Drain::Pick => {
+            pool.draining = pool
+                .heaps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, h)| Some((h.as_ref()?.free_bytes, i)))
+                .max()
+                .map(|(_, i)| i);
+            pool.spread_since = Some(now);
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Drain {
+    /// Not spread: the wait starts over.
+    Calm,
+    /// Spread, but not for long enough, or a heap is draining already.
+    Wait,
+    /// Leave the emptiest heap to empty now.
+    Pick,
+}
+
+fn drain_pick(count: u64, free: u64, size: u64, since: Option<u64>, draining: bool, now: u64) -> Drain {
+    if count < 2 || free <= DRAIN_ABOVE * size {
+        return Drain::Calm;
+    }
+    // A heap a lasting piece keeps from emptying is given up after a while: another is picked.
+    let wait = if draining { DRAIN_GIVE_UP_MS } else { DRAIN_AFTER_MS };
+    match since {
+        Some(at) if now.saturating_sub(at) >= wait => Drain::Pick,
+        _ => Drain::Wait,
+    }
+}
+
+/// Shiraz 3.6: card buffer heaps released by draining since the start.
+pub(crate) fn drained() -> u64 {
+    DRAINED.load(Ordering::Relaxed)
+}
+
 // Adapted from hodenbaer's VODKA #1541. A pool that cannot grow may
 // still be able to serve the next allocation from its spare.
 fn trim_card_spare(growth: Growth, empty: bool, empty_since: Option<u64>, now: u64, idle_ms: u64) -> bool {
@@ -790,6 +907,7 @@ fn trim_card_spare(growth: Growth, empty: bool, empty_since: Option<u64>, now: u
 /// The pool lock covers the age check and removal, so a racing allocation
 /// either gets the heap and clears its age or searches for another one.
 pub(crate) fn trim_idle_card_spare() {
+    drain_card_buffers(crate::host::now_ms());
     let Some(f) = crate::cardmem::figures() else { return };
     let Some(idle_ms) = card_spare_idle_ms(f, crate::cardmem::tight_budget()) else { return };
     let now = crate::host::now_ms();
@@ -815,6 +933,22 @@ mod tests {
     const ALL_KINDS: [Kind; KINDS] = [
         Kind::Card, Kind::Upload, Kind::ReadBack, Kind::Shared, Kind::CardTilesFixed, Kind::CardGeometryTiles,
     ];
+
+    #[test]
+    fn a_spread_of_card_buffer_heaps_is_drained_after_a_wait() {
+        let mb = 1 << 20;
+        let size = 32 * mb;
+        // The 3.5 log: 5 heaps, 131 MB free. Not for long enough yet.
+        assert_eq!(drain_pick(5, 131 * mb, size, None, false, 0), Drain::Wait);
+        assert_eq!(drain_pick(5, 131 * mb, size, Some(0), false, DRAIN_AFTER_MS - 1), Drain::Wait);
+        assert_eq!(drain_pick(5, 131 * mb, size, Some(0), false, DRAIN_AFTER_MS), Drain::Pick);
+        // One at a time, and a heap that doesn't empty is given up.
+        assert_eq!(drain_pick(5, 131 * mb, size, Some(0), true, DRAIN_AFTER_MS * 2), Drain::Wait);
+        assert_eq!(drain_pick(5, 131 * mb, size, Some(0), true, DRAIN_GIVE_UP_MS), Drain::Pick);
+        // Two heaps' worth free or less, or a single heap: nothing.
+        assert_eq!(drain_pick(3, 64 * mb, size, Some(0), false, DRAIN_AFTER_MS), Drain::Calm);
+        assert_eq!(drain_pick(1, 30 * mb, size, Some(0), false, DRAIN_AFTER_MS), Drain::Calm);
+    }
 
     #[test]
     fn kinds_lock_independently_and_pieces_coalesce_on_return() {
@@ -1142,11 +1276,11 @@ mod tests {
 
     #[test]
     fn small_upload_allocations_still_trigger_proactive_refill_when_room_is_low() {
-        let empty = Pool { heaps: Vec::new(), growth: Growth::Ready };
+        let empty = Pool { heaps: Vec::new(), growth: Growth::Ready, ..Default::default() };
         assert!(should_prefill_upload(true, Kind::Upload, &empty));
         assert!(!should_prefill_upload(false, Kind::Upload, &empty));
         assert!(!should_prefill_upload(true, Kind::Card, &empty));
-        let cooling = Pool { heaps: Vec::new(), growth: Growth::RetryAfter(100) };
+        let cooling = Pool { heaps: Vec::new(), growth: Growth::RetryAfter(100), ..Default::default() };
         assert!(!should_prefill_upload(true, Kind::Upload, &cooling));
     }
 
@@ -1439,6 +1573,7 @@ pub(crate) fn card_free() -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+        + &format!(", buffer heaps drained {}", drained())
 }
 
 /// For the line of `crate::made`: buffers placed and given back since the

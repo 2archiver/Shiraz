@@ -28,6 +28,14 @@
   plane still in its depth-writing layout, the bounce light now makes the depth plane readable
   for its own pass and puts it back right after; on a compute queue, where that isn't allowed,
   it keeps the ambient light's depth as before. The log says once which layout it found.
+- **Less of the card's memory held empty in buffer heaps.** In the long 3.5 log the layer's card
+  heaps for the frame's buffers held 96 to 192 MB on the GTX 1650 with only 7 to 29 MB in use:
+  a buffer that didn't fit in the fullest heap landed in an emptier one and kept it. Now, when
+  they hold more than two heaps' worth (64 MB) free for 20 seconds, the emptiest one gets no new
+  buffers while another has room, and is released once its last buffer goes, which is only after
+  the card has finished with it. One heap at a time, and one that doesn't empty is given up after
+  two minutes. `SHIRAZ_BUFFER_HEAP_DRAIN=0` turns it off. The geometry heaps are left as they
+  are. The card memory summary counts the heaps released this way. Not run on the 1650 yet.
 - **The rain log measures every new draw in rain.** The card's counts were taken by whichever
   draw came first after each pause, so the instanced draw that is new in rain (up to 25,000
   copies a frame in the 3.5 log) was never measured. Now the draw measured least goes first.
