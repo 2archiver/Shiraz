@@ -260,7 +260,7 @@ fn main() {
     build_pictures::write();
     forwarder();
     usual();
-    let dir = Path::new("../../../locales");
+    let dir = Path::new("../../darner/locales");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
