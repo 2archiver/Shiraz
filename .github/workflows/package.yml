@@ -46,15 +46,9 @@ jobs:
         with:
           node-version: 22
 
-      - name: Compile the built-in frame generation shaders
-        shell: pwsh
-        run: |
-          cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc flowfg
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
       # Also builds the native renderer (native/, as native.yml does): the toolchain above
       # (rust-toolchain.toml, which rustup finds from native/ too) and the Windows SDK's DXC
-      # that the script finds for vodka.exe's shaders serve darner-pack's build.rs as well.
+      # that the script finds serve darner-pack's build.rs.
       - name: Build and package
         shell: pwsh
         run: .\scripts\build-release.ps1 -SkipInstaller

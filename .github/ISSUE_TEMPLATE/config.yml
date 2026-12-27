@@ -1,5 +1,1 @@
 blank_issues_enabled: false
-contact_links:
-  - name: Experimental Linux setup
-    url: https://github.com/2archiver/Shiraz/blob/main/linux/README.md
-    about: Run the portable build with Proton or Wine and check the required files.

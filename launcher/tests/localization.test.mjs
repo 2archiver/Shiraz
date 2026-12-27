@@ -216,7 +216,8 @@ test('shader preparation modes are available in Advanced and use translated labe
   const field = launchFields.find(field => field.key === 'prepareMode')
   assert.equal(field.control, 'select')
   assert.deepEqual(field.choices.map(([value]) => value), ['full', 'balanced', 'fast'])
-  assert.equal(advancedEngineFields.filter(key => key === field.key).length, 1)
+  // Shiraz 3.7: the older renderer's row, out of Advanced with it.
+  assert.equal(advancedEngineFields.filter(key => key === field.key).length, 0)
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
     const labels = field.choices.map(([, label]) => catalog[label])
@@ -288,7 +289,7 @@ function requiredMessages() {
       if (key !== 'gameLanguage' || value === 'auto') required.add(label)
     }
   }
-  const settings = read('../../crates/larp-game/src/settings.rs')
+  const settings = read('../src-tauri/src/title_settings.rs')
   for (const file of ['main', 'controls', 'ui', 'palette', 'backend-text', 'mods', 'shaderStats']) {
     const root = ts.createSourceFile(file + '.ts', read('../src/' + file + '.ts'), ts.ScriptTarget.Latest, true)
     if (file === 'main') for (const label of titleChoiceLabels(root, settings)) required.add(label)
@@ -652,7 +653,7 @@ test('on-foot layout is a single localized switch reflecting the saved preferenc
 })
 
 test('aircraft bindings match F10 defaults and have translated controls', async () => {
-  const runtime = read('../../crates/larp-hle/src/modules/gameinput/mnk.rs').replaceAll('\r\n', '\n')
+  const runtime = read('../../native/crates/darner-input/src/mnk.rs').replaceAll('\r\n', '\n')
   const aircraft = keybindGroups.find(group => group.title === 'Vehicles & Aircraft').actions
   for (const [key, pad, binding] of [
     ['AircraftPitchForward', 'LS Up', 'Shift'],
@@ -718,16 +719,6 @@ test('Bindings: saving a stale edit explains how to recover in each language', a
     await setLanguage(code, null)
     assert.notEqual(backendText(conflict), conflict, code)
     assert.equal(backendText(conflict), t(conflict), code)
-  }
-})
-
-test('Play: the first shader scan line is not shown as raw tool output', async () => {
-  const sent = /println!\("(containers\s+scanning for shaders)"\)/.exec(read('../../apps/larp/src/translate/prepare.rs'))?.[1]
-  assert.ok(sent, 'prepare.rs no longer prints this line')
-  for (const code of [...languages, 'en']) {
-    await setLanguage(code, null)
-    assert.notEqual(backendText(sent), sent, code + ' shows the raw tool output')
-    assert.equal(backendText(sent), t('Scanning game shader archives (~1–2 min on first pass)…'), code)
   }
 })
 

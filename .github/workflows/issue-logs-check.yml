@@ -65,9 +65,8 @@ jobs:
                 `Thanks for the report @${author}! Please attach the logs below in your post or a reply. Wait for the upload to finish before submitting. A ZIP works too.`,
                 '',
                 '- Windows: `launcher.log` from **Console → Open Logs Folder**',
-                '- Linux: attach terminal output. Append `> vodka.log 2>&1` to your launch command to save it.',
-                '- For crashes, attach `7952987A/crashes.log` from your data folder. See Game & Paths on Windows. On Linux the default is `~/.local/share/vodka/data`.',
+                '- For crashes, attach `7952987A/crashes.log` from your data folder. See Game & Paths in the launcher.',
                 '',
-                'Include your VODKA version, graphics card, driver and operating system. On Linux, include Wine or Proton and vkd3d-proton versions.',
+                'Include your VODKA version, graphics card, driver and operating system.',
               ].join('\n'),
             });
