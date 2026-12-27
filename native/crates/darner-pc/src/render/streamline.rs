@@ -33,7 +33,7 @@ const PLUGINS: [&str; 4] = ["sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "
 const MODEL: &str = "nvngx_dlssg.dll";
 /// (The project's name for NGX, the same as Darner's: an engine of nobody's.)
 const PROJECT: &CStr = c"4e1b7a3c-52d9-4f60-8c2e-91a7d3b5f04c";
-const ENGINE: &CStr = c"darner 0.1";
+const ENGINE: &CStr = c"shiraz";
 /// The window's buffers while they are Streamline's.
 pub(super) const BUFFERS: u32 = 4;
 /// Our textures between lists: `D3D12_RESOURCE_STATE_COMMON`, which is what [`generate::Lie::Home`] is to somebody who knows states only.
@@ -107,7 +107,7 @@ fn stays_out(s: &Start) -> Option<&'static str> {
 /// Where its files are, all of them, and signed.
 fn files(folders: &[PathBuf], signed: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
     let all = || std::iter::once(INTERPOSER).chain(PLUGINS);
-    let Some(folder) = folders.iter().find(|f| f.join(INTERPOSER).is_file()) else { return Err(format!("{INTERPOSER} is not there (`darner get-dlss` fetches it)")) };
+    let Some(folder) = folders.iter().find(|f| f.join(INTERPOSER).is_file()) else { return Err(format!("{INTERPOSER} is not there")) };
     if let Some(file) = all().find(|file| !folder.join(file).is_file()) {
         return Err(format!("{file} is missing in {}", folder.display()));
     }
@@ -239,7 +239,7 @@ pub(super) fn needs_reflex() -> bool {
 
 fn out(why: impl Into<String>) {
     let why = why.into();
-    tracing::info!("frame generation: Darner's own, not Streamline: {why}");
+    tracing::info!("frame generation: Shiraz's own, not Streamline: {why}");
     *held(&WHY) = why;
 }
 
@@ -249,7 +249,7 @@ pub(super) fn retire(why: impl Into<String>) {
         return;
     }
     let why = why.into();
-    tracing::warn!("Streamline: left alone until the next start, Darner's own frame generation goes on: {why}");
+    tracing::warn!("Streamline: left alone until the next start, Shiraz's own frame generation goes on: {why}");
     off();
     // (While it is still asked: the driver goes on with Reflex by itself.)
     reflex_set(abi::REFLEX_OFF);
@@ -267,12 +267,12 @@ pub(super) fn is_over() -> bool {
 
 /// For the menu's row.
 pub(crate) fn status() -> String {
-    const AUTO: &str = "Auto takes Streamline on an RTX 40 or 50 if its files are complete and signed and frame generation and the upscaler are on at the start; else Darner's own.";
+    const AUTO: &str = "Auto takes Streamline on an RTX 40 or 50 if its files are complete and signed and frame generation and the upscaler are on at the start; else Shiraz's own.";
     if live() {
         return AUTO.into();
     }
     let why = held(&WHY);
-    if why.is_empty() { AUTO.into() } else { format!("Darner's own, because: {why}. {AUTO}") }
+    if why.is_empty() { AUTO.into() } else { format!("Shiraz's own, because: {why}. {AUTO}") }
 }
 
 /// Why it does nothing in this start, if the player chose it by name or can change that with a switch of Windows'.

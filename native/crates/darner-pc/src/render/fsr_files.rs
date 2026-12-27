@@ -16,7 +16,7 @@ pub(in super::super) fn places_of_intels(home: Option<&Path>) -> Vec<Place> {
     use super::super::xess::{LATENCY, PART};
     const FILES: [&str; 2] = [PART, LATENCY];
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
-    let fetched = Place { what: "what darner get-xess fetches", folder: home.map(|h| h.join("intel-xess")), files: &FILES };
+    let fetched = Place { what: "Shiraz's download", folder: home.map(|h| h.join("intel-xess")), files: &FILES };
     beside(Place { what: "DARNER_XESS_PATH", folder: of("DARNER_XESS_PATH"), files: &FILES }, "xess", program.as_deref(), fetched)
 }
 
@@ -42,7 +42,7 @@ pub(super) fn places(home: Option<&Path>) -> Vec<Place> {
 }
 
 fn all(named: Option<PathBuf>, program: Option<&Path>, home: Option<&Path>) -> Vec<Place> {
-    let fetched = Place { what: "what darner get-fsr fetches", folder: home.map(|h| h.join("amd-fidelityfx")), files: &FETCHED };
+    let fetched = Place { what: "Shiraz's download", folder: home.map(|h| h.join("amd-fidelityfx")), files: &FETCHED };
     beside(Place { what: "DARNER_FSR_PATH", folder: named, files: &USED }, "fsr", program, fetched)
 }
 
@@ -52,7 +52,7 @@ fn beside(named: Place, folder: &str, program: Option<&Path>, fetched: Place) ->
     let above = program.filter(|p| p.file_name().is_some_and(|name| name.eq_ignore_ascii_case("native"))).and_then(Path::parent);
     let mut all = vec![named, Place { what: "beside the program", folder: program.map(|p| p.join(folder)), files }];
     if let Some(above) = above {
-        all.push(Place { what: "beside darner.exe", folder: Some(above.join(folder)), files });
+        all.push(Place { what: "in Shiraz's folder", folder: Some(above.join(folder)), files });
     }
     all.push(fetched);
     all

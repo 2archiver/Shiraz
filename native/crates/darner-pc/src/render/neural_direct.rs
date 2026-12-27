@@ -77,7 +77,7 @@ fn load(device: &ID3D12Device, file: &Path) -> Result<Direct, String> {
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut open, &mut bytes).map_err(|e| say(&e.to_string()))?;
     if !known(&bytes) {
-        return Err(say("it is not the file Darner knows"));
+        return Err(say("it is not the file Shiraz knows"));
     }
     drop(bytes);
     // (Beside this program: the player's folder with the file stays as it is.)

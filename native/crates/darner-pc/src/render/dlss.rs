@@ -225,7 +225,7 @@ pub(super) fn prepare(device: &ID3D12Device, models: &[std::path::PathBuf]) -> R
 fn missing(why: Option<u32>, file: bool) -> Option<String> {
     /// NVSDK_NGX_Result_FAIL_FeatureNotFound
     const NOT_FOUND: u32 = 0xBAD0_0004;
-    (why == Some(NOT_FOUND) && !file).then(|| format!("{} is missing: `darner get-dlss` fetches it", super::nvidia_files::UPSCALER))
+    (why == Some(NOT_FOUND) && !file).then(|| format!("{} is missing", super::nvidia_files::UPSCALER))
 }
 
 /// Gets DLSS ready if it is to be had.
@@ -835,7 +835,7 @@ mod tests {
     #[test]
     fn a_missing_file_is_named_and_a_card_without_it_is_not_blamed_on_a_file() {
         let not_found = Some(0xBAD0_0004_u32);
-        assert_eq!(missing(not_found, false).as_deref(), Some("nvngx_dlss.dll is missing: `darner get-dlss` fetches it"));
+        assert_eq!(missing(not_found, false).as_deref(), Some("nvngx_dlss.dll is missing"));
         // The file is there, and the library does not take it; the card has none; the library did not say.
         for (why, file) in [(not_found, true), (Some(0xBAD0_0001_u32), false), (None, false)] {
             assert_eq!(missing(why, file), None, "{why:x?} {file}");

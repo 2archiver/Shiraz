@@ -22,7 +22,9 @@ pub fn begin() -> usize {
     // (Before anybody else is given an address.)
     render::space::keep_low();
     darner_core::logging::init();
-    tracing::info!("the game's PC version, build {}", option_env!("DARNER_BUILD_ID").unwrap_or("dev"));
+    // Shiraz: its log begins as 3.5's did, with the version the launcher gave and the build.
+    tracing::info!("Shiraz {}", std::env::var("SHIRAZ_VERSION").ok().filter(|v| !v.trim().is_empty()).as_deref().unwrap_or("(version not given)"));
+    tracing::info!("shiraz build build={}", option_env!("SHIRAZ_BUILD_ID").unwrap_or("dev"));
     let why = match std::panic::catch_unwind(set_up) {
         Ok(Ok(Some(entry))) => return entry,
         // (It was started to do something for the game, and that is done.)

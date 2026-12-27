@@ -162,7 +162,7 @@ mod tests {
         let first = name(&folder, "2026-12-17_16-35-12").unwrap();
         assert_eq!(first.file_name().unwrap(), "Shiraz_2026-12-17_16-35-12.png");
         std::fs::write(&first, b"").unwrap();
-        assert_eq!(name(&folder, "2026-12-17_16-35-12").unwrap().file_name().unwrap(), "Darner_2026-12-17_16-35-12_1.png");
+        assert_eq!(name(&folder, "2026-12-17_16-35-12").unwrap().file_name().unwrap(), "Shiraz_2026-12-17_16-35-12_1.png");
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(time().len(), 19);
     }

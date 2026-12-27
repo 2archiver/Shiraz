@@ -121,7 +121,7 @@ pub(super) fn answer([there, driver, began]: [Option<u32>; 3], file: bool) -> Re
     match (there, driver) {
         (Some(1), _) => Ok(()),
         (_, Some(1)) => Err("it needs a newer driver".into()),
-        _ if !file => Err(format!("{} is missing: `darner get-dlss` fetches it", super::nvidia_files::RAYS)),
+        _ if !file => Err(format!("{} is missing", super::nvidia_files::RAYS)),
         _ => Err(format!("another driver wanted: {driver:?}, the library's answer: {began:x?}")),
     }
 }

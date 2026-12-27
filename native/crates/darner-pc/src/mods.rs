@@ -211,8 +211,8 @@ fn proxies(program: &Path, is_file: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
 fn load_proxies(program: &Path) {
     for proxy in proxies(program, Path::is_file) {
         match load_library(&proxy) {
-            Ok(()) => tracing::info!(path = %proxy.display(), "mods: the loader beside darner.exe is loaded"),
-            Err(code) => tracing::warn!(path = %proxy.display(), error = code, "mods: the loader beside darner.exe did not load"),
+            Ok(()) => tracing::info!(path = %proxy.display(), "mods: the loader in Shiraz's folder is loaded"),
+            Err(code) => tracing::warn!(path = %proxy.display(), error = code, "mods: the loader in Shiraz's folder did not load"),
         }
     }
 }
@@ -237,7 +237,7 @@ pub fn load_mods() {
         load_proxies(program);
         let misplaced = misplaced(program, Path::is_file);
         if !misplaced.is_empty() {
-            tracing::warn!("mods: {} beside darner.exe: the game does not load it from there, it runs from the folder native", misplaced.join(", "));
+            tracing::warn!("mods: {} in Shiraz's folder: the game does not load it from there, it runs from the folder native", misplaced.join(", "));
         }
     }
     if std::env::var("DARNER_NO_MODS").is_ok_and(|v| v.trim() == "1") {

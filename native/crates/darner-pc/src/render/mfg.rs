@@ -640,7 +640,7 @@ const LEFT_OUT: &str = "Not in use now: on an RTX 20 or 30 this mod works throug
 
 /// Streamline asks nobody but the card, so an RTX 40 stays at one picture to a frame there however the library in use was changed. (Unless a mod of the
 /// player's changes Streamline as well: then it says more.)
-const HELD: &str = "On, but Streamline paces the pictures now, and through it an RTX 40 stays at 2x. For 3x and more set Frame generation pacing to auto or darner and restart.";
+const HELD: &str = "On, but Streamline paces the pictures now, and through it an RTX 40 stays at 2x. For 3x and more set Frame generation pacing to auto or Shiraz and restart.";
 
 fn held_at_two(arch: Arch, enabled: bool, most: Option<u32>) -> bool {
     arch == Arch::Ada && enabled && most == Some(1)
@@ -673,7 +673,7 @@ fn status_with(arch: Arch, enabled: bool, patched: bool, refused: bool) -> &'sta
         Arch::Other => "Does nothing on this card: it is for the RTX 40.",
         Arch::Ada if !enabled => "Off now. It counts from the next start on.",
         Arch::Ada if patched => "On: this card may make more than one picture to a frame.",
-        Arch::Ada if refused => "On, but the nvngx_dlssg.dll in use is too old or unknown to it, so 2x is the most. `darner get-dlss` fetches a newer one.",
+        Arch::Ada if refused => "On, but the nvngx_dlssg.dll in use is too old or unknown to it, so 2x is the most.",
         Arch::Ada => "On. It acts when frame generation begins.",
     }
 }

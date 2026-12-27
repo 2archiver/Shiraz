@@ -45,8 +45,14 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
+use std::borrow::Cow;
+
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::fmt::format::{FormatEvent, FormatFields, Writer};
+use tracing_subscriber::fmt::time::{FormatTime, SystemTime};
+use tracing_subscriber::fmt::FmtContext;
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -102,6 +108,34 @@ fn open_log(path: &Path) -> anyhow::Result<File> {
     Ok(File::create(path)?)
 }
 
+/// Shiraz: a line's subject as Shiraz names it, `shiraz::render::hooks` for `darner_pc::render::hooks` and `shiraz_input` for `darner_input`.
+pub fn shown_target(target: &str) -> Cow<'_, str> {
+    if let Some(rest) = target.strip_prefix("darner_pc") {
+        return Cow::Owned(format!("shiraz{rest}"));
+    }
+    match target.strip_prefix("darner") {
+        Some(rest) => Cow::Owned(format!("shiraz{rest}")),
+        None => Cow::Borrowed(target),
+    }
+}
+
+/// Shiraz's lines: the time, the level, the subject under Shiraz's names ([`shown_target`]), and what was said, as 3.5's log has them.
+struct Lines;
+
+impl<S, N> FormatEvent<S, N> for Lines
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'a> FormatFields<'a> + 'static,
+{
+    fn format_event(&self, ctx: &FmtContext<'_, S, N>, mut w: Writer<'_>, event: &tracing::Event<'_>) -> std::fmt::Result {
+        SystemTime.format_time(&mut w)?;
+        let meta = event.metadata();
+        write!(w, " {:>5} {}: ", meta.level(), shown_target(meta.target()))?;
+        ctx.field_format().format_fields(w.by_ref(), event)?;
+        writeln!(w)
+    }
+}
+
 fn subscriber(filter: EnvFilter, path: Option<&Path>) -> impl tracing::Subscriber + Send + Sync {
     // Proton can lose stderr. Keep both outputs under the same level and target filters.
     let file_layer =
@@ -110,6 +144,7 @@ fn subscriber(filter: EnvFilter, path: Option<&Path>) -> impl tracing::Subscribe
                 Ok(file) => Some(
                     tracing_subscriber::fmt::layer()
                         .with_ansi(false)
+                        .event_format(Lines)
                         .with_writer(Behind::new(crate::masked::Masked::new(file))),
                 ),
                 Err(error) => {
@@ -122,7 +157,8 @@ fn subscriber(filter: EnvFilter, path: Option<&Path>) -> impl tracing::Subscribe
         .with(filter)
         .with(
             tracing_subscriber::fmt::layer()
-                .with_target(true)
+                .with_ansi(false)
+                .event_format(Lines)
                 .with_writer(Behind::new(std::io::stderr())),
         )
         .with(file_layer)
@@ -133,6 +169,21 @@ mod tests {
     use super::*;
     use crate::Scratch;
     use std::fs;
+
+    #[test]
+    fn lines_say_shiraz_s_names() {
+        assert_eq!(shown_target("darner_pc::render::hooks"), "shiraz::render::hooks");
+        assert_eq!(shown_target("darner_input::truekeys"), "shiraz_input::truekeys");
+        assert_eq!(shown_target("darner_pc"), "shiraz");
+        assert_eq!(shown_target("blake3"), "blake3");
+        let dir = Scratch::new("log-names");
+        let path = dir.0.join("named.log");
+        let sub = subscriber(EnvFilter::new("info"), Some(&path));
+        tracing::subscriber::with_default(sub, || tracing::info!("frames: 12"));
+        let log = fs::read_to_string(&path).unwrap();
+        assert!(log.contains("  INFO shiraz_core::logging::tests: frames: 12"), "{log}");
+        assert!(!log.contains("darner"), "{log}");
+    }
 
     #[test]
     fn log_mirrors_filtered_events_as_plain_text_for_the_current_run() {

@@ -484,8 +484,8 @@ fn darners() -> Option<PathBuf> {
 fn missing(there: &[(PathBuf, u64)]) -> String {
     let size = neural_direct::SIZE;
     match there.first() {
-        Some((file, has)) => format!("{} has {has} bytes, Darner's DLSS 5 file has {size}: get it again and put it there", file.display()),
-        None => format!("Darner's DLSS 5 file is missing: {LIBRARY} of {size} bytes belongs beside darner.exe"),
+        Some((file, has)) => format!("{} has {has} bytes, the DLSS 5 file has {size}: get it again and put it there", file.display()),
+        None => format!("the DLSS 5 file is missing: {LIBRARY} of {size} bytes belongs in Shiraz's native folder"),
     }
 }
 
@@ -522,7 +522,7 @@ fn reason(said: &str, file: bool, other: Option<PathBuf>, old: Option<[u32; 2]>,
         (Some([major, minor]), ..) if major != 0 => format!("it needs NVIDIA's driver {major}.{minor:02} or a newer one ({said})"),
         (Some(_), ..) => format!("it needs a newer driver of NVIDIA's ({said})"),
         (None, false, Some(other)) => {
-            format!("NVIDIA's own {LIBRARY} is not in the dlss folder or beside the program; {} is Darner's, which NGX refuses ({said})", other.display())
+            format!("NVIDIA's own {LIBRARY} is not in the dlss folder or beside the program; {} is a build of its own, which NGX refuses ({said})", other.display())
         }
         (None, false, None) => format!("{LIBRARY} is not in the dlss folder or beside the program ({said})"),
         (None, true, _) if none => format!("this card or driver does not take it, or not this {LIBRARY} ({said})"),

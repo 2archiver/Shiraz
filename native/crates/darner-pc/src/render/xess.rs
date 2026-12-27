@@ -149,7 +149,7 @@ fn folder() -> &'static Result<PathBuf, String> {
     static FOLDER: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     FOLDER.get_or_init(|| {
         let (folder, passed) = files::first(&files::places_of_intels(files::home().as_deref()))
-            .map_err(|looked| format!("Intel's {PART} and {LATENCY} are not there (`darner get-xess` fetches them); looked for in: {looked}"))?;
+            .map_err(|looked| format!("Intel's {PART} and {LATENCY} are not there (the Shiraz download has them); looked for in: {looked}"))?;
         if !passed.is_empty() {
             tracing::info!("frame generation: XeSS: passed by: {passed}");
         }
@@ -187,7 +187,7 @@ fn fetched_by(exe: &Path, patience: std::time::Duration) -> Result<(), String> {
     loop {
         match other.try_wait().map_err(|e| e.to_string())? {
             Some(ended) if ended.success() => return Ok(()),
-            Some(ended) => return Err(format!("`darner get-xess` ended with {ended}")),
+            Some(ended) => return Err(format!("the download of Intel's files ended with {ended}")),
             None if since.elapsed() >= patience => {
                 let _ = other.kill();
                 let _ = other.wait();

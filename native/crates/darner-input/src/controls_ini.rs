@@ -112,7 +112,7 @@ pub fn take_over(darner: &str) -> Result<PathBuf, String> {
 pub(crate) fn first_bindings(usual: &str) -> String {
     let Some((path, darner)) = file() else { return usual.to_owned() };
     let (text, changed) = taken_over(&darner, usual);
-    tracing::info!(file = %path.display(), changed, "mouse and keyboard: Darner's keys are taken over into the new bindings.ini");
+    tracing::info!(file = %path.display(), changed, "mouse and keyboard: Shiraz's keys are taken over into the new bindings.ini");
     text
 }
 

@@ -67,7 +67,7 @@ static OFFERED: [OnceLock<Result<u32, String>>; 3] = [const { OnceLock::new() };
 static GAVE_UP: [OnceLock<String>; 3] = [const { OnceLock::new() }; 3];
 /// Why there is none by one that was never heard of.
 const UNHEARD: [&str; 3] =
-    ["DLSS is not to be had here", "AMD's library is not to be had here (`darner get-fsr` fetches it)", "Intel's library is not to be had here (`darner get-xess` fetches it)"];
+    ["DLSS is not to be had here", "AMD's library is not to be had here (the Shiraz download has it)", "Intel's library is not to be had here (the Shiraz download has it)"];
 /// The library refuses pictures like the ones there are now.
 static REFUSED: AtomicBool = AtomicBool::new(false);
 

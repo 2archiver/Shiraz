@@ -347,7 +347,7 @@ pub(super) fn install(device: &ID3D12Device) {
             folder
         }
         Err(looked) => {
-            tracing::info!("FSR: not to be had. Looked in {looked}. `darner get-fsr` fetches AMD's files");
+            tracing::info!("FSR: not to be had. Looked in {looked}. The Shiraz download has AMD's files");
             return;
         }
     };

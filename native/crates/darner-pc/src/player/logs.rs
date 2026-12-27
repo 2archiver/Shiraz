@@ -244,7 +244,7 @@ pub fn collect(logs: &[(&str, PathBuf)], files: &[(&str, PathBuf)], to: &Path, s
     if entries.is_empty() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "there are no logs yet"));
     }
-    write_new(to, &format!("darner-logs-{stamp}"), &zip::write_packed(&entries, when, 9)?)
+    write_new(to, &format!("shiraz-logs-{stamp}"), &zip::write_packed(&entries, when, 9)?)
 }
 
 #[cfg(test)]
@@ -265,7 +265,7 @@ mod tests {
             collect(&logs, &files, &at, "t", (0, 0)).unwrap()
         };
         let (first, second) = (go(), go());
-        assert_eq!([&first, &second].map(|p| p.file_name().unwrap().to_str().unwrap()), ["darner-logs-t.zip", "darner-logs-t-2.zip"]);
+        assert_eq!([&first, &second].map(|p| p.file_name().unwrap().to_str().unwrap()), ["shiraz-logs-t.zip", "shiraz-logs-t-2.zip"]);
         let read = zip::read(&fs::read(first).unwrap()).unwrap();
         assert_eq!(read, [("logs/play.log".to_owned(), br"in C:\Users\<user>\x".to_vec()), ("settings.ini".to_owned(), b"hdr = on".to_vec())]);
         fs::remove_dir_all(&at).unwrap();
