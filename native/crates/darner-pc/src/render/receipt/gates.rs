@@ -279,7 +279,8 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             title: "Loops & mesh",
             verdict: Verdict::at_best_held(&counters),
             counters,
-            note: "render.pack's translated loops are left after loop_limit passes unless they count to a constant (darner-shader, made into the pack); \
+            note: "render.pack's translated loops are left after 128 passes in a pixel program, 256 in a vertex or mesh one and loop_limit in a compute one \
+                   unless they count to a constant (darner-shader, made into the pack); \
                    direct dispatches and mesh draws are passed as given, none is cut or split, and the count is of those above Direct3D's 65,535 groups \
                    in a dimension; the groups of indirect ones lie in the card's memory and are not looked at"
                 .to_owned(),

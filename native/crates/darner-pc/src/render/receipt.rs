@@ -18,9 +18,10 @@ use super::submit::Submission;
 /// How often a receipt is written.
 const EVERY: Duration = Duration::from_secs(15);
 
-/// How many passes a translated loop of `render.pack` makes at the most, unless it counts to a constant: darner-shader's `lower::LOOP_LIMIT`, which is
-/// made into the pack. (Its own copy here: this crate does not link the converter. Change both together.)
-const LOOP_LIMIT: u64 = 1 << 20;
+/// How many passes a translated loop of `render.pack` makes at the most, unless it counts to a constant: the highest of darner-shader's limits, which
+/// are made into the pack (`lower::count_iteration`: 128 in a pixel program, 256 in a vertex or mesh one, 4,096 in a compute one). (Its own copy here:
+/// this crate does not link the converter. Change both together.)
+const LOOP_LIMIT: u64 = 1 << 12;
 
 /// Direct3D runs no more groups than this in a dimension of a dispatch or a mesh draw.
 pub(super) const MOST_GROUPS: u32 = 65_535;
