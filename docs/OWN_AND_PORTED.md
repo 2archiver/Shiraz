@@ -4,13 +4,15 @@ Shiraz 3.7 plays with one renderer, a native one. Its base is Darner's native pr
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 477,000 lines of Rust under `native/`, Shiraz has written about 5,100 (about 1.1%) since the import. Most of the
-renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
+**Share of the code.** Of about 478,000 lines of Rust under `native/`, about 5,100 (about 1.1%) are Shiraz's own, written since the import. Most of
+the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
 
-How it is counted: the lines of Rust added under `native/` since the import (`git diff --numstat 4fa7cd620 HEAD -- native`, `.rs` files only),
-leaving out files imported from Darner unchanged after it (`3a868f114`) and files ported whole from elsewhere (`render/xess_sr.rs`, from Tequila),
-divided by all the lines of Rust under `native/`. Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted
-Darner's later imports as Shiraz's by mistake.)
+How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
+Shiraz commit after it. Commits that brought in other projects' code as it was are left out: the import of Darner's outside files (`3a868f114`),
+Darner 12.27's ports (`4f113aedd`, `85f6e9f59`, `4617faeb1`) and Tequila's XeSS and exposure fix (`e707caa33`, `5d97aec2b`). That leaves out a few
+lines of Shiraz's own fitting in those commits, so the share is a little low rather than high. The total is every line of Rust under `native/`.
+Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted Darner's later imports as Shiraz's by mistake.)
+The older renderer, taken out in 3.7, was never part of this count.
 
 ## Shiraz's own
 
@@ -30,6 +32,7 @@ Darner's later imports as Shiraz's by mistake.)
 | Vice City and Ultimate Edition | Loaded by Shiraz's launcher switches only, as in 3.5. | `f3369a541` |
 | Fresh card memory | A buffer's new memory on the card begins with the game's own bytes at its addresses, as the console's chip would read there, not with what the tile held for another buffer. Aimed at shader loops that read a count before it is copied (the cause behind native's loop cut). `SHIRAZ_FRESH_AS_TITLE=0` turns it off. | `render/space.rs` |
 | Buffer memory packing | New card memory for buffers comes from the fullest heap that has room, so emptier heaps run empty and go back to the card; a heap with nothing in it is the first Windows puts away when the card is full. `SHIRAZ_TILES_FIRST=1` and `SHIRAZ_IDLE_HEAPS_FIRST=0` turn them off. (An earlier note here said a third of the buffer heaps in Darner 12.27's log held nothing: that figure counted heaps that are not dealt out in pieces, so it was wrong.) | `render/space.rs` |
+| `vodka.exe` | A small program that opens the launcher, since 3.7 took the older renderer out. It keeps the name because Shiraz 3.5's updater takes only a package with a `vodka.exe` in it. | `apps/vodka/` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
 
 ## Ported and changed
@@ -42,6 +45,7 @@ Darner's later imports as Shiraz's by mistake.)
 | Helper lanes in wave reads | LarpRTX `74936197` (GPL-3.0-or-later), its find for loops near fires that hung NVIDIA cards | Written into Darner's converter (wave reductions and lane reads in pixel programs), and Prepare Shaders remakes only the pixel programs that read across lanes, once, instead of the whole pack. |
 | Buffer heaps of 1 MiB, 48 MiB kept empty | Darner 12.27 `a9f6cb1a` (tikD1337), `f88c1c33`, `ee2db096` | As in Darner; Shiraz's packing above sits on top. |
 | Textures back on the card | Darner 12.27 `dadeba34` | As in Darner: what Windows moved into ordinary memory comes back once there is room, and the log says how much lies outside. |
+| Objects, scripts, car shadows, speed | Darner 12.27 `b20897c7`, `387409fd`, `bc59b57d`, `07804768`, `305be3cc`, `7fa130f9`, `c2eeaa63`, `d352e16c` | Taken as they were: twice the room for the world's objects and 60,000 named things, a script reading a missing object's field goes on, no second car shadow with FSR frame generation, faster recorder tables, what is drawn for the first time is there at once. |
 | Exposure fix | Tequila `f8be5fa3` | The sums wait until their histogram is empty. |
 | Texture residency | Darner | Textures that are surely done with go to the bottom of what stays on the card. |
 | Disk reads | Darner | Reads the engine stands still for go first. |
