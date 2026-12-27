@@ -706,7 +706,7 @@ fn check_gpu_preference(facts: &Facts, exe: &Path) -> Option<Check> {
 }
 
 fn gpu_pref_check(value: Option<&str>) -> Check {
-    let title = "GPU used by vodka.exe";
+    let title = "GPU used by the game";
     let Some(value) = value else {
         return Check::new("gpupref", title, Status::Info, "Could not be checked.");
     };
@@ -1058,46 +1058,42 @@ fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, tex
     checks.extend(check_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
     checks.extend(steps.run("pagefile", || check_pagefile(&facts)));
-    if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
-        if let Some(reason) = crate::cpu::incompatibility(exe) {
-            checks.push(Check::new("cpu", "CPU", Status::Bad, reason));
-        } else {
-            checks.extend(steps.run("NVIDIA profile", || check_nvprofile(&facts, exe, root)).flatten());
-        }
-        checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, exe)).flatten());
-    }
+    // Shiraz 3.7: the game runs as the native renderer's program, `native\shiraz-game.exe`; the driver's own profile for it is the native
+    // renderer's to set (its log says when it needs an administrator).
+    let game = native_game(root);
+    checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, &game)).flatten());
     checks.extend(steps.run("GPU scheduling", || check_hags(&facts)).flatten());
     checks.extend(steps.run("game files", || check_game_files(&config.paths.game_dir)));
-    checks.extend(steps.run("shader-replace", || check_shader_replace(config, root)));
     checks.push(check_controllers(&procs));
     checks.extend(check_overlays(&procs));
     checks.extend(steps.run("memory and disk", || check_memory(&facts, &config.paths.cache_dir)));
     checks
 }
 
-enum SetupFix<'a> {
+/// The game's program as the native renderer makes it, which Windows is told of by its path.
+fn native_game(root: &Path) -> PathBuf {
+    root.join("native").join("shiraz-game.exe")
+}
+
+enum SetupFix {
     Pagefile,
     Hags,
-    NvProfile(&'a Path),
-    GpuPref(&'a Path),
-    Shaders,
+    GpuPref(PathBuf),
 }
 
 // An explicit fix can arrive independently of the last automatic check.
-fn setup_fix<'a>(id: &str, exe: &'a Path) -> Result<SetupFix<'a>> {
+fn setup_fix(id: &str, root: &Path) -> Result<SetupFix> {
     match id {
         "pagefile" => Ok(SetupFix::Pagefile),
         "hags" => Ok(SetupFix::Hags),
-        "nvprofile" => Ok(SetupFix::NvProfile(setup_runner(exe)?)),
-        "gpupref" => Ok(SetupFix::GpuPref(setup_runner(exe)?)),
-        "shaders" => Ok(SetupFix::Shaders),
+        "gpupref" => Ok(SetupFix::GpuPref(native_game(root))),
         other => bail!("Nothing to apply for {other}"),
     }
 }
 
 /// Applies the system fix of check `id` (the preset is the frontend's).
-pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
-    match setup_fix(id, &config.paths.larp_exe)? {
+pub fn apply(id: &str, _config: &Config, root: &Path) -> Result<String> {
+    match setup_fix(id, root)? {
         SetupFix::Pagefile => {
             let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
             elevated_powershell(&format!(
@@ -1111,37 +1107,9 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
             )?;
             Ok("Hardware-accelerated GPU scheduling turned on. Restart Windows to apply it.".into())
         }
-        SetupFix::NvProfile(exe) => {
-            if let Some(reason) = crate::cpu::incompatibility(exe) {
-                bail!(reason);
-            }
-            if crate::process::run_nvprofile_elevated(exe, root) {
-                Ok("NVIDIA shader cache profile applied.".into())
-            } else {
-                bail!("The NVIDIA profile was not applied (administrator approval canceled or failed).")
-            }
-        }
         SetupFix::GpuPref(exe) => {
-            set_gpu_pref_high(exe).context("Windows refused the GPU preference.")?;
-            Ok("vodka.exe now runs on the High performance GPU.".into())
-        }
-        SetupFix::Shaders => {
-            let dir = resolve_shader_replace_dir(config, root)
-                .context("Could not find the shader-replace folder to clean.")?;
-            let audit = audit_shader_replace(&dir);
-            let mut removed = 0usize;
-            for file in &audit.foreign_files {
-                fs::remove_file(file)
-                    .with_context(|| format!("Removing foreign shader file {}", file.display()))?;
-                removed += 1;
-            }
-            if removed == 0 {
-                Ok("shader-replace is already clean.".into())
-            } else {
-                Ok(format!(
-                    "Removed {removed} foreign file(s) from shader-replace. Run Prepare Shaders once if needed."
-                ))
-            }
+            set_gpu_pref_high(&exe).context("Windows refused the GPU preference.")?;
+            Ok("Shiraz's game program now runs on the High performance GPU.".into())
         }
     }
 }
@@ -1259,35 +1227,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn setup_runner_rejects_invalid_checks_and_fixes() {
-        let temp = tempfile::tempdir().unwrap();
-        let title = temp.path().join(crate::config::GAME_EXE);
-        let launcher = temp.path().join("VODKA-Launcher.exe");
-        let missing = temp.path().join("missing.exe");
-        fs::write(&title, b"fixture").unwrap();
-        fs::write(&launcher, b"fixture").unwrap();
-
-        for exe in [title.as_path(), launcher.as_path(), missing.as_path(), Path::new("relative.exe")] {
-            assert!(setup_runner(exe).is_err(), "{}", exe.display());
-            for id in ["nvprofile", "gpupref"] {
-                assert!(setup_fix(id, exe).is_err(), "{id}: {}", exe.display());
-            }
+    fn fixes_are_for_the_native_game_program() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(matches!(setup_fix("pagefile", root.path()), Ok(SetupFix::Pagefile)));
+        assert!(matches!(setup_fix("hags", root.path()), Ok(SetupFix::Hags)));
+        assert!(matches!(setup_fix("gpupref", root.path()), Ok(SetupFix::GpuPref(p)) if p == root.path().join("native").join("shiraz-game.exe")));
+        for gone in ["nvprofile", "shaders", "other"] {
+            assert!(setup_fix(gone, root.path()).is_err(), "{gone}");
         }
-        assert!(matches!(setup_fix("pagefile", &title), Ok(SetupFix::Pagefile)));
-        assert!(matches!(setup_fix("hags", &title), Ok(SetupFix::Hags)));
-        assert!(matches!(setup_fix("shaders", &title), Ok(SetupFix::Shaders)));
-    }
-
-    #[test]
-    fn setup_runner_allows_a_renamed_runner_beside_the_title() {
-        let temp = tempfile::tempdir().unwrap();
-        fs::write(temp.path().join(crate::config::GAME_EXE), b"fixture").unwrap();
-        let runner = temp.path().join("portable.EXE");
-        fs::write(&runner, b"fixture").unwrap();
-        let exe = runner.as_path();
-        assert_eq!(setup_runner(exe).unwrap(), exe);
-        assert!(matches!(setup_fix("nvprofile", exe), Ok(SetupFix::NvProfile(p)) if p == exe));
-        assert!(matches!(setup_fix("gpupref", exe), Ok(SetupFix::GpuPref(p)) if p == exe));
     }
 
     #[test]

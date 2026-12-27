@@ -1,6 +1,5 @@
-//! Shiraz 3.6: Play starts the native renderer, `native\shiraz-native-start.exe` (native/apps/start/README.md), and only where it cannot start at
-//! all on this PC (no card that can draw it, another build of the game, a part missing) Shiraz's other renderer, vodka.exe, with a plain line that
-//! says why. `SHIRAZ_RENDERER=current` starts the other renderer at once (docs/SWITCHES.md).
+//! Shiraz 3.7: the native renderer's start, `native\shiraz-native-start.exe` (native/apps/start/README.md), for Play and for Prepare Shaders
+//! (`prepare`: the shader pack and the game's PC program, and no game). Shiraz has no other renderer.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -13,15 +12,22 @@ const LINE: &str = "shiraz-native ";
 /// The message while the shader pack is made.
 pub const MAKING: &str = "Preparing Shiraz's shaders for this card (once)";
 
-/// The start of the native renderer in Shiraz's folder `root`, for the game of `config`; `None` where there is none or the switch asks for the other.
-pub fn start(root: &Path, config: &crate::config::Config) -> Option<Command> {
-    let mut start = start_with(
-        root,
-        &config.paths.game_dir,
-        std::env::var("SHIRAZ_RENDERER").ok().as_deref(),
-    )?;
+/// That message with how far it is: `done` of `total`.
+pub fn making(done: u64, total: u64) -> String {
+    let percent = if total == 0 { 0 } else { done * 100 / total };
+    format!("{MAKING}: {done} of {total} ({percent}%). Stopping is safe: the next start goes on from here.")
+}
+
+/// The start of the native renderer in Shiraz's folder `root`, for the game of `config`; `prepare`: only its shader pack and program.
+pub fn command(root: &Path, config: &crate::config::Config, prepare: bool) -> anyhow::Result<Command> {
+    let mut start = start_with(root, &config.paths.game_dir, prepare).ok_or_else(|| {
+        anyhow::anyhow!(
+            "The native renderer is missing from Shiraz's folder ({} is not there). Download Shiraz again and extract all of it into one folder.",
+            root.join(START).display()
+        )
+    })?;
     start.envs(carried(config));
-    Some(start)
+    Ok(start)
 }
 
 /// What the launcher's settings mean for the native renderer: the console it plays as, the cap on unpacked textures kept on the disk, the data
@@ -110,10 +116,7 @@ fn benchmark(console: &str) -> Vec<(&'static str, String)> {
     all.into_iter().map(|(k, v)| (k, v.to_owned())).collect()
 }
 
-fn start_with(root: &Path, game: &Path, asked: Option<&str>) -> Option<Command> {
-    if asked.is_some_and(|asked| asked.trim().eq_ignore_ascii_case("current")) {
-        return None;
-    }
+fn start_with(root: &Path, game: &Path, prepare: bool) -> Option<Command> {
     let exe = root.join(START);
     if !exe.is_file() {
         return None;
@@ -121,6 +124,7 @@ fn start_with(root: &Path, game: &Path, asked: Option<&str>) -> Option<Command> 
     let mut start = super::command(&exe);
     start
         .current_dir(exe.parent()?)
+        .args(prepare.then_some("prepare"))
         .arg(game)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -172,8 +176,8 @@ impl Said {
         None
     }
 
-    /// Why Shiraz's other renderer starts instead, after the start ended with `code`: only where the game program never began.
-    pub fn fall_back(&self, code: Option<i32>) -> Option<String> {
+    /// Why the native renderer cannot start on this PC, after the start ended with `code`: only where the game program never began.
+    pub fn cannot(&self, code: Option<i32>) -> Option<String> {
         (!self.started && code == Some(CANNOT)).then(|| {
             self.cannot
                 .clone()
@@ -208,25 +212,25 @@ mod tests {
         );
         assert_eq!(said.observe("shiraz-native pack 0 0"), None);
         assert_eq!(said.observe("something else"), None);
-        assert!(said.fall_back(Some(CANNOT)).is_some());
+        assert!(said.cannot(Some(CANNOT)).is_some());
         assert_eq!(
             said.observe("shiraz-native started C:\\x\\shiraz-game.exe"),
             Some(News::Started)
         );
-        // The game program ran: whatever it ends with, nothing else starts.
-        assert_eq!(said.fall_back(Some(CANNOT)), None);
+        // The game program ran: what it ends with is the game's own.
+        assert_eq!(said.cannot(Some(CANNOT)), None);
     }
 
     #[test]
-    fn only_a_start_that_cannot_start_falls_back() {
+    fn only_a_start_that_cannot_start_says_why() {
         let mut said = Said::default();
         said.observe("shiraz-native cannot start: GTX 1050 lacks mesh shaders");
         assert_eq!(
-            said.fall_back(Some(CANNOT)).as_deref(),
+            said.cannot(Some(CANNOT)).as_deref(),
             Some("GTX 1050 lacks mesh shaders")
         );
-        assert_eq!(said.fall_back(Some(1)), None);
-        assert_eq!(said.fall_back(None), None);
+        assert_eq!(said.cannot(Some(1)), None);
+        assert_eq!(said.cannot(None), None);
     }
 
     #[test]
@@ -309,14 +313,19 @@ mod tests {
     }
 
     #[test]
-    fn the_switch_and_a_missing_start_keep_the_other_renderer() {
+    fn prepare_asks_for_the_pack_alone_and_a_missing_start_is_said() {
         let root = tempfile::tempdir().unwrap();
         let game = root.path().join("game");
-        assert!(start_with(root.path(), &game, None).is_none());
+        assert!(start_with(root.path(), &game, false).is_none());
+        let config = crate::config::Config::default();
+        let why = command(root.path(), &config, false).unwrap_err().to_string();
+        assert!(why.contains("missing"), "{why}");
         std::fs::create_dir_all(root.path().join("native")).unwrap();
         std::fs::write(root.path().join(START), b"").unwrap();
-        assert!(start_with(root.path(), &game, None).is_some());
-        assert!(start_with(root.path(), &game, Some("current")).is_none());
-        assert!(start_with(root.path(), &game, Some("native")).is_some());
+        let play = start_with(root.path(), &game, false).unwrap();
+        assert_eq!(play.get_args().collect::<Vec<_>>(), [game.as_os_str()]);
+        let prepare = start_with(root.path(), &game, true).unwrap();
+        assert_eq!(prepare.get_args().collect::<Vec<_>>(), [std::ffi::OsStr::new("prepare"), game.as_os_str()]);
+        assert!(making(5894, 26422).contains("5894 of 26422 (22%)"));
     }
 }

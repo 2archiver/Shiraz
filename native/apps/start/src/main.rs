@@ -46,11 +46,16 @@ fn main() -> ExitCode {
         println!("{}", card::look());
         return ExitCode::SUCCESS;
     }
-    let [game] = &given[..] else {
-        eprintln!("shiraz-native-start <the game's folder, or {GAME}>");
-        return ExitCode::from(2);
+    // Shiraz 3.7: `prepare <game>` makes the shader pack and the game's PC program, and plays nothing (the launcher's Prepare Shaders).
+    let (game, only_ready) = match &given[..] {
+        [game] => (game, false),
+        [what, game] if what == "prepare" => (game, true),
+        _ => {
+            eprintln!("shiraz-native-start [prepare] <the game's folder, or {GAME}>");
+            return ExitCode::from(2);
+        }
     };
-    match start(Path::new(game)) {
+    match start(Path::new(game), only_ready) {
         // (The game's own code, whole, as Windows has it: a crash's too.)
         Ok(code) => std::process::exit(code),
         Err(why) => {
@@ -64,7 +69,7 @@ fn say(what: impl std::fmt::Display) {
     println!("shiraz-native {what}");
 }
 
-fn start(given: &Path) -> Result<i32> {
+fn start(given: &Path, only_ready: bool) -> Result<i32> {
     let folder = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.to_owned()))
@@ -111,6 +116,10 @@ fn start(given: &Path) -> Result<i32> {
     // (With our own programs' sum: a Shiraz with other ones makes the pack again, once.)
     pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x}", darner_pack::ours_digest()), made_for)?;
     program(&game, &folder)?;
+    if only_ready {
+        say("ready");
+        return Ok(0);
+    }
     // Before the game program writes anything: the other renderer's saves and settings, once. Where that fails, the native renderer does not start,
     // so that nothing is played without them.
     if let Some(from) = std::env::var_os(IMPORT_FROM).filter(|from| !from.is_empty()) {

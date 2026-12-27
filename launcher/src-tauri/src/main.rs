@@ -427,10 +427,9 @@ fn start_process(
     state: State<'_, Launcher>,
     config: Config,
     kind: process::Kind,
-    changes: Values,
 ) -> Reply<()> {
     let (_operation, _settings) = begin_operation(&state, "Runtime installation is in progress")?;
-    reply(state.runner.start(app, &state.base, config, kind, changes))
+    reply(state.runner.start(app, &state.base, config, kind))
 }
 
 #[tauri::command]
