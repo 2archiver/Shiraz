@@ -1972,6 +1972,23 @@ fn t(key: &str) -> &str {
     crate::panels::f1::base::core::i18n::text(key)
 }
 
+/// Shiraz: the place of DLSS among the upscaler row's values (as [`values_of`] counts, the default first), where the card has no DLSS: it is
+/// not shown there, and the values after it move up one.
+fn hidden(opt: &super::Opt) -> Option<usize> {
+    if opt.def.key != "upscaler" || crate::render::dlss::offered() {
+        return None;
+    }
+    opt.def.choices.iter().position(|c| c.text == "dlss").map(|i| i + 1)
+}
+
+/// A value as the row shows it, from its place among all values.
+fn shown_at(at: usize, hidden: Option<usize>) -> usize {
+    match hidden {
+        Some(h) if at > h => at - 1,
+        _ => at,
+    }
+}
+
 /// How many values a row has and the index of the one it has, in the order
 /// the help lists them; none for a row whose value is not chosen here.
 fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
@@ -1984,7 +2001,10 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
             Some((r.values.len(), r.at))
         }
         Item::Trainer(i) if super::trainer::is_toggle(i) => Some((2, usize::from(crate::panels::f1::base::trainer::is_on(i)))),
-        Item::Opt(o) if s.opts[o].env.is_none() => Some((s.opts[o].def.choices.len() + 1, menu::index(s.opts[o].wanted))),
+        Item::Opt(o) if s.opts[o].env.is_none() => {
+            let h = hidden(&s.opts[o]);
+            Some((s.opts[o].def.choices.len() + 1 - usize::from(h.is_some()), shown_at(menu::index(s.opts[o].wanted), h)))
+        }
         Item::Text => Some((TEXTS.len(), TEXTS.iter().position(|t| t.0 == text_size(s).0).unwrap_or(TEXT_DEFAULT))),
         Item::Heap => {
             let now = super::extra::asked().or(super::extra::heap().flatten());
@@ -2025,6 +2045,10 @@ fn set_to(s: &mut State, item: Item, to: usize) {
             }
         }
         Item::Opt(o) => {
+            let to = match hidden(&s.opts[o]) {
+                Some(h) if to >= h => to + 1,
+                _ => to,
+            };
             if menu::index(s.opts[o].wanted) != to {
                 menu::change(s, o, menu::pick(to));
             }
@@ -3390,7 +3414,9 @@ fn view(s: &State) -> View {
                             };
                             let pending = opt.wanted != opt.running && matches!(opt.when(s.live), When::Start(_));
                             pending_any |= pending;
-                            let values: Vec<String> = values.into_iter().enumerate().map(|(j, v)| with_size(s, opt, j.checked_sub(1), v)).collect();
+                            let h = hidden(opt);
+                            let values: Vec<String> =
+                                values.into_iter().enumerate().filter(|&(j, _)| Some(j) != h).map(|(j, v)| with_size(s, opt, j.checked_sub(1), v)).collect();
                             let value = if !s.menu.look.expert && opt.wanted.is_none() {
                                 let name=match opt.def.key {
                                     "upscaler"=>"Automatic".to_owned(),
@@ -3715,7 +3741,10 @@ fn view(s: &State) -> View {
                 _ => whose.to_owned(),
             };
             let mut options = vec![(with_size(s, opt, None, default_text), opt.wanted.is_none())];
-            options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))));
+            let h = hidden(opt);
+            options.extend(
+                (0..opt.def.choices.len()).filter(|&i| Some(i + 1) != h).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))),
+            );
             let mut notes = Vec::new();
             if opt.def.key == "upscaler" && crate::render::dlss::offered() {
                 notes.push("Select DLSS and use the DLSS 5 tab for optional neural rendering.".to_owned());

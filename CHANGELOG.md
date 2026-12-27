@@ -21,7 +21,7 @@
 
 Credits: Darner (TrustNo1, Khaled Abbas and contributors), Hustler (CoinTosser), TrueKeys (FiveNine), Tequila (recompdev) and VODKA (skuza). Full list in docs/CREDITS.md.
 
-Not yet run on a GTX 1650: the native start inside Shiraz, the save copy, the fall-back, XeSS upscaling, the read changes and the card memory change. No fps or loading numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds. Progress saved in 3.6 doesn't go back to 3.5. DLSS still shows in the upscaler's list on GTX cards; picking it there gives the game's own upscaler.
+Not yet run on a GTX 1650: the native start inside Shiraz, the save copy, the fall-back, XeSS upscaling, the read changes and the card memory change. No fps or loading numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds. Progress saved in 3.6 doesn't go back to 3.5.
 
 ## 3.6 details
 
