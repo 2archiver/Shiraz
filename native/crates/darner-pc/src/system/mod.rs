@@ -1,5 +1,6 @@
 //! The game's side of the system: what it asked of the console, asked of Windows (docs/PC_SYSTEM.md).
 mod absent;
+mod ahead;
 mod aim;
 mod alone;
 pub mod census;

@@ -105,12 +105,14 @@ pub(super) struct Underway {
     left: Arc<Left>,
     since: Instant,
     number: u64,
+    /// Shiraz: a read-ahead would have had it ([`super::ahead`]).
+    ahead: bool,
 }
 
 impl Underway {
     /// (The renderer is asked at once where it goes: what a texture is read into is known by its address only until all of it is there.)
     pub(super) fn new(read: Read, left: Arc<Left>) -> Underway {
-        Underway { landing: landing(read.to, read.bytes as usize), read, left, since: Instant::now(), number: 0 }
+        Underway { landing: landing(read.to, read.bytes as usize), read, left, since: Instant::now(), number: 0, ahead: false }
     }
 
     /// What it takes of the threads' time, more or less.
@@ -260,6 +262,8 @@ struct Counts {
     /// That waited for [`LATE`] or longer.
     late: AtomicU64,
     failed: AtomicU64,
+    /// Microseconds that reads a read-ahead would have had waited for their turn and for the drive ([`super::ahead`]).
+    ahead_waited: AtomicU64,
 }
 
 /// A read that waited for so long is not one of many that can wait.
@@ -287,6 +291,7 @@ struct Reads {
     store: Option<Store>,
     tables: Option<Tables>,
     counts: Counts,
+    ahead: Mutex<super::ahead::Ahead>,
 }
 
 static READS: OnceLock<Reads> = OnceLock::new();
@@ -367,6 +372,7 @@ impl Reads {
             store,
             tables,
             counts: Counts::default(),
+            ahead: Mutex::default(),
         }
     }
 
@@ -378,6 +384,16 @@ impl Reads {
     /// `first_in_line`: in front of those that wait in the lane ([`Lanes::add_first`]).
     fn start_in(&self, lane: usize, mut reads: Vec<Underway>, first_in_line: bool) {
         let first = self.numbers.fetch_add(reads.len() as u64, Relaxed);
+        {
+            let (mut ahead, now) = (lock(&self.ahead), Instant::now());
+            for underway in &mut reads {
+                if let Source::File(file, at) = underway.read.from
+                    && underway.read.stored > 0
+                {
+                    underway.ahead = ahead.arrives(std::ptr::from_ref(file) as usize, at, at + u64::from(underway.read.stored), now);
+                }
+            }
+        }
         {
             let mut places = lock(&self.places);
             for (underway, number) in reads.iter_mut().zip(first..) {
@@ -452,6 +468,8 @@ impl Reads {
 
     /// Does a read, and says so. `had`: its bytes as they are stored, if somebody has read them already.
     fn finish(&self, underway: Underway, had: Option<&[u8]>, room: &mut Room) {
+        let (ahead, since) = (underway.ahead, underway.since);
+        let _counted = Counted(ahead.then_some((since, &self.counts.ahead_waited)));
         let Underway { read, landing, left, number, .. } = underway;
         let there = matches!(landing, Landing::There);
         let ok = !matches!(landing, Landing::Across) && self.do_it(&read, had, room);
@@ -691,7 +709,7 @@ pub(super) fn line() -> String {
     let (counts, mb) = (&reads.counts, |bytes: u64| bytes as f64 / (1 << 20) as f64);
     let waiting = lock(&reads.lanes).waiting();
     format!(
-        "files: {} reads, {:.1} MiB to {:.1} MiB, {} textures as they were kept, {} by helpers; {} ms reading, {} ms unpacking, {} ms the longest wait, {waiting} waiting, {} tried again, {} failed, {} together with the one before, {} late; {}",
+        "files: {} reads, {:.1} MiB to {:.1} MiB, {} textures as they were kept, {} by helpers; {} ms reading, {} ms unpacking, {} ms the longest wait, {waiting} waiting, {} tried again, {} failed, {} together with the one before, {} late; {}; {}",
         take(&counts.reads),
         mb(take(&counts.stored)),
         mb(take(&counts.bytes)),
@@ -705,7 +723,28 @@ pub(super) fn line() -> String {
         take(&counts.together),
         take(&counts.late),
         reads.store.as_ref().map_or_else(|| "nothing is kept".into(), Store::line),
+        {
+            let [all, had, bytes, for_nothing] = lock(&reads.ahead).taken();
+            format!(
+                "a read-ahead of {} MiB (counted, none made) would have had {had} of {all} reads with {:.1} MiB, which waited {} ms in all, and read {:.1} MiB for nothing",
+                super::ahead::WINDOW >> 20,
+                mb(bytes),
+                take(&counts.ahead_waited) / 1000,
+                mb(for_nothing)
+            )
+        },
     )
+}
+
+/// Adds how long a read took from its start to its end, when it is over.
+struct Counted<'a>(Option<(Instant, &'a AtomicU64)>);
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        if let Some((since, to)) = self.0 {
+            to.fetch_add(since.elapsed().as_micros() as u64, Relaxed);
+        }
+    }
 }
 
 /// How many help so many threads: as many again, and four at least. (With two and two on 6 threads three of the four were busy all the time, half of

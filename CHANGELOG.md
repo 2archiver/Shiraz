@@ -10,18 +10,20 @@
 - **Lighting, night and car lights, the phone and the menus are Darner's native ones.** Press F10 or F1 in the game for its menu.
 - **Your console choice carries over** (Series S by default).
 - **Nothing of an installed Darner is read or written.** Saves, caches, screenshots and the log stay in Shiraz's own folders.
-- **No DLSS 5 page or DLSS note on a card without DLSS**, and the window says Shiraz.
+- **No DLSS on a card without it:** no DLSS 5 page, no DLSS note and no DLSS in the upscaler's list. The window says Shiraz.
 - **XeSS upscaling in the native renderer**, ported from Tequila's native renderer (recompdev). Pick XeSS as the upscaler in F10; a 3.5 `settings.ini` with XeSS chosen keeps it. XeSS and FSR frame generation are there too.
 - **Reads for loading:** a read the game stands still for now goes before the streamed reads already waiting, and the next piece of a file is joined to a read from further down the line, so a hard disk seeks less.
+- **Benchmark mode works with the native renderer.** The launcher's Benchmark mode locks the run to the Series S or Series X preset, waits for every pipeline, and writes a "Shiraz benchmark receipt" with gates G0 to G6 to the log every 15 seconds. For now every native run ends in REJECT on G4, because the shader pack's loops have a pass limit. Details in docs/BENCHMARK.md.
+- **Loading is measured for a read-ahead.** The log now says how many of the game's reads a read-ahead would have had, how long they waited and what it would have read for nothing. Nothing is read ahead yet and nothing is copied to C:; the numbers decide whether 3.7 gets one.
 - **Card memory:** textures the game has surely finished with go to the bottom of what Windows keeps on the card, so they are moved off before anything a frame uses. Nothing is freed or changed.
 - **Less of a white flash when turning into the sun**, from Tequila (recompdev).
 - **Update takes one click.** The launcher no longer throws the click away while it is checking your PC, and the PC checks can't hang. Updating from 3.5 still uses 3.5's own launcher once: wait for the Setup page's results before clicking Update.
 
-**What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the focus fix ("sharper focus slow motion"), the galaxy eyes clamp, optical flow frame generation, Max FPS, the bounce light, the first-load wait, Benchmark mode and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
+**What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the galaxy eyes clamp, optical flow frame generation, Max FPS, the bounce light, the first-load wait and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
 
 Credits: Darner (TrustNo1, Khaled Abbas and contributors), Hustler (CoinTosser), TrueKeys (FiveNine), Tequila (recompdev) and VODKA (skuza). Full list in docs/CREDITS.md.
 
-Not yet run on a GTX 1650: the native start inside Shiraz, the save copy, the fall-back, XeSS upscaling, the read changes and the card memory change. No fps or loading numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds. Progress saved in 3.6 doesn't go back to 3.5.
+Not yet run on a GTX 1650: the native start inside Shiraz, the save copy, the fall-back, XeSS upscaling, the read changes, the card memory change and Benchmark mode. Focus mode is Darner's own. No fps or loading numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds. Progress saved in 3.6 doesn't go back to 3.5.
 
 ## 3.6 details
 
