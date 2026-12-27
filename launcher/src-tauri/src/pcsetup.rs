@@ -96,8 +96,6 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 
 /// How long reg.exe, tasklist.exe or PowerShell may take for one check.
 const SMALL_TOOL_LIMIT: Duration = Duration::from_secs(15);
-/// How long `vodka.exe nvprofile` may wait on the NVIDIA driver.
-const NVPROFILE_LIMIT: Duration = Duration::from_secs(30);
 
 /// Shiraz 3.6: the launcher's hold on its PC checks. An update asks them to stop ([`Stop::stop`]):
 /// checks then start no program and skip their remaining steps, and a program a check started is
@@ -585,27 +583,6 @@ fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
     })
 }
 
-fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
-    if facts.vendor != 0x10de {
-        return None;
-    }
-    let title = "NVIDIA shader cache profile";
-    let mut cmd = command(exe);
-    cmd.current_dir(root).arg("nvprofile");
-    let code = match limited(cmd, NVPROFILE_LIMIT, false) {
-        Ok((status, _)) => status.code(),
-        // Past its time limit the driver did not answer: said as any other check that could not be made.
-        Err(Limited::TooLong) => None,
-        Err(_) => return None,
-    };
-    Some(match code {
-        Some(0) => Check::new("nvprofile", title, Status::Ok, "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets)."),
-        Some(2) => Check::new("nvprofile", title, Status::Warn, "The driver's shader heap is at its default 512 MB: 8 GB cards can hit 0x887A0005 device resets.")
-            .fix("Apply NVIDIA profile", true, false),
-        _ => Check::new("nvprofile", title, Status::Info, "Could not be checked."),
-    })
-}
-
 // Registry value names are full executable paths. Let Windows match them
 // case-insensitively without a round trip through the console code page.
 #[cfg(windows)]
@@ -898,13 +875,6 @@ fn check_memory(facts: &Facts, cache_dir: &Path) -> Check {
         }
     }
     Check::new("memory", title, status, notes.join(" "))
-}
-
-// Setup can fall back to the launcher directory for unrelated checks. Having
-// a root directory therefore says nothing about whether the runner is valid.
-fn setup_runner(exe: &Path) -> Result<&Path> {
-    crate::config::validate_path("larpExe", exe)?;
-    Ok(exe)
 }
 
 /// Every check, for the launcher's config and the settings it read.
