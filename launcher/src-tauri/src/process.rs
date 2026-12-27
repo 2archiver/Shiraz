@@ -12,8 +12,6 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-mod native;
-
 use crate::{
     config::{self, Config, GAME_EXE, PlayStationInput},
     settings::{self, DEFAULT, SETTINGS, Values},
@@ -1421,16 +1419,12 @@ struct RunReport {
     unknown_prepare: bool,
     compatibility_mode: bool,
     diagnostics: Diagnostics,
-    /// Shiraz 3.6: what the native start said ([`native`]).
-    native: native::Said,
 }
 
 struct Output {
     app: AppHandle,
     log: File,
     status: Status,
-    /// Shiraz 3.6: why the native renderer could not start, while the other one runs.
-    fell_back: Option<String>,
 }
 
 impl Output {
@@ -1561,7 +1555,6 @@ impl Runner {
                 cancelled: false,
                 startup_error: None,
             },
-            fell_back: None,
         };
         let stop_event = (kind == Kind::Play).then(new_stop_event_name);
         if let Some(name) = &stop_event {
@@ -1619,16 +1612,6 @@ impl Runner {
                         "Shader preparation incomplete".into()
                     }
                     Ok(report) if report.exit.success() => format!("{} finished", kind.label()),
-                    Ok(report) if report.native.started => {
-                        output.status.failed = true;
-                        format!(
-                            "The game ended with code {}. Its log is native\\logs\\native.log in Shiraz's folder.",
-                            report
-                                .exit
-                                .code()
-                                .map_or_else(|| "unknown".to_owned(), |code| format!("{code:#x}"))
-                        )
-                    }
                     Ok(report) if kind == Kind::Profile && report.exit.code() == Some(3) => {
                         "NVIDIA shader profile needs no changes".into()
                     }
@@ -1684,35 +1667,6 @@ impl Runner {
         }
         match kind {
             Kind::Play => {
-                // Shiraz 3.6: the native renderer first; Shiraz's other renderer only where it
-                // cannot start here.
-                if let Some(start) = native::start(root, config) {
-                    output.note(format!(
-                        "Native renderer: {}",
-                        root.join("native").display()
-                    ));
-                    let why = match self.execute(start, output, false, true) {
-                        Ok(report) => report.native.fall_back(report.exit.code()).ok_or(report),
-                        // (It could not even be started: the other renderer still can.)
-                        Err(error) => Ok(format!("{error:#}")),
-                    };
-                    let cancelled = self.active.lock().unwrap().cancelled;
-                    match why {
-                        Err(report) => return Ok(report),
-                        Ok(_) if cancelled => anyhow::bail!("Operation canceled"),
-                        Ok(why) => {
-                            output.note(format!(
-                                "The native renderer cannot start on this PC: {why}. Starting Shiraz's other renderer instead."
-                            ));
-                            output.message(format!(
-                                "Native renderer can't start here ({why}), so Shiraz's other renderer is starting"
-                            ));
-                            output.status.done = None;
-                            output.status.total = None;
-                            output.fell_back = Some(why);
-                        }
-                    }
-                }
                 let bindings = &config.paths.bindings;
                 if !bindings.as_os_str().is_empty() && !bindings.exists() {
                     output.note(format!(
@@ -1740,7 +1694,6 @@ impl Runner {
             first,
             output,
             kind == Kind::Play && config.launch.minimize_while_playing,
-            false,
         )?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
@@ -1750,7 +1703,7 @@ impl Runner {
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let mut recheck = prepare_command(config, root, kind)?;
                 recheck.arg("nvprofile");
-                return self.execute(recheck, output, false, false);
+                return self.execute(recheck, output, false);
             }
         }
         if kind == Kind::Shaders
@@ -1771,7 +1724,7 @@ impl Runner {
                 .arg("translate")
                 .arg(&config.paths.game_dir)
                 .args(prepare_args(&config.launch.prepare_mode));
-            let mut report = self.execute(fallback, output, false, false)?;
+            let mut report = self.execute(fallback, output, false)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
@@ -1783,7 +1736,6 @@ impl Runner {
         mut command: Command,
         output: &mut Output,
         minimize_window: bool,
-        native: bool,
     ) -> Result<RunReport> {
         let mut active = self.active.lock().unwrap();
         ensure!(!active.cancelled, "Operation canceled");
@@ -1791,11 +1743,7 @@ impl Runner {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let mut child = command.spawn().context(if native {
-            "Starting the native renderer"
-        } else {
-            "Starting vodka.exe"
-        })?;
+        let mut child = command.spawn().context("Starting vodka.exe")?;
         let pid = child.id();
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
@@ -1807,15 +1755,8 @@ impl Runner {
         active.child = Some(child);
         drop(active);
 
-        if native {
-            output.message("Starting Shiraz");
-        } else if output.status.kind == Kind::Play {
-            match output.fell_back.clone() {
-                Some(why) => output.message(format!(
-                    "Game running on Shiraz's other renderer: the native renderer can't start here ({why})"
-                )),
-                None => output.message("Game running"),
-            }
+        if output.status.kind == Kind::Play {
+            output.message("Game running");
             if minimize_window {
                 if let Some(window) = output.app.get_webview_window("main") {
                     let _ = window.minimize();
@@ -1832,7 +1773,6 @@ impl Runner {
         thread::spawn(move || read_lines(stderr, "stderr", error_send));
         let mut unknown_prepare = false;
         let mut diagnostics = Diagnostics::default();
-        let mut native_said = native::Said::default();
         let mut exit = None;
         let mut disconnected = false;
         let mut exited_at = None;
@@ -1860,21 +1800,6 @@ impl Runner {
                 let lower = line.text.to_ascii_lowercase();
                 diagnostics.observe(output.status.kind, line, &lower);
                 unknown_prepare |= unsupported_preparation(&lower);
-                if let Some(news) = native_said.observe(&line.text) {
-                    match news {
-                        native::News::Pack(done, total) => {
-                            output.status.done = Some(done);
-                            output.status.total = Some(total);
-                            update = Some(native::MAKING.to_owned());
-                        }
-                        native::News::Started => {
-                            output.status.done = None;
-                            output.status.total = None;
-                            update = Some("Game running".to_owned());
-                        }
-                        native::News::Said(text) => update = Some(text),
-                    }
-                }
                 if output.status.kind == Kind::Shaders {
                     if let Some((done, total)) = progress(&line.text) {
                         output.status.done = Some(done);
@@ -1959,7 +1884,6 @@ impl Runner {
             unknown_prepare,
             compatibility_mode: false,
             diagnostics,
-            native: native_said,
         })
     }
 }
@@ -2858,7 +2782,6 @@ mod tests {
             unknown_prepare: false,
             compatibility_mode: false,
             diagnostics: diagnostics(&[PIECES]),
-            native: native::Said::default(),
         };
         let diagnose = || diagnose_exit(Kind::Play, &report, temp.path(), Path::new(""));
         let log = data.join("crashes.log");
@@ -3018,7 +2941,6 @@ mod tests {
                 unknown_prepare: false,
                 compatibility_mode: false,
                 diagnostics: diagnostics(stderr),
-                native: native::Said::default(),
             };
             let stdout = Line {
                 source: "stdout",

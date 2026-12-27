@@ -128,9 +128,9 @@ pub(crate) const LAYOUT_COMMON: u32 = 0;
 const LAYOUT_GENERIC_READ: u32 = 1;
 const LAYOUT_RENDER_TARGET: u32 = 2;
 pub(crate) const LAYOUT_UNORDERED_ACCESS: u32 = 3;
-pub(crate) const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
+const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
 const LAYOUT_DEPTH_STENCIL_READ: u32 = 5;
-pub(crate) const LAYOUT_SHADER_RESOURCE: u32 = 6;
+const LAYOUT_SHADER_RESOURCE: u32 = 6;
 pub(crate) const LAYOUT_COPY_SOURCE: u32 = 7;
 pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
 const LAYOUT_RESOLVE_SOURCE: u32 = 9;
@@ -1205,18 +1205,6 @@ impl Read {
             self.ranged_named.push(r.resource);
         } else {
             self.told.push((r.resource, self.textures.len()));
-        }
-        // Shiraz 3.6: the depth texture the rain tests against, taken into use with a discard
-        // (`crate::raindraws::depth`).
-        if r.flags & 1 != 0 && r.layout[0] == LAYOUT_UNDEFINED && crate::raindraws::depth::is(r.resource as usize) {
-            let pooled = crate::poolheap::pooled(&self.copies[at].texture);
-            crate::raindraws::depth::say("taken into use with a discard", r.resource as usize, || {
-                format!(
-                    "into layout {}, {}",
-                    r.layout[1],
-                    if pooled { "in the alias pool's shared memory, left holding its bytes" } else { "memory of its own" }
-                )
-            });
         }
         let mut zeros = false;
         // (Only a discard out of the undefined layout on a direct list can

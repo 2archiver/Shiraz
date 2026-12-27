@@ -2,17 +2,12 @@
 
 Shiraz is built on **VODKA** by skuza (`skuza-oss/vodka` on GitHub, now discontinued). It branched at v0.5.5 and carries VODKA up to v0.7.4 in full, plus chosen fixes from later versions. VODKA does the heavy lifting: the Xbox Series compatibility layer, shader translation, pipeline caching, memory management, controls and the launcher.
 
-## The native renderer
-
-Since 3.6 Shiraz draws with the native program of **Darner** (TrustNo1, Khaled Abbas and Darner's contributors, GPL-3.0-or-later), imported at `native/` with its history, notices and credits (see `native/IMPORTED.md`, `native/darner/NOTICE.md` and `native/darner/CREDITS.md`). Its first form is **Hustler** by **CoinTosser** (GPL-3.0-or-later). It links **TrueKeys** by FiveNine (GPL-3.0-only) for keyboard and mouse, and Darner's co-op crates after **Menyoo DX12** (MIT). Shiraz's own changes to it are in commits of their own. Its exposure wait is from **Tequila** f8be5fa3 (recompdev, GPL-3.0), after larp-more-better.
-
 ## Code brought into Shiraz
 
 The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.md](../UPSTREAMS.md) keeps the full record.
 
 - **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard.
-- **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4).
-- **Coroq** (the Coroq contributors, a fork of Kelvaroq): the faster sky shader, the rest for the game's ray scene with ray tracing off. Code only: Coroq's NOTICE keeps its name, logo and look to itself.
+- **LarpCity larp**: the sun shadow tile fix, zeroed discarded textures.
 - **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix.
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
 - **funk-larp** (funkyraptorzz): the hair shadow tile fix, from **larp-frontier** (CuddlyBlanket), and the weather fix guard.

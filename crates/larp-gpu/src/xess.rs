@@ -146,20 +146,7 @@ struct Api {
     velocity_scale: SetPair,
     exposure_multiplier: SetOne,
     logging: SetLogging,
-    /// Shiraz 3.6: `xessGetProperties`, where the runtime has it.
-    properties: Option<GetProperties>,
 }
-
-/// Shiraz 3.6: `xess_properties_t` (`xess.h`; as VIctory-xmem lays it out, GPL-3.0).
-#[repr(C)]
-#[derive(Default)]
-struct Properties {
-    required_descriptor_count: u32,
-    temp_buffer_heap_size: u64,
-    temp_texture_heap_size: u64,
-}
-
-type GetProperties = unsafe extern "C" fn(Handle, output: *const [u32; 2], *mut Properties) -> i32;
 
 static API: OnceLock<Api> = OnceLock::new();
 
@@ -262,7 +249,6 @@ fn load() -> Result<String, String> {
             velocity_scale: std::mem::transmute::<usize, SetPair>(export(module, c"xessSetVelocityScale")?),
             exposure_multiplier: std::mem::transmute::<usize, SetOne>(export(module, c"xessSetExposureMultiplier")?),
             logging: std::mem::transmute::<usize, SetLogging>(export(module, c"xessSetLoggingCallback")?),
-            properties: export(module, c"xessGetProperties").ok().map(|f| std::mem::transmute::<usize, GetProperties>(f)),
         }
     };
     let mut version = Version::default();
@@ -355,11 +341,6 @@ struct State {
     /// A dispatch since the context was initialised: the first resets the
     /// history.
     evaluated: bool,
-    /// Shiraz 3.6: the heaps for its own work that Shiraz made for it
-    /// (`crate::upscaler_heaps`); empty: its own.
-    heaps: crate::upscaler_heaps::Heaps,
-    /// Heaps it refused: kept with the context all the same, in case it placed anything in them.
-    refused: crate::upscaler_heaps::Heaps,
 }
 
 // SAFETY: the runtime's context is used under `state`'s lock alone.
@@ -372,10 +353,6 @@ impl Drop for Runtime {
             // SAFETY: a context the runtime made; no list that recorded
             // with it is still to run (each held a share).
             unsafe { (api.destroy)(self.handle) };
-            // Shiraz 3.6: its work heaps go with it, not before.
-            let state = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
-            crate::upscaler_heaps::gone(std::mem::take(&mut state.heaps));
-            crate::upscaler_heaps::gone(std::mem::take(&mut state.refused));
             DESTROYED.fetch_add(1, Relaxed);
             crate::hostmem::runtime_gone(crate::hostmem::Runtime::XeSS);
         }
@@ -561,7 +538,7 @@ pub(crate) fn dispatch(
         Some(flags) => flags,
         None => {
             let flags = init_flags(ctx.flags, exposure.is_some());
-            let mut params = InitParams {
+            let params = InitParams {
                 output: ctx.output,
                 quality: ctx.quality,
                 flags,
@@ -579,53 +556,12 @@ pub(crate) fn dispatch(
                 }
             };
             memory("right before the XeSS context is initialised");
-            // Shiraz 3.6: the memory XeSS says it takes for its own work in a frame, once: its share
-            // of the card memory outside Shiraz's pools, which Windows moved off the card in long
-            // sessions, was only an estimate.
-            if let Some(properties) = api.properties {
-                let mut p = Properties::default();
-                // SAFETY: a made context, the output size and room for the answer.
-                let result = unsafe { properties(runtime.handle, &ctx.output, &mut p) };
-                if result >= SUCCESS {
-                    tracing::info!(
-                        temp_buffers_mb = p.temp_buffer_heap_size >> 20,
-                        temp_textures_mb = p.temp_texture_heap_size >> 20,
-                        descriptors = p.required_descriptor_count,
-                        output = format_args!("{}x{}", ctx.output[0], ctx.output[1]),
-                        "XeSS: the memory it takes for a frame's own work, as it says (Shiraz 3.6)"
-                    );
-                    // Shiraz 3.6: that memory in heaps of Shiraz's, raised a step above normal
-                    // (`crate::upscaler_heaps`).
-                    if let Some(host) = crate::host::host() {
-                        s.heaps = crate::upscaler_heaps::make(
-                            &host.device,
-                            "XeSS",
-                            p.temp_buffer_heap_size,
-                            p.temp_texture_heap_size,
-                        );
-                        params.temp_buffer_heap = s.heaps.buffers_raw();
-                        params.temp_texture_heap = s.heaps.textures_raw();
-                    }
-                }
-            }
-            let before = crate::hostmem::runtime_mark();
+            let before = crate::hostmem::card_in_use();
             // SAFETY: a context the runtime made and parameters alive for
-            // the call (the heaps are held by the state, as long as the context).
-            let mut result = unsafe { (api.init)(runtime.handle, &params) };
-            if result < SUCCESS && !s.heaps.is_empty() {
-                // Shiraz 3.6: refused with Shiraz's heaps: again with its own, as in 3.5.
-                tracing::warn!(
-                    result = %result_name(result),
-                    "XeSS: refused the work heaps Shiraz made; initialised again with its own"
-                );
-                s.refused = std::mem::take(&mut s.heaps);
-                params.temp_buffer_heap = std::ptr::null_mut();
-                params.temp_texture_heap = std::ptr::null_mut();
-                // SAFETY: as above.
-                result = unsafe { (api.init)(runtime.handle, &params) };
-            }
+            // the call.
+            let result = unsafe { (api.init)(runtime.handle, &params) };
             memory("right after the XeSS context is initialised");
-            crate::hostmem::runtime_start_from(crate::hostmem::Runtime::XeSS, before);
+            crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSS, before);
             if result < SUCCESS {
                 once_failed("initialising", result);
                 return Err(());

@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*"]
-# Shiraz 3.6: the native program is a workspace of its own (native/IMPORTED.md).
-exclude = ["native"]
 
 [workspace.package]
 version = "0.1.0"

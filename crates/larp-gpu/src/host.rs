@@ -16973,7 +16973,6 @@ impl Meter {
                 w.draws / w.frames.max(1.0),
             );
             let (slowest_fps, slowest_ms) = w.slowest.unwrap_or((fps, ms));
-            crate::upscaler_heaps::note_frame(ms, draws);
             self.intervals_line();
             crate::submitahead::line(frames);
             crate::reflex::line();
@@ -18452,7 +18451,6 @@ impl Host {
         // of this size; draws read the title's graphics memory all through a frame.
         // Shiraz 3.4: 3.2's Elevated unless `SHIRAZ_DARNER_RANKS=1`.
         crate::residency_priority::set_heap(&self.device, &heap, crate::residency_priority::graphics_memory_heap());
-        crate::residency_priority::note_graphics_memory_heap(size);
         let buffer = self.uav_buffer_from(&heap, 0, size)?;
         note_buffer("unordered access, over a heap of its own", &buffer, size);
         Some((buffer, heap))

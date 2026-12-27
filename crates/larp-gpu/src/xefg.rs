@@ -44,10 +44,6 @@ const XELL_RENDERSUBMIT_END: u32 = 3;
 const XELL_PRESENT_START: u32 = 4;
 const XELL_PRESENT_END: u32 = 5;
 
-/// Shiraz 3.6: the work heaps Shiraz made for frame generation's swap chain, held for the run
-/// (`crate::upscaler_heaps`).
-static XEFG_HEAPS: std::sync::Mutex<Option<crate::upscaler_heaps::Heaps>> = std::sync::Mutex::new(None);
-
 #[repr(C)]
 struct InitParams {
     application_swap_chain: *mut c_void,
@@ -445,26 +441,7 @@ pub(crate) fn swap_chain(
         return None;
     }
     let flags = INIT_INVERTED_DEPTH;
-    // Shiraz 3.6: the memory for its own work in heaps of Shiraz's, raised a step above normal
-    // (`crate::upscaler_heaps`), where it says the sizes before its swap chain is made; they live
-    // for the run, as the swap chain does.
-    let heaps = {
-        let mut pre = Properties::default();
-        // SAFETY: a made context and room for the answer.
-        let code = unsafe { (api.properties)(fg, &mut pre) };
-        if code == SUCCESS {
-            crate::upscaler_heaps::make(
-                device,
-                "XeSS frame generation",
-                pre.temp_buffer_heap_size,
-                pre.temp_texture_heap_size,
-            )
-        } else {
-            tracing::info!(code, "upscaler heaps: XeSS frame generation gives no sizes before its swap chain; its own");
-            crate::upscaler_heaps::Heaps::default()
-        }
-    };
-    let mut params = InitParams {
+    let params = InitParams {
         application_swap_chain: null_mut(),
         init_flags: flags,
         // The most the card offers (a fixed number past it is refused: "invalid argument" off Intel cards, which
@@ -472,51 +449,30 @@ pub(crate) fn swap_chain(
         max_interpolated_frames: u32::MAX,
         creation_node_mask: 0,
         visible_node_mask: 0,
-        temp_buffer_heap: heaps.buffers_raw(),
+        temp_buffer_heap: null_mut(),
         buffer_heap_offset: 0,
-        temp_texture_heap: heaps.textures_raw(),
+        temp_texture_heap: null_mut(),
         texture_heap_offset: 0,
         pipeline_library: null_mut(),
         ui_mode: UI_MODE_BACKBUFFER_HUDLESS,
     };
     let mut chain = null_mut();
-    let before = crate::hostmem::runtime_mark();
+    let before = crate::hostmem::card_in_use();
     // SAFETY: live handles; the description, factory and queue outlive the call.
-    let mut code = unsafe {
+    let code = unsafe {
         (api.set_logging)(fg, LOG_WARNING, log, null_mut());
         (api.set_latency)(fg, xell);
-        (api.init_from_desc)(fg, hwnd, desc, null(), queue.as_raw(), factory.as_raw(), &params)
+        let code = (api.init_from_desc)(fg, hwnd, desc, null(), queue.as_raw(), factory.as_raw(), &params);
+        if code == SUCCESS { (api.swap_chain_ptr)(fg, &IDXGISwapChain4::IID, &mut chain) } else { code }
     };
-    if code != SUCCESS && !heaps.is_empty() {
-        // Shiraz 3.6: refused with Shiraz's heaps: again with its own, as in 3.5.
-        tracing::warn!(code, "XeSS frame generation: refused the work heaps Shiraz made; made again with its own");
-        params.temp_buffer_heap = null_mut();
-        params.temp_texture_heap = null_mut();
-        // SAFETY: as above.
-        code = unsafe { (api.init_from_desc)(fg, hwnd, desc, null(), queue.as_raw(), factory.as_raw(), &params) };
-    }
-    // The heaps stay for the run, refused or not, as the swap chain does.
-    *XEFG_HEAPS.lock().unwrap_or_else(|e| e.into_inner()) = Some(heaps);
-    if code == SUCCESS {
-        // SAFETY: an initialised context and room for the pointer.
-        code = unsafe { (api.swap_chain_ptr)(fg, &IDXGISwapChain4::IID, &mut chain) };
-    }
     if code != SUCCESS || chain.is_null() {
         tracing::warn!(code, "XeSS frame generation: its swap chain could not be made; presenting without it");
         return None;
     }
-    crate::hostmem::runtime_start_from(crate::hostmem::Runtime::XeSSFrameGeneration, before);
+    crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSSFrameGeneration, before);
     let mut props = Properties::default();
     // SAFETY: a made context and room for the answer.
     unsafe { (api.properties)(fg, &mut props) };
-    // Shiraz 3.6: what it takes for its own work, as it says.
-    tracing::info!(
-        temp_buffers_mb = props.temp_buffer_heap_size >> 20,
-        temp_textures_mb = props.temp_texture_heap_size >> 20,
-        constants_kb = props.constant_buffer_size >> 10,
-        descriptors = props.required_descriptor_count,
-        "XeSS frame generation: the memory it takes for its own work, as it says (Shiraz 3.6)"
-    );
     // Off at the start (Shiraz 2.9, [`live`]): made for 2x, generating once F10 turns it on. The number of
     // generated frames is set here only: on NVIDIA and AMD Intel's swap chain makes one at most anyway.
     let wanted = asked().max(2);

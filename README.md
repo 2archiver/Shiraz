@@ -10,7 +10,7 @@
 
 - Windows 10 or 11, 64-bit.
 - A processor with AVX2 (x86-64-v3).
-- A Direct3D 12 graphics card with Shader Model 6.6, Resource Binding Tier 3, Tiled Resources Tier 2, mesh shaders and enhanced barriers, for the native renderer. The GTX 1650 has all of them. On a card without them the launcher starts Shiraz's older renderer by itself and says why.
+- A Direct3D 12 graphics card with Shader Model 6.6, Resource Binding Tier 3 and 32-lane waves. The GTX 1650 has all three.
 - Microsoft Edge WebView2, for the launcher. Most Windows PCs already have it.
 
 Shiraz is tested on one PC: a GTX 1650 4 GB laptop with an i7-10750H and 32 GB of RAM. AMD, Intel and RTX cards may work but are untested.
@@ -25,9 +25,7 @@ Shiraz is tested on one PC: a GTX 1650 4 GB laptop with an i7-10750H and 32 GB o
 6. Open **PC Setup** once and follow what it suggests.
 7. Press **Play**.
 
-The first start takes the longest. Shiraz makes every shader of your game into programs for your card once, with its progress in the launcher, and then the game prepares its pipelines before play in a window of its own. Closing it partway is safe: the next start goes on where it stopped.
-
-Shiraz copies your saves and in-game settings from 3.5 into the native renderer's folder on that first start. The originals stay as they are.
+The first start takes the longest, because Shiraz builds its shaders. The loading screen waits about 30 seconds for them, then the rest build while you play, so some objects can pop in at first.
 
 To check your download, run `Get-FileHash -Algorithm SHA256 .\shiraz-win64.zip` in PowerShell and compare the result with `SHA256SUMS.txt` from the release.
 
@@ -36,15 +34,18 @@ To check your download, run `Get-FileHash -Algorithm SHA256 .\shiraz-win64.zip` 
 These are starting points, not measured results.
 
 - **Console profile:** Series S. It uses less video memory.
-- **Two graphics chips:** make sure Shiraz runs on the GTX 1650. **PC Setup** checks this.
+- **Frame generation:** start with Optical flow, which needs no upscaler. If fast scenes smear, try FSR, DittoSR or XeSS. Those three need FSR or XeSS upscaling on.
+- **More speed:** turn on **Settings → Advanced → Max FPS**. The picture gets plainer and softer.
+- **Two graphics chips:** make sure `vodka.exe` runs on the GTX 1650. **PC Setup** checks this.
 
-Press **F10** or **F1** in the game to change picture and controller settings.
+Press **F10** in the game to change picture and controller settings, and **F9** for the fps counter.
 
 ## What Shiraz does
 
-- **Draws natively.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12, with Darner's native renderer.
-- **Is set up for 4 GB of video memory** and a game kept on a hard disk.
-- **Generates frames without an RTX card.**
+- **Lights rooms without ray tracing**, so interiors aren't near black.
+- **Keeps the phone readable** in daylight and in lit rooms.
+- **Loads better from a hard disk** and makes the most of 4 GB of video memory.
+- **Generates frames without an RTX card.** There is no DLSS in Shiraz.
 - **Keeps to itself.** Settings, saves and caches live in `%LOCALAPPDATA%\Shiraz`, and updates come only from this page.
 
 [How each part works](https://github.com/2archiver/Shiraz/blob/main/docs/FEATURES.md) has the details, along with the command line.
@@ -90,6 +91,6 @@ You need Rust, the Visual Studio Build Tools, the DirectX Shader Compiler, Node.
 
 ## Credits and licence
 
-Shiraz draws with **Darner**'s native renderer (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. Its launcher and older renderer are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
+Shiraz is built on **VODKA** by skuza, which does the heavy lifting: the Xbox compatibility layer, shader translation, controls and the launcher. It also carries work from Darner, LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
 
 Shiraz is free software under **GPL-3.0-or-later**, like VODKA. See [LICENSE](LICENSE). The complete source of every release is in this repository, as [section 6 of the GPL](https://www.gnu.org/licenses/gpl-3.0.html#section6) asks. Third-party code keeps its own licence and notices.

@@ -398,8 +398,6 @@ export default {
   "Game files": "Spieldateien",
   "Game folder": "Spielordner",
   "Game running": "Spiel läuft",
-  "Starting Shiraz": "Shiraz wird gestartet",
-  "Preparing Shiraz's shaders for this card (once)": "Shiraz bereitet die Shader für diese Grafikkarte vor (einmalig)",
   "Game stopped": "Spiel gestoppt",
   "Gamma": "Gamma",
   "Get the latest driver": "Neuesten Treiber herunterladen",

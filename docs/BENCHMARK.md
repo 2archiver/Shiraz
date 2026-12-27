@@ -4,8 +4,6 @@ Benchmark mode is for testers who send runs to activity.wtf, whose reviewers che
 
 Normal play would not pass those gates, and it isn't meant to. It starts before every shader is ready, limits some waits and follows your settings, because that plays better on a small card.
 
-Shiraz has two renderers. Play starts the native one (`shiraz-game.exe`) and the other (`vodka.exe`) only where the native one can't start. Both write a receipt, but they don't count the same things: see [The native renderer](#the-native-renderer) below.
-
 ## The two presets
 
 Benchmark mode locks the run to the preset of the console you pick (**Settings â†’ Console** in the launcher, or `--console series-s` / `--console series-x`).
@@ -19,7 +17,7 @@ Benchmark mode locks the run to the preset of the console you pick (**Settings â
 
 On a Series S the game upscales with a console version of FSR that can't run on a PC. AMD's PC version takes its place, at the same sizes.
 
-In the other renderer (`vodka.exe`) nothing else can change the run:
+Nothing else can change the run:
 
 - Every `LARP_`, `SHIRAZ_` and `VODKA_` variable is taken out at the start, apart from harmless ones (folders, logs, controllers, sound, the monitor, thread counts). The log names each one it took out.
 - `settings.ini` and the F10 menu keep only the window mode and the panel's size. Your file isn't changed.
@@ -28,7 +26,7 @@ In the other renderer (`vodka.exe`) nothing else can change the run:
 
 Leave any display options in the game's own menu at their defaults, since Shiraz can't lock those.
 
-## The receipt (vodka.exe)
+## The receipt
 
 The log gets a "Shiraz benchmark receipt" at the first frame and every 15 seconds. Every number counts from the start of the run, and any number above 0 before the brackets fails its gate.
 
@@ -49,24 +47,6 @@ Two things for reviewers to know:
 - Some of the game's shaders run as full rewrites from the `shader-replace` folder. Their sources are in `shaders/replace`. They run all the time, not while something else compiles, and the G1 line gives their number.
 - A dispatch larger than Direct3D can run is still cut, and counted under G4 as a failure.
 
-## The native renderer
-
-With Benchmark mode on, the launcher starts `shiraz-game.exe` with `SHIRAZ_BENCHMARK=1`, `SHIRAZ_VERSION` and the preset as `DARNER_` variables: the output size, the upscaler (FSR at `quality` for Series S, `off` for Series X), frame generation, sharpening, HDR and Ray Reconstruction off, hardware ray tracing, no light pass left out, textures as the game asks (no LOD bias, full detail, `DARNER_ANISO=0`), no shadow lift and exposure 0. These count over your own settings, and the F1 menu shows those rows as fixed. Nothing else is taken out or locked.
-
-The receipt is a "Shiraz benchmark receipt (native renderer)" at the end of the first frame and every 15 seconds. It counts, and one thing changes: a draw waits up to 10 minutes for its pipeline instead of 5 seconds, so a cold run leaves nothing out to save time. A pipeline the driver is stuck on for more than half a minute is still left out, and counted.
-
-| Gate | What it counts | What it can't count |
-| --- | --- | --- |
-| G0 | Shiraz's version and the SHA-256 of `shiraz_native.dll`, `shiraz-game.exe` and `render.pack`, taken on a thread of their own. Always HOLD. | `shiraz-game.exe` and `render.pack` are made on your PC from the game's own files, so only `shiraz_native.dll` is in the release's `SHA256SUMS.txt`. The others can be compared between runs of the same release, game and kind of card. |
-| G1 | Draws and dispatches left out: no pipeline of the engine's yet, a quad mask that leaves no pixel, a light pass left out, a pipeline the driver is stuck on or refused. Also work with no list to record it in, indirect work whose arguments lie outside the game's memory, and lists that never ran. | The rewrites in `render.pack` (`shaders/replace`) that run in place of some of the game's programs are not counted. |
-| G2 | N/A-CARD below DXR 1.1. FAIL if rays are off on a card that traces them. Otherwise: ray passes left out, misses recorded as "nothing found", structures without memory, and structures traced before they were built. | How the card's own builder builds a structure next to the console's. |
-| G3 | Waits between the queues that no queue was given (no fence for the word). | The queue, fence and present waits are made without a limit, but that comes from reading the code, so the gate is HOLD at best. |
-| G4 | The loop limit of `render.pack`, and dispatches and mesh draws above Direct3D's 65,535 groups in a dimension (passed as given, never cut or split). | Indirect dispatches' group counts are on the card. The pack's translated loops stop after 2^20 passes unless they count to a constant, and nothing switches that off at run time, so **G4 fails on every native run for now**. |
-| G5 | Frames the game ended, frames the window showed, presents Windows took or refused, pictures given to the window (the game's and generated ones), generated pictures and whole frames dropped by Shiraz's own frame pacing, and frames that reached no picture. | What NVIDIA's Streamline or Intel's XeSS frame generation drops by itself. |
-| G6 | The declared console (`DARNER_CONSOLE`) against the picture size, the upscaler and its sizes, failed upscales, LOD bias, coarser or sharper textures, forced anisotropic filtering, sharpening and HDR. | The game's own display options, and the size the game's own upscaler draws from (shown, not checked). |
-
-The last line works as in the other renderer: REJECT with the failed gates, HOLD with the open ones, or no violation counted. It never says pass. Since G3 is always open and G4 always fails, a native run ends in REJECT (G4) at best for now.
-
 ## Which runs to send
 
 A full pass needs an RTX card or another with DXR 1.1, and four runs of the same release:
@@ -81,7 +61,7 @@ A full pass needs an RTX card or another with DXR 1.1, and four runs of the same
 For each run, send:
 
 - the whole log, with its receipts
-- a [PresentMon](https://github.com/GameTechDev/PresentMon) capture of `shiraz-game.exe` (or `vodka.exe` for the other renderer) over the same stretch of play
+- a [PresentMon](https://github.com/GameTechDev/PresentMon) capture of `vodka.exe` over the same stretch of play
 - which release it was, with its `SHA256SUMS.txt`, and the card and driver version
 
 Play the same route each time, for at least ten minutes in the open world.

@@ -1,3 +1,0 @@
-# Shiraz: the native program's sources are hashed as they are (the BCPack decoder's identity, the
-# converter's cache keys), so a checkout keeps them as they were written, with LF, on Windows too.
-* text=auto eol=lf

@@ -425,8 +425,6 @@ export default {
   "Game files": "게임 파일",
   "Game folder": "게임 폴더",
   "Game running": "게임 실행 중",
-  "Starting Shiraz": "Shiraz 시작 중",
-  "Preparing Shiraz's shaders for this card (once)": "이 그래픽 카드용 Shiraz 셰이더 준비 중 (한 번만)",
   "Game stopped": "게임 중지됨",
   "Gamma": "감마",
   "Get the latest driver": "최신 드라이버 받기",
