@@ -176,6 +176,7 @@ These are read by `shiraz-game.exe`. The launcher sets the first three itself.
 | `SHIRAZ_IMPULSE` | from Accurate Xbox Vibration | `1` or `0`: 3.5's trigger rumble on or off. `SHIRAZ_IMPULSE_STRENGTH` (percent), `SHIRAZ_IMPULSE_CAR=0` (none in cars) and `SHIRAZ_IMPULSE_OFF` come from the launcher's other vibration settings. |
 | `SHIRAZ_BENCHMARK` | off | Benchmark mode: the receipt in the log, and a draw waits for its pipeline as long as it takes. See [Benchmark mode](BENCHMARK.md). |
 | `SHIRAZ_FRESH_AS_TITLE` | on | New memory on the card for a buffer begins with the game's own bytes there, not another buffer's. `0` turns it off. |
+| `SHIRAZ_TILES_FIRST` | off | `1`: a buffer's new card memory comes from the first heap with room, as Darner does, not the fullest. |
 | `DARNER_PC_CONTROLS` | Shiraz | `truekeys` uses TrueKeys (by FiveNine) for the keyboard and mouse, with its own pictures in the button prompts. Unset: Shiraz's own controls and 3.5's prompts. |
 
 ## No longer used

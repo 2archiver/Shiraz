@@ -61,8 +61,8 @@ pub(crate) const SPAN: u64 = 1 << 47;
 
 /// Shiraz: whether memory of the card's that a buffer is given begins with the title's own bytes there (`docs/SWITCHES.md`, `SHIRAZ_FRESH_AS_TITLE`,
 /// on unless `0`). Without it a tile that held another address's buffer keeps those bytes until the engine's writes are copied over them, and a program
-/// that reads further than the engine wrote, or a count before its write is copied, reads another buffer's: one that loops by such a count can run
-/// on for as long as the count says. Read once.
+/// that reads further than the engine wrote there reads another buffer's: one that loops by such a count can run on for as long as the count says.
+/// (A count the engine writes and a list reads before the copy is not helped by this.) Read once.
 fn begins_as_the_title() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| !std::env::var("SHIRAZ_FRESH_AS_TITLE").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false")))
@@ -559,6 +559,34 @@ impl Drop for Second {
 
 impl Backing {
     /// One holder less in `frame`.
+    /// Shiraz: a free tile of the fullest heap dealt out in pieces that has one (the lowest of those that are as full), else the first free one.
+    /// Taking the first free one, as before, fills the heaps from the front; but granules go back from all of them, and a heap with one granule in
+    /// use keeps its 4 MiB: in a long game a third of the memory in such heaps held nothing (on a card with 4 GiB, 500 MiB of 1.8 GiB).
+    /// The fullest first lets the others run empty, and a heap that ran empty goes back to the card ([`Space::heaps_go`]). `SHIRAZ_TILES_FIRST=1`:
+    /// the first free one, as before.
+    fn take_tile(&mut self) -> Option<(u32, u32)> {
+        static FIRST: OnceLock<bool> = OnceLock::new();
+        let first = *FIRST.get_or_init(|| std::env::var("SHIRAZ_TILES_FIRST").is_ok_and(|v| v.trim() == "1"));
+        let per = (HEAP / GRANULE) as u32;
+        let fullest = (!first)
+            .then(|| {
+                self.heaps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.heap.is_some() && !t.shows.is_empty() && t.used < per)
+                    .max_by_key(|&(n, t)| (t.used, std::cmp::Reverse(n)))
+                    .map(|(n, _)| n as u32)
+            })
+            .flatten();
+        if let Some(n) = fullest
+            && let Some(&tile) = self.free.range((n, 0)..(n + 1, 0)).next()
+        {
+            self.free.remove(&tile);
+            return Some(tile);
+        }
+        self.free.pop_first()
+    }
+
     fn let_go(&mut self, g: u64, frame: u64) {
         let Some(held) = self.held.get_mut(&g) else { return };
         *held -= 1;
@@ -1496,8 +1524,8 @@ impl Space {
                         self.counts.at_once.fetch_add(1, Relaxed);
                         slow::spent(On::Heaps, hurry.elapsed());
                     }
-                    // (The first ones first: the heaps behind them run empty.)
-                    let tile = b.free.pop_first().ok_or("no tile")?;
+                    // Shiraz: from the fullest heap that has room ([`Backing::take_tile`]), so that the emptier ones run empty and go back.
+                    let tile = b.take_tile().ok_or("no tile")?;
                     b.heaps[tile.0 as usize].used += 1;
                     b.places.insert(g, tile);
                 }

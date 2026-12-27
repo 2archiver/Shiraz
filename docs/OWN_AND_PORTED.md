@@ -29,6 +29,7 @@ Darner's later imports as Shiraz's by mistake.)
 | Names | No Darner name, logo or colours on screen or in the log; a test fails the build if any comes back. | `darner-core/tests/shown_text.rs` |
 | Vice City and Ultimate Edition | Loaded by Shiraz's launcher switches only, as in 3.5. | `f3369a541` |
 | Fresh card memory | A buffer's new memory on the card begins with the game's own bytes at its addresses, as the console's chip would read there, not with what the tile held for another buffer. Aimed at shader loops that read a count before it is copied (the cause behind native's loop cut). `SHIRAZ_FRESH_AS_TITLE=0` turns it off. | `render/space.rs` |
+| Buffer memory packing | New card memory for buffers comes from the fullest 4 MiB heap that has room, so emptier heaps run empty and go back to the card. In Darner 12.27's log on your PC about a third of the buffer heaps held nothing. `SHIRAZ_TILES_FIRST=1` turns it off. | `render/space.rs` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
 
 ## Ported and changed
