@@ -36,6 +36,14 @@ use crate::d3d::err;
 
 /// The engine's queues: the one for graphics, four for dispatches alone.
 pub(crate) const QUEUES: usize = 5;
+/// A picture went to the screen since the graphics queue was last given a list: whatever the screen's own work is lies before the next one.
+static PRESENTED: AtomicBool = AtomicBool::new(false);
+
+/// A picture went to the screen.
+pub(crate) fn presented() {
+    PRESENTED.store(true, Relaxed);
+}
+
 /// How often words are looked at that no signal of a batch tells of (milliseconds).
 const LOOK: u32 = 1;
 
@@ -157,16 +165,18 @@ struct Pair {
 #[derive(Default)]
 struct Going {
     group: Vec<Option<ID3D12CommandList>>,
-    ran: Vec<(usize, Vec<u64>)>,
+    ran: Vec<(usize, Vec<u64>, u8)>,
     notes: Vec<(u64, u32)>,
     signalled: u64,
+    /// What stands between the next list and the one before it on the card ([`clock::BETWEEN`]).
+    behind: u8,
 }
 
 /// What happens when a queue has come to signal `n`.
 struct Landing {
     n: u64,
-    /// The pairs that are free again, and what was in them ([`Open::marks`]).
-    ran: Vec<(usize, Vec<u64>)>,
+    /// The pairs that are free again, what was in them ([`Open::marks`]) and what stood before each ([`clock::BETWEEN`]).
+    ran: Vec<(usize, Vec<u64>, u8)>,
     notes: Vec<(u64, u32)>,
     word: Arc<Word>,
     value: u64,
@@ -267,7 +277,11 @@ impl Submission {
                             super::generate::ran(open.name);
                             labels::went("run", which, open.name, 0);
                             g.group.push(Some(list));
-                            g.ran.push((open.number, open.marks));
+                            let mut behind = std::mem::take(&mut g.behind);
+                            if which == 0 && PRESENTED.swap(false, Relaxed) {
+                                behind = clock::AFTER_PRESENT;
+                            }
+                            g.ran.push((open.number, open.marks, behind));
                             self.counts.ran[which].fetch_add(1, Relaxed);
                         }
                         _ => self.lost(open, &self.counts.wrong),
@@ -276,7 +290,8 @@ impl Submission {
                 Order::Wait { address, value } => {
                     self.flush(which, &mut g);
                     labels::went("waits", which, address, value);
-                    self.signals.wait(&card.queue, address, value);
+                    let of_processor = self.signals.wait(&card.queue, address, value);
+                    g.behind = g.behind.max(if of_processor { clock::FOR_PROCESSOR } else { clock::FOR_CARD });
                 }
                 Order::Write { address, value } => {
                     self.flush(which, &mut g);
@@ -306,6 +321,7 @@ impl Submission {
         }
         // SAFETY: closed lists of the queue's kind, which nobody records into before the card is through with them.
         unsafe { queue.ExecuteCommandLists(&g.group) };
+        g.behind = g.behind.max(clock::NEW_CALL);
         labels::went("called", which, began.elapsed().as_micros() as u64, g.group.len() as u64);
         g.group.clear();
         self.counts.calls[which].fetch_add(1, Relaxed);
@@ -371,8 +387,8 @@ impl Submission {
                     }
                     landing.pop_front().expect("just seen")
                 };
-                for (pair, marks) in &l.ran {
-                    clock::landed(card.kind, *pair, marks);
+                for (pair, marks, behind) in &l.ran {
+                    clock::landed(card.kind, *pair, marks, *behind);
                     super::work::landed(card.kind, *pair);
                     self.give_back(*pair);
                 }
@@ -627,6 +643,8 @@ struct Signal {
     /// Whether somebody signals the fence as the word is written: a queue, or [`Signals::told`].
     followed: bool,
     last: u64,
+    /// The engine's processor writes it ([`Signals::told`]).
+    by_processor: bool,
 }
 
 /// A word and its fence that do not say the same yet.
@@ -681,7 +699,7 @@ impl Signals {
             std::collections::hash_map::Entry::Vacant(e) => {
                 // SAFETY: a plain creation. (If it fails the device is gone, and the next call says it.)
                 let fence = unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.ok()?;
-                e.insert(Signal { fence, followed: false, last: 0 })
+                e.insert(Signal { fence, followed: false, last: 0, by_processor: false })
             }
         };
         if let Some(value) = value {
@@ -705,12 +723,14 @@ impl Signals {
         self.is_late(Late { address, value, fence, by_card: true });
     }
 
-    fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
+    /// `true`: the engine's processor writes that word, as far as was seen.
+    fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) -> bool {
         self.waits.fetch_add(1, Relaxed);
         let Some((fence, followed)) = self.fence(address, None) else {
             super::receipt::WAITS_NOT_MADE.one();
-            return;
+            return false;
         };
+        let of_processor = lock(&self.all).get(&address).is_some_and(|s| s.by_processor);
         // SAFETY: as above, and a plain query.
         let there = unsafe {
             let _ = queue.Wait(&fence, value);
@@ -721,12 +741,16 @@ impl Signals {
             self.strange.fetch_add(1, Relaxed);
             self.is_late(Late { address, value, fence, by_card: false });
         }
+        of_processor
     }
 
     /// (What the processor wrote before it says the word may still be on its way to the card: `mapper` has the word follow it.)
     fn told(&self, address: u64, value: u64, mapper: &Mapper) {
         self.told.fetch_add(1, Relaxed);
         let Some((fence, _)) = self.fence(address, Some(value)) else { return };
+        if let Some(s) = lock(&self.all).get_mut(&address) {
+            s.by_processor = true;
+        }
         if mapper.says(&fence, value) {
             return;
         }

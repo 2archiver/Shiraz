@@ -43,6 +43,15 @@ pub(crate) const ASIDE: u64 = 4;
 pub(crate) const STRUCTURES: u64 = 5;
 pub(crate) const ROWS: u64 = 6;
 
+/// Shiraz: what stood on a queue between a list and the one before it, where the card's time between them goes. (Before a list's first mark lies what it
+/// does before its first draw or dispatch, its barriers too: that counts for what stood before it.) The highest of them counts.
+pub(crate) const IN_ONE_CALL: u8 = 0;
+pub(crate) const NEW_CALL: u8 = 1;
+pub(crate) const FOR_CARD: u8 = 2;
+pub(crate) const FOR_PROCESSOR: u8 = 3;
+pub(crate) const AFTER_PRESENT: u8 = 4;
+pub(crate) const BETWEEN: [&str; 5] = ["in one call", "after a new call", "behind waits for the card's words", "behind waits for the processor's words", "after a picture went to the screen"];
+
 pub(crate) struct Clock {
     heap: ID3D12QueryHeap,
     answers: ID3D12Resource,
@@ -75,6 +84,8 @@ struct Queue {
     last: u64,
     busy: u64,
     lists: u64,
+    /// The card's time between two lists, and how many times, by what stood between them ([`BETWEEN`]).
+    between: [(u64, u64); 5],
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -130,7 +141,7 @@ impl Clock {
     }
 
     /// The card is through with list `number`, which ran on `queue` behind those that were told of before.
-    pub(crate) fn landed(&self, queue: usize, number: usize, marks: &[u64]) {
+    pub(crate) fn landed(&self, queue: usize, number: usize, marks: &[u64], behind: u8) {
         let mut s = lock(&self.sums);
         if number >= self.lists || marks.is_empty() {
             s.without += 1;
@@ -148,6 +159,8 @@ impl Clock {
         if q.lists == 0 {
             (q.first, q.last) = (from, from);
         }
+        let b = &mut q.between[usize::from(behind).min(BETWEEN.len() - 1)];
+        (b.0, b.1) = (b.0 + from.saturating_sub(q.last), b.1 + 1);
         q.lists += 1;
         q.busy += to.saturating_sub(from.max(q.last));
         q.last = q.last.max(to);
@@ -184,6 +197,11 @@ impl Clock {
                 ms(kinds[shown..].iter().map(|k| k.0).sum()),
                 kinds.len() - shown,
             ));
+            if q.lists > 0 {
+                let between: Vec<String> =
+                    BETWEEN.iter().zip(&q.between).filter(|(_, b)| b.1 > 0).map(|(what, b)| format!("{:.2} ms {what} ({:.1}x)", ms(b.0), b.1 as f64 / frames)).collect();
+                text.push_str(&format!(" between its lists {};", between.join(", ")));
+            }
             for (ticks, count, kind) in &kinds[..shown] {
                 let name = names.get(kind).map_or("?", |n| n.as_str());
                 text.push_str(&format!(" | {:.3} ms ({:.1}x) {name}", ms(*ticks), *count as f64 / frames));
@@ -274,11 +292,11 @@ pub(crate) fn closes(open: &mut Open) {
 
 /// See [`Clock::landed`].
 #[inline]
-pub(crate) fn landed(queue: usize, number: usize, marks: &[u64]) {
+pub(crate) fn landed(queue: usize, number: usize, marks: &[u64], behind: u8) {
     if (!marks.is_empty() || wanted() > 0)
         && let Some(clock) = there()
     {
-        clock.landed(queue, number, marks);
+        clock.landed(queue, number, marks, behind);
     }
 }
 
@@ -357,9 +375,9 @@ mod tests {
                 marks = open.marks;
             });
             assert_eq!(marks, [11, 12]);
-            clock.landed(0, number, &marks);
+            clock.landed(0, number, &marks, NEW_CALL);
         }
-        clock.landed(1, LISTS, &[11]);
+        clock.landed(1, LISTS, &[11], IN_ONE_CALL);
         (0..2).for_each(|_| clock.frame());
         {
             let s = lock(&clock.sums);
@@ -370,6 +388,7 @@ mod tests {
         }
         let line = clock.line();
         assert!(line.contains("over 2 frames") && line.contains("a large copy") && line.contains("a small one"), "{line}");
+        assert!(line.contains("between its lists") && line.contains("(1.0x) after a new call"), "{line}");
         assert!(clock.line().contains("over 0 frames") && lock(&clock.sums).kinds.is_empty());
         assert!(!lock(&clock.names).is_empty());
         clock.brief();
@@ -403,7 +422,7 @@ mod tests {
             });
         }
         assert_eq!(all, [(0, vec![]), (7, vec![0, 1, 2]), (8, vec![])]);
-        all.iter().filter(|(_, marks)| !marks.is_empty()).for_each(|(number, marks)| clock.landed(0, *number, marks));
+        all.iter().filter(|(_, marks)| !marks.is_empty()).for_each(|(number, marks)| clock.landed(0, *number, marks, IN_ONE_CALL));
         clock.frame();
         let line = clock.brief();
         assert!(line.contains("in 2 kinds more than these") && line.contains("kind "), "{line}");
@@ -436,7 +455,7 @@ mod tests {
                 clock.close(&mut open);
                 marks = open.marks;
             });
-            clock.landed(with, with, &marks);
+            clock.landed(with, with, &marks, IN_ONE_CALL);
             let q = std::mem::take(&mut *lock(&clock.sums)).queues[with];
             took[with].push(q.busy as f64 / clock.rate);
         }
@@ -455,7 +474,7 @@ mod tests {
             clock.close(&mut open);
             marks = open.marks;
         });
-        clock.landed(0, 1, &marks);
+        clock.landed(0, 1, &marks, IN_ONE_CALL);
         assert_eq!((marks.len(), lock(&clock.sums).kinds.len()), (900, 900));
         assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
     }

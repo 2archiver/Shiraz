@@ -11,6 +11,7 @@ use super::broken::Broken;
 use super::card;
 use super::compiled::{self, Compiled};
 use super::device::{self, Device, Parts};
+use super::busy;
 use super::driver;
 use super::engine::Engine;
 use super::files::Files;
@@ -195,12 +196,13 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         let (r, lists) = (r.clone(), lists.clone());
         let mut tell = std::env::var("DARNER_PC_RENDER_LEARN").is_ok_and(|v| v.trim() == "0").then(|| device.clone());
         let turns = move || {
-            let mut driver_last = None;
+            let (mut driver_last, mut busy_last) = (None, None);
             for turn in 0u64.. {
                 std::thread::sleep(TURN);
                 if turn.is_multiple_of(5) {
                     driver::look(&mut driver_last);
                 }
+                busy::look(&mut busy_last);
                 if let Some(Err(why)) = tell.as_ref().map(driver::learnt_nothing) {
                     tracing::warn!(why, "PC renderer: the driver goes on learning");
                     tell = None;

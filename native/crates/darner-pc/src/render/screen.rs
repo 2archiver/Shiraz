@@ -1013,6 +1013,7 @@ impl Chain {
         };
         // SAFETY: the window's own buffers, which nothing draws into now but what was sent.
         let answer = unsafe { self.swap.Present(interval, how) };
+        super::submit::presented();
         // (For Benchmark mode's receipt: `DXGI_STATUS_OCCLUDED` is a success that nobody saw.)
         match answer.0 {
             0x087a_0001 => {
