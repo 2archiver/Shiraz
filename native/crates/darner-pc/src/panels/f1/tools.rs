@@ -65,7 +65,7 @@ pub(super) fn folder_choices(cache: bool) -> Vec<(String, String)> {
     static DRIVES: OnceLock<Vec<(char, u64)>> = OnceLock::new();
     let mut all = vec![(String::new(), t(if cache { "look.cache_folder.default" } else { "look.home_folder.default" }).to_owned())];
     for &(letter, free_gb) in DRIVES.get_or_init(fixed_drives) {
-        let path = if cache { format!("{letter}:\\darner-cache") } else { format!("{letter}:\\darner") };
+        let path = if cache { format!("{letter}:\\shiraz-cache") } else { format!("{letter}:\\shiraz") };
         let shown = crate::panels::f1::base::core::i18n::format("look.folder.free", &[&path, &free_gb]);
         all.push((path, shown));
     }

@@ -211,7 +211,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
         format!(
             "of those left out: {} with no pipeline of the engine's yet, {} by a quad mask that leaves no pixel, {} in light passes the player left out, \
              {} whose pipeline was not there after a wait of {} ms or was stuck in the driver, {} whose pipeline the driver refused; lists the engine \
-             began anew and dropped itself: {}; some of the game's programs run as rewrites of Shiraz's and Darner's in render.pack (shaders/replace) \
+             began anew and dropped itself: {}; some of the game's programs run as Shiraz's rewrites in render.pack (shaders/replace) \
              all the time, never while something compiles, and are not counted here",
             s.not_made,
             s.masked,

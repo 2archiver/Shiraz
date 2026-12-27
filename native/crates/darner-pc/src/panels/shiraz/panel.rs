@@ -358,7 +358,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
             if c == ' ' {
                 continue;
             }
-            let glyph = font::glyph(c);
+            let glyph = font::glyph(plain(c));
             let left = look.margin + column * CELL_W + big;
             // The picture's pixels for one of the glyph's.
             let k = look.scale * big as f32;
@@ -399,6 +399,19 @@ fn raster(panel: &Panel, look: Look) -> Picture {
     }
 }
 
+
+/// A character the font has for one it lacks: typographic quotes and dashes as their plain forms (the texts in other languages keep theirs).
+fn plain(c: char) -> char {
+    match c {
+        '\u{2018}' | '\u{2019}' | '\u{2032}' => '\'',
+        '\u{201c}' | '\u{201d}' => '"',
+        '\u{2013}' | '\u{2014}' | '\u{2212}' => '-',
+        '\u{2026}' => '.',
+        '\u{00a0}' => ' ',
+        '\u{00d7}' => 'x',
+        _ => c,
+    }
+}
 
 /// The settings menu's panel for a picture `width` x `height` big, at the largest whole scale that fits, as RGBA: its size and pixels.
 pub(crate) fn menu_pixels(panel: &Panel, width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {

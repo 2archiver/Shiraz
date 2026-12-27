@@ -9,10 +9,10 @@ const LABEL_AT: u16 = 2;
 const VALUE_AT: u16 = 34;
 const WHEN_AT: u16 = 60;
 /// Rows of the selected option's description, and of when its change takes effect.
-const ABOUT_ROWS: usize = 2;
+const ABOUT_ROWS: usize = 4;
 const EFFECT_ROWS: usize = 2;
 /// The pages, as 3.5's title bar names them.
-pub(crate) const PAGES: [&str; 2] = ["Picture", "Untested"];
+pub(crate) const PAGES: [&str; 3] = ["Picture", "Untested", "Controls"];
 
 /// One option's row.
 pub(crate) struct Item {
@@ -94,7 +94,11 @@ pub(crate) fn panel(v: &View) -> Panel {
     let count = v.items.len();
     let at = v.at.min(count.saturating_sub(1));
     let mut rows = vec![title_bar(PAGES[v.page], &v.pages)];
-    let about_page = if v.page == 0 { "Read in the title's code." } else { "Read by the title; their effect on this host is not known." };
+    let about_page = match v.page {
+        0 => "Read in the title's code.",
+        1 => "Read by the title; their effect on this host is not known.",
+        _ => "Mouse, keyboard and pad.",
+    };
     let place = format!("{}/{}", (at + 1).min(count), count);
     rows.push(row(Band::Plain, vec![span(1, about_page, Tone::Dim), span(WHEN_AT + 6, place, Tone::Dim)]));
     rows.push(rule());

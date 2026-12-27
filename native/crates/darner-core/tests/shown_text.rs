@@ -8,31 +8,65 @@ fn native() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The texts between quotes on a line of Rust, outside a comment at its end.
-fn texts(line: &str) -> Vec<String> {
-    let (mut out, mut now, mut inside, mut escaped) = (Vec::new(), String::new(), false, false);
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        if inside {
-            if escaped {
-                escaped = false;
-                now.push(c);
-            } else if c == '\\' {
-                escaped = true;
-                now.push(c);
-            } else if c == '"' {
-                inside = false;
-                out.push(std::mem::take(&mut now));
-            } else {
-                now.push(c);
+/// The texts between quotes in Rust code, with the line each begins on, outside comments and character literals.
+fn texts(code: &str) -> Vec<(usize, String)> {
+    let chars: Vec<char> = code.chars().collect();
+    let (mut out, mut i, mut line) = (Vec::new(), 0, 1);
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+        } else if c == '/' && chars.get(i + 1) == Some(&'/') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
             }
-        } else if c == '/' && chars.peek() == Some(&'/') {
-            break;
+        } else if c == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                line += usize::from(chars[i] == '\n');
+                i += 1;
+            }
+            i += 2;
+        } else if c == '\'' {
+            // A character literal (`'"'`, `'\\''`) or a lifetime: neither holds a text.
+            match (chars.get(i + 1), chars.get(i + 2), chars.get(i + 3)) {
+                (Some('\\'), _, _) => i = (i + 2..chars.len().min(i + 12)).find(|&j| chars[j] == '\'').map_or(i + 1, |j| j + 1),
+                (Some(_), Some('\''), _) => i += 3,
+                _ => i += 1,
+            }
         } else if c == '"' {
-            inside = true;
+            let (begins, mut text) = (line, String::new());
+            i += 1;
+            while i < chars.len() && chars[i] != '"' {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    text.push(chars[i]);
+                    i += 1;
+                }
+                line += usize::from(chars[i] == '\n');
+                text.push(chars[i]);
+                i += 1;
+            }
+            i += 1;
+            out.push((begins, text));
+        } else {
+            i += 1;
         }
     }
     out
+}
+
+/// A file or folder name with Darner's in it, in any case: what a player finds on the disk (`X:\\darner`, `darner-settings-export.ini`).
+fn names_a_file(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.match_indices("darner").any(|(at, _)| {
+        let before = &lower[..at];
+        let rest = &lower[at + 6..];
+        let name_end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(rest.len());
+        let extension = rest[name_end..].strip_prefix('.').is_some_and(|e| ["ini", "txt", "log", "zip", "png", "json", "csv"].iter().any(|x| e.starts_with(x)));
+        let folder = before.ends_with('\\') || before.ends_with(':');
+        (folder || extension) && !before.ends_with("../") && !before.ends_with('/')
+    })
 }
 
 /// Darner's name in a text of the code: as a word in capitals or with one (an environment variable's name, `DARNER_...`, is not shown as a name).
@@ -76,12 +110,9 @@ fn no_shown_text_names_darner() {
     for path in files {
         let text = std::fs::read_to_string(&path).expect("a source file");
         let code = text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default();
-        for (n, line) in code.lines().enumerate() {
-            if line.trim_start().starts_with("//") {
-                continue;
-            }
-            if texts(line).iter().any(|t| names_darner(t)) {
-                found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
+        for (line, t) in texts(code) {
+            if names_darner(&t) || names_a_file(&t) {
+                found.push(format!("{}:{line}: {}", path.display(), t.chars().take(100).collect::<String>()));
             }
         }
     }
@@ -92,5 +123,6 @@ fn no_shown_text_names_darner() {
 fn the_look_finds_what_it_is_for() {
     assert!(names_darner("Darner (default)") && names_darner("DARNER TOOLS"));
     assert!(!names_darner("DARNER_PC_RENDER_KEEP") && !names_darner("darner-keybinds"));
-    assert_eq!(texts(r#"say("a \"b\" c"); // "Darner""#), [r#"a \"b\" c"#]);
+    assert_eq!(texts("say(\"a \\\"b\\\" c\"); // \"Darner\"\nlet q = '\"';\n/* \"x\" */ f(\"y\")"), [(1, r#"a \"b\" c"#.to_owned()), (3, "y".to_owned())]);
+    assert!(names_a_file("{letter}:\\\\darner-cache") && names_a_file("darner-settings-export.ini") && !names_a_file("../../darner/locales/en.json"));
 }
