@@ -20,13 +20,13 @@
 - **Faster versions of six of the game's compute shaders in the native renderer**, from Shiraz's other renderer: LarpCity's five exact ones (the volumetric light gather, the temporal resolve and two smaller passes) and VODKA's volume step. The first start of 3.6 makes the shader pack with them. Their gain on the GTX 1650 isn't measured yet.
 - **Card memory:** textures the game has surely finished with go to the bottom of what Windows keeps on the card, so they are moved off before anything a frame uses. Nothing is freed or changed.
 - **Less of a white flash when turning into the sun**, from Tequila (recompdev).
-- **Update takes one click.** The launcher no longer throws the click away while it is checking your PC, and the PC checks can't hang. Updating from 3.5 still uses 3.5's own launcher once: wait for the Setup page's results before clicking Update.
+- **Update takes one click.** The launcher no longer throws the click away while it is checking your PC, and the PC checks can't hang. Updating from 3.5 still uses 3.5's own launcher once: let it finish "Checks complete" before you press Update. On Shiraz 3.0 or older, download 3.6 by hand once.
 
 **What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the galaxy eyes clamp, optical flow frame generation, Max FPS, the bounce light, the first-load wait and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
 
-Credits: Darner (TrustNo1, Khaled Abbas and contributors), Hustler (CoinTosser), TrueKeys (FiveNine), Tequila (recompdev) and VODKA (skuza). Full list in docs/CREDITS.md.
+Credits: Hustler (CoinTosser), Darner (TrustNo1, Khaled Abbas and contributors), Tequila (recompdev), LarpCity, TrueKeys (FiveNine) and VODKA (skuza), with the others whose code is in Shiraz in docs/CREDITS.md.
 
-Not yet run on a GTX 1650: the native start inside Shiraz, the save copy, the fall-back, XeSS upscaling, the read changes, the card memory change, Benchmark mode, DittoSR and the carried-over picture choices. Focus mode is Darner's own. No fps or loading numbers for 3.6 yet; the native renderer's speed on a GTX 1650 so far comes from Darner's own builds. Progress saved in 3.6 doesn't go back to 3.5.
+The native renderer hasn't run inside Shiraz on a GTX 1650 yet, and no fps gain for 3.6 is measured. Focus mode is Darner's own.
 
 ## 3.6 details
 
