@@ -95,6 +95,7 @@ pub mod pictures;
 mod present;
 mod listing;
 mod looks;
+mod loops;
 mod screen;
 pub(crate) mod sharpen;
 mod sheet;

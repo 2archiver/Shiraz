@@ -197,6 +197,7 @@ fn seen(r: &Renderer, lists: &Submission, device: &super::device::Device, frames
         engine_waits_timed_out: device.waits_timed_out(),
         loop_limit: LOOP_LIMIT,
         over_limit: OVER_LIMIT.get(),
+        loops_stopped: super::loops::stopped(),
         frames,
         shown: super::frames::so_far(),
         given_real,

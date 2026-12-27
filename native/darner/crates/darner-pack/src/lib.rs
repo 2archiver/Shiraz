@@ -26,6 +26,8 @@ const ENTRY: u64 = 56;
 const NULL_VIEW: u32 = 606_782;
 /// The last slot of its heap.
 const LAST_VIEW: u32 = 999_999;
+/// Shiraz: the renderer's slot of the loop report (`render/views.rs`, `LOOP_REPORT`): past the ring of its draws' views, before the last.
+pub const REPORT_VIEW: u32 = 999_998;
 /// Some of the game's programs nest deep.
 const STACK: usize = 64 << 20;
 /// Programs the list at the front of the pack has room for. (The game has some 28,000.)
@@ -182,6 +184,8 @@ pub fn hash(container: &[u8]) -> u64 {
 pub fn set_card(card: Card) {
     emit::set_view_heap_limit(LAST_VIEW);
     emit::set_view_title_limit(NULL_VIEW);
+    // Shiraz: loops the limit stops say so, but in pixel programs (whose early depth test a view written could cost).
+    emit::set_loop_report(REPORT_VIEW, false);
     emit::set_no_root_lists();
     emit::set_no_rr();
     emit::set_host_nvidia(card.nvidia);
@@ -738,18 +742,20 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     check: Check<'_>,
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
-    make_redoing(containers, card, before, false, work, out, threads, check, tell)
+    make_redoing(containers, card, before, false, false, work, out, threads, check, tell)
 }
 
 /// Shiraz: [`make`], where with `lanes` the pixel programs that read across lanes ([`reads_across_lanes`]) are made anew and not taken from
 /// `before`: for a pack that was made before such programs' helper lanes took their own value of wave reductions and lane reads (the converter's
-/// `helper_reads_own`, from LarpRTX).
+/// `helper_reads_own`, from LarpRTX). With `reports`, every program but the pixel ones is made anew too: for a pack made before they reported
+/// their loops the limit stops ([`set_card`]).
 #[allow(clippy::too_many_arguments)]
 pub fn make_redoing<C: AsRef<[u8]> + Sync>(
     containers: &[(u64, C)],
     card: Card,
     before: Option<&Path>,
     lanes: bool,
+    reports: bool,
     work: &Path,
     out: &Path,
     threads: usize,
@@ -757,12 +763,12 @@ pub fn make_redoing<C: AsRef<[u8]> + Sync>(
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
     let before = before.and_then(|path| Before::open(path).ok());
-    let anew_too: HashSet<u64> = if lanes && before.is_some() {
+    let anew_too: HashSet<u64> = if (lanes || reports) && before.is_some() {
         let containers: Vec<(u64, &[u8])> = containers.iter().map(|c| (c.0, c.1.as_ref())).collect();
         let found = Mutex::new(HashSet::new());
         let look = |n: usize| {
             let (hash, container) = containers[n];
-            if guarded(|| native(container)).is_ok_and(|p| p.stage == HwStage::Ps && reads_across_lanes(&p.code)) {
+            if guarded(|| native(container)).is_ok_and(|p| if p.stage == HwStage::Ps { lanes && reads_across_lanes(&p.code) } else { reports }) {
                 found.lock().unwrap_or_else(|e| e.into_inner()).insert(hash);
             }
         };

@@ -53,6 +53,10 @@ pub(crate) const ARENA: u32 = 606_783;
 pub(crate) const SYSTEM: u32 = 606_784;
 const RING: u32 = SYSTEM + 4;
 pub(crate) const SLOTS: u32 = 1_000_000;
+/// Shiraz: the slot past the ring's last ([`super::loops::LOOP_REPORT`] lies past it).
+pub(crate) const fn ring_end() -> u32 {
+    RING + (SLOTS - 1 - RING) / BLOCK * BLOCK
+}
 /// Views a recorder takes at a time.
 pub(crate) const BLOCK: u32 = 256;
 /// Bytes the arena's view shows.
@@ -501,6 +505,8 @@ impl Views {
         for (n, m) in [(0, &*v.tables), (1, &v.shifts), (3, &v.strides)] {
             v.raw(SYSTEM + n, &m.resource, 0, (m.bytes / 4) as u32);
         }
+        // Shiraz: where the pack's programs report their loops the limit stops.
+        super::loops::begin(&v.device, [v.plain.at(super::loops::LOOP_REPORT), v.seen.at(super::loops::LOOP_REPORT)]);
         v.says(ARENA, 0, 0, 0, 1);
         Ok(v)
     }

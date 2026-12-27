@@ -16913,7 +16913,7 @@ impl<'a> Lower<'a> {
             LaneExit::Indirect => return Err(unsupported(offset, "an indirect jump")),
         };
         let _ = Exit::End;
-        if super::loop_report() {
+        if super::loop_report_for(self.s.pixel) {
             // (a back edge with the loop report ends in a later block: `count_iteration`)
             self.tail[b] = Some(self.cur);
         }
@@ -16957,7 +16957,7 @@ impl<'a> Lower<'a> {
         };
         let limit = self.s.m.i32(limit);
         let over = self.s.m.cmp(c, p, next, limit);
-        if super::loop_report() {
+        if super::loop_report_for(self.s.pixel) {
             // The loop report: the lanes the limit stops here say which
             // program and loop, in a block only they run. The back edge
             // then leaves from the block after it (`self.cur`).

@@ -142,7 +142,7 @@ pub use shader::{
 USER_FRAMES, USER_QUAD_MASK, USER_REFLECTION_FRAME, USER_REFLECTION_RESOLVE, USER_POSTFX_STRIPS, USER_RAW_SHIFTS, USER_ZERO,
     USER_VIEW_ADDRESS, USER_VIEW_BIAS, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, heap_view_slot, set_view_heap_limit, set_view_title_limit, view_heap_limit, view_title_limit,
 };
-pub use shader::{LOOP_REPORT_ENTRIES, loop_report_read, loop_report_slot};
+pub use shader::{LOOP_REPORT_ENTRIES, loop_report_read, loop_report_slot, set_loop_report};
 
 /// The loop limit without an override: 2^20.
 pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
@@ -272,6 +272,11 @@ pub fn loop_report() -> bool {
     *ON.get_or_init(|| {
         cfg!(feature = "diagnostics") && std::env::var_os("DARNER_LOOP_REPORT").is_some_and(|v| v != "0")
     })
+}
+
+/// Shiraz: [`loop_report`] for a program of this stage: also where a host set it ([`set_loop_report`]), for pixel programs only where it said so.
+pub(crate) fn loop_report_for(pixel: bool) -> bool {
+    loop_report() || shader::loop_report_set().is_some_and(|pixels| pixels || !pixel)
 }
 
 /// `DARNER_EARLY_DEPTH` (F1 > Advanced > Early depth test): whether a pixel

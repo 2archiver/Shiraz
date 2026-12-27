@@ -84,6 +84,8 @@ pub(super) struct Seen {
     /// 0: none.
     pub(super) loop_limit: u64,
     pub(super) over_limit: u64,
+    /// Shiraz: loops of vertex, mesh and compute programs the limit stopped at least once ([`super::super::loops`]).
+    pub(super) loops_stopped: u64,
     // G5
     pub(super) frames: u64,
     pub(super) shown: u64,
@@ -273,7 +275,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
         }
     };
     let g4 = {
-        let counters = vec![("loop_limit", s.loop_limit), ("dispatches_over_the_limit", s.over_limit)];
+        let counters = vec![("loop_limit", s.loop_limit), ("loops_stopped", s.loops_stopped), ("dispatches_over_the_limit", s.over_limit)];
         Gate {
             name: "G4",
             title: "Loops & mesh",
@@ -281,6 +283,8 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             counters,
             note: "render.pack's translated loops are left after 128 passes in a pixel program, 256 in a vertex or mesh one and loop_limit in a compute one \
                    unless they count to a constant (darner-shader, made into the pack); \
+                   loops_stopped is how many loops of vertex, mesh and compute programs the limit has stopped at least once, each named once in the \
+                   log's loop report lines (pixel programs don't report, since a view written could cost them the early depth test); \
                    direct dispatches and mesh draws are passed as given, none is cut or split, and the count is of those above Direct3D's 65,535 groups \
                    in a dimension; the groups of indirect ones lie in the card's memory and are not looked at"
                 .to_owned(),

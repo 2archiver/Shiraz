@@ -159,7 +159,29 @@ pub const LOOP_REPORT_ENTRIES: u32 = 1 << 16;
 /// under one limit. The host shows the buffer there, writable; where it
 /// does not, the slot is null and the stores do nothing.
 pub fn loop_report_slot() -> u32 {
-    heap_view_slot() + 1
+    match REPORT_SLOT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => heap_view_slot() + 1,
+        slot => slot,
+    }
+}
+
+/// Shiraz: the loop report's slot as a host sets it ([`set_loop_report`]); 0: Darner's, past [`heap_view_slot`].
+static REPORT_SLOT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Shiraz: whether pixel programs report too.
+static REPORT_PIXELS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Shiraz: shaders translated from now on report their loops the limit stops ([`super::loop_report`]) through `slot` of the host's heap, a
+/// writable raw buffer of [`LOOP_REPORT_ENTRIES`] entries the host keeps there for good; pixel programs too only with `pixels`, since a pixel
+/// program that writes a view may lose the card's early depth test. Native's slot past Darner's is a view of its own (`render/views.rs`
+/// `SYSTEM`), so it names one it keeps for this.
+pub fn set_loop_report(slot: u32, pixels: bool) {
+    REPORT_PIXELS.store(pixels, std::sync::atomic::Ordering::Relaxed);
+    REPORT_SLOT.store(slot, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Shiraz: whether the loop report is set by a host ([`set_loop_report`]), and for pixel programs.
+pub(crate) fn loop_report_set() -> Option<bool> {
+    (REPORT_SLOT.load(std::sync::atomic::Ordering::Relaxed) != 0).then(|| REPORT_PIXELS.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// What the loop at console offset `offset` of program `hash` stores when a
