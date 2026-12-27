@@ -227,23 +227,59 @@ unsafe extern "C" fn counted(regs: *mut Regs) {
     }
 }
 
-/// The game said something of one of them.
-fn heard(file: &Path, number: u32, percent: u32) {
+/// Shiraz: how long the game is quiet before the reports heard so far are taken together.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+/// Shiraz: this many reports or more taken together are the game reading a save back. It says again then how far every achievement of that
+/// save is, all within a few milliseconds (54 lines in 50 ms in a 3.6 log), so on the first start with a new list every one already earned
+/// would show its own notice. They are kept, with no notice; one got in play arrives alone or with one more.
+const READ_BACK: usize = 3;
+
+/// Takes the reports together that come with no pause of [`SETTLE`] between them.
+fn listen(file: &Path, says: &std::sync::mpsc::Receiver<(u32, u32)>) {
+    while let Ok(first) = says.recv() {
+        let mut together = vec![first];
+        // (Taken together for a few seconds at most, so a count the game raises often is not held back.)
+        let until = std::time::Instant::now() + 10 * SETTLE;
+        while let Some(wait) = until.checked_duration_since(std::time::Instant::now())
+            && let Ok(next) = says.recv_timeout(wait.min(SETTLE))
+        {
+            together.push(next);
+        }
+        heard(file, &together);
+    }
+}
+
+/// Puts what the game said into `progress`: which ones it got, and whether they are told.
+fn take(progress: &mut Progress, together: &[(u32, u32)], seconds: u64) -> (Vec<u32>, bool) {
+    let got = together.iter().filter(|&&(number, percent)| progress.apply(number, percent, seconds)).map(|&(number, _)| number).collect();
+    (got, together.len() < READ_BACK)
+}
+
+/// The game said something of some of them.
+fn heard(file: &Path, together: &[(u32, u32)]) {
     let mut now = NOW.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(progress) = &mut *now else { return };
     let before = progress.clone();
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let got = progress.apply(number, percent, seconds);
+    let (got, told) = take(progress, together, seconds);
     if *progress == before {
         return;
     }
-    tracing::info!("achievements: {number} is at {percent} %");
+    for (number, percent) in together {
+        tracing::info!("achievements: {number} is at {percent} %");
+    }
     if let Err(e) = progress.write(file) {
         tracing::warn!("achievements: not kept in {}: {e}", file.display());
     }
     drop(now);
     panels::page_changed();
-    if got {
+    if !told {
+        if !got.is_empty() {
+            tracing::info!("achievements: {} got before, from the save read back, kept with no notice", got.len());
+        }
+        return;
+    }
+    for number in got {
         let name = text(&format!("achievements.{number:02}.name"));
         let line = text("achievements.unlocked.line").replace("{0}", &name).replace("{1}", &WORTH[number as usize - 1].to_string());
         panels::notice(text("achievements.unlocked"), line);
@@ -263,8 +299,8 @@ pub(crate) unsafe fn install(base: usize) {
         let progress = Progress::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let (say, says) = channel();
         let its = file.clone();
-        let listen = move || says.iter().for_each(|(number, percent)| heard(&its, number, percent));
-        std::thread::Builder::new().name("pc-achievements".into()).spawn(listen).map_err(|e| e.to_string())?;
+        let run = move || listen(&its, &says);
+        std::thread::Builder::new().name("pc-achievements".into()).spawn(run).map_err(|e| e.to_string())?;
         // SAFETY: by contract; the bytes are compared, and are whole instructions that name no place.
         unsafe { hook_entry(base + COUNTED, &ENTRY, counted) }.map_err(|e| e.to_string())?;
         let _ = ON.set(say);
@@ -294,6 +330,22 @@ mod tests {
         assert!(![0, 55, u32::MAX].iter().any(|&n| p.apply(n, 100, 1)) && !p.apply(2, 101, 1));
         assert_eq!(Progress::of("x\n0 100 5\n55 100 5\n2 100\n3 50 0 9\n"), Progress::default());
         assert_eq!(Progress::of("5 40 0\n5 100 900\n5 90 300\n").0[4], Entry { percent: 100, got: 300 });
+    }
+
+    #[test]
+    fn a_save_read_back_is_kept_with_no_notice() {
+        let mut p = Progress::default();
+        // A 3.6 log: the save's list said again at once.
+        let back = [(2, 100), (4, 100), (6, 100), (13, 64), (18, 5)];
+        let (got, told) = take(&mut p, &back, 7);
+        assert_eq!((got, told), (vec![2, 4, 6], false));
+        assert_eq!(p.0[12].percent, 64);
+        // Darner's log: one got in play, with another's count.
+        let (got, told) = take(&mut p, &[(1, 100), (13, 8)], 9);
+        assert_eq!((got, told), (vec![1], true));
+        assert_eq!(p.0[12].percent, 64, "it never goes back");
+        let (got, told) = take(&mut p, &[(5, 100)], 10);
+        assert_eq!((got, told), (vec![5], true));
     }
 
     #[test]
