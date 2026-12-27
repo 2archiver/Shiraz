@@ -65,6 +65,17 @@ pub(crate) fn set_bias(bias: Option<f64>) {
     BIAS.store((bias.unwrap_or(0.0) as f32).to_bits(), Relaxed);
 }
 
+/// What is added to the level of the samplers of surfaces now, as [`bias`] has it but without a word in the log (Benchmark mode's receipt).
+pub(super) fn bias_added() -> f32 {
+    let wanted = f32::from_bits(BIAS.load(Relaxed));
+    if wanted == 0.0 { 0.0 } else { added(wanted, super::upscaler::part()) }
+}
+
+/// So many texels every sampler of surfaces takes at the least (below 2: as the engine wants it).
+pub(super) fn anisotropy() -> u32 {
+    finer().0
+}
+
 fn bias() -> f32 {
     let wanted = f32::from_bits(BIAS.load(Relaxed));
     if wanted == 0.0 {

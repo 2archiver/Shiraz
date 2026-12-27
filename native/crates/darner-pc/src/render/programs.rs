@@ -181,6 +181,10 @@ impl Programs {
     /// The pipeline to draw with now. `None`: not yet, or never (counted), or the player wants none of it.
     pub(crate) fn ready<'a>(&self, p: &'a Program, quad: bool) -> Option<&'a Arc<Made>> {
         if light::left_out(p.light) {
+            super::receipt::LIGHT_LEFT_OUT.one();
+            if light::needs_rays(p.light) {
+                super::receipt::RAY_PASSES_LEFT_OUT.one();
+            }
             return None;
         }
         // (Until it is made, and if it never is, the usual one goes on.)
@@ -246,6 +250,11 @@ impl Programs {
         let s = self.pipelines.stats();
         let [standing, waited] = [&self.counts.standing, &self.counts.waited_us].map(|n| n.load(Relaxed));
         crate::panels::building::Counts { standing, waited, compiled: s.made.saturating_sub(s.from_disk), loaded: s.from_disk }
+    }
+
+    /// How long a draw waits for its pipeline before it is left out.
+    pub(super) fn wait(&self) -> Duration {
+        self.wait
     }
 
     /// Draws left out until their pipeline was there, and pipelines made.

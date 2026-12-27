@@ -109,6 +109,11 @@ impl Device {
         &self.of.files
     }
 
+    /// The engine's waits for its frame events that ended at the time it gave them (Benchmark mode's receipt).
+    pub(super) fn waits_timed_out(&self) -> u64 {
+        self.of.pace.timed_out()
+    }
+
     /// (The engine never lets go of its device: whoever gives it this one keeps it for good.)
     pub(super) fn new(of: Parts) -> Box<Device> {
         let mut console = [0; 16];

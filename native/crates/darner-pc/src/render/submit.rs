@@ -488,6 +488,13 @@ impl Submission {
         self.give_back(open.number);
     }
 
+    /// Lists that never ran: for want of a list of the engine's or of the right kind of queue, and those the engine began anew itself (Benchmark
+    /// mode's receipt).
+    pub(super) fn not_run(&self) -> [u64; 2] {
+        let c = &self.counts;
+        [c.nowhere.load(Relaxed) + c.wrong.load(Relaxed), c.stale.load(Relaxed)]
+    }
+
     /// What the engine's list had in it when it began anew.
     pub(crate) fn forgotten(&self, orders: Vec<Order>) {
         for order in orders {
@@ -700,7 +707,10 @@ impl Signals {
 
     fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
         self.waits.fetch_add(1, Relaxed);
-        let Some((fence, followed)) = self.fence(address, None) else { return };
+        let Some((fence, followed)) = self.fence(address, None) else {
+            super::receipt::WAITS_NOT_MADE.one();
+            return;
+        };
         // SAFETY: as above, and a plain query.
         let there = unsafe {
             let _ = queue.Wait(&fence, value);

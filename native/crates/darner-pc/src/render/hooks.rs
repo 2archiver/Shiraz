@@ -990,6 +990,7 @@ extern "system" fn frame_ends() -> u64 {
         });
         s.r.frame();
         super::frames::ends(s.r.counts.draws.load(Relaxed));
+        super::receipt::frame_ends(&s.r, &s.lists, s.device);
         super::many::OURS.frame(s.r.counts.dispatches.load(Relaxed));
         super::lead::ended();
         s.r.views.settle();

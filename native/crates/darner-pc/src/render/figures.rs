@@ -46,6 +46,12 @@ pub(super) fn shows([width, height]: [u32; 2]) {
     OUTPUT.store(u64::from(width) << 32 | u64::from(height), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The size of the engine's picture shown last ([0, 0]: none yet).
+pub(super) fn output() -> [u32; 2] {
+    let size = OUTPUT.load(std::sync::atomic::Ordering::Relaxed);
+    [(size >> 32) as u32, size as u32]
+}
+
 /// Of the engine's picture; `window`: how large it is shown, which counts for it until there is one. (A picture of 2560x1440 on a screen of 1920x1080 is
 /// made at its own size and brought down.)
 pub(crate) fn made(window: [u32; 2]) -> Made {

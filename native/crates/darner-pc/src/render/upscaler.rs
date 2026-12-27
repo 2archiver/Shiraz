@@ -140,6 +140,11 @@ pub(crate) fn who() -> Who {
     taken().who
 }
 
+/// Who does it now; none before the engine has asked (and asking here would fix the choice before it does).
+pub(super) fn taken_now() -> Option<Who> {
+    (*held(&TAKEN)).map(|taken| taken.who)
+}
+
 /// Whether that is DLSS; before the engine asks: whether it would be.
 pub(super) fn is_dlss() -> bool {
     let taken = *held(&TAKEN);

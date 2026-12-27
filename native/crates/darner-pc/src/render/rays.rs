@@ -303,7 +303,7 @@ pub(crate) struct Counts {
     asked: AtomicU64,
     taken: AtomicU64,
     given_back: AtomicU64,
-    refused: AtomicU64,
+    pub(super) refused: AtomicU64,
     /// The most materials of what rays may hit in a frame, the most new structures of files, and frames with as many of those as may be.
     materials: AtomicU64,
     files_new: AtomicU64,

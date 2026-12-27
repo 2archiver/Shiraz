@@ -122,6 +122,11 @@ impl Pace {
         (came, begins.then(|| (self.begins)(every)))
     }
 
+    /// Waits that ended at their time, without their event (those that only looked, too).
+    pub(super) fn timed_out(&self) -> u64 {
+        self.counts[2].load(Relaxed)
+    }
+
     pub(super) fn line(&self) -> String {
         let (asked, every) = {
             let c = self.clock();

@@ -163,9 +163,18 @@ impl Given {
     }
 }
 
+/// The pictures the window was given since the start: the engine's, and generated ones.
+static GIVEN_SO_FAR: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
 /// The window was given a picture: one of the engine's, or a generated one between two of them.
 pub(super) fn given(generated: bool) {
+    GIVEN_SO_FAR[usize::from(generated)].fetch_add(1, Relaxed);
     GIVEN.lock().unwrap_or_else(PoisonError::into_inner).one(Instant::now(), generated);
+}
+
+/// How many pictures the window was given since the start: the engine's, and generated ones (Benchmark mode's receipt).
+pub(super) fn given_so_far() -> [u64; 2] {
+    GIVEN_SO_FAR.each_ref().map(|n| n.load(Relaxed))
 }
 
 /// How many pictures it was given in the last second, the generated ones too (none: there were none of those).

@@ -12,6 +12,11 @@ pub fn leave_out_levels(levels: u32) {
     COARSER.store(levels.min(3), Relaxed);
 }
 
+/// How many levels are left out now (Benchmark mode's receipt).
+pub(crate) fn levels_left_out() -> u32 {
+    COARSER.load(Relaxed)
+}
+
 /// In place of the engine's choice of how fine a texture is wanted: 3 (the finest) to 0, one less with every threshold that its distance (squared)
 /// reaches. Each is one level.
 extern "system" fn level(distance: f32, thresholds: *const f32, count: u32, scale: f32) -> u32 {

@@ -108,6 +108,8 @@ pub(crate) mod recorder;
 mod rectangles;
 pub(crate) mod reflex;
 pub(crate) mod records;
+// Shiraz: Benchmark mode's receipt (docs/BENCHMARK.md).
+mod receipt;
 pub(crate) mod renewed;
 pub(crate) mod resources;
 mod sampler_places;

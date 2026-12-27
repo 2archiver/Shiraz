@@ -83,6 +83,11 @@ pub(super) fn left_out(part: u8) -> bool {
     part != 0 && part & WITHOUT.load(Relaxed) != 0
 }
 
+/// Whether it is one of the passes that trace rays (for Benchmark mode's receipt, [`super::receipt`]).
+pub(super) fn needs_rays(part: u8) -> bool {
+    part & DISTANT != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

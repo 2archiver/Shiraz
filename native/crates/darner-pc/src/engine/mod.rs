@@ -38,6 +38,7 @@ mod weathers;
 pub mod wide_interface;
 
 pub use small::leave_out_levels;
+pub(crate) use small::levels_left_out;
 
 /// Where the engine has its functions and data.
 pub fn places() -> Result<&'static Hooks, String> {

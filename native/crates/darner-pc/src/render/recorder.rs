@@ -825,6 +825,7 @@ impl Recorder {
         }
         if self.token == 0 {
             r.why("no list of the engine's to run ours in front of");
+            super::receipt::NO_LIST.one();
             return false;
         }
         match r.lists.open(self.compute_queue) {
@@ -838,6 +839,7 @@ impl Recorder {
             }
             Err(why) => {
                 r.why(&why);
+                super::receipt::NO_LIST.one();
                 return false;
             }
         }
@@ -1114,7 +1116,12 @@ impl Recorder {
             match work {
                 Work::Vertices { count, instances, first } => list.DrawInstanced(count, instances, first, 0),
                 Work::Indices { count, instances, first, base } => list.DrawIndexedInstanced(count, instances, first, base, 0),
-                Work::Groups { count } => list.DispatchMesh(count, 1, 1),
+                Work::Groups { count } => {
+                    if count > super::receipt::MOST_GROUPS {
+                        super::receipt::OVER_LIMIT.one();
+                    }
+                    list.DispatchMesh(count, 1, 1)
+                }
                 Work::Indirect { kind, address } => drawn = self.indirect(&list, kind, address),
             }
             slow::is_over(began, || format!("to draw with {} ({work:?})", made.past()));
@@ -1263,12 +1270,18 @@ impl Recorder {
                 self.reflect_nothing(&list, pipe);
                 self.worked = true;
                 r.counts.left_out.fetch_add(1, Relaxed);
+                super::receipt::MISSES_WITHOUT_RAYS.one();
                 self.write_down(pipe, "LEFT OUT (no rays)", None, None, None);
                 return;
             }
             let began = slow::begins();
             match indirect {
-                None => list.Dispatch(groups[0], groups[1], groups[2]),
+                None => {
+                    if groups.iter().any(|&n| n > super::receipt::MOST_GROUPS) {
+                        super::receipt::OVER_LIMIT.one();
+                    }
+                    list.Dispatch(groups[0], groups[1], groups[2])
+                }
                 Some(address) => {
                     if !self.indirect(&list, 2, address) {
                         return;
@@ -1330,6 +1343,7 @@ impl Recorder {
         self.reach("arguments of the card's", address, 20);
         let Some((buffer, at)) = r.space.place(address) else {
             r.why("arguments of the card's outside the space");
+            super::receipt::INDIRECT_DROPPED.one();
             return false;
         };
         if crash::on()

@@ -161,6 +161,7 @@ impl Screen {
         s.microseconds += began.elapsed().as_micros() as u64;
         slow::spent(On::Screen, began.elapsed());
         if let Err(why) = done {
+            super::receipt::NOT_SHOWN.one();
             super::neural::not_run();
             ends_if_gone(&s.device, &why);
             note(&mut s.whys, why);
@@ -1012,6 +1013,15 @@ impl Chain {
         };
         // SAFETY: the window's own buffers, which nothing draws into now but what was sent.
         let answer = unsafe { self.swap.Present(interval, how) };
+        // (For Benchmark mode's receipt: `DXGI_STATUS_OCCLUDED` is a success that nobody saw.)
+        match answer.0 {
+            0x087a_0001 => {
+                super::receipt::PRESENTS_TAKEN.one();
+                super::receipt::PRESENTS_HIDDEN.one();
+            }
+            n if n < 0 => super::receipt::PRESENTS_FAILED.one(),
+            _ => super::receipt::PRESENTS_TAKEN.one(),
+        }
         // (Some answers are no failures and yet say that nothing was seen.)
         if answer.is_ok() && self.answered.replace(answer.0) != answer.0 {
             tracing::info!("PC renderer: a present answers {:#010x} now (0: shown; 0x087a0001: nobody sees the window)", answer.0);

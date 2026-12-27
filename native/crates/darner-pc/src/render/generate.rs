@@ -205,6 +205,11 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
 /// Why there is none while the engine makes its picture as large as the screen itself.
 const OWN: &str = "it needs DLSS or FSR as the upscaler: the game's own does not say what is needed of a frame";
 
+/// How many the player asks for to each frame (0: none), whether or not any are made (Benchmark mode's receipt).
+pub(super) fn asked() -> u32 {
+    ASKED.load(Relaxed)
+}
+
 /// How many are made to each frame, or why none.
 pub(super) fn wanted() -> Result<u32, String> {
     stands().2
@@ -633,6 +638,14 @@ struct Turn<T> {
     next: u32,
 }
 
+impl<T> Turn<T> {
+    /// It goes without being shown, its own picture too (Benchmark mode's receipt).
+    fn left_out(&self) {
+        super::receipt::FRAMES_DROPPED.one();
+        (self.next.min(self.each)..self.each).for_each(|_| super::receipt::GENERATED_LEFT_OUT.one());
+    }
+}
+
 /// The frames whose pictures wait for their time. The steps begin when the card has made them, not when the engine shows the frame: with all it can do it is
 /// frames behind, and what was sent to it at even steps would come out all at once.
 pub(super) struct Pace<T> {
@@ -658,7 +671,9 @@ impl<T: Clone> Pace<T> {
     pub(super) fn plan(&mut self, of: T, each: u32, made: u64) {
         self.turns.push_back(Turn { of, each, made, ready: None, from: None, next: 0 });
         while self.turns.len() > Self::MOST {
-            self.turns.pop_front();
+            if let Some(turn) = self.turns.pop_front() {
+                turn.left_out();
+            }
         }
     }
 
@@ -699,6 +714,7 @@ impl<T: Clone> Pace<T> {
         // Generated ones that the next has overtaken are left out, the engine's own never.
         while turn.next < turn.each && (late || from + step * (turn.next + 1) <= now) {
             turn.next += 1;
+            super::receipt::GENERATED_LEFT_OUT.one();
         }
         let (of, one) = (turn.of.clone(), if turn.next < turn.each { One::Generated(turn.next as usize) } else { One::Real });
         turn.next += 1;
@@ -717,9 +733,12 @@ impl<T: Clone> Pace<T> {
 
     /// Something else is shown now: the last frame that waits, whose own picture was not shown yet.
     pub(super) fn over(&mut self) -> Option<T> {
-        let last = self.turns.pop_back().map(|turn| turn.of);
+        let last = self.turns.pop_back().map(|turn| {
+            (turn.next.min(turn.each)..turn.each).for_each(|_| super::receipt::GENERATED_LEFT_OUT.one());
+            turn.of
+        });
         (self.last, self.free) = (None, None);
-        self.turns.clear();
+        self.turns.drain(..).for_each(|turn| turn.left_out());
         last
     }
 }

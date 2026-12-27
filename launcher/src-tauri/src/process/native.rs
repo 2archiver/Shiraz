@@ -24,8 +24,9 @@ pub fn start(root: &Path, config: &crate::config::Config) -> Option<Command> {
     Some(start)
 }
 
-/// What the launcher's settings mean for the native renderer: the console it plays as, the cap on unpacked textures kept on the disk, and the data
-/// folder of the other renderer, whose saves and in-game settings the native start copies in once (native/apps/start/src/import.rs).
+/// What the launcher's settings mean for the native renderer: the console it plays as, the cap on unpacked textures kept on the disk, the data
+/// folder of the other renderer, whose saves and in-game settings the native start copies in once (native/apps/start/src/import.rs), Shiraz's
+/// version for its log, and Benchmark mode with its preset ([`benchmark`]).
 fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
     let mut all = vec![
         (
@@ -33,11 +34,62 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
             config.paths.data_dir.to_string_lossy().into_owned(),
         ),
         ("DARNER_CONSOLE", config.launch.console.clone()),
+        (
+            "SHIRAZ_VERSION",
+            crate::updater::shown_version(env!("CARGO_PKG_VERSION")),
+        ),
+        // (Always set, so that one left in the environment does not turn it on.)
+        (
+            "SHIRAZ_BENCHMARK",
+            if config.launch.benchmark { "1" } else { "0" }.to_owned(),
+        ),
     ];
     if let Some(cap) = config.launch.dstorage_cache_gb {
         all.push(("DARNER_DSTORAGE_CACHE_GB", cap.to_string()));
     }
+    if config.launch.benchmark {
+        all.extend(benchmark(&config.launch.console));
+    }
     all
+}
+
+/// Benchmark mode's preset for the native renderer (docs/BENCHMARK.md): the console's picture size and upscaler, and the game's own for the rest
+/// that a variable of the native renderer holds. A variable counts over the player's own settings, and the in-game menu shows its row as fixed.
+fn benchmark(console: &str) -> Vec<(&'static str, String)> {
+    let mut all = if console == "series-x" {
+        // The game's own upscaler at 3840x2160.
+        vec![
+            ("DARNER_RESOLUTION", "3840x2160"),
+            ("DARNER_UPSCALER", "off"),
+        ]
+    } else {
+        // AMD's FSR from 1280x720 (two thirds) to 1920x1080, in the place of the console's own version of it.
+        vec![
+            ("DARNER_RESOLUTION", "1920x1080"),
+            ("DARNER_UPSCALER", "fsr"),
+            ("DARNER_UPSCALER_SCALE", "quality"),
+        ]
+    };
+    all.extend([
+        ("DARNER_FRAME_GENERATION", "off"),
+        ("DARNER_SHARPENING", "off"),
+        ("DARNER_HDR", "off"),
+        ("DARNER_RR", "off"),
+        ("DARNER_RAY_TRACING", "hardware"),
+        ("DARNER_MENU_RT", "hardware"),
+        // Light passes as the game has them: none left out.
+        ("DARNER_DISTANT_RT_SHADOWS", "on"),
+        ("DARNER_WATER_LIGHT", "on"),
+        ("DARNER_LEAVE_OUT", "run"),
+        // Textures as the game asks for them.
+        ("DARNER_MIP_BIAS", "off"),
+        ("DARNER_TEXTURE_DETAIL", "full"),
+        ("DARNER_ANISO", "0"),
+        // The finished picture as the game makes it.
+        ("DARNER_SHADOW_LIFT", "off"),
+        ("DARNER_EXPOSURE", "0.0"),
+    ]);
+    all.into_iter().map(|(k, v)| (k, v.to_owned())).collect()
 }
 
 fn start_with(root: &Path, game: &Path, asked: Option<&str>) -> Option<Command> {
@@ -166,6 +218,68 @@ mod tests {
         );
         config.launch.dstorage_cache_gb = Some(0);
         assert!(carried(&config).contains(&("DARNER_DSTORAGE_CACHE_GB", "0".to_owned())));
+    }
+
+    fn get(all: &[(&'static str, String)], key: &str) -> Option<String> {
+        all.iter()
+            .rev()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.clone())
+    }
+
+    #[test]
+    fn the_version_is_carried_over_always_and_benchmark_mode_only_when_on() {
+        let mut config = crate::config::Config::default();
+        let all = carried(&config);
+        let version = crate::updater::shown_version(env!("CARGO_PKG_VERSION"));
+        assert_eq!(get(&all, "SHIRAZ_VERSION"), Some(version.clone()));
+        assert_eq!(get(&all, "SHIRAZ_BENCHMARK").as_deref(), Some("0"));
+        // Off, nothing of the preset is set: the player's own settings count.
+        for key in [
+            "DARNER_RESOLUTION",
+            "DARNER_UPSCALER",
+            "DARNER_FRAME_GENERATION",
+            "DARNER_ANISO",
+        ] {
+            assert_eq!(get(&all, key), None, "{key}");
+        }
+        config.launch.benchmark = true;
+        let all = carried(&config);
+        assert_eq!(get(&all, "SHIRAZ_BENCHMARK").as_deref(), Some("1"));
+        assert_eq!(get(&all, "SHIRAZ_VERSION"), Some(version));
+        assert_eq!(get(&all, "DARNER_CONSOLE").as_deref(), Some("series-s"));
+        // Every key once: none says one thing and then another.
+        let mut keys: Vec<_> = all.iter().map(|(k, _)| *k).collect();
+        keys.sort_unstable();
+        let len = keys.len();
+        keys.dedup();
+        assert_eq!(keys.len(), len, "{all:?}");
+    }
+
+    #[test]
+    fn benchmark_mode_holds_the_native_renderer_to_its_console_s_preset() {
+        let s = benchmark("series-s");
+        assert_eq!(get(&s, "DARNER_RESOLUTION").as_deref(), Some("1920x1080"));
+        assert_eq!(get(&s, "DARNER_UPSCALER").as_deref(), Some("fsr"));
+        assert_eq!(get(&s, "DARNER_UPSCALER_SCALE").as_deref(), Some("quality"));
+        let x = benchmark("series-x");
+        assert_eq!(get(&x, "DARNER_RESOLUTION").as_deref(), Some("3840x2160"));
+        assert_eq!(get(&x, "DARNER_UPSCALER").as_deref(), Some("off"));
+        assert_eq!(get(&x, "DARNER_UPSCALER_SCALE"), None);
+        for all in [&s, &x] {
+            for (key, value) in [
+                ("DARNER_FRAME_GENERATION", "off"),
+                ("DARNER_SHARPENING", "off"),
+                ("DARNER_HDR", "off"),
+                ("DARNER_RAY_TRACING", "hardware"),
+                ("DARNER_MENU_RT", "hardware"),
+                ("DARNER_MIP_BIAS", "off"),
+                ("DARNER_TEXTURE_DETAIL", "full"),
+                ("DARNER_ANISO", "0"),
+            ] {
+                assert_eq!(get(all, key).as_deref(), Some(value), "{key}");
+            }
+        }
     }
 
     #[test]

@@ -572,6 +572,7 @@ extern "system" fn dispatch(context: *mut usize, desc: *const u8) -> u32 {
     }
     // SAFETY: a description of the engine's.
     if unsafe { field::<u64>(desc, 0) } != 0x1_0001 {
+        super::receipt::UPSCALES_FAILED.one();
         return UNKNOWN;
     }
     // SAFETY: as above.
@@ -584,6 +585,7 @@ extern "system" fn dispatch(context: *mut usize, desc: *const u8) -> u32 {
     match done {
         Ok(()) => DONE,
         Err(why) => {
+            super::receipt::UPSCALES_FAILED.one();
             once(&why);
             FAILED
         }
@@ -604,6 +606,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     let (color, depth, vectors, out) = (texture(0x18, "picture")?, texture(0x48, "depth")?, texture(0x78, "movement")?, texture(0x138, "place for it")?);
     let exposure = renderer.textures.get(at(0xA8));
     let (render, output) = (pair(0x178), pair(0x180));
+    super::receipt::upscaled(render, output);
     // SAFETY: as above.
     let reset = unsafe { field::<u8>(desc, 0x198) } != 0;
     let mut all = held(&CONTEXTS);

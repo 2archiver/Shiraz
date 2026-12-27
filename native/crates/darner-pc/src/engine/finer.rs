@@ -34,6 +34,11 @@ pub fn want(on: bool) {
     WANTED.store(on, Relaxed);
 }
 
+/// Whether the player wants them (Benchmark mode's receipt).
+pub(crate) fn wanted() -> bool {
+    WANTED.load(Relaxed)
+}
+
 /// The number for so large a part of the screen's width that is drawn.
 fn scale(on: bool, part: f32) -> f32 {
     if on && part > 0.0 { (1.0 / part).clamp(1.0, MOST) } else { 1.0 }
