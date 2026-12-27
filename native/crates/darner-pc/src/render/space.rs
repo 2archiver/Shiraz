@@ -956,6 +956,17 @@ impl Space {
         }
     }
 
+    /// The same for the persistent lasting-data pool (`turns.rs`), using [`Cached::written_back_lasting`].
+    ///
+    /// # Safety
+    /// See there.
+    pub(crate) unsafe fn written_back_lasting(&self, at: usize, bytes: usize) {
+        if let Some(c) = self.cached() {
+            // SAFETY: the caller's.
+            unsafe { c.written_back_lasting(at, bytes) };
+        }
+    }
+
     /// Bytes at a title address in the block of [`Self::arena`] were written in place, and are done with.
     pub(crate) fn in_place(&self, address: u64, len: u64) {
         if self.in_arena(address)
