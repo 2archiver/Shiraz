@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use darner_core::patience::Patience;
 use darner_game::hooks::SettingsManager;
-use darner_game::settings::{BLOCK_SIZE, Kind, Light, Ours, SETTINGS, ScreenEffect, Setting, Target, When, anothers_key, anothers_value, size, size_of};
+use darner_game::settings::{BLOCK_SIZE, Kind, Light, Ours, SETTINGS, ScreenEffect, Setting, Target, When, anothers_key, anothers_value, carried_value, size, size_of};
 
 use crate::engine;
 
@@ -184,7 +184,11 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             }
             continue;
         };
-        match choice(o.def, e.value) {
+        let carried = carried_value(e.key, e.value);
+        if let Some(now) = carried {
+            tracing::info!("settings: {at}: {} = {} was Shiraz 3.5's; here it is {now}, the nearest there is", e.key, e.value);
+        }
+        match choice(o.def, carried.unwrap_or(e.value)) {
             Some(pick) => o.pick = pick,
             None if anothers_value(e.key, e.value) => {
                 o.pick = None;
@@ -1247,6 +1251,23 @@ mod tests {
         assert_eq!(missing, want);
     }
 
+    /// Shiraz: what Shiraz 3.5's other renderer saved for the upscaler and the frame generator. Each of its choices stays the same one here, and
+    /// its optical flow, which is not here, becomes FSR's (2x on any card), never DLSS's.
+    #[test]
+    fn the_upscaler_and_frame_generator_of_shiraz_3_5_carry_over() {
+        let value = |text: &str, key: &str| opt(&mut opts(text), key).value();
+        for (saved, want) in [("xess", Some(3.0)), ("fsr", Some(2.0)), ("off", Some(0.0)), ("default", None)] {
+            assert_eq!(value(&format!("upscaler = {saved}\n"), "upscaler"), want, "upscaler = {saved}");
+        }
+        for (saved, want) in [("xess", Some(5.0)), ("fsr", Some(2.0)), ("ditto", Some(6.0)), ("flow", Some(2.0)), ("neural", Some(2.0)), ("default", None)] {
+            assert_eq!(value(&format!("frame_generator = {saved}\n"), "frame_generator"), want, "frame_generator = {saved}");
+        }
+        // (The number of the frames is kept as it was, on or off.)
+        for (saved, want) in [("off", Some(0.0)), ("2x", Some(1.0)), ("default", None)] {
+            assert_eq!(value(&format!("frame_generation = {saved}\n"), "frame_generation"), want, "frame_generation = {saved}");
+        }
+    }
+
     /// What Darner writes: its names of today and of before, its own values, its other sections.
     #[test]
     fn a_file_of_darners_is_read_and_kept() {
@@ -1258,7 +1279,8 @@ mod tests {
         assert_eq!((value("nvapi_cvv"), value("frame_warp"), value("frame_warp_reach")), (Some(1.0), Some(1.0), Some(2.5)));
         assert_eq!((value("upscaler"), value("frame_generator"), value("frame_generation")), (None, None, Some(5.0)));
         let mut before = opts("upscaler = XeSS\nframe_generator = xess\nframe_generation = 2x\n");
-        assert_eq!(["upscaler", "frame_generator", "frame_generation"].map(|key| opt(&mut before, key).value()), [None, Some(5.0), Some(1.0)]);
+        // (Shiraz: XeSS is an upscaler here.)
+        assert_eq!(["upscaler", "frame_generator", "frame_generation"].map(|key| opt(&mut before, key).value()), [Some(3.0), Some(5.0), Some(1.0)]);
         let mut file = file::File::parse(theirs);
         // (Nobody is warned: each key and value is known here, or known to be another's.)
         for e in file.entries() {

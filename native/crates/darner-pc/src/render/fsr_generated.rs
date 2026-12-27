@@ -300,7 +300,13 @@ pub(in super::super) struct Work<'a> {
 
 impl Generation {
     pub(in super::super) fn new(device: &ID3D12Device, of: For, marks: u32) -> Result<Generation, String> {
-        Generation::of(FSR.get().ok_or("AMD's library is not there")?, device, of, marks)
+        // (Shiraz: DittoSR's in the place of AMD's when the player chose it. Where it is not there, AMD's makes them, and the log says so.)
+        let library = if generate::ditto_asked() {
+            super::ditto().or_else(|why| FSR.get().inspect(|_| tracing::warn!("frame generation: AMD's FSR in the place of DittoSR: {why}")).ok_or(why))?
+        } else {
+            FSR.get().ok_or("AMD's library is not there")?
+        };
+        Generation::of(library, device, of, marks)
     }
 
     pub(super) fn of(library: &'static Library, device: &ID3D12Device, of: For, marks: u32) -> Result<Generation, String> {

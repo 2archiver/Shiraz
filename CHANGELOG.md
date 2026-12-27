@@ -11,7 +11,8 @@
 - **Your console choice carries over** (Series S by default).
 - **Nothing of an installed Darner is read or written.** Saves, caches, screenshots and the log stay in Shiraz's own folders.
 - **No DLSS on a card without it:** no DLSS 5 page, no DLSS note and no DLSS in the upscaler's list. The window says Shiraz.
-- **XeSS upscaling in the native renderer**, ported from Tequila's native renderer (recompdev). Pick XeSS as the upscaler in F10; a 3.5 `settings.ini` with XeSS chosen keeps it. XeSS and FSR frame generation are there too.
+- **XeSS upscaling in the native renderer**, ported from Tequila's native renderer (recompdev). Pick XeSS as the upscaler in F10. XeSS and FSR frame generation are there too, and so is **DittoSR's frame generation** (2x), driven as in 3.5.
+- **Your 3.5 picture choices carry over as they were:** the upscaler and its quality (XeSS Performance draws at 960x540 for 1080p, as before), frame generation on or off, and the generator. 3.5's optical flow generator isn't in the native renderer, so FSR's 2x takes its place.
 - **Reads for loading:** a read the game stands still for now goes before the streamed reads already waiting, and the next piece of a file is joined to a read from further down the line, so a hard disk seeks less.
 - **Benchmark mode works with the native renderer.** The launcher's Benchmark mode locks the run to the Series S or Series X preset, waits for every pipeline, and writes a "Shiraz benchmark receipt" with gates G0 to G6 to the log every 15 seconds. For now every native run ends in REJECT on G4, because the shader pack's loops have a pass limit. Details in docs/BENCHMARK.md.
 - **Loading is measured for a read-ahead.** The log now says how many of the game's reads a read-ahead would have had, how long they waited and what it would have read for nothing. Nothing is read ahead yet and nothing is copied to C:; the numbers decide whether 3.7 gets one.

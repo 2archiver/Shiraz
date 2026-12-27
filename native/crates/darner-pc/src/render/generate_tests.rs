@@ -107,6 +107,8 @@ fn whoever_can_does_it_unless_one_is_named() {
     use Generator::{Dlss, Fsr, Xess};
     assert_eq!(who(0), [Dlss, Dlss, Fsr, Dlss]);
     assert_eq!((who(1), who(2), who(5)), ([Dlss; 4], [Fsr; 4], [Xess; 4]));
+    // (Shiraz: DittoSR's goes FSR's way, with its own library.)
+    assert_eq!(who(6), [Fsr; 4]);
 }
 
 #[test]

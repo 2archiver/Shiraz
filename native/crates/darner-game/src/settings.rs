@@ -671,15 +671,24 @@ pub fn anothers_key(key: &str) -> bool {
         || key.starts_with("macro_")
 }
 
-/// Values of options that only such a program has something for: here it is as if the option were at its default. (`xess` was a choice of the
-/// version before this one. Who still had it saw frame generation switched on, and none was made.)
+/// Values of options that only such a program has something for: here it is as if the option were at its default. (Shiraz: `xess` as the
+/// upscaler and `ditto` as the frame generator are choices here, so they are not among these.)
 pub fn anothers_value(key: &str, value: &str) -> bool {
     let of: &[&str] = match key {
-        "upscaler" => &["dittosr", "xess"],
-        "frame_generator" => &["mvfg", "ditto"],
+        "upscaler" => &["dittosr"],
+        "frame_generator" => &["mvfg"],
         _ => &[],
     };
     of.iter().any(|v| v.eq_ignore_ascii_case(value))
+}
+
+/// Shiraz: a value Shiraz 3.5's other renderer saved that this one has under another name, and that name. Its optical flow (`flow`, and `neural`
+/// before 1.7) is not here: FSR's frame generation, 2x on any card, takes its place, as the nearest that runs on the same cards, and not DLSS.
+pub fn carried_value(key: &str, value: &str) -> Option<&'static str> {
+    match key {
+        "frame_generator" if ["flow", "neural"].iter().any(|v| v.eq_ignore_ascii_case(value.trim())) => Some("fsr"),
+        _ => None,
+    }
 }
 
 /// Every option, in the order of the file and the menu. Left out of the
@@ -975,9 +984,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card) or Intel XeSS (2x on any card, more on Intel's).",
+        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), Intel XeSS (2x on any card, more on Intel's) or DittoSR (2x, on FSR's way, from Shiraz's dittosr folder).",
         target: Target::FrameGenerator,
-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 5.0)],
+        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 5.0), c("ditto", 6.0)],
         when: When::Now,
         env: Some("DARNER_FRAME_GENERATOR"),
     },
@@ -1724,6 +1733,20 @@ pub const SETTINGS: &[Setting] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shiraz_3_5s_upscaler_and_generator_have_their_choices_here() {
+        let texts = |key| SETTINGS.iter().find(|s| s.key == key).unwrap().choices.iter().map(|c| c.text).collect::<Vec<_>>();
+        for (key, saved) in [("upscaler", ["off", "fsr", "xess"].as_slice()), ("frame_generator", &["fsr", "xess", "ditto"])] {
+            for v in saved {
+                assert!(texts(key).contains(v) && !anothers_value(key, v) && carried_value(key, v).is_none(), "{key} = {v}");
+            }
+        }
+        for v in ["flow", "Flow", "neural"] {
+            assert_eq!(carried_value("frame_generator", v), Some("fsr"), "{v}");
+        }
+        assert_eq!(carried_value("upscaler", "flow"), None);
+    }
 
     fn lines(text: &str, width: usize) -> usize {
         let mut lines = 1;

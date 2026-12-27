@@ -193,8 +193,13 @@ pub(super) fn there() -> bool {
 
 /// Loads the library of `folder`: what it can be called by, and its file.
 fn load(folder: &Path) -> Result<(Library, PathBuf), String> {
+    load_file(&folder.join(LIBRARY))
+}
+
+/// Loads the library that is the file `file`.
+fn load_file(file: &Path) -> Result<(Library, PathBuf), String> {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW};
-    let path = std::path::absolute(folder.join(LIBRARY)).map_err(|e| e.to_string())?;
+    let path = std::path::absolute(file).map_err(|e| e.to_string())?;
     let name: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
     // SAFETY: a text with an end. (The libraries it needs are looked for beside it.)
     let library = unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
@@ -203,7 +208,7 @@ fn load(folder: &Path) -> Result<(Library, PathBuf), String> {
     }
     let export = |name: &CStr| {
         // SAFETY: a library that stays, a text with an end.
-        unsafe { GetProcAddress(library, name.as_ptr().cast()) }.map(|f| f as usize).ok_or_else(|| format!("{LIBRARY} has no {}", name.to_string_lossy()))
+        unsafe { GetProcAddress(library, name.as_ptr().cast()) }.map(|f| f as usize).ok_or_else(|| format!("{} has no {}", path.display(), name.to_string_lossy()))
     };
     // SAFETY: the exports by their header.
     let fsr = unsafe {
@@ -255,6 +260,80 @@ fn versions(fsr: &Library, device: &ID3D12Device, of: u64) -> Vec<String> {
         return Vec::new();
     }
     names.into_iter().map(text).collect()
+}
+
+// ---- Shiraz: DittoSR's frame generation -----------------------------------------------------------------------------------------------------
+
+/// DittoSR's library (Vancete/DittoSR 0.7.1, MIT): one file with the same calls as AMD's, whose frame generation makes the pictures in the place of
+/// AMD's when the player chose `frame_generator = ditto` (as in Shiraz 3.5's other renderer, `larp-gpu/src/ffx.rs`). It is loaded only then.
+const DITTO: &str = "amd_fidelityfx_dx12.dll";
+
+/// The `dittosr.ini` written beside it where there is none: its frame generation on, its menu and keys off (F7, F9 and F10 stay ours).
+const DITTO_INI: &str = "; Shiraz's settings for DittoSR 0.7.1 (Vancete/DittoSR, MIT), next to its DLL.\r\n\
+[dittosr]\r\n\
+version=0.7.1\r\n\
+enabled=1\r\n\
+sharpness=0.6\r\n\
+frame_weight=2.0\r\n\
+; Shiraz drives DittoSR's own frame generation (frame_generator = ditto).\r\n\
+frame_gen=1\r\n\
+; No menu or keys of DittoSR's own: F7, F9 and F10 stay Shiraz's.\r\n\
+menu_key=0\r\n\
+reload_key=0\r\n\
+toggle_key=0\r\n\
+\r\n\
+[debug]\r\n\
+enabled=0\r\n\
+indicator=0\r\n";
+
+/// Where DittoSR is looked for: the folder `SHIRAZ_DITTOSR_PATH` names, `dittosr` beside this program, and `dittosr` in Shiraz's folder above it.
+fn ditto_places() -> Vec<PathBuf> {
+    let named = std::env::var_os("SHIRAZ_DITTOSR_PATH").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
+    let above = program.as_deref().filter(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("native"))).and_then(Path::parent).map(PathBuf::from);
+    named.into_iter().chain(program.map(|p| p.join("dittosr"))).chain(above.map(|p| p.join("dittosr"))).collect()
+}
+
+/// Whether `ini` turns DittoSR's frame generation on.
+fn ditto_frame_gen_on(ini: &str) -> bool {
+    ini.lines().any(|line| line.trim().split_once('=').is_some_and(|(key, value)| key.trim() == "frame_gen" && value.trim().starts_with('1')))
+}
+
+/// DittoSR's library, loaded the first time it is wanted; or why it is not there.
+pub(super) fn ditto() -> Result<&'static Library, String> {
+    static LOADED: OnceLock<Result<Library, String>> = OnceLock::new();
+    LOADED
+        .get_or_init(|| {
+            let places = ditto_places();
+            let Some(file) = places.iter().map(|p| p.join(DITTO)).find(|f| f.is_file()) else {
+                let looked: Vec<_> = places.iter().map(|p| p.display().to_string()).collect();
+                let why = format!("DittoSR is not there (no {DITTO} in {})", looked.join(", "));
+                tracing::warn!("frame generation: {why}");
+                return Err(why);
+            };
+            let ini = file.with_file_name("dittosr.ini");
+            let mut said = String::new();
+            if !ini.is_file() {
+                match std::fs::write(&ini, DITTO_INI) {
+                    Ok(()) => said.push_str("; wrote its dittosr.ini (frame_gen=1, menu and keys off)"),
+                    Err(e) => said.push_str(&format!("; its dittosr.ini could not be written ({e})")),
+                }
+            } else if !std::fs::read_to_string(&ini).is_ok_and(|text| ditto_frame_gen_on(&text)) {
+                said.push_str("; its dittosr.ini has no frame_gen=1, so DittoSR may make no frame generation");
+            }
+            match load_file(&file) {
+                Ok((library, path)) => {
+                    tracing::info!("frame generation: DittoSR from {}{said}", path.display());
+                    Ok(library)
+                }
+                Err(why) => {
+                    tracing::warn!("frame generation: DittoSR cannot be loaded: {why}");
+                    Err(why)
+                }
+            }
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// Gets FSR ready if there is a folder with it ([`files`]).

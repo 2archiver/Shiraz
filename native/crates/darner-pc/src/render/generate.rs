@@ -52,6 +52,7 @@ impl std::fmt::Display for Generator {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
             Generator::Dlss => "DLSS",
+            Generator::Fsr if ditto_asked() => "DittoSR",
             Generator::Fsr => "FSR",
             Generator::Xess => "XeSS",
         })
@@ -59,7 +60,7 @@ impl std::fmt::Display for Generator {
 }
 
 static ASKED: AtomicU32 = AtomicU32::new(0);
-/// As the settings have it: 1 DLSS, 2 FSR, 5 XeSS, else whichever there is ([`chosen`]).
+/// As the settings have it: 1 DLSS, 2 FSR, 5 XeSS, 6 DittoSR (Shiraz: on FSR's way, with DittoSR's library), else whichever there is ([`chosen`]).
 static WHO: AtomicU32 = AtomicU32::new(0);
 /// How many each makes at the most on this card, or why none.
 static OFFERED: [OnceLock<Result<u32, String>>; 3] = [const { OnceLock::new() }; 3];
@@ -79,11 +80,19 @@ pub fn ask_generator(who: Option<u32>) {
     WHO.store(who.unwrap_or(0), Relaxed);
 }
 
+/// Shiraz: whether the player chose DittoSR's frame generation, which goes FSR's way with DittoSR's library ([`super::fsr::ditto`]).
+pub(super) fn ditto_asked() -> bool {
+    WHO.load(Relaxed) == DITTO
+}
+
+/// DittoSR's number in the settings.
+const DITTO: u32 = 6;
+
 /// Whom the settings' number means: if they leave it open, DLSS where it makes any, else FSR where that does. (Intel's only by name.)
 fn chosen(who: u32, can: [bool; 2]) -> Generator {
     match who {
         1 => Generator::Dlss,
-        2 => Generator::Fsr,
+        2 | DITTO => Generator::Fsr,
         5 => Generator::Xess,
         _ if !can[0] && can[1] => Generator::Fsr,
         _ => Generator::Dlss,
@@ -242,7 +251,7 @@ fn allowed(count: u32, who: Generator, number: u32, answers: &[Result<u32, Strin
     match (&answers[who.place()], answers) {
         (Ok(most), _) => Ok(count.min(*most)),
         // (Nobody was named, and neither can.)
-        (_, [Err(dlss), Err(fsr), _]) if !matches!(number, 1 | 2 | 5) => Err(format!("DLSS: {dlss}; FSR: {fsr}")),
+        (_, [Err(dlss), Err(fsr), _]) if !matches!(number, 1 | 2 | 5 | DITTO) => Err(format!("DLSS: {dlss}; FSR: {fsr}")),
         (Err(why), _) => Err(format!("{who}: {why}")),
     }
 }
