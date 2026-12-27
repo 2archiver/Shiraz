@@ -34,7 +34,7 @@ use crate::render::slow::{KINDS, On};
 use crate::{render, settings};
 use draw::theme;
 use look::{Look, Part};
-#[allow(unused_imports, reason = "for Darner's menu, which has these options")]
+#[allow(unused_imports, reason = "for the old menu, which has these options")]
 pub(crate) use look::set;
 use small::{Pen, Said};
 use stats::{GRAPHS, HISTORY, Piece, Row, Stats, largest_first, metric, small, strong};

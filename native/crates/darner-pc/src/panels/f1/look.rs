@@ -3918,7 +3918,7 @@ fn view(s: &State) -> View {
         hover_tab: s.menu.look.hover_tab,
         top: s.menu.look.top.filter(|&(t, ..)| t == tab).map(|(_, top, free)| (top, free)),
         chinese,
-        title: "DARNER".to_owned(),
+        title: "SHIRAZ".to_owned(),
         tabs: tabs.iter().map(|page| {
             let key = match page.name {
                 QUICK => "look.section.quick",

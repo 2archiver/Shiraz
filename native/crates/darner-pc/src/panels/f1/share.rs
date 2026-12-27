@@ -32,9 +32,9 @@ use super::{LAYER_KEYS, Pick, State, look, menu, parse as parse_choice, save};
 const NOTE_COLUMNS: usize = 74;
 
 /// The file the export writes, beside `settings.ini`.
-pub(super) const FILE_NAME: &str = "darner-settings-export.ini";
+pub(super) const FILE_NAME: &str = "shiraz-settings-export.ini";
 /// The file of F1 > Settings > Export controls: key bindings and controller bindings only.
-pub(super) const CONTROLS_FILE_NAME: &str = "darner-controls-export.ini";
+pub(super) const CONTROLS_FILE_NAME: &str = "shiraz-controls-export.ini";
 
 /// The next import (its dialog) applies only key bindings and controller bindings.
 static CONTROLS_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -57,13 +57,13 @@ impl Plan {
         self
     }
 }
-/// The format's name and version, in `[darner-settings]`.
-const FORMAT: &str = "darner-settings";
+/// The format's name and version, in `[shiraz-settings]`.
+const FORMAT: &str = "shiraz-settings";
 const VERSION: u32 = 1;
 /// A file larger than this is not a settings file.
 const MAX_BYTES: u64 = 1 << 20;
 
-const HEADER: &str = "darner-settings";
+const HEADER: &str = "shiraz-settings";
 pub(super) const SETTINGS_SECTION: &str = "settings";
 pub(super) const MENU_SECTION: &str = "menu";
 const CONTROLS_SECTION: &str = "controls";
@@ -216,7 +216,7 @@ pub(super) fn parse(text: &str) -> Result<Vec<Line>, String> {
     let version = header("version")
         .and_then(|v| v.parse::<u32>().ok())
         .filter(|_| header("format").is_none_or(|f| f.eq_ignore_ascii_case(FORMAT)))
-        .ok_or_else(|| "not a settings file made by the export (no [darner-settings] version)".to_owned())?;
+        .ok_or_else(|| "not a settings file made by the export (no [shiraz-settings] version)".to_owned())?;
     if version == 0 || version > VERSION {
         return Err(format!("version {version} is not one this build reads (it reads up to {VERSION})"));
     }

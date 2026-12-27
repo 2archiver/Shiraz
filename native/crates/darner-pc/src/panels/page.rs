@@ -3,15 +3,16 @@
 /// Red, green, blue.
 pub(super) type Colour = [u8; 3];
 
-pub(super) const GROUND: Colour = [0x0d, 0x08, 0x18];
-pub(super) const HEAD: Colour = [0x17, 0x0f, 0x2a];
-pub(super) const CHOSEN: Colour = [0x2d, 0x1c, 0x50];
-pub(super) const LINE: Colour = [0x2f, 0x22, 0x49];
-pub(super) const EDGE: Colour = [0x45, 0x33, 0x6b];
-pub(super) const TEXT: Colour = [0xf4, 0xf0, 0xff];
-pub(super) const QUIET: Colour = [0xb4, 0xa9, 0xd2];
-pub(super) const ACCENT: Colour = [0xff, 0x2d, 0x95];
-pub(super) const VALUE: Colour = [0xff, 0x9a, 0xcd];
+// Shiraz's wine colours, as its launcher has them (`launcher/src/theme.css`).
+pub(super) const GROUND: Colour = [0x12, 0x07, 0x09];
+pub(super) const HEAD: Colour = [0x1a, 0x0b, 0x0f];
+pub(super) const CHOSEN: Colour = [0x32, 0x16, 0x20];
+pub(super) const LINE: Colour = [0x3d, 0x1a, 0x24];
+pub(super) const EDGE: Colour = [0x5e, 0x26, 0x36];
+pub(super) const TEXT: Colour = [0xf8, 0xee, 0xf0];
+pub(super) const QUIET: Colour = [0xb8, 0x97, 0x9f];
+pub(super) const ACCENT: Colour = [0xc4, 0x3a, 0x52];
+pub(super) const VALUE: Colour = [0xe8, 0x8a, 0x9b];
 pub(super) const GOOD: Colour = [0x3d, 0xdc, 0x97];
 pub(super) const WARN: Colour = [0xff, 0xb5, 0x47];
 pub(super) const BAD: Colour = [0xff, 0x5c, 0x7a];

@@ -41,7 +41,9 @@ const MAX_KEYS: usize = 8;
 /// At most this many presets listed.
 const MAX_LISTED: usize = 200;
 
-const FORMAT: &str = "darner-keybinds";
+const FORMAT: &str = "shiraz-keybinds";
+/// The same presets as Darner writes them, read too.
+const THEIR_FORMAT: &str = "darner-keybinds";
 const VERSION: u32 = 1;
 const PRESET_SECTION: &str = "preset";
 const BINDINGS_SECTION: &str = "bindings";
@@ -118,13 +120,13 @@ pub(super) fn render(p: &Preset) -> String {
     let author = header_text(&p.author);
     let darner = header_text(&p.darner);
     let mut out = String::new();
-    out.push_str("; Darner keybind preset (mouse & keyboard)\n");
+    out.push_str("; Shiraz keybind preset (mouse & keyboard)\n");
     out.push_str(&format!("; name: {name}\n"));
     out.push_str(&format!("; author: {}\n", if author.is_empty() { "-" } else { &author }));
-    out.push_str(&format!("; darner: {darner}\n"));
-    out.push_str("; To use it: put this file into the keybinds folder in your Darner folder, then\n");
-    out.push_str("; F1 > Controls > Key bindings > Keybind presets, pick it and load it.\n\n");
-    out.push_str(&format!("[{PRESET_SECTION}]\nformat = {FORMAT}\nversion = {VERSION}\nname = {name}\nauthor = {author}\ndarner = {darner}\n\n"));
+    out.push_str(&format!("; shiraz: {darner}\n"));
+    out.push_str("; To use it: put this file into the keybinds folder in your Shiraz folder, then\n");
+    out.push_str("; load it from Shiraz's keybind presets.\n\n");
+    out.push_str(&format!("[{PRESET_SECTION}]\nformat = {FORMAT}\nversion = {VERSION}\nname = {name}\nauthor = {author}\nshiraz = {darner}\n\n"));
     out.push_str(&format!("[{BINDINGS_SECTION}]\nprofile = {}\n", p.profile.as_str()));
     for (key, text) in &p.binds {
         out.push_str(&format!("{key} = {text}\n"));
@@ -200,6 +202,7 @@ pub(super) fn parse(text: &str, fallback_name: &str) -> Result<Preset, String> {
     let head = |key: &str| header.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     if let Some(format) = head("format")
         && !format.eq_ignore_ascii_case(FORMAT)
+        && !format.eq_ignore_ascii_case(THEIR_FORMAT)
     {
         return Err(t("look.keybinds.err.not_preset").to_owned());
     }
@@ -220,7 +223,7 @@ pub(super) fn parse(text: &str, fallback_name: &str) -> Result<Preset, String> {
     Ok(Preset {
         name,
         author: head("author").map(header_text).unwrap_or_default(),
-        darner: head("darner").map(header_text).unwrap_or_default(),
+        darner: head("shiraz").or_else(|| head("darner")).map(header_text).unwrap_or_default(),
         profile,
         binds,
         ignored,

@@ -418,7 +418,7 @@ fn view_tap(armed: &mut bool, before: u32, now: u32, open: bool) -> bool {
 /// (OR of digital button bitmasks across connected pads, excluding analog
 /// stick/trigger drift), and `raw_vks` (currently held keyboard virtual keys).
 /// Returns true if the title is to get no input from this poll.
-#[allow(unreachable_code, reason = "Shiraz opens its own menu, and what Darner's took stays as it was")]
+#[allow(unreachable_code, reason = "Shiraz opens its own menu, and what the old one took stays as it was")]
 pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     let mut guard = state();
     let Some(s) = guard.as_mut() else {

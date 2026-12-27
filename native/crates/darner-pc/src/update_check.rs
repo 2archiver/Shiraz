@@ -6,9 +6,9 @@ use std::os::windows::process::CommandExt;
 
 /// Where new builds are posted: the exe is not attached to releases (the
 /// repository host's download quota), only announced there.
-const DOWNLOAD_AT: &str = "https://fluxer.gg/tvbi7U5D";
+const DOWNLOAD_AT: &str = "https://github.com/2archiver/Shiraz/releases";
 /// The newest release's tag, from the repository host's public API.
-const LATEST_RELEASE_API: &str = "https://git.gtahub.st/api/v1/repos/TrustNo1/Darner/releases/latest";
+const LATEST_RELEASE_API: &str = "" /* Shiraz: never asked (its launcher updates Shiraz) */;
 
 /// The release tag a build name stands on: `v2026.12.02.01-3` (three commits
 /// after the tag) is `v2026.12.02.01`; a name that is no release tag has none.

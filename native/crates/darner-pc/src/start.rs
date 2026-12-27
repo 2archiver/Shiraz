@@ -219,7 +219,7 @@ fn set_up() -> Result<Option<usize>, String> {
         advice::begins();
         achievements::install(base);
         achievements::pause::install(base);
-        update_check::start();
+        // Shiraz: no check for a newer Darner; Shiraz's launcher updates Shiraz.
         // (Only with `DARNER_SCENE`: a test's.)
         scene::install(base, image.info(), &game.temporary);
         system::install(title::BUILD, base, game)?;

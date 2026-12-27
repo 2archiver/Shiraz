@@ -95,7 +95,7 @@ pub(super) fn apply(darners: Option<&Path>) -> Guard {
     };
     let renamed = rename_main_module(folder, &name);
     if renamed.is_some() && named.is_none() {
-        tracing::info!("mods: they see this program in darner.exe's folder while they load");
+        tracing::info!("mods: they see this program in the game's folder while they load");
     } else if renamed.is_some() {
         tracing::info!(name = %name, "main module shown under DARNER_HOST_NAME until the mods are loaded");
     } else {

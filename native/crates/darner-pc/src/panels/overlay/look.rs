@@ -143,7 +143,7 @@ pub(super) fn now() -> Look {
 
 /// The menu changes one of the options, by Darner's name for it (`panel_corner`, `panel_opacity`, `panel_color`, `panel_small_detail`, `stats_*`): the
 /// panel follows with its next figures. `false`: it is none of these.
-#[allow(dead_code, reason = "for Darner's menu, which has these options")]
+#[allow(dead_code, reason = "for the old menu, which has these options")]
 pub(crate) fn set(key: &str, value: &str) -> bool {
     held().get_or_insert_with(from_start).set(key, value)
 }

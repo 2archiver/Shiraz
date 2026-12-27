@@ -405,7 +405,10 @@ fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Pat
         // (What the other process has begun may take some more seconds.)
         match wish {
             Wish::Wait => {}
-            Wish::GoOn => waiting::begins(),
+            Wish::GoOn => {
+                tracing::info!("PC renderer: the player pressed Play now at {:.0} % of the pipelines' work: play goes on while they are missing", far.done as f64 * 100.0 / far.work.max(1) as f64);
+                waiting::begins()
+            }
             Wish::End => waiting::over(),
         }
         wish == Wish::Wait

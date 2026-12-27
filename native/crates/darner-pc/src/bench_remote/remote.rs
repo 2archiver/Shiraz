@@ -716,7 +716,7 @@ impl Block {
                 tracing::warn!(
                     request,
                     path = %path.display(),
-                    "remote screenshot not taken: the path is inside a Darner source tree"
+                    "remote screenshot not taken: the path is inside a source tree"
                 );
                 None
             }

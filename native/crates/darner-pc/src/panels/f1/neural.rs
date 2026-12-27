@@ -18,12 +18,12 @@ const ROWS: &[(&str, &str, &str)] = &[
     (
         "preset",
         "NR Preset",
-        "Which of NVIDIA's four neural models (0 to 3) does the work. Darner passes the number straight through and has no names for them, so try each in the same spot and keep the one you like. Changing it reloads the model, so expect a short hitch. If the picture looks wrong, go back to 0. Default: 0.",
+        "Which of NVIDIA's four neural models (0 to 3) does the work. Shiraz passes the number straight through and has no names for them, so try each in the same spot and keep the one you like. Changing it reloads the model, so expect a short hitch. If the picture looks wrong, go back to 0. Default: 0.",
     ),
     (
         "style",
         "NR Style",
-        "The look variant (0 to 3) NVIDIA's model applies. Preset picks the model, Style picks how its result looks, and Intensity decides how much of it you get. Darner has no names for the four; compare them standing still in a bright scene and keep the one you like. Default: 1.",
+        "The look variant (0 to 3) NVIDIA's model applies. Preset picks the model, Style picks how its result looks, and Intensity decides how much of it you get. Shiraz has no names for the four; compare them standing still in a bright scene and keep the one you like. Default: 1.",
     ),
     (
         "intensity",

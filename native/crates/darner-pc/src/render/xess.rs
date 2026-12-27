@@ -171,7 +171,7 @@ pub(crate) fn to_fetch() -> bool {
 
 /// Has them fetched, which takes as long as the download does. The game knows of them from its next start on.
 pub(crate) fn fetch() -> Result<(), String> {
-    fetched_by(&fetcher().ok_or("darner.exe was not found")?, std::time::Duration::from_secs(900))?;
+    fetched_by(&fetcher().ok_or("they cannot be fetched from here: put Intel's XeSS files in the xess folder beside shiraz-game.exe")?, std::time::Duration::from_secs(900))?;
     files::first(&files::places_of_intels(files::home().as_deref())).map(|_| ()).map_err(|looked| format!("they are not there: {looked}"))
 }
 
