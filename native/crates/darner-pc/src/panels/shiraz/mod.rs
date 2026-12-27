@@ -2,3 +2,4 @@
 mod font;
 pub(crate) mod menu_look;
 pub(crate) mod panel;
+pub(crate) mod perf_look;

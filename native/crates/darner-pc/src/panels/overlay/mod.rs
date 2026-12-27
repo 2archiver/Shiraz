@@ -338,9 +338,44 @@ pub(super) struct Overlay {
     failed: bool,
 }
 
+/// Shiraz's performance panel (F9) with these figures, in the picture's top left corner as in 3.5: all of it, or the short one.
+fn shiraz_pane(numbers: &Figures, all: bool, picture: [u32; 2]) -> Arc<Pane> {
+    use crate::panels::shiraz::{panel, perf_look};
+    let [width, height] = picture;
+    let part = render::upscaler::drawn_part().clamp(0.05, 1.0);
+    let drawn = |n: u32| ((n as f32 * part).round() as u32).max(1);
+    let view = perf_look::PerfView {
+        full: all,
+        frame_ms: numbers.frame,
+        shown: numbers.shown,
+        render: (width > 0 && height > 0).then(|| [drawn(width), drawn(height), width, height]),
+        last: numbers.last.clone(),
+        slow: numbers.slow.filter(|_| numbers.last.len() >= ENOUGH),
+        card_busy: numbers.card,
+        cpu: numbers.processor,
+        ram: numbers.memory.map(|[game, _]| game),
+        vram: numbers.card_memory,
+        card_size: None,
+        compiling: numbers.waiting,
+    };
+    let scale = (0.75 * height as f32 / 1080.0 * settings::panel_scale()).max(0.5);
+    let (w, h, pixels) = panel::corner_pixels(&perf_look::panel(&view), scale);
+    let texels = pixels.iter().map(|&[r, g, b, a]| u32::from(b) | u32::from(g) << 8 | u32::from(r) << 16 | u32::from(a) << 24).collect();
+    let margin = (14 * height).div_ceil(941);
+    let at = [margin.min(width.saturating_sub(w)), margin.min(height.saturating_sub(h))];
+    Arc::new(Pane { at, size: [w, h], texels })
+}
+
 impl Overlay {
     /// The panel with these figures for a picture of this size: all of it, or one line. None: it cannot be painted.
     pub(super) fn pane(&mut self, numbers: &Figures, all: bool, picture: [u32; 2], now: Instant) -> Option<Arc<Pane>> {
+        // Shiraz: its own panel, as 3.5 had it ([`crate::panels::shiraz::perf_look`]).
+        let _ = now;
+        Some(shiraz_pane(numbers, all, picture))
+    }
+
+    #[allow(dead_code, reason = "the panel this renderer came with, which Shiraz does not show")]
+    fn upstream_pane(&mut self, numbers: &Figures, all: bool, picture: [u32; 2], now: Instant) -> Option<Arc<Pane>> {
         let (began, look) = (Instant::now(), look::now());
         let says = if all {
             Says::All(self.facts(numbers, picture, now, &look).stats(&look))
