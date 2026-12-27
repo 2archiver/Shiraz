@@ -28,6 +28,9 @@ const MAKER: &str = "shiraz-native.exe";
 /// The game's shaders as programs for this kind of card, and what they were made for.
 const PACK: &str = "render.pack";
 const PACK_FOR: &str = "render.pack.for";
+/// Shiraz: the word in the pack's note that says its pixel programs that read across lanes were made with helper lanes taking their own value
+/// (`darner_pack::make_redoing`).
+const LANES: &str = "lanes1";
 /// The programs that could not be made, each with its reason.
 const MISSING: &str = "render.pack.missing.txt";
 /// Microsoft's runtime the program asks Windows for (`D3D12SDKVersion` 620, `D3D12SDKPath` `.\D3D12\`), and where Shiraz carries it.
@@ -114,7 +117,8 @@ fn start(given: &Path, only_ready: bool) -> Result<i32> {
         ));
     }
     // (With our own programs' sum: a Shiraz with other ones makes the pack again, once.)
-    pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x}", darner_pack::ours_digest()), made_for)?;
+    // (And the converter's fixes Shiraz made since, by name: a pack without one has the programs it changes made again, and only those.)
+    pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x} {LANES}", darner_pack::ours_digest()), made_for)?;
     program(&game, &folder)?;
     if only_ready {
         let config = darner_core::Config::load().context("the native renderer's folders")?;
@@ -252,10 +256,13 @@ fn pack(game: &Path, folder: &Path, made_for: &str, card: darner_pack::Card) -> 
             say(format_args!("pack {done} {all}"));
         }
     };
-    let went = darner_pack::make(
+    // (A pack of a Shiraz before the lanes fix: those programs are made again.)
+    let lanes = before.is_some() && was.as_deref().is_some_and(|was| !was.split_whitespace().any(|w| w == LANES));
+    let went = darner_pack::make_redoing(
         &containers,
         card,
         before.as_deref(),
+        lanes,
         &work,
         &out,
         threads,

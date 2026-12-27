@@ -39,6 +39,7 @@ Darner's later imports as Shiraz's by mistake.)
 | XeSS upscaling | Tequila's native renderer (recompdev/tequila) | Fitted to Darner's upscaler slots and Shiraz's settings; no DLSS note or step on cards without DLSS. |
 | DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
 | Six compute programs | LarpCity v1.4-rc.4 (five) and VODKA (one), as Shiraz 3.5 used them | Made into native's pack in place of the converted ones. |
+| Helper lanes in wave reads | LarpRTX `74936197` (GPL-3.0-or-later), its find for loops near fires that hung NVIDIA cards | Written into Darner's converter (wave reductions and lane reads in pixel programs), and Prepare Shaders remakes only the pixel programs that read across lanes, once, instead of the whole pack. |
 | Exposure fix | Tequila `f8be5fa3` | The sums wait until their histogram is empty. |
 | Texture residency | Darner | Textures that are surely done with go to the bottom of what stays on the card. |
 | Disk reads | Darner | Reads the engine stands still for go first. |

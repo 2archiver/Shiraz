@@ -738,7 +738,39 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     check: Check<'_>,
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
+    make_redoing(containers, card, before, false, work, out, threads, check, tell)
+}
+
+/// Shiraz: [`make`], where with `lanes` the pixel programs that read across lanes ([`reads_across_lanes`]) are made anew and not taken from
+/// `before`: for a pack that was made before such programs' helper lanes took their own value of wave reductions and lane reads (the converter's
+/// `helper_reads_own`, from LarpRTX).
+#[allow(clippy::too_many_arguments)]
+pub fn make_redoing<C: AsRef<[u8]> + Sync>(
+    containers: &[(u64, C)],
+    card: Card,
+    before: Option<&Path>,
+    lanes: bool,
+    work: &Path,
+    out: &Path,
+    threads: usize,
+    check: Check<'_>,
+    tell: &dyn Fn(u64, u64),
+) -> Result<Went, String> {
     let before = before.and_then(|path| Before::open(path).ok());
+    let anew_too: HashSet<u64> = if lanes && before.is_some() {
+        let containers: Vec<(u64, &[u8])> = containers.iter().map(|c| (c.0, c.1.as_ref())).collect();
+        let found = Mutex::new(HashSet::new());
+        let look = |n: usize| {
+            let (hash, container) = containers[n];
+            if guarded(|| native(container)).is_ok_and(|p| p.stage == HwStage::Ps && reads_across_lanes(&p.code)) {
+                found.lock().unwrap_or_else(|e| e.into_inner()).insert(hash);
+            }
+        };
+        each(containers.len(), threads, &look, &|_| ()).map_err(|e| format!("{}: {e}", out.display()))?;
+        found.into_inner().unwrap_or_else(|e| e.into_inner())
+    } else {
+        HashSet::new()
+    };
     // (The others' programs do not depend on it.)
     let behind = if card.nvidia {
         let containers: Vec<(u64, &[u8])> = containers.iter().map(|c| (c.0, c.1.as_ref())).collect();
@@ -746,9 +778,23 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     } else {
         HashSet::new()
     };
-    let taken = |hash| before.as_ref().and_then(|before| before.has(hash));
+    let taken = |hash| before.as_ref().filter(|_| !anew_too.contains(&hash)).and_then(|before| before.has(hash));
     let refused: &[u64] = if card.nvidia { &REFUSED } else { &[] };
     make_of(containers, card, &taken, refused, work, out, threads, check, tell, &|hash, container| program(hash, container, behind.contains(&hash)))
+}
+
+/// Shiraz: whether GFX10 code reads other lanes than its own in a way a wave reduction or a lane read is made of: `v_readlane_b32`, a
+/// permutation of lanes, a swizzle, or a DPP form of a vector instruction. Code that cannot be read counts as such.
+pub fn reads_across_lanes(code: &[u8]) -> bool {
+    use darner_shader::gfx10::{self, Encoding};
+    let Ok(all) = gfx10::decode(code) else { return true };
+    all.iter().any(|i| {
+        let name = i.name().unwrap_or("");
+        name == "v_readlane_b32"
+            || name.starts_with("v_permlane")
+            || name.starts_with("ds_swizzle")
+            || (matches!(i.encoding, Encoding::Vop1 | Encoding::Vop2 | Encoding::Vopc) && matches!(i.words[0] & 0x1ff, 0xFA | 0xE9 | 0xEA))
+    })
 }
 
 /// [`make`] of programs that did not come with the game's own: what a pixel program of these stands behind cannot be told from them alone (a mod
