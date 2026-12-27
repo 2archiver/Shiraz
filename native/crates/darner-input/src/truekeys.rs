@@ -20,8 +20,8 @@ const USUAL: &str = include_str!("../../../truekeys/config/truekeys.ini");
 /// Radians the camera turns for a count of the mouse at its sensitivity 1.
 pub const RADIANS: f32 = 0.0007;
 
-/// Whether TrueKeys has the keyboard and the mouse in this run: unless the player turned them off, or wants Darner's own controls
-/// (`DARNER_PC_CONTROLS=darner`, the menu's row).
+/// Whether TrueKeys has the keyboard and the mouse in this run: only when the player picked it ([`plays`]); else Shiraz's own controls
+/// (`DARNER_PC_CONTROLS`, the menu's row).
 pub fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
@@ -30,8 +30,10 @@ pub fn on() -> bool {
     })
 }
 
+/// Shiraz: only when the player picks it (`DARNER_PC_CONTROLS=truekeys`). Shiraz's own controls are the usual ones, as in 3.5, and with them
+/// the prompts are 3.5's: the game's own buttons for a pad, Shiraz's key caps for the keys ([`crate::prompts`]).
 fn plays(asked: Option<&str>, off: bool) -> bool {
-    !off && !asked.is_some_and(|asked| asked.trim().eq_ignore_ascii_case("darner"))
+    !off && asked.is_some_and(|asked| asked.trim().eq_ignore_ascii_case("truekeys"))
 }
 
 fn folder() -> Option<PathBuf> {
@@ -356,8 +358,8 @@ mod tests {
 
     #[test]
     fn it_plays_unless_the_player_wants_something_else() {
-        assert!(plays(None, false) && plays(Some("truekeys"), false) && plays(Some(""), false));
-        assert!(!plays(Some(" Darner "), false) && !plays(None, true) && !plays(Some("truekeys"), true));
+        assert!(plays(Some("truekeys"), false) && plays(Some(" TrueKeys "), false));
+        assert!(!plays(None, false) && !plays(Some(""), false) && !plays(Some(" Darner "), false) && !plays(Some("truekeys"), true));
     }
 
     #[test]

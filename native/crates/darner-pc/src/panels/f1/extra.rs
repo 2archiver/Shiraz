@@ -589,7 +589,7 @@ pub(super) const STARTS: &[Start] = &[
     Start {
         key: "pc_controls",
         store: Store::Menu,
-        values: &[("truekeys", "TrueKeys"), ("darner", "Shiraz")],
+        values: &[("darner", "Shiraz"), ("truekeys", "TrueKeys")],
         first: Some("DARNER_PC_CONTROLS"),
     },
     Start { key: "preload_workers", store: Store::Menu, values: PRELOAD_WORKERS, first: Some("DARNER_PRELOAD_JOBS") },
@@ -647,7 +647,7 @@ pub(super) const STARTS: &[Start] = &[
     // F1 > Display and info > Power: the render and recording threads held at highest
     // priority (`crate::panels::f1::base::modules::recordside`); off by default (it can starve the sound threads).
     Start { key: "record_side", store: Store::Menu, values: OFF_ON, first: Some("DARNER_RECORD_SIDE") },
-    // F1 > Display and info > Achievements: off, none are kept or shown and the
+    // F1 > Display and info > Achievements: off, none are kept or shown,
     // from the next start (`crate::panels::f1::base::achievements::enabled`).
     Start { key: "achievements", store: Store::Menu, values: ON_OFF, first: Some("DARNER_ACHIEVEMENTS") },
     // F1 > Display and info > Screenshots: where the screenshot key saves
