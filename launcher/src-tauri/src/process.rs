@@ -154,7 +154,7 @@ fn ended(kind: Kind, report: &RunReport) -> Option<String> {
         && let Some(why) = report.native.cannot(report.exit.code())
     {
         return Some(format!(
-            "Shiraz can't start on this PC: {why}. Shiraz 3.7 has only the native renderer; on a card it can't run, Shiraz 3.6 or older still plays."
+            "Shiraz can't start on this PC: {why}. Shiraz 3.7 has only the native renderer; on a card it can't run, Shiraz 3.5 or older still plays."
         ));
     }
     let code = report
@@ -162,6 +162,9 @@ fn ended(kind: Kind, report: &RunReport) -> Option<String> {
         .code()
         .map_or_else(|| "unknown".to_owned(), |code| format!("{code:#x}"));
     Some(match kind {
+        Kind::Shaders if report.exit.code() == Some(3) => {
+            "Prepare Shaders stopped before every pipeline was compiled. Press it again to go on from there.".to_owned()
+        }
         Kind::Play if report.native.started => format!(
             "The game ended with code {code}. Its log is native\\logs\\native.log in Shiraz's folder."
         ),
@@ -323,6 +326,11 @@ impl Runner {
                         output.status.done = Some(done);
                         output.status.total = Some(total);
                         update = Some(native::making(done, total));
+                    }
+                    Some(native::News::Pipelines(done, work, left)) => {
+                        output.status.done = Some(done);
+                        output.status.total = Some(work);
+                        update = Some(native::compiling(done, work, left));
                     }
                     Some(native::News::Started) => {
                         output.status.done = None;

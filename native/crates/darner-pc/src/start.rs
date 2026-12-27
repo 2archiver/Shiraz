@@ -166,6 +166,14 @@ fn set_up() -> Result<Option<usize>, String> {
         render::card()?;
         return render::compile_everything(&places, threads).map(|()| None);
     }
+    // Shiraz 3.7: the launcher's Prepare Shaders: everything compiled that play needs, then this process ends, with no game behind it.
+    if let Some(report) = render::prepare_only() {
+        settings::of_the_card(&at.data.join("settings.ini"));
+        render::card()?;
+        let code = render::prepare_for_the_launcher(&places, &report);
+        tracing::info!("Prepare Shaders: the pipelines' step ended ({code})");
+        crate::system::gone(code as u32);
+    }
     if !system::alone(&at.data)? {
         tracing::warn!("the game runs already, with what is in {}: it is in front now", at.data.display());
         return Ok(None);

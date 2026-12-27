@@ -18,6 +18,18 @@ pub fn making(done: u64, total: u64) -> String {
     format!("{MAKING}: {done} of {total} ({percent}%). Stopping is safe: the next start goes on from here.")
 }
 
+/// The message while the pipelines are compiled: `done` of `work` (by what they cost the driver), `left` seconds to go if known.
+pub fn compiling(done: u64, work: u64, left: Option<u64>) -> String {
+    let percent = if work == 0 { 0 } else { done * 100 / work };
+    let left = match left {
+        Some(0) => String::new(),
+        Some(s) if s < 90 => ", under 2 minutes left".to_owned(),
+        Some(s) => format!(", about {} minutes left", (s + 59) / 60),
+        None => String::new(),
+    };
+    format!("Preparing Shiraz's pipelines for this card (once): {percent}%{left}. Stopping is safe: Prepare Shaders goes on from here next time.")
+}
+
 /// The start of the native renderer in Shiraz's folder `root`, for the game of `config`; `prepare`: only its shader pack and program.
 pub fn command(root: &Path, config: &crate::config::Config, prepare: bool) -> anyhow::Result<Command> {
     let mut start = start_with(root, &config.paths.game_dir, prepare).ok_or_else(|| {
@@ -137,6 +149,8 @@ fn start_with(root: &Path, game: &Path, prepare: bool) -> Option<Command> {
 pub enum News {
     /// The shader pack: so many of so many.
     Pack(u64, u64),
+    /// The pipelines: so much of so much work done, and seconds left if known.
+    Pipelines(u64, u64, Option<u64>),
     /// The game program runs.
     Started,
     /// Something to show as it is.
@@ -169,6 +183,17 @@ impl Said {
             {
                 return (total > 0).then_some(News::Pack(done.min(total), total));
             }
+        }
+        if let Some(far) = rest.strip_prefix("pipelines ") {
+            let numbers: Vec<i64> = far.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            if let [done, work, _made, _missing, left] = numbers[..] {
+                let work = work.max(0) as u64;
+                return (work > 0).then(|| News::Pipelines((done.max(0) as u64).min(work), work, u64::try_from(left).ok()));
+            }
+            if far.starts_with("compiling") {
+                return Some(News::Said(compiling(0, 1, None)));
+            }
+            return None;
         }
         if rest.starts_with("making the shader pack") {
             return Some(News::Said(MAKING.to_owned()));
@@ -211,6 +236,10 @@ mod tests {
             Some(News::Pack(120, 26422))
         );
         assert_eq!(said.observe("shiraz-native pack 0 0"), None);
+        assert_eq!(said.observe("shiraz-native pipelines 300 1200 90 9000 600"), Some(News::Pipelines(300, 1200, Some(600))));
+        assert_eq!(said.observe("shiraz-native pipelines 300 1200 90 9000 -1"), Some(News::Pipelines(300, 1200, None)));
+        assert!(matches!(said.observe("shiraz-native pipelines: compiling what play needs"), Some(News::Said(_))));
+        assert_eq!(said.observe("shiraz-native pipelines: the step ended after 4 s (0)"), None);
         assert_eq!(said.observe("something else"), None);
         assert!(said.cannot(Some(CANNOT)).is_some());
         assert_eq!(

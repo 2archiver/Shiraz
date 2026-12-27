@@ -117,8 +117,9 @@ fn start(given: &Path, only_ready: bool) -> Result<i32> {
     pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x}", darner_pack::ours_digest()), made_for)?;
     program(&game, &folder)?;
     if only_ready {
-        say("ready");
-        return Ok(0);
+        let config = darner_core::Config::load().context("the native renderer's folders")?;
+        list_of_3_5(&config.cache_dir);
+        return prepare_pipelines(&folder, &game_dir);
     }
     // Before the game program writes anything: the other renderer's saves and settings, once. Where that fails, the native renderer does not start,
     // so that nothing is played without them.
@@ -321,6 +322,82 @@ fn program(game: &Path, folder: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The list of the pipelines the engine created in Shiraz 3.5's runs on this PC (its other renderer, the same file format as the native renderer's,
+/// `VICPSOS1`), copied once to where the native renderer reads it: so the first preparation knows what the game creates without a game start. The
+/// original is only read.
+fn list_of_3_5(native_cache: &Path) {
+    const FILE: &str = "created-pipelines.bin";
+    let to = native_cache.join("pipelines").join(FILE);
+    if to.is_file() {
+        return;
+    }
+    let shiraz = std::env::var_os("SHIRAZ_CACHE_DIR").map(PathBuf::from).or_else(|| {
+        std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Shiraz").join("cache"))
+    });
+    let Some(from) = shiraz.map(|cache| cache.join("pipelines").join(FILE)).filter(|from| from.is_file()) else {
+        return;
+    };
+    let part = to.with_extension("part");
+    let copied = std::fs::create_dir_all(to.parent().expect("a folder"))
+        .and_then(|()| std::fs::copy(&from, &part))
+        .and_then(|bytes| std::fs::rename(&part, &to).map(|()| bytes));
+    match copied {
+        Ok(bytes) => say(format_args!("pipelines: the list from Shiraz 3.5's runs is used ({} KB)", bytes / 1024)),
+        Err(why) => {
+            let _ = std::fs::remove_file(&part);
+            say(format_args!("pipelines: the list from Shiraz 3.5's runs could not be copied ({why})"));
+        }
+    }
+}
+
+/// The launcher's Prepare Shaders, after the pack: the game's PC program compiles every pipeline play needs and ends (`SHIRAZ_PREPARE_ONLY`), and
+/// how far it is goes to the launcher as `shiraz-native pipelines <done> <work> <made> <missing> <seconds left or -1>`. Stopping it is safe: what
+/// is compiled is kept, and the next time goes on there. 0: everything is compiled; 3: not all of it.
+fn prepare_pipelines(folder: &Path, game: &Path) -> Result<i32> {
+    let program = folder.join(PROGRAM);
+    let logs = folder.join("logs");
+    let _ = std::fs::create_dir_all(&logs);
+    let report = logs.join("prepare-progress.txt");
+    let _ = std::fs::remove_file(&report);
+    let mut run = Command::new(&program);
+    run.current_dir(folder)
+        .env("SHIRAZ_NATIVE_GAME_DIR", game)
+        .env("SHIRAZ_NATIVE_LOG_FILE", logs.join("native-prepare.log"))
+        .env("SHIRAZ_PREPARE_ONLY", &report);
+    let began = Instant::now();
+    let mut running = run.spawn().with_context(|| format!("starting {}", program.display()))?;
+    say("pipelines: compiling what play needs");
+    let mut last = String::new();
+    let ended = loop {
+        if let Some(ended) = running.try_wait()? {
+            break ended;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        if let Ok(now) = std::fs::read_to_string(&report)
+            && now.trim() != last
+            && now.split_whitespace().count() == 5
+        {
+            last = now.trim().to_owned();
+            say(format_args!("pipelines {last}"));
+        }
+    };
+    if let Ok(now) = std::fs::read_to_string(&report)
+        && now.trim() != last
+    {
+        say(format_args!("pipelines {}", now.trim()));
+    }
+    let code = ended.code().unwrap_or(1);
+    say(format_args!("pipelines: the step ended after {:.0} s ({code})", began.elapsed().as_secs_f64()));
+    match code {
+        0 => {
+            say("ready");
+            Ok(0)
+        }
+        3 => Ok(3),
+        _ => bail!("the pipelines were not compiled (the game's program ended with {code}; logs\\native-prepare.log says why)"),
+    }
 }
 
 /// Starts the game's PC program in its folder and waits for it to end: its exit code. Its log goes to `logs\native.log` there (with the user's name

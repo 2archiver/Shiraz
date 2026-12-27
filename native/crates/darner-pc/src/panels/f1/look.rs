@@ -4192,6 +4192,11 @@ pub(super) fn open_from_pause(s: &mut State) {
 /// Shows the menu as it stands in the new look, from the next present on.
 /// False if it cannot be (the caller shows the classic panel).
 pub(super) fn show(s: &State) -> bool {
+    // Shiraz: this menu's look is never painted. Whatever would show it (the benchmark's results, a note of the zipped logs) shows Shiraz's own menu.
+    if !s.opts.is_empty() {
+        super::shiraz_menu::show(s);
+        return true;
+    }
     /// The layout last tried and when: it is tried again when it changes, else once a second. Tried
     /// at every step it was a second painting, on the thread that reads the keys.
     static TRIED: std::sync::Mutex<Option<((bool, u32, u32), std::time::Instant)>> = std::sync::Mutex::new(None);

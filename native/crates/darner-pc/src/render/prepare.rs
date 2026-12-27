@@ -319,33 +319,76 @@ impl Drop for Shared {
 /// Before the game begins: has everything compiled that is missing for this card, its driver and these programs. Whatever comes of it, the game can
 /// begin behind this; what is not kept is compiled when it is first drawn with.
 pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
-    let Some(folder) = folder(places) else { return };
+    if let Err(why) = everything_before(device, places, None) {
+        tracing::warn!(why, "PC renderer: pipelines are not compiled before play");
+    }
+}
+
+/// Shiraz 3.7: the launcher's Prepare Shaders. The game's PC program does what it does before play, with no window and no game behind it, and writes
+/// how far it is into the file `SHIRAZ_PREPARE_ONLY` names (`done work made missing seconds-left`, a line, written anew each time), for
+/// `shiraz-native-start prepare` to say. Its end: 0 everything is compiled, 3 not all of it (stopped), 1 it could not be done.
+const PREPARE_ONLY: &str = "SHIRAZ_PREPARE_ONLY";
+
+/// Where the launcher wants to hear how far the preparing is, if this process is only for that.
+pub fn prepare_only() -> Option<PathBuf> {
+    std::env::var_os(PREPARE_ONLY).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// The launcher's Prepare Shaders ([`PREPARE_ONLY`]): its end code.
+pub fn prepare_for_the_launcher(places: &Places, report: &Path) -> i32 {
+    let Some(card::Card { device, .. }) = card::get() else {
+        tracing::warn!("PC renderer: there is no device to prepare for");
+        return 1;
+    };
+    let device = device.clone();
+    match everything_before(&device, places, Some(report)) {
+        Ok(true) => 0,
+        Ok(false) => 3,
+        Err(why) => {
+            tracing::warn!(why, "PC renderer: pipelines are not compiled");
+            1
+        }
+    }
+}
+
+/// Has everything compiled that is missing; with `report`, for the launcher, without a window. Whether everything is compiled now.
+fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Path>) -> Result<bool, String> {
+    let tell = |far: Far, left: Option<Duration>| {
+        if let Some(report) = report {
+            let left = left.map_or(-1, |l| l.as_secs() as i64);
+            let _ = std::fs::write(report, format!("{} {} {} {} {left}\n", far.done, far.work, far.made, far.missing));
+        }
+    };
+    let Some(folder) = folder(places) else { return Err("nothing is kept (DARNER_PC_RENDER_KEEP=0)".into()) };
     // (Why there is no card to name is said where what is kept is opened.)
-    let Ok(head) = compiled::card(device) else { return };
+    let head = compiled::card(device).map_err(|why| format!("no card to name: {why}"))?;
     let asked = std::env::var(LOOKS).unwrap_or_default();
-    if asked.trim() == "0" {
+    if report.is_none() && asked.trim() == "0" {
         tracing::info!("PC renderer: whether pipelines are missing is not looked at before play ({LOOKS}=0)");
-        return;
+        return Ok(false);
     }
-    if let Some(why) = not_now(&asked) {
+    if let Some(why) = not_now(&asked).filter(|_| report.is_none()) {
         tracing::info!("PC renderer: pipelines that are missing are not made before play: {why}");
-        return;
+        return Ok(false);
     }
-    let Ok(program) = std::env::current_exe() else { return };
+    let program = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
     let ready = Ready::new(&folder, &program, &head, &depends(places));
     if ready.is() {
-        return;
+        tracing::info!("PC renderer: every pipeline is compiled already for this card, driver and programs");
+        tell(Far { work: 1, done: 1, ..Far::default() }, Some(Duration::ZERO));
+        return Ok(true);
     }
     if !roomy(&folder) {
-        tracing::warn!("PC renderer: whether pipelines are missing is not looked at: there is too little room for them in {}", folder.display());
-        return;
+        return Err(format!("there is too little room for them in {}", folder.display()));
     }
     ready.no_longer();
     let (began, mut speed) = (Instant::now(), Speed::default());
     let (mut tried, mut shown, mut said, mut last) = (false, false, false, Far::default());
     let mut look = |far: Far| {
         last = far;
-        if !tried && (far.work >= SEEN || began.elapsed() >= LONG) {
+        if report.is_some() {
+            tell(far, speed.left(Instant::now(), far));
+        } else if !tried && (far.work >= SEEN || began.elapsed() >= LONG) {
             tried = true;
             shown = waiting::open();
         }
@@ -376,6 +419,7 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
     };
     other.env(COMPILES, threads).envs(card::chosen().map(|which| (card::CHOSEN_BY, which)));
     let came = by_another(other, &mut look);
+    let whole = matches!(came, Ok((true, _)));
     let (Far { looked, missing, made, work, done }, minutes) = (last, began.elapsed().as_secs_f64() / 60.0);
     match came {
         Ok((true, names)) => {
@@ -394,7 +438,11 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
                  on there"
             );
         }
-        Err(why) => tracing::warn!(why, "PC renderer: pipelines are not compiled before play"),
+        Err(why) => return Err(why),
+    }
+    if report.is_some() {
+        tell(last, if whole { Some(Duration::ZERO) } else { None });
+        return Ok(whole);
     }
     if shown && waiting::wish() == Wish::End {
         tracing::info!("the player closed the window before the game had begun");
@@ -402,6 +450,7 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
     }
     // (It goes when the game's own window is there.)
     waiting::begins();
+    Ok(whole)
 }
 
 /// What the names of kept pipelines come from: the programs, and the lists that do not grow while the game runs. (This PC's own is looked at beside
