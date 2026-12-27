@@ -166,12 +166,6 @@ These only change what the log says.
 | `SHIRAZ_NATIVE_XESS_PATH` | Shiraz's `xess` folder | Native renderer: the folder with `libxess.dll` for XeSS upscaling. (3.6) |
 | `SHIRAZ_EXPOSURE_WAIT` | on | Native renderer: the exposure's sum waits for its emptied histogram, against a white flash when turning into the sun. (3.6, from Tequila) |
 
-## Keys
-
-| Key | What it does |
-| --- | --- |
-| Shift+F12 | Native renderer: a screenshot, and beside it what the next frame drew: `-list.txt` (each draw and dispatch with its programs, what it was bound to, the pixels it gave, and what was left out and why) and `-targets.txt` with pictures of every texture it drew into. In the screenshots folder. Takes a moment, so the game holds once. (3.6) |
-
 ## No longer used
 
 | Variable | What happened |

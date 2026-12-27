@@ -12,7 +12,7 @@ use windows::core::HRESULT;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::panels;
-use crate::render::{self, pictures};
+use crate::render::pictures;
 
 /// One is under way: until it is written there is no other.
 static UNDER_WAY: AtomicBool = AtomicBool::new(false);
@@ -58,16 +58,6 @@ pub(crate) fn is_key(vk: usize) -> bool {
 /// Takes one of what is shown now, and says so when it is there. Nobody waits for it.
 pub(crate) fn take() {
     begin();
-}
-
-/// The same with Shift (Shiraz): beside the picture, what the next frame drew. `<picture>-list.txt` has each draw and dispatch with its programs, what
-/// it was bound to, how many pixels it gave, and what was left out and why; `-targets.txt` and `-targets<n>.bmp` show every texture it drew into
-/// (`render::contact_sheet`). One taken in focus mode and one outside it, in the same place, show what focus draws and what of that is missing.
-pub(crate) fn take_with_frame() {
-    if let Some(path) = begin() {
-        render::contact_sheet(&path.with_extension(""));
-        tracing::info!("screenshot: with the frame's list and targets, {}", path.with_extension("").display());
-    }
 }
 
 /// The same; the path it will have, or none if there is one under way or it cannot be.

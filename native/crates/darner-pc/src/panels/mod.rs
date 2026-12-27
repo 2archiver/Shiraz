@@ -235,9 +235,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if ours && screenshot::is_key(wparam) => {
             if !again {
-                // SAFETY: a plain question about the keyboard.
-                let shift = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
-                if shift { screenshot::take_with_frame() } else { screenshot::take() }
+                screenshot::take();
             }
             true
         }
