@@ -326,7 +326,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
             ("look.section.output", &["+display_mode", "+hdr", "+hdr_paper_white", "+hdr_max_nits", "sync_interval", "+tearing", "+pace"]),
             ("look.section.start", &["+skip_intro", "+skip_start", "+dark_title"]),
             ("look.section.power", &["+keep_awake", "+pause_idle", "+record_side", "+cores"]),
-            ("look.section.achievements", &["+achievements", "+pause_entries"]),
+            ("look.section.achievements", &["+achievements"]),
             ("look.section.screenshots", &["+screenshot_folder"]),
             ("look.section.sound", &["+dsp_gain"]),
         ],
@@ -3692,9 +3692,6 @@ fn view(s: &State) -> View {
             if o.key == "mouse_capture" && !mouse::live_enabled() {
                 notes.push(t("look.mouse_capture.needs_mnk").to_owned());
             }
-            if o.key == "pause_entries" && crate::panels::f1::base::achievements::pause::changed_by_another() {
-                notes.insert(0, t("look.start.pause_entries.changed").to_owned());
-            }
             if let Some(note) = waiting(s, i) {
                 notes = vec![t(note).to_owned()];
             }
@@ -4180,14 +4177,6 @@ fn with_size(s: &State, opt: &super::Opt, pick: Option<usize>, text: String) -> 
 
 /// The size [`show`] first paints the menu at, to learn whether it can be painted.
 const PROBE: (u32, u32) = (1280, 720);
-
-/// Opens the menu where it was (the pause menu's Darner menu entry,
-/// `crate::panels::f1::base::achievements::pause`).
-pub(super) fn open_from_pause(s: &mut State) {
-    menu::open_now(s);
-    settle_top(s);
-    show(s);
-}
 
 /// Shows the menu as it stands in the new look, from the next present on.
 /// False if it cannot be (the caller shows the classic panel).

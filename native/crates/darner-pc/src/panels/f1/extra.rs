@@ -648,9 +648,8 @@ pub(super) const STARTS: &[Start] = &[
     // priority (`crate::panels::f1::base::modules::recordside`); off by default (it can starve the sound threads).
     Start { key: "record_side", store: Store::Menu, values: OFF_ON, first: Some("DARNER_RECORD_SIDE") },
     // F1 > Display and info > Achievements: off, none are kept or shown and the
-    // pause menu has no Achievements entry (`crate::panels::f1::base::achievements::enabled`), from the next start.
+    // from the next start (`crate::panels::f1::base::achievements::enabled`).
     Start { key: "achievements", store: Store::Menu, values: ON_OFF, first: Some("DARNER_ACHIEVEMENTS") },
-    Start { key: "pause_entries", store: Store::Menu, values: ON_OFF, first: Some("DARNER_PAUSE_ENTRIES") },
     // F1 > Display and info > Screenshots: where the screenshot key saves
     // (`crate::panels::f1::base::modules::display`, read at each shot).
     Start {

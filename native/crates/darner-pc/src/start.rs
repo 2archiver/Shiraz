@@ -201,7 +201,7 @@ fn set_up() -> Result<Option<usize>, String> {
     crashes(&at, base);
     let game = game(&at)?;
     session::begins(&game, &at.data);
-    let host = darner_input::Host { image: image.clone(), game: at.game.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: achievements::pause::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
+    let host = darner_input::Host { image: image.clone(), game: at.game.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: |_, _| darner_input::Look::Games, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
         engine::threads::recording_threads(base);
@@ -218,7 +218,6 @@ fn set_up() -> Result<Option<usize>, String> {
         panels::install();
         advice::begins();
         achievements::install(base);
-        achievements::pause::install(base);
         // Shiraz: no check for a newer Darner; Shiraz's launcher updates Shiraz.
         // (Only with `DARNER_SCENE`: a test's.)
         scene::install(base, image.info(), &game.temporary);

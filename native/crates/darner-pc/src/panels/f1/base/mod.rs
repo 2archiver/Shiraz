@@ -311,7 +311,6 @@ pub(crate) mod achievements {
         true
     }
 
-    pub(crate) use crate::achievements::pause;
 }
 
 pub(crate) mod awake {

@@ -1,4 +1,5 @@
 //! The game's achievements, kept on this PC.
+//! (Shiraz: the game's pause menu is left as the game has it, with no entries of ours.)
 //!
 //! The engine counts how far each of them is and keeps that in a table; what it then sends to the console's online library arrives nowhere here. The
 //! one function that puts a new count into the table is looked at on its way in: the achievement's number and its percent. They are kept in the file
@@ -16,7 +17,6 @@ use darner_loader::callhook::{Regs, hook_entry};
 use crate::panels;
 
 pub(crate) mod page;
-pub(crate) mod pause;
 mod pictures;
 /// (The classic version's own file: one place for the numbers.)
 #[path = "../../../darner/crates/darner-hle/src/achievements/rarity.rs"]

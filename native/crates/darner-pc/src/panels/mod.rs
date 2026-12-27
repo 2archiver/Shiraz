@@ -131,16 +131,6 @@ pub(crate) fn there_are_any() -> bool {
     THREAD.get().is_some()
 }
 
-/// Opens the menu.
-pub(crate) fn open_menu() {
-    if there_are_any() {
-        // (The thread opens it, as for the pad's combination.)
-        if !OPEN.load(Relaxed) {
-            tell(Event::Menu);
-        }
-    }
-}
-
 /// The achievements' page was opened, or shows something else.
 pub(crate) fn page_changed() {
     tell(Event::Page);
