@@ -724,13 +724,14 @@ pub(super) fn line() -> String {
         take(&counts.late),
         reads.store.as_ref().map_or_else(|| "nothing is kept".into(), Store::line),
         {
-            let [all, had, bytes, for_nothing] = lock(&reads.ahead).taken();
+            let [all, had, bytes, for_nothing, again, again_bytes] = lock(&reads.ahead).taken();
             format!(
-                "a read-ahead of {} MiB (counted, none made) would have had {had} of {all} reads with {:.1} MiB, which waited {} ms in all, and read {:.1} MiB for nothing",
+                "a read-ahead of {} MiB (counted, none made) would have had {had} of {all} reads with {:.1} MiB, which waited {} ms in all, and read {:.1} MiB for nothing; {again} reads with {:.1} MiB were of a piece read before",
                 super::ahead::WINDOW >> 20,
                 mb(bytes),
                 take(&counts.ahead_waited) / 1000,
-                mb(for_nothing)
+                mb(for_nothing),
+                mb(again_bytes)
             )
         },
     )
