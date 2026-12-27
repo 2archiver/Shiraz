@@ -6,17 +6,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use super::base::game::settings::{Page, Target, When};
 use super::menu::{BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, UP};
 use super::{Opt, Pick, State};
-use crate::panels::shiraz::panel::{self, Band, Panel, Row, Span, Tone};
-
-const COLUMNS: u16 = 76;
-/// Options shown at once; the list scrolls past them.
-const VISIBLE: usize = 14;
-const LABEL_AT: u16 = 2;
-const VALUE_AT: u16 = 34;
-const WHEN_AT: u16 = 60;
-/// Rows of the selected option's description, and of when its change takes effect.
-const ABOUT_ROWS: usize = 2;
-const EFFECT_ROWS: usize = 2;
+use crate::panels::shiraz::menu_look::{self, Item, View, PAGES, VISIBLE};
+use crate::panels::shiraz::panel::{self, Tone};
 
 /// 3.5's Picture page in its order, by the native renderer's keys: `draw_distance` stands where 3.5 had its draw distance scale. 3.5's bounce light
 /// has no option in the native renderer yet.
@@ -54,9 +45,6 @@ const PICTURE: &[&str] = &[
     "hud_placement",
 ];
 
-/// The pages, as 3.5's title bar names them.
-const PAGES: [&str; 2] = ["Picture", "Untested"];
-
 /// Where the menu stands: the page, each page's cursor and first row shown, and the choice being picked.
 #[derive(Default)]
 struct Nav {
@@ -76,15 +64,31 @@ fn nav() -> MutexGuard<'static, Nav> {
 /// Whether a row has a place in Shiraz's menu: the native renderer does something with its option, it isn't given at the launch alone, and it isn't
 /// for a ray tracing card or DLSS 5 alone.
 fn shown(opt: &Opt) -> bool {
-    opt.ready
+    opt.ready && !(opt.def.key.starts_with("frame_warp") && !crate::render::dlss::offered())
 }
 
 /// The options of page `page`, by index into the state's.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     if page == 0 {
-        return PICTURE.iter().filter_map(|key| s.opts.iter().position(|o| o.def.key == *key && shown(o))).collect();
+        // 3.5's rows in 3.5's order, then the native renderer's others.
+        let mut list: Vec<usize> = PICTURE.iter().filter_map(|key| s.opts.iter().position(|o| o.def.key == *key && shown(o))).collect();
+        list.extend((0..s.opts.len()).filter(|&i| s.opts[i].def.page == Page::Picture && !PICTURE.contains(&s.opts[i].def.key) && shown(&s.opts[i])));
+        return list;
     }
     (0..s.opts.len()).filter(|&i| s.opts[i].def.page == Page::Untested && shown(&s.opts[i])).collect()
+}
+
+/// The pages that have rows (the first always).
+fn pages(s: &State) -> Vec<usize> {
+    (0..PAGES.len()).filter(|&p| p == 0 || !on_page(s, p).is_empty()).collect()
+}
+
+/// The next page with rows after `page`, or before it.
+fn turn(s: &State, page: usize, forward: bool) -> usize {
+    let have = pages(s);
+    let at = have.iter().position(|&p| p == page).unwrap_or(0);
+    let next = if forward { at + 1 } else { at + have.len() - 1 };
+    have[next % have.len()]
 }
 
 fn index(pick: Pick) -> usize {
@@ -101,7 +105,8 @@ fn hidden(opt: &Opt, index: usize) -> bool {
     if opt.def.target == Target::HudPlacement {
         return index == 0;
     }
-    opt.def.key == "upscaler" && pick(index).is_some_and(|i| opt.def.choices[i].text == "dlss") && !crate::render::dlss::offered()
+    let rtx_only = |text: &str| text == "dlss" || (opt.def.key == "frame_generator" && text == "mvfg");
+    matches!(opt.def.key, "upscaler" | "frame_generator") && pick(index).is_some_and(|i| rtx_only(opt.def.choices[i].text)) && !crate::render::dlss::offered()
 }
 
 /// The next choice from `from` by `step` (1 or `n - 1`) of `n`, past those the menu leaves out.
@@ -159,9 +164,9 @@ pub(super) fn act_on(s: &mut State, act: u32) -> bool {
         return true;
     }
     if act & (LEFT | PREV_PAGE) != 0 {
-        n.page = (page + PAGES.len() - 1) % PAGES.len();
+        n.page = turn(s, page, false);
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        n.page = (page + 1) % PAGES.len();
+        n.page = turn(s, page, true);
     } else if act & BACK != 0 {
         return false;
     } else if !list.is_empty() {
@@ -192,34 +197,6 @@ pub(super) fn act_on(s: &mut State, act: u32) -> bool {
     true
 }
 
-fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for word in text.split_whitespace() {
-        let line = lines.last_mut().expect("one line at least");
-        if !line.is_empty() && line.len() + 1 + word.len() > width {
-            lines.push(word.to_owned());
-        } else {
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-    }
-    lines
-}
-
-fn span(column: u16, text: impl Into<String>, tone: Tone) -> Span {
-    Span { column, text: text.into(), tone }
-}
-
-fn row(band: Band, spans: Vec<Span>) -> Row {
-    Row { band, spans }
-}
-
-fn rule() -> Row {
-    row(Band::Rule, Vec::new())
-}
-
 fn when_text(when: When) -> (&'static str, Tone) {
     match when {
         When::Now => ("now", Tone::Now),
@@ -232,104 +209,143 @@ fn when_text(when: When) -> (&'static str, Tone) {
 fn when_sentence(when: When) -> String {
     match when {
         When::Now => "Takes effect at once.".to_owned(),
-        When::Reset => "Takes effect at once: the game makes its frame again.".to_owned(),
+        When::Reset => "Takes effect at once: the title makes its renderer's resources again.".to_owned(),
         When::Start(why) => format!("Takes effect at the next start ({why})."),
     }
 }
 
-fn title_bar(page: usize) -> Row {
-    let mut title = vec![span(1, "Shiraz settings", Tone::Heading)];
-    let mut column = 42;
-    for (i, name) in PAGES.iter().enumerate() {
-        let tone = if i == page { Tone::Value } else { Tone::Dim };
-        let text = if i == page { format!("[{name}]") } else { format!(" {name} ") };
-        let width = text.len() as u16 + 1;
-        title.push(span(column, text, tone));
-        column += width;
+/// An option's value as the menu shows it. The upscaler's default names what it picks on this card, and DLSS only on a card that has it.
+fn value_text(opt: &Opt, pick: Pick) -> String {
+    if pick.is_none() && matches!(opt.def.target, Target::Upscaler | Target::FrameGenerator) {
+        return if crate::render::dlss::offered() { "default (DLSS)".to_owned() } else { "default (FSR)".to_owned() };
     }
-    row(Band::Title, title)
+    opt.text(pick)
 }
 
-/// The menu's panel as it stands.
-pub(super) fn panel(s: &State) -> Panel {
+/// 3.5's names for the options it had, by the native renderer's keys.
+const NAMES_35: &[(&str, &str)] = &[
+    ("resolution", "Resolution"),
+    ("display_mode", "Window mode"),
+    ("hdr", "HDR10"),
+    ("frame_rate", "Frame-rate cap"),
+    ("upscaler", "Upscaler"),
+    ("upscaler_mode", "Upscaler mode"),
+    ("upscaler_sharpening", "Upscaler sharpening"),
+    ("exposure", "Brightness (EV)"),
+    ("frame_generation", "Frame generation"),
+    ("frame_generator", "Frame generator"),
+    ("reflex", "NVIDIA Reflex"),
+    ("texture_detail", "Texture detail"),
+    ("depth_of_field", "Depth of field"),
+    ("first_person", "First-person view"),
+    ("first_person_fov", "First-person FOV"),
+    ("vignette", "Vignette"),
+    ("aim_vignette", "Aim and speed vignette"),
+    ("dark_edges", "Dark screen edges"),
+    ("heat_haze", "Heat haze"),
+    ("draw_distance", "Draw distance"),
+    ("crowd_density", "Crowd density"),
+    ("traffic_density", "Traffic density"),
+    ("scaling_mode", "Render scale (title's)"),
+    ("taa", "Temporal anti-aliasing"),
+    ("motion_blur", "Motion blur"),
+    ("motion_blur_limit", "Motion blur limit"),
+    ("motion_blur_scale", "Motion blur scale"),
+    ("gamma", "Gamma"),
+    ("sync_interval", "Sync interval"),
+    ("panel_scale", "Performance overlay size"),
+    ("hud_placement", "HUD placement"),
+];
+
+/// An option's name: 3.5's where 3.5 had it.
+fn label(opt: &Opt) -> String {
+    NAMES_35.iter().find(|(key, _)| *key == opt.def.key).map_or_else(|| super::menu::setting_label(opt.def).to_owned(), |(_, name)| (*name).to_owned())
+}
+
+/// Shiraz's own words for the options whose texts name DLSS: on a card without DLSS they leave it out, as Shiraz shows DLSS to no other card.
+fn about(opt: &Opt) -> String {
+    let dlss = crate::render::dlss::offered();
+    let text = match opt.def.key {
+        "upscaler" if dlss => "What upscales the picture: AMD FSR (FSR 4 where the card has it, else FSR 3.1), Intel XeSS (its xess folder beside shiraz-game.exe) or NVIDIA DLSS. Off: the game's own upscaler, by the render scale.",
+        "upscaler" => "What upscales the picture: AMD FSR (FSR 4 where the card has it, else FSR 3.1) or Intel XeSS (its xess folder beside shiraz-game.exe). Off: the game's own upscaler, by the render scale.",
+        "upscaler_mode" => "Render size while the upscaler works, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333.",
+        "upscaler_sharpening" => "Sharpening of the upscaled picture, FSR's own under FSR. The game's own sharpening never runs with an upscaler.",
+        "frame_generation" if dlss => "Pictures made between the game's frames: FSR, XeSS and DittoSR make one to each (2x); DLSS up to five (6x) on the cards that have it. Needs an upscaler (not Off).",
+        "frame_generation" => "Pictures made between the game's frames: FSR, XeSS and DittoSR make one to each (2x). Needs an upscaler (not Off).",
+        "frame_generator" if dlss => "What makes the pictures between the game's frames: AMD's FSR, Intel's XeSS, DittoSR (from Shiraz's dittosr folder) or NVIDIA's DLSS (RTX 40 and 50).",
+        "frame_generator" => "What makes the pictures between the game's frames: AMD's FSR, Intel's XeSS or DittoSR (from Shiraz's dittosr folder), each 2x on any card.",
+        "scaling_mode" => "The game's own render size as a part of the output size; while an upscaler works, the upscaler mode sets the size instead.",
+        "taa" => "The game's temporal anti-aliasing: 0 turns it off, but only while the upscaler is Off; with an upscaler the game's own value stays, because leaves would flicker without it.",
+        _ => return super::menu::setting_about(opt.def).to_owned(),
+    };
+    text.to_owned()
+}
+
+/// What the menu shows, as it stands.
+fn view(s: &State) -> View {
     let n = nav();
     let page = n.page;
     let list = on_page(s, page);
     let at = n.cursor[page].min(list.len().saturating_sub(1));
-    let top = n.top[page];
-    let mut rows = vec![title_bar(page)];
-    let about_page = if page == 0 { "Read in the title's code." } else { "Read by the title; their effect on this PC is not known." };
-    rows.push(row(Band::Plain, vec![span(1, about_page, Tone::Dim), span(WHEN_AT + 6, format!("{}/{}", (at + 1).min(list.len()), list.len()), Tone::Dim)]));
-    rows.push(rule());
-    for slot in 0..VISIBLE {
-        let Some(&o) = list.get(top + slot) else {
-            rows.push(row(Band::Plain, Vec::new()));
-            continue;
-        };
-        let opt = &s.opts[o];
-        let selected = top + slot == at;
-        let label_tone = if selected { Tone::Heading } else { Tone::Text };
-        let mut spans = vec![span(LABEL_AT, super::menu::setting_label(opt.def), label_tone)];
-        match (&opt.env, n.edit.filter(|_| selected)) {
-            (Some((text, _)), _) => {
-                spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
-                spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+    let items = list
+        .iter()
+        .enumerate()
+        .map(|(i, &o)| {
+            let opt = &s.opts[o];
+            let label = label(opt);
+            if let Some((text, _)) = &opt.env {
+                return Item { label, value: text.clone(), when: "environment".to_owned(), when_tone: Tone::Fixed, fixed: true };
             }
-            (None, Some(e)) => {
-                spans.push(span(VALUE_AT, format!("< {} >", opt.text(pick(e))), Tone::Value));
-                let (w, t) = when_text(opt.when(s.live));
-                spans.push(span(WHEN_AT, w, t));
-            }
-            (None, None) => {
-                spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
-                let (w, t) = when_text(opt.when(s.live));
-                spans.push(span(WHEN_AT, w, t));
-            }
-        }
-        rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
-    }
-    rows.push(rule());
+            let value = match n.edit.filter(|_| i == at) {
+                Some(e) => format!("< {} >", value_text(opt, pick(e))),
+                None => value_text(opt, opt.wanted),
+            };
+            let (when, when_tone) = when_text(opt.when(s.live));
+            Item { label, value, when: when.to_owned(), when_tone, fixed: false }
+        })
+        .collect();
     let selected = list.get(at).map(|&o| &s.opts[o]);
-    let mut about = selected.map_or_else(Vec::new, |o| wrap(super::menu::setting_about(o.def), (COLUMNS - 2) as usize));
-    about.resize(ABOUT_ROWS, String::new());
-    for line in about.into_iter().take(ABOUT_ROWS) {
-        rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
-    }
-    let (effect, effect_tone, state_line) = match selected {
+    let about = selected.map_or_else(String::new, about);
+    let (effect, effect_tone, running) = match selected {
         Some(o) => match (&o.env, o.def.env) {
             (Some((text, _)), Some(var)) => (format!("Fixed by {var}={text} in the environment; the file's value is not used."), Tone::Fixed, String::new()),
             (Some(_), None) => ("Fixed for this run.".to_owned(), Tone::Fixed, String::new()),
             _ => {
                 let when = o.when(s.live);
-                let tone = if matches!(when, When::Now | When::Reset) { Tone::Now } else { Tone::Later };
-                let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
-                    format!("This run: {}.", o.text(o.running))
-                } else {
-                    String::new()
-                };
-                (when_sentence(when), tone, running)
+                let later = matches!(when, When::Start(_));
+                let running = if later && o.wanted != o.running { format!("This run: {}.", value_text(o, o.running)) } else { String::new() };
+                (when_sentence(when), if later { Tone::Later } else { Tone::Now }, running)
             }
         },
         None => (String::new(), Tone::Dim, String::new()),
     };
-    let mut effect = wrap(&effect, (COLUMNS - 2) as usize);
-    effect.resize(EFFECT_ROWS, String::new());
-    for line in effect.into_iter().take(EFFECT_ROWS) {
-        rows.push(row(Band::Plain, vec![span(1, line, effect_tone)]));
-    }
-    rows.push(row(Band::Plain, vec![span(1, n.note.clone().unwrap_or(state_line), Tone::Later)]));
-    rows.push(rule());
-    let hints = if n.edit.is_some() {
-        "Left/Right choose   A/Enter set   B/Esc cancel"
-    } else {
-        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
-    };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    Panel { columns: COLUMNS, rows }
+    View { page, pages: pages(s).into_iter().map(|p| PAGES[p]).collect(), at, top: n.top[page], items, editing: n.edit.is_some(), about, effect, effect_tone, note: n.note.clone().unwrap_or(running) }
+}
+
+/// The menu's panel as it stands.
+pub(super) fn panel(s: &State) -> crate::panels::shiraz::panel::Panel {
+    menu_look::panel(&view(s))
 }
 
 /// Shows the menu as it stands, from the next picture on.
 pub(super) fn show(s: &State) {
     let panel = panel(s);
     super::overlay::show_painted(std::sync::Arc::new(move |width, height| panel::menu_pixels(&panel, width, height)));
+}
+
+#[cfg(test)]
+mod tests {
+    /// The menu passes a choice by its place in its own list to the settings, which read it in theirs: each option they share has the same choices
+    /// in the same order. (In 3.6 a different order made the menu's 30 fps cap a 20 fps one, and its DittoSR the XeSS upscaler.)
+    #[test]
+    fn the_menu_and_the_settings_offer_the_same_choices() {
+        use super::super::base::game::settings::SETTINGS as MENU;
+        use darner_game::settings::SETTINGS as GAME;
+        for m in MENU.iter() {
+            let Some(g) = GAME.iter().find(|g| g.key == m.key) else { continue };
+            let mine: Vec<(&str, f64)> = m.choices.iter().map(|c| (c.text, c.value)).collect();
+            let theirs: Vec<(&str, f64)> = g.choices.iter().map(|c| (c.text, c.value)).collect();
+            assert_eq!(mine, theirs, "{}", m.key);
+        }
+    }
 }
