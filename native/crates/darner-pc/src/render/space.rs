@@ -58,6 +58,15 @@ use crate::system::pieces;
 
 /// Title addresses lie below this, as all of a program's do. (The title's own heaps lie where Windows puts them: terabytes up.)
 pub(crate) const SPAN: u64 = 1 << 47;
+
+/// Shiraz: whether memory of the card's that a buffer is given begins with the title's own bytes there (`docs/SWITCHES.md`, `SHIRAZ_FRESH_AS_TITLE`,
+/// on unless `0`). Without it a tile that held another address's buffer keeps those bytes until the engine's writes are copied over them, and a program
+/// that reads further than the engine wrote, or a count before its write is copied, reads another buffer's: one that loops by such a count can run
+/// on for as long as the count says. Read once.
+fn begins_as_the_title() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("SHIRAZ_FRESH_AS_TITLE").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false")))
+}
 /// How far apart the windows begin, and the longest thing that surely lies in one.
 pub(crate) const STEP: u64 = 2 << 30;
 /// How much is given memory at a time: a tile of the card's.
@@ -420,6 +429,9 @@ pub(crate) struct Counts {
     pub(crate) not_shown: AtomicU64,
     /// Granules shown in place that got memory of the card instead.
     pub(crate) instead: AtomicU64,
+    /// Shiraz: granules of the card's that began with the title's own bytes there, and those of them where the title had none (they began as nought).
+    pub(crate) begun: AtomicU64,
+    pub(crate) begun_nought: AtomicU64,
     /// Buffers of the card's alone that lie in the title's own memory, because something needs that in the same 64 KiB.
     pub(crate) with_others: AtomicU64,
     /// Blocks that came from somewhere else than the title's heaps.
@@ -1518,19 +1530,33 @@ impl Space {
                 0 => NO_ADDRESS,
                 cpu => cpu + tile as usize * GRANULE as usize,
             };
-            if instead && self.shown_at(g) != 0 {
-                // (What else lies there and was never announced is there still. If some of it cannot be read, nobody ever wrote it.)
+            let in_place = instead && self.shown_at(g) != 0;
+            // Shiraz: every granule that gets memory of the card's begins with what the title has at its addresses, as the console's chip would
+            // read there, and not with what a tile held for another address before ([`begins_as_the_title`]). (Shown in place: what else lies there
+            // and was never announced is there still.) If some of it cannot be read, nobody ever wrote it: it begins as nought.
+            if in_place || begins_as_the_title() {
                 if cpu == NO_ADDRESS {
                     let mut there = vec![0; GRANULE as usize];
-                    files::copied(g * GRANULE, &mut there);
+                    if !files::copied(g * GRANULE, &mut there) {
+                        there.fill(0);
+                        self.counts.begun_nought.fetch_add(1, Relaxed);
+                    }
                     let window = self.window(g / PER)?;
                     // SAFETY: our own bytes, and a granule that was just asked to have memory.
                     unsafe { self.mapper.carry(&window.resource, g % PER * GRANULE, g * GRANULE, there.as_ptr(), GRANULE) }?;
                 } else {
                     // SAFETY: memory of ours that nobody else has yet.
-                    files::copied(g * GRANULE, unsafe { std::slice::from_raw_parts_mut(cpu as *mut u8, GRANULE as usize) });
+                    let to = unsafe { std::slice::from_raw_parts_mut(cpu as *mut u8, GRANULE as usize) };
+                    if !files::copied(g * GRANULE, to) {
+                        to.fill(0);
+                        self.counts.begun_nought.fetch_add(1, Relaxed);
+                    }
                 }
-                self.counts.instead.fetch_add(1, Relaxed);
+                if in_place {
+                    self.counts.instead.fetch_add(1, Relaxed);
+                } else {
+                    self.counts.begun.fetch_add(1, Relaxed);
+                }
             }
             self.set_granule(g, cpu);
             self.part_of(g / PER).shown_at[(g % PER) as usize].store(0, Release);
@@ -1970,10 +1996,12 @@ impl Space {
             for_good,
             c.with_others.load(Relaxed)
         ) + &format!(
-            "; {} granules with a second address, {} constants without one, {} granules in windows for texels of 12 bytes",
+            "; {} granules with a second address, {} constants without one, {} granules in windows for texels of 12 bytes; {} granules began with the title's bytes ({} as nought: none there)",
             c.second.load(Relaxed),
             c.no_second.load(Relaxed),
-            c.earlier.load(Relaxed)
+            c.earlier.load(Relaxed),
+            c.begun.load(Relaxed),
+            c.begun_nought.load(Relaxed)
         )
             + &self.arena.get().map_or(String::new(), |b| {
                 let cached = b.cached.as_ref().map_or(String::new(), |c| format!(", the last {} MiB with a copy on the card: {}", c.len() >> 20, c.line()));

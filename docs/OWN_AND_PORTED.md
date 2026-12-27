@@ -4,8 +4,13 @@ Shiraz 3.7 plays with one renderer, a native one. Its base is Darner's native pr
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 477,000 lines of Rust under `native/`, Shiraz has added or changed about 6,500 (about 1.4%) since the import, plus
-the locales. Most of the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
+**Share of the code.** Of about 477,000 lines of Rust under `native/`, Shiraz has written about 5,100 (about 1.1%) since the import. Most of the
+renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
+
+How it is counted: the lines of Rust added under `native/` since the import (`git diff --numstat 4fa7cd620 HEAD -- native`, `.rs` files only),
+leaving out files imported from Darner unchanged after it (`3a868f114`) and files ported whole from elsewhere (`render/xess_sr.rs`, from Tequila),
+divided by all the lines of Rust under `native/`. Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted
+Darner's later imports as Shiraz's by mistake.)
 
 ## Shiraz's own
 
@@ -23,6 +28,7 @@ the locales. Most of the renderer is still Darner's code as it was. What makes S
 | Pause menu | The game's own, with nothing added. | (Darner's two entries removed) |
 | Names | No Darner name, logo or colours on screen or in the log; a test fails the build if any comes back. | `darner-core/tests/shown_text.rs` |
 | Vice City and Ultimate Edition | Loaded by Shiraz's launcher switches only, as in 3.5. | `f3369a541` |
+| Fresh card memory | A buffer's new memory on the card begins with the game's own bytes at its addresses, as the console's chip would read there, not with what the tile held for another buffer. Aimed at shader loops that read a count before it is copied (the cause behind native's loop cut). `SHIRAZ_FRESH_AS_TITLE=0` turns it off. | `render/space.rs` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
 
 ## Ported and changed
