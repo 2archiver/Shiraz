@@ -108,7 +108,8 @@ fn start(given: &Path) -> Result<i32> {
             put.join(", ")
         ));
     }
-    pack(&game_dir, &folder, &format!("{build} {kind}"), made_for)?;
+    // (With our own programs' sum: a Shiraz with other ones makes the pack again, once.)
+    pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x}", darner_pack::ours_digest()), made_for)?;
     program(&game, &folder)?;
     // Before the game program writes anything: the other renderer's saves and settings, once. Where that fails, the native renderer does not start,
     // so that nothing is played without them.

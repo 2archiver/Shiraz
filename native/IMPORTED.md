@@ -12,6 +12,9 @@ this file. Shiraz's own changes come after it, each in its own commit.
   `darner-archive`, `darner-pack`, and `darner-coop`, `darner-mp` and `darner-mp-relay`, which the native program
   links.
 - `native/darner/shaders/replace`: Darner's own programs, compiled into the pack.
+  Shiraz adds six from its other renderer: LarpCity v1.4-rc.4's five exact compute programs (68029c67,
+  8bbcbda6, c7feccae, df11dcd0, e535cfd7, with its `fast_math.hlsli`, the precise math; GPL-3.0-or-later) and VODKA's
+  a25ed0e3 (GPL-3.0). df11dcd0 and e535cfd7 are left to the translation on a card with 64-lane compute.
 - `native/darner/apps/darner/src/`: the part of `darner.exe` that makes and starts the native
   program, kept as the source Shiraz's own starter is written from; it is not built as it is.
 - `native/darner/NOTICE.md`, `CREDITS.md`, `THIRD-PARTY-NOTICES.md` and `LICENSE`: Darner's, for

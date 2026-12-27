@@ -17,6 +17,7 @@ use darner_shader::{Container, FourCC, HwStage, NativeProgram};
 
 pub mod bindings;
 mod ours;
+pub use ours::digest as ours_digest;
 
 const TAG: &[u8; 8] = b"HUSTLER2";
 const HEAD: u64 = 16;

@@ -83,9 +83,21 @@ pub(crate) fn of(hash: u64, stage: HwStage) -> Option<&'static Ours> {
     OURS.iter().find(|o| o.hash == hash && o.stage == name(stage) && has(hash))
 }
 
+/// Shiraz: programs of ours written for 32-lane waves (LarpCity v1.4-rc.4, GPL-3.0-or-later, as in Shiraz's other renderer): where the card runs
+/// compute in 64-lane waves, the translation stays. NVIDIA's cards always run 32.
+const WAVE32_ONLY: [u64; 2] = [0xdf11_dcd0_12cd_7382, 0xe535_cfd7_baac_93b8];
+
 /// Whether one of ours stands for program `hash` in this card's pack.
 pub(crate) fn has(hash: u64) -> bool {
-    OURS.iter().any(|o| o.hash == hash) && !(emit::lean() && TRANSLATED.contains(&hash))
+    OURS.iter().any(|o| o.hash == hash)
+        && !(emit::lean() && TRANSLATED.contains(&hash))
+        && !(WAVE32_ONLY.contains(&hash) && !darner_shader::emit::host_uses_wave32())
+}
+
+/// Shiraz: a sum of all our programs as this was built, so that a pack made with others is made again.
+pub fn digest() -> u64 {
+    // (FNV-1a over the packed code: cheap, and the same for the same programs.)
+    include_bytes!(concat!(env!("OUT_DIR"), "/ours.z")).iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// Whether a compiled program asks for a card that traces rays out of it.
