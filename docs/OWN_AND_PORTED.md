@@ -1,0 +1,45 @@
+# Shiraz 3.7: what is Shiraz's own, and what is ported
+
+Shiraz 3.7 plays with one renderer, a native one. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
+https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
+by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
+
+**Share of the code.** Of about 477,000 lines of Rust under `native/`, Shiraz has added or changed about 6,500 (about 1.4%) since the import, plus
+the locales. Most of the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
+
+## Shiraz's own
+
+| Part | What it is | Where |
+| --- | --- | --- |
+| F10 menu | Shiraz 3.5's settings menu, rebuilt on native: 3.5's order, words and wine-red look, Picture and Controls pages, Reset to defaults. Darner's menu and logo are never painted. | `panels/f1/shiraz_menu.rs`, `panels/shiraz/` |
+| F9 | Shiraz 3.5's performance panel, fed by native's numbers. | `panels/shiraz/perf_look.rs`, `panels/overlay/mod.rs` |
+| Prepare Shaders | One button: the shader pack, then every pipeline compiled before Play; an update remakes only the shaders that changed and reuses the rest; a stopped run goes on from where it was; 3.5's list of pipelines is used once. Darner's pack maker does the converting. | `apps/start/src/main.rs`, `render/prepare.rs` |
+| Start of the native mode | `shiraz-native-start`: Shiraz's own folders and names, the card check, the game's log, the exit code. | `apps/start/` |
+| 3.5 import | 3.5's saves and in-game settings copied in once; the console profile carried over. | `apps/start/src/import.rs` |
+| Benchmark mode | Shiraz's receipt with the testers' gates G0 to G6, the launcher's locked Series S and X presets, a draw waiting for its pipeline as long as it takes. | `render/receipt.rs`, `render/receipt/`, launcher `process/native.rs` |
+| Trigger feel | 3.5's LT and RT sensitivity curves and trigger deadzone. | `darner-input/src/feel.rs` |
+| Accurate Xbox Vibration | 3.5's trigger rumble: its curve, rise and fall, and strength, on native's impulse triggers. | `darner-input/src/impulse/mod.rs` |
+| Button prompts | 3.5's: the game's own Xbox buttons for a pad and Shiraz's key caps for the keys, with Shiraz's own controls as the usual ones. TrueKeys only when picked. | `darner-input/src/truekeys.rs` |
+| Pause menu | The game's own, with nothing added. | (Darner's two entries removed) |
+| Names | No Darner name, logo or colours on screen or in the log; a test fails the build if any comes back. | `darner-core/tests/shown_text.rs` |
+| Vice City and Ultimate Edition | Loaded by Shiraz's launcher switches only, as in 3.5. | `f3369a541` |
+| Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
+
+## Ported and changed
+
+| Part | From | What Shiraz changed |
+| --- | --- | --- |
+| XeSS upscaling | Tequila's native renderer (recompdev/tequila) | Fitted to Darner's upscaler slots and Shiraz's settings; no DLSS note or step on cards without DLSS. |
+| DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
+| Six compute programs | LarpCity v1.4-rc.4 (five) and VODKA (one), as Shiraz 3.5 used them | Made into native's pack in place of the converted ones. |
+| Exposure fix | Tequila `f8be5fa3` | The sums wait until their histogram is empty. |
+| Texture residency | Darner | Textures that are surely done with go to the bottom of what stays on the card. |
+| Disk reads | Darner | Reads the engine stands still for go first. |
+| Upscaler and frame generator choices | Darner | 3.5's saved upscaler and generator kept; no DLSS choices on cards without it; the menu's choices match the settings'. |
+| Darner's own texts and folders | Darner | Every shown name, file and folder is Shiraz's, so an installed Darner is never read or written. |
+
+## Ported as it was
+
+Everything else under `native/` is Darner's (or TrueKeys') code as imported: the renderer, the shader converter and pack maker, the engine hooks, the
+lighting (Darner's night and car lighting, which the user asked to keep), sound, pads and saves. The credits and licences of Darner, TrueKeys and
+VODKA stay in the release.
