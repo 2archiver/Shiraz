@@ -432,6 +432,8 @@ pub(crate) struct Counts {
     /// Shiraz: granules of the card's that began with the title's own bytes there, and those of them where the title had none (they began as nought).
     pub(crate) begun: AtomicU64,
     pub(crate) begun_nought: AtomicU64,
+    /// Shiraz: times a heap with nothing in it went to the bottom of what stays on the card ([`Space::rank`]).
+    pub(crate) ranked_idle: AtomicU64,
     /// Buffers of the card's alone that lie in the title's own memory, because something needs that in the same 64 KiB.
     pub(crate) with_others: AtomicU64,
     /// Blocks that came from somewhere else than the title's heaps.
@@ -1361,6 +1363,9 @@ impl Space {
                 let heap = &mut b.heaps[tile.0 as usize];
                 heap.used -= 1;
                 if heap.used == 0 {
+                    if let Some(h) = &heap.heap {
+                        self.rank(&h.heap, true);
+                    }
                     b.empty.push_back((now, tile.0, Instant::now()));
                 }
                 // Its old place in the window still shows the tile until the address is used again: nothing reads there.
@@ -1423,6 +1428,8 @@ impl Space {
         if more {
             let heap = self.heap_to_deal()?;
             self.counts.ahead.fetch_add(1, Relaxed);
+            // (Shiraz: nothing is in it yet, [`Space::rank`].)
+            self.rank(&heap.heap, true);
             Self::deal(&mut self.lock(), heap);
         }
         Ok(true)
@@ -1526,6 +1533,9 @@ impl Space {
                     }
                     // Shiraz: from the fullest heap that has room ([`Backing::take_tile`]), so that the emptier ones run empty and go back.
                     let tile = b.take_tile().ok_or("no tile")?;
+                    if b.heaps[tile.0 as usize].used == 0 {
+                        self.rank(&b.heaps[tile.0 as usize].there().heap, false);
+                    }
                     b.heaps[tile.0 as usize].used += 1;
                     b.places.insert(g, tile);
                 }
@@ -1854,6 +1864,23 @@ impl Space {
         self.heap_of(HEAP, if self.copies { UNSEEN } else { UPLOAD }, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)
     }
 
+    /// Shiraz: a heap dealt out in pieces with nothing in it is the first that Windows puts away when the card is full (`idle`), and back with the
+    /// others once a granule is in it. A heap that is kept to have room at hand (made ahead, or kept for a while once empty) then costs a card with
+    /// little memory nothing that the game's textures need; it only has to come back when it is taken, which is cheaper than to make one at once.
+    /// `SHIRAZ_IDLE_HEAPS_FIRST=0`: as before.
+    fn rank(&self, heap: &ID3D12Heap, idle: bool) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| !std::env::var("SHIRAZ_IDLE_HEAPS_FIRST").is_ok_and(|v| v.trim() == "0")) {
+            return;
+        }
+        let how = if idle { D3D12_RESIDENCY_PRIORITY_MINIMUM } else { D3D12_RESIDENCY_PRIORITY_NORMAL };
+        // SAFETY: a live heap; both lists live for the call. (If it fails the heap counts as any other.)
+        let set = unsafe { self.device.cast::<ID3D12Device1>().and_then(|d| d.SetResidencyPriority(1, &heap.cast().ok(), &how)) };
+        if set.is_ok() && idle {
+            self.counts.ranked_idle.fetch_add(1, Relaxed);
+        }
+    }
+
     fn heap_of(&self, bytes: u64, properties: D3D12_HEAP_PROPERTIES, flags: D3D12_HEAP_FLAGS) -> Result<Heap, String> {
         let desc = D3D12_HEAP_DESC {
             SizeInBytes: bytes,
@@ -2024,12 +2051,13 @@ impl Space {
             for_good,
             c.with_others.load(Relaxed)
         ) + &format!(
-            "; {} granules with a second address, {} constants without one, {} granules in windows for texels of 12 bytes; {} granules began with the title's bytes ({} as nought: none there)",
+            "; {} granules with a second address, {} constants without one, {} granules in windows for texels of 12 bytes; {} granules began with the title's bytes ({} as nought: none there); heaps with nothing in them put last for the card {} times",
             c.second.load(Relaxed),
             c.no_second.load(Relaxed),
             c.earlier.load(Relaxed),
             c.begun.load(Relaxed),
-            c.begun_nought.load(Relaxed)
+            c.begun_nought.load(Relaxed),
+            c.ranked_idle.load(Relaxed)
         )
             + &self.arena.get().map_or(String::new(), |b| {
                 let cached = b.cached.as_ref().map_or(String::new(), |c| format!(", the last {} MiB with a copy on the card: {}", c.len() >> 20, c.line()));
