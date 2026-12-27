@@ -274,8 +274,15 @@ pub(super) extern "system" fn store(_player: usize, out: *mut usize) -> HRESULT 
 
 pub(super) extern "system" fn licence_async(_store: usize, product: *const c_char, block: *mut Block) -> HRESULT {
     let Some(product) = text(product) else { return E_INVALIDARG };
-    let owned = game().owned.iter().any(|owned| owned == super::EVERY_ADD_ON || owned.eq_ignore_ascii_case(&product));
-    tracing::info!("the game asks whether {product} is owned: {owned}");
+    let owned = game().owned.iter().any(|owned| owned.eq_ignore_ascii_case(&product));
+    // (Each one once, as Shiraz's other renderer says it.)
+    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if !said.iter().any(|s| s.eq_ignore_ascii_case(&product)) {
+        said.push(product.to_string());
+        tracing::info!("store: durable licence asked: {product}, owned {owned}");
+    }
+    drop(said);
     answered(block, Ok(Outcome::of(if owned { OWNED } else { NOT_OWNED })))
 }
 pub(super) extern "system" fn licence(block: *mut Block, out: *mut usize) -> HRESULT {

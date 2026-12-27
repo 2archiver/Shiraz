@@ -8,7 +8,7 @@
 - **Your saves and in-game settings come along.** On its first start the native renderer copies the saves, the game's kept storage and `settings.ini` from 3.5 into its own folder, `%LOCALAPPDATA%\Shiraz\native\data`, before the game writes anything. The originals stay as they are, so going back to 3.5 still has them. What you save from now on stays in the native folder and doesn't go back to 3.5.
 - **Shiraz's older renderer stays as a backup.** If the native renderer can't start on a PC (an older card without mesh shaders, another game build, a missing file), the launcher starts the older one by itself and says why.
 - **Lighting, night and car lights, the phone and the menus are Darner's native ones.** Press F10 or F1 in the game for its menu.
-- **Your console choice carries over** (Series S by default).
+- **Your console choice carries over** (Series S by default), and so do the launcher's **Ultimate Edition** and **Vice City Pack** switches: the native renderer tells the game it owns exactly those, as 3.5 did, and nothing with them off. Darner's own Find DLC row isn't in Shiraz.
 - **Nothing of an installed Darner is read or written.** Saves, caches, screenshots and the log stay in Shiraz's own folders.
 - **No DLSS on a card without it:** no DLSS 5 page, no DLSS note and no DLSS in the upscaler's list. The window says Shiraz.
 - **XeSS upscaling in the native renderer**, ported from Tequila's native renderer (recompdev). Pick XeSS as the upscaler in F10. XeSS and FSR frame generation are there too, and so is **DittoSR's frame generation** (2x), driven as in 3.5.

@@ -44,6 +44,12 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
             if config.launch.benchmark { "1" } else { "0" }.to_owned(),
         ),
     ];
+    // Shiraz's add-ons, as its other renderer has them: the store ids of the Ultimate Edition and Vice City Pack switches, none with them off
+    // (always set, so that one left in the environment does not count).
+    all.push((
+        "SHIRAZ_OWNED",
+        owned(config.launch.ultimate_edition, config.launch.vice_city_pack),
+    ));
     if let Some(cap) = config.launch.dstorage_cache_gb {
         all.push(("DARNER_DSTORAGE_CACHE_GB", cap.to_string()));
     }
@@ -51,6 +57,18 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
         all.extend(benchmark(&config.launch.console));
     }
     all
+}
+
+/// The store ids of the add-ons the player says they own.
+fn owned(ultimate_edition: bool, vice_city_pack: bool) -> String {
+    [
+        (ultimate_edition, "9PN4LLBR8RCH"),
+        (vice_city_pack, "9PLVSSH8849X"),
+    ]
+    .into_iter()
+    .filter_map(|(owned, id)| owned.then_some(id))
+    .collect::<Vec<_>>()
+    .join(",")
 }
 
 /// Benchmark mode's preset for the native renderer (docs/BENCHMARK.md): the console's picture size and upscaler, and the game's own for the rest
@@ -167,6 +185,14 @@ impl Said {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_add_on_switches_name_their_ids_and_nothing_else() {
+        assert_eq!(owned(true, true), "9PN4LLBR8RCH,9PLVSSH8849X");
+        assert_eq!(owned(true, false), "9PN4LLBR8RCH");
+        assert_eq!(owned(false, true), "9PLVSSH8849X");
+        assert_eq!(owned(false, false), "");
+    }
 
     #[test]
     fn the_start_is_read_line_by_line() {

@@ -54,8 +54,13 @@ pub(crate) use skip::skip_films;
 pub(crate) use threads::{hold_render_threads, somebody_waits};
 pub use window::Messages;
 
-/// In [`Game::owned`]: whatever the game asks about.
-pub const EVERY_ADD_ON: &str = "*";
+/// Shiraz: the store's ids of the add-ons in `SHIRAZ_OWNED` (separated by commas, as Shiraz's launcher writes them from its Ultimate Edition and
+/// Vice City Pack switches), and said in the log. Nothing else is owned, and nothing by a pattern.
+pub fn owned_ids(named: Option<&str>) -> Vec<String> {
+    let ids: Vec<String> = named.unwrap_or_default().split(',').map(|id| id.trim().to_ascii_uppercase()).filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric())).collect();
+    tracing::info!("store: add-ons the player owns (SHIRAZ_OWNED): {ids:?}");
+    ids
+}
 
 /// The game as the system knows it.
 pub struct Game {
@@ -71,7 +76,7 @@ pub struct Game {
     pub storage_bytes: u64,
     /// The machine it takes this one for.
     pub model: &'static str,
-    /// The add-ons the player owns, by the store's names, or [`EVERY_ADD_ON`].
+    /// The add-ons the player owns, by the store's names ([`owned_ids`]).
     pub owned: Vec<String>,
     /// Where copies of the libraries go that come with the game.
     pub copies: PathBuf,
@@ -279,4 +284,23 @@ fn text(at: *const c_char) -> Option<String> {
 fn registration() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Relaxed)
+}
+
+#[cfg(test)]
+mod owned_tests {
+    use super::owned_ids;
+
+    /// Shiraz: what the launcher's two switches give, and nothing more.
+    #[test]
+    fn only_the_ids_the_launcher_names_are_owned() {
+        const ULTIMATE: &str = "9PN4LLBR8RCH";
+        const VICE_CITY: &str = "9PLVSSH8849X";
+        assert_eq!(owned_ids(Some(&format!("{ULTIMATE},{VICE_CITY}"))), [ULTIMATE, VICE_CITY]);
+        assert_eq!(owned_ids(Some(ULTIMATE)), [ULTIMATE]);
+        assert_eq!(owned_ids(Some(VICE_CITY)), [VICE_CITY]);
+        assert!(owned_ids(Some("")).is_empty() && owned_ids(None).is_empty());
+        // (No pattern: Darner's "everything" is no id.)
+        assert!(owned_ids(Some("*")).is_empty() && owned_ids(Some("1")) == ["1"]);
+        assert_eq!(owned_ids(Some(" 9pn4llbr8rch , ")), [ULTIMATE]);
+    }
 }

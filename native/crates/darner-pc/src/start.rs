@@ -105,15 +105,9 @@ fn game(at: &Folders) -> Result<Game, String> {
     // The engine has its settings for two consoles, and asks which of them it is on: the larger one's are the usual, `DARNER_CONSOLE=series-s` asks for
     // the smaller one's, which cost less.
     let small = variable("DARNER_CONSOLE").is_some_and(|which| which.trim().eq_ignore_ascii_case("series-s"));
-    // The add-ons the player has, as they name them.
-    let owned = variable("DARNER_OWNED").or_else(|| variable("DARNER_XSTORE_LOCAL_DURABLE_IDS")).unwrap_or_default();
-    // (Or all of them, or some more, by the menu's row and Darner's variable.)
-    let console = variable("DARNER_DLC_OWNED").unwrap_or_default();
-    let console = match console.trim().to_ascii_lowercase().as_str() {
-        "0" | "off" | "false" | "no" => String::new(),
-        "1" | "on" | "true" | "yes" | "all" => system::EVERY_ADD_ON.to_owned(),
-        _ => console,
-    };
+    // Shiraz: the add-ons the player owns are the ones its launcher's switches name (Ultimate Edition, Vice City Pack), as Shiraz's other renderer
+    // has them: by the store's ids, nothing by a pattern, none with the switches off.
+    let owned = system::owned_ids(variable("SHIRAZ_OWNED").as_deref());
     // Textures are kept as they are once unpacked, up to so many bytes.
     let gigabytes = variable("DARNER_DSTORAGE_CACHE_GB").and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(20);
     Ok(Game {
@@ -125,7 +119,7 @@ fn game(at: &Folders) -> Result<Game, String> {
         storage: at.kept("storage")?,
         storage_bytes: title::STORAGE_BYTES,
         model: if small { "Xbox Series S" } else { "Xbox Series X" },
-        owned: format!("{owned},{console}").split(|c: char| c == ',' || c.is_whitespace()).map(|id| id.trim().to_owned()).filter(|id| !id.is_empty()).collect(),
+        owned,
         copies: at.made("images")?,
         answers: darner_input::imports().into_iter().chain(darner_sound::imports()).collect(),
         messages: |window, message, wparam, lparam| darner_input::window_message(window as isize, message, wparam, lparam),

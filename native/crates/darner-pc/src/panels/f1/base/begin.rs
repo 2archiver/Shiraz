@@ -13,7 +13,6 @@ const ROWS: &[(&str, &str, &[(&str, &str)])] = &[
     ("tearing", "DARNER_NO_TEARING", &[("0", "1"), ("1", "0")]),
     ("achievements", "DARNER_ACHIEVEMENTS", &[]),
     ("pause_entries", "DARNER_PAUSE_ENTRIES", &[]),
-    ("dlc_owned", "DARNER_DLC_OWNED", &[]),
     ("record_guard", "DARNER_RECORD_GUARD", &[]),
     ("recording_threads", "DARNER_SUBRENDER_WORKERS", &[("title", "5")]),
     ("stream_budget", "DARNER_STREAM_BUDGET_MB", &[]),

@@ -196,7 +196,7 @@ would want one. **Their number must stay 0009000000000001: the saves are filed u
 ### The game and its machine
 
 `system/title.rs`. The game's number; the names of the machine (the game picks its settings by them); the screen's high range; the folder for other
-files, a real path; no network; the game as a package that is there whole; the add-ons the player says they own (`DARNER_OWNED`), and no
+files, a real path; no network; the game as a package that is there whole; the add-ons the player says they own (Shiraz: `SHIRAZ_OWNED`, from the launcher's Ultimate Edition and Vice City Pack switches), and no
 others.
 
 ## Memory

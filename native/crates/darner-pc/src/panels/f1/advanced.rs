@@ -4,9 +4,6 @@
 //! `darner run` before the title starts).
 //!
 //! What each row does in this build:
-//! - Find DLC (`DARNER_DLC_OWNED`): the store answers that the
-//!   player owns the title's add-ons, for players who own them on their console
-//!   (`darner_hle` `xstore.rs`; default off).
 //! - Early depth test (`DARNER_EARLY_DEPTH`): the base's early depth test of
 //!   the translation, `0` takes it away (`darner_shader::emit::early_depth_on`).
 //! - Card compares from (`DARNER_CARD_BUFFERS_MIN_KB`): the least size of a
@@ -43,7 +40,7 @@ pub(super) const WAITING: &[&str] = &[
 
 /// The tab's rows that work, each handed to the next start as its variable.
 pub(super) const WORKING: &[&str] =
-    &["dlc_owned", "early_depth", "card_buffers_min_kb", "recording_threads", "rain_range", "record_guard", "skip_title_asserts"];
+    &["early_depth", "card_buffers_min_kb", "recording_threads", "rain_range", "record_guard", "skip_title_asserts"];
 
 /// Whether the start option `i` is one of [`WAITING`]: shown dimmed, with
 /// the note `look.start.waiting`, and not changed.
