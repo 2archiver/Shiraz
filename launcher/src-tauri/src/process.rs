@@ -259,7 +259,7 @@ impl Runner {
             } else {
                 match result {
                     Ok(report) => match ended(kind, &report) {
-                        None if kind == Kind::Shaders => "Shaders are ready".into(),
+                        None if kind == Kind::Shaders => "Prepare Shaders finished".into(),
                         None => format!("{} finished", kind.label()),
                         Some(why) => {
                             output.status.failed = true;
