@@ -1400,7 +1400,7 @@ export default {
   "Dyn FPS 1 Right/FPS 2 Down": "動態 FPS 1 向右/FPS 2 向下",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "關：遊戲啟動時啟動器保持原位。開：啟動器最小化，結束遊戲後恢復。",
   "Max FPS": "最高 FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "以畫質換取速度：使用遊戲本身較低的繪製距離、人群與車輛、渲染解析度、陰影、霧氣和粒子設定。開啟時畫面會較簡單、較柔和，但過場動畫保留遊戲本身的繪製距離。光照、對焦修正和手機維持不變。下次啟動時生效。",
+  "Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.": "以畫質換速度：更少的行人和車輛，並在開啟 FSR 或 XeSS 超解析時使用最小的渲染尺寸。開啟時畫面會更簡單、更柔和。繪製距離保持你的設定，所以過場動畫保留細節。下次啟動時生效。",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "適用於顯示記憶體較少的顯示卡：快滿時，材質與遊戲記憶體的副本改放在電腦的記憶體，讓顯示卡維持在上限以下。顯示卡還有空間時請保持關閉。",
   "HUD placement": "HUD 位置",

@@ -106,8 +106,26 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
     }
     if config.launch.benchmark {
         all.extend(benchmark(&config.launch.console));
+    } else if config.launch.max_fps {
+        all.extend(max_fps(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())));
     }
     all
+}
+
+/// Shiraz 3.7: Max FPS on the native renderer, the launcher's switch (off by default). The game's own lower values for what costs the most and
+/// that native lets a variable set: fewer people and cars, and the upscaler's smallest render size (which only counts with FSR or XeSS on).
+/// Draw distance is left as the player has it: 3.5 kept the game's own in cutscenes, and native can't tell them apart yet, so a lower one
+/// would make people in cutscenes coarser. A variable the player set wins (`set`), as in 3.5. F10 shows these rows as fixed.
+fn max_fps(set: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
+    [
+        ("DARNER_CROWD_DENSITY", "10%"),
+        ("DARNER_TRAFFIC_DENSITY", "10%"),
+        ("DARNER_UPSCALER_SCALE", "ultra performance"),
+    ]
+    .into_iter()
+    .filter(|(name, _)| !set(name))
+    .map(|(name, value)| (name, value.to_owned()))
+    .collect()
 }
 
 /// The store ids of the add-ons the player says they own.
@@ -358,6 +376,18 @@ mod tests {
         let len = keys.len();
         keys.dedup();
         assert_eq!(keys.len(), len, "{all:?}");
+    }
+
+    #[test]
+    fn max_fps_uses_the_game_s_lower_values_and_leaves_the_player_s_own() {
+        let all = max_fps(|_| false);
+        assert_eq!(get(&all, "DARNER_CROWD_DENSITY").as_deref(), Some("10%"));
+        assert_eq!(get(&all, "DARNER_TRAFFIC_DENSITY").as_deref(), Some("10%"));
+        assert_eq!(get(&all, "DARNER_UPSCALER_SCALE").as_deref(), Some("ultra performance"));
+        assert_eq!(get(&all, "DARNER_DRAW_DISTANCE"), None, "cutscenes keep their detail");
+        let mine = max_fps(|name| name == "DARNER_CROWD_DENSITY");
+        assert_eq!(get(&mine, "DARNER_CROWD_DENSITY"), None);
+        assert_eq!(mine.len(), 2);
     }
 
     #[test]

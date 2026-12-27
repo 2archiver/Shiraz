@@ -23,7 +23,7 @@ It lasts until you close that window. To go back to the default, open the launch
 
 ## Switches
 
-The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK` itself on every start, from its own settings.
+The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK` itself on every start, from its own settings. Its **Max FPS** (Settings → Advanced, off by default) sets `DARNER_CROWD_DENSITY=10%`, `DARNER_TRAFFIC_DENSITY=10%` and `DARNER_UPSCALER_SCALE=ultra performance` where you haven't set them yourself; draw distance stays yours, so cutscenes keep their detail.
 
 | Variable | Default | What it does |
 | --- | --- | --- |

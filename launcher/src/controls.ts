@@ -366,7 +366,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'maxFps',
     label: 'Max FPS',
-    description: 'Trades picture for speed: the game\'s own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game\'s own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.',
+    description: 'Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.',
     control: 'toggle',
   },
   {
@@ -699,6 +699,7 @@ export const advancedSections: AdvancedSection[] = [
   {
     title: 'Speed & picture',
     keys: [
+      'maxFps',
       'taa',
       'scaling_mode',
       'sync_interval',

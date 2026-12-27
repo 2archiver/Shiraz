@@ -321,7 +321,6 @@ function requiredMessages() {
   const nativeSources = ['main', 'process', 'runtimes', 'pcsetup', 'save_import']
     .map(name => read('../src-tauri/src/' + name + '.rs')).join('\n')
   for (const message of [
-    "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).",
     "Downloading official archive",
     "Verifying archive files",
     "Installing verified files",

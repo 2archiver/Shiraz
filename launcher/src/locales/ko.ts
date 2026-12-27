@@ -1371,7 +1371,7 @@ export default {
   "Dyn FPS 1 Right/FPS 2 Down": "동적 FPS 1 오른쪽/FPS 2 아래",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "끄기: 게임이 시작돼도 런처가 그대로 있습니다. 켜기: 최소화되었다가 게임을 종료하면 돌아옵니다.",
   "Max FPS": "최대 FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "화질 대신 속도를 택합니다: 그리기 거리, 사람과 차량, 렌더링 해상도, 그림자, 안개, 파티클에 게임 자체의 낮은 설정을 씁니다. 켜져 있는 동안 화면이 더 단순하고 부드러워 보이지만, 컷신은 게임 자체의 그리기 거리를 유지합니다. 조명, 포커스 수정, 휴대폰은 그대로입니다. 다음 실행부터 적용됩니다.",
+  "Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.": "화질 대신 속도를 택합니다: 사람과 차량이 줄고, FSR 또는 XeSS 업스케일링이 켜져 있으면 가장 작은 렌더링 크기를 씁니다. 켜져 있는 동안 화면이 더 단순하고 부드러워 보입니다. 그리기 거리는 설정한 그대로라서 컷신은 디테일을 유지합니다. 다음 시작부터 적용됩니다.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "비디오 메모리가 적은 그래픽카드용: 거의 가득 차면 텍스처와 게임 메모리 사본을 PC 메모리에 두어 그래픽카드가 한도를 넘지 않게 합니다. 그래픽카드에 여유가 있으면 끄세요.",
   "HUD placement": "HUD 위치",
