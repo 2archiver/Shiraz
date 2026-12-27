@@ -214,11 +214,17 @@ fn cpp_runtime(folder: &Path, game: &Path, system: &Path) -> Result<Vec<&'static
 /// what it had made is kept in `making\<kind>`.
 fn pack(game: &Path, folder: &Path, made_for: &str, card: darner_pack::Card) -> Result<()> {
     let (pack, note) = (folder.join(PACK), folder.join(PACK_FOR));
-    if pack.is_file() && std::fs::read_to_string(&note).is_ok_and(|was| was.trim() == made_for) {
+    let was = std::fs::read_to_string(&note).ok();
+    if pack.is_file() && was.as_deref().is_some_and(|was| was.trim() == made_for) {
         return Ok(());
     }
+    // Shiraz 3.7: the pack there, made of the same game for the same kind of card (another Shiraz made it, with other programs of its own), is
+    // where what comes out the same is taken from: after an update only what changed is made. It stays as it is until the new one is whole.
+    let same = |note: &str| note.split_whitespace().take(2).eq(made_for.split_whitespace().take(2));
+    let before = (pack.is_file() && was.as_deref().is_some_and(same)).then(|| pack.clone());
     say(format_args!(
-        "making the shader pack for {card} from the game's files; this is once, and again only for another kind of card"
+        "making the shader pack for {card} from the game's files{}",
+        if before.is_some() { ", taking what is the same from the one there" } else { "; this is once, and again only for another kind of card" }
     ));
     let began = Instant::now();
     // (One thread is left to the window, and to whatever else the player does meanwhile.)
@@ -235,13 +241,6 @@ fn pack(game: &Path, folder: &Path, made_for: &str, card: darner_pack::Card) -> 
     let work = folder.join("making").join(card.to_string());
     std::fs::create_dir_all(&work).with_context(|| format!("making {}", work.display()))?;
     let out = folder.join(format!("{PACK}.part"));
-    // (The note goes first: a pack without one is made again.)
-    match std::fs::remove_file(&note) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(e).context("the note of the pack before");
-        }
-        _ => {}
-    }
     let said = std::cell::Cell::new(None::<Instant>);
     let tell = |done: u64, all: u64| {
         if done >= all
@@ -256,7 +255,7 @@ fn pack(game: &Path, folder: &Path, made_for: &str, card: darner_pack::Card) -> 
     let went = darner_pack::make(
         &containers,
         card,
-        None,
+        before.as_deref(),
         &work,
         &out,
         threads,
@@ -275,6 +274,13 @@ fn pack(game: &Path, folder: &Path, made_for: &str, card: darner_pack::Card) -> 
         .write(true)
         .open(&out)?
         .sync_all()?;
+    // (The old note first: a pack with a note that is not its own would be taken as made for that.)
+    match std::fs::remove_file(&note) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).context("the note of the pack before");
+        }
+        _ => {}
+    }
     std::fs::rename(&out, &pack).with_context(|| format!("writing {}", pack.display()))?;
     put(&note, made_for.as_bytes())?;
     let mut text = format!(
