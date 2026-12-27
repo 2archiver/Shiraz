@@ -2402,6 +2402,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "Czułość LT",
+        "look.start.lt_sensitivity.about": "Lewy spust pada. Poniżej 100% lekkie wciśnięcia działają słabiej (50%: pół wciśnięcia daje ćwierć); 100% to spust tak, jak odczytuje go pad. Pełne wciśnięcie zostaje pełne.",
+        "look.start.rt_sensitivity.label": "Czułość RT",
+        "look.start.rt_sensitivity.about": "Prawy spust pada. Poniżej 100% lekkie wciśnięcia działają słabiej (50%: pół wciśnięcia daje ćwierć); 100% to spust tak, jak odczytuje go pad. Pełne wciśnięcie zostaje pełne.",
+        "look.start.trigger_deadzone.label": "Martwa strefa spustów",
+        "look.start.trigger_deadzone.about": "Oba spusty liczą się jako puszczone, dopóki nie są wciśnięte tak daleko; reszta skoku nadal sięga pełnego wciśnięcia."
     }
 }

@@ -2403,6 +2403,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "Sensibilità LT",
+        "look.start.lt_sensitivity.about": "Il grilletto sinistro del controller. Sotto il 100% le pressioni leggere fanno meno (50%: mezza pressione dà un quarto); 100% è il grilletto come lo legge il controller. Una pressione completa resta completa.",
+        "look.start.rt_sensitivity.label": "Sensibilità RT",
+        "look.start.rt_sensitivity.about": "Il grilletto destro del controller. Sotto il 100% le pressioni leggere fanno meno (50%: mezza pressione dà un quarto); 100% è il grilletto come lo legge il controller. Una pressione completa resta completa.",
+        "look.start.trigger_deadzone.label": "Zona morta grilletti",
+        "look.start.trigger_deadzone.about": "Entrambi i grilletti risultano rilasciati finché non sono premuti fin qui; il resto della corsa arriva comunque al massimo."
     }
 }

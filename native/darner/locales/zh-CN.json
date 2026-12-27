@@ -2406,6 +2406,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "LT 灵敏度",
+        "look.start.lt_sensitivity.about": "手柄左扳机。低于 100% 时轻按作用更小（50%：按一半得到四分之一）；100% 即手柄读到的原样扳机。按到底仍是满值。",
+        "look.start.rt_sensitivity.label": "RT 灵敏度",
+        "look.start.rt_sensitivity.about": "手柄右扳机。低于 100% 时轻按作用更小（50%：按一半得到四分之一）；100% 即手柄读到的原样扳机。按到底仍是满值。",
+        "look.start.trigger_deadzone.label": "扳机死区",
+        "look.start.trigger_deadzone.about": "两个扳机按到这个深度之前都视为松开；其余行程仍能到达满值。"
     }
 }

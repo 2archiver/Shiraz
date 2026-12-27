@@ -2406,6 +2406,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "LT-Empfindlichkeit",
+        "look.start.lt_sensitivity.about": "Der linke Trigger des Controllers. Unter 100 % bewirken leichte Drücke weniger (50 %: ein halber Druck ergibt ein Viertel); 100 % ist der Trigger, wie der Controller ihn liest. Voll gedrückt bleibt voll.",
+        "look.start.rt_sensitivity.label": "RT-Empfindlichkeit",
+        "look.start.rt_sensitivity.about": "Der rechte Trigger des Controllers. Unter 100 % bewirken leichte Drücke weniger (50 %: ein halber Druck ergibt ein Viertel); 100 % ist der Trigger, wie der Controller ihn liest. Voll gedrückt bleibt voll.",
+        "look.start.trigger_deadzone.label": "Trigger-Totzone",
+        "look.start.trigger_deadzone.about": "Beide Trigger gelten als losgelassen, bis sie so weit gedrückt sind; der restliche Weg reicht weiterhin bis voll."
     }
 }

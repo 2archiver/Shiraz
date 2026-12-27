@@ -2402,6 +2402,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "Citlivost LT",
+        "look.start.lt_sensitivity.about": "Levá spoušť ovladače. Pod 100 % dělají lehké stisky méně (50 %: polovina stisku dá čtvrtinu); 100 % je spoušť, jak ji ovladač čte. Plný stisk zůstává plný.",
+        "look.start.rt_sensitivity.label": "Citlivost RT",
+        "look.start.rt_sensitivity.about": "Pravá spoušť ovladače. Pod 100 % dělají lehké stisky méně (50 %: polovina stisku dá čtvrtinu); 100 % je spoušť, jak ji ovladač čte. Plný stisk zůstává plný.",
+        "look.start.trigger_deadzone.label": "Mrtvá zóna spouští",
+        "look.start.trigger_deadzone.about": "Obě spouště se berou jako puštěné, dokud nejsou stisknuté takto daleko; zbytek dráhy stále dosáhne plného stisku."
     }
 }

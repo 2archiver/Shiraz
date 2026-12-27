@@ -2403,6 +2403,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "LT hassasiyeti",
+        "look.start.lt_sensitivity.about": "Kumandanın sol tetiği. %100'ün altında hafif basışlar daha az etki eder (%50: yarım basış çeyrek verir); %100, tetiğin kumandanın okuduğu hâlidir. Tam basış tam kalır.",
+        "look.start.rt_sensitivity.label": "RT hassasiyeti",
+        "look.start.rt_sensitivity.about": "Kumandanın sağ tetiği. %100'ün altında hafif basışlar daha az etki eder (%50: yarım basış çeyrek verir); %100, tetiğin kumandanın okuduğu hâlidir. Tam basış tam kalır.",
+        "look.start.trigger_deadzone.label": "Tetik ölü bölgesi",
+        "look.start.trigger_deadzone.about": "İki tetik de bu kadar basılana dek bırakılmış sayılır; kalan yol yine tam basışa ulaşır."
     }
 }

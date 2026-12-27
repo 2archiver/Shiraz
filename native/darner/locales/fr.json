@@ -2406,6 +2406,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "Sensibilité LT",
+        "look.start.lt_sensitivity.about": "La gâchette gauche de la manette. Sous 100 %, les pressions légères agissent moins (50 % : une demi-pression donne un quart) ; 100 % est la gâchette telle que la manette la lit. Une pression complète reste complète.",
+        "look.start.rt_sensitivity.label": "Sensibilité RT",
+        "look.start.rt_sensitivity.about": "La gâchette droite de la manette. Sous 100 %, les pressions légères agissent moins (50 % : une demi-pression donne un quart) ; 100 % est la gâchette telle que la manette la lit. Une pression complète reste complète.",
+        "look.start.trigger_deadzone.label": "Zone morte des gâchettes",
+        "look.start.trigger_deadzone.about": "Les deux gâchettes comptent comme relâchées tant qu'elles ne sont pas enfoncées jusque-là ; le reste de la course atteint toujours le maximum."
     }
 }

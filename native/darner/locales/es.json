@@ -2404,6 +2404,12 @@
         "online.done.lan_found": "Found {0} on your network.",
         "online.done.scanning": "Looking for lobbies...",
         "look.text_box.pad": "D-pad: move · A: type · X: delete · Y: space · LB: caps · RB: done · B: cancel",
-        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys"
+        "look.text_box.keys": "Type · Enter: done · Esc: cancel · Backspace: delete · Ctrl+V: paste · or click the keys",
+        "look.start.lt_sensitivity.label": "Sensibilidad de LT",
+        "look.start.lt_sensitivity.about": "El gatillo izquierdo del mando. Por debajo del 100 % las pulsaciones suaves hacen menos (50 %: media pulsación da un cuarto); 100 % es el gatillo tal como lo lee el mando. Una pulsación completa sigue siendo completa.",
+        "look.start.rt_sensitivity.label": "Sensibilidad de RT",
+        "look.start.rt_sensitivity.about": "El gatillo derecho del mando. Por debajo del 100 % las pulsaciones suaves hacen menos (50 %: media pulsación da un cuarto); 100 % es el gatillo tal como lo lee el mando. Una pulsación completa sigue siendo completa.",
+        "look.start.trigger_deadzone.label": "Zona muerta de gatillos",
+        "look.start.trigger_deadzone.about": "Ambos gatillos cuentan como sueltos hasta pulsarlos hasta aquí; el resto del recorrido sigue llegando al máximo."
     }
 }
