@@ -281,6 +281,8 @@ if ($SkipBuild) {
         CARGO_ENCODED_RUSTFLAGS = $null
         CARGO_TARGET_DIR = $nativeTargetDir
         DARNER_BUILD_ID = $null
+        # Shiraz 3.7: the native log's header says which build it is (darner-pc start.rs).
+        SHIRAZ_BUILD_ID = $buildId
     } { cargo build --release --locked -p darner-native -p shiraz-native-start }
 }
 

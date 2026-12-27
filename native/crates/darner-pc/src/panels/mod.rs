@@ -16,6 +16,7 @@ mod overlay;
 /// Has the log say what the card itself does (`overlay/temps.rs`).
 pub(crate) use overlay::temps::for_the_log as card_in_the_log;
 mod page;
+pub(crate) mod shiraz;
 mod paint;
 pub(crate) mod waiting;
 
@@ -317,7 +318,8 @@ fn which(wparam: usize, lparam: isize) -> u8 {
 /// What the menu is asked by the keys that are held, as Darner has them.
 fn wanted(keys: &[u8]) -> u32 {
     let of = |&vk: &u8| match vk {
-        0x70 | 0x79 => f1::TOGGLE,
+        // Shiraz: F10 opens Shiraz's menu, as in 3.5 (F1 opened Darner's).
+        0x79 => f1::TOGGLE,
         0x26 => f1::UP,
         0x28 => f1::DOWN,
         0x25 => f1::LEFT,
@@ -613,7 +615,7 @@ mod tests {
 
     #[test]
     fn keys_and_pads_ask_the_menu() {
-        assert_eq!((wanted(&[0x70]), wanted(&[0x26, 0x0d]), wanted(b"W")), (f1::TOGGLE, f1::UP | f1::CONFIRM, 0));
+        assert_eq!((wanted(&[0x79]), wanted(&[0x70]), wanted(&[0x26, 0x0d]), wanted(b"W")), (f1::TOGGLE, 0, f1::UP | f1::CONFIRM, 0));
         const RIGHT: isize = 1 << 24;
         assert_eq!([which(0x11, 0), which(0x11, RIGHT), which(0x12, RIGHT), which(b'Q'.into(), RIGHT)], [0xa2, 0xa3, 0xa5, b'Q']);
         // (The left and the right one have places of their own on every keyboard.)

@@ -418,6 +418,7 @@ fn view_tap(armed: &mut bool, before: u32, now: u32, open: bool) -> bool {
 /// (OR of digital button bitmasks across connected pads, excluding analog
 /// stick/trigger drift), and `raw_vks` (currently held keyboard virtual keys).
 /// Returns true if the title is to get no input from this poll.
+#[allow(unreachable_code, reason = "Shiraz opens its own menu, and what Darner's took stays as it was")]
 pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
@@ -438,6 +439,9 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     }
     s.menu.last_pad_buttons = pad_buttons;
     let last_vks = std::mem::replace(&mut s.menu.last_vks, raw_vks.to_vec());
+    // Shiraz: F10 is Shiraz's own menu, as in 3.5 (`super::shiraz_menu`); Darner's is not opened.
+    let _ = (view_tapped, &last_vks);
+    return shiraz_input(s, held, pad_buttons, raw_vks, now);
     // F1's benchmark run (`super::bench_run`): its steps, and F1 or Esc cancels it.
     let fresh_keys: Vec<u8> = raw_vks.iter().copied().filter(|vk| !last_vks.contains(vk)).collect();
     if super::bench_run::tick(s, &fresh_keys, held & !s.menu.held) {
@@ -764,6 +768,74 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         if s.menu.open {show(s);}
     } else if s.menu.open && super::look::studio::animate(s,false) {show(s);}
     true
+}
+
+/// Shiraz's menu (F10) on a poll of the input: as 3.5's, a press of F10 or the pad's menu chord opens and closes it, Back closes it, the d-pad or the
+/// arrows move and change, and while it is open the title gets none of it. What was held as it closed stays the menu's until it is let go.
+fn shiraz_input(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8], now: Instant) -> bool {
+    let pressed = held & !s.menu.held;
+    s.menu.held = held;
+    if pressed & FIRST_PERSON != 0
+        && let Some(o) = s.opts.iter().position(|o| o.def.target == Target::FirstPerson)
+    {
+        // Its choices are off, on.
+        change(s, o, Some(usize::from(!crate::panels::f1::base::firstperson::on())));
+        if s.menu.open {
+            shiraz_show(s);
+        }
+    }
+    if pressed & TOGGLE != 0 {
+        if s.menu.open {
+            shiraz_close(s, held, pad_buttons, raw_vks, now);
+        } else {
+            super::renew(s);
+            super::shiraz_menu::opened(s);
+            s.menu.open = true;
+            super::set_menu_open(true);
+            s.menu.swallow = None;
+            shiraz_show(s);
+        }
+        mouse::clear_menu_clicks();
+        return true;
+    }
+    if !s.menu.open {
+        let (block, _) = post_close_step(&mut s.menu.swallow, held, pad_buttons, raw_vks, now);
+        return block;
+    }
+    let mut act = pressed & !TOGGLE;
+    match s.menu.repeat {
+        _ if pressed & DIRECTIONS != 0 => {
+            let d = pressed & DIRECTIONS;
+            s.menu.repeat = Some((d & d.wrapping_neg(), now + REPEAT_AFTER));
+        }
+        Some((d, _)) if held & d == 0 => s.menu.repeat = None,
+        Some((d, at)) if now >= at => {
+            act |= d;
+            s.menu.repeat = Some((d, now + REPEAT_EVERY));
+        }
+        _ => {}
+    }
+    if act != 0 {
+        if super::shiraz_menu::act_on(s, act) {
+            shiraz_show(s);
+        } else {
+            shiraz_close(s, held, pad_buttons, raw_vks, now);
+        }
+    }
+    mouse::clear_menu_clicks();
+    true
+}
+
+fn shiraz_show(s: &State) {
+    super::shiraz_menu::show(s);
+}
+
+fn shiraz_close(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8], now: Instant) {
+    s.menu.open = false;
+    s.menu.repeat = None;
+    super::set_menu_open(false);
+    s.menu.swallow = Some(Swallow::start(held, pad_buttons, raw_vks, now));
+    overlay::hide();
 }
 
 /// Opens the menu as F1 does (the benchmark's results screen opens it when the player's

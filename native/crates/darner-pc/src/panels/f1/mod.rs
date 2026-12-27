@@ -21,6 +21,7 @@ mod online;
 pub(crate) mod overlay;
 mod picture;
 mod share;
+mod shiraz_menu;
 mod textbox;
 mod tools;
 mod trainer;
