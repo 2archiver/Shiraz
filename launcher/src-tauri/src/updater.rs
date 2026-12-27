@@ -77,7 +77,7 @@ pub fn shown_version(raw: &str) -> String {
     }
 }
 
-const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
+const MAX_RELEASE_ZIP: u64 = 512 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
