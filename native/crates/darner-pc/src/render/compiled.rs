@@ -68,6 +68,10 @@ struct Counts {
     written: AtomicU64,
     bytes: AtomicU64,
     not_written: AtomicU64,
+    /// Shiraz: microseconds spent reading blobs from the file, all threads together, and the longest read. Beside the pipelines' own time, this
+    /// tells a first start whose blobs wait for the disk from one whose wait is in the driver.
+    reading_us: AtomicU64,
+    longest_us: AtomicU64,
 }
 
 /// Which build of Direct3D this process runs with: when it was built and how large it is. (Windows has one, a program may bring a newer one
@@ -235,7 +239,12 @@ impl Compiled {
     pub(super) fn get(&self, name: Name) -> Option<Vec<u8>> {
         let place = *lock(&self.known).get(&name)?;
         let mut blob = vec![0; place.len as usize];
-        if read_all(&self.code, &mut blob, place.at).is_err() || sum(&blob) != place.sum {
+        let began = std::time::Instant::now();
+        let read = read_all(&self.code, &mut blob, place.at);
+        let us = began.elapsed().as_micros() as u64;
+        self.counts.reading_us.fetch_add(us, Relaxed);
+        self.counts.longest_us.fetch_max(us, Relaxed);
+        if read.is_err() || sum(&blob) != place.sum {
             self.counts.damaged.fetch_add(1, Relaxed);
             return None;
         }
@@ -273,9 +282,11 @@ impl Compiled {
         let c = &self.counts;
         let n = |v: &AtomicU64| v.load(Relaxed);
         format!(
-            "{} kept on disk; {} found there ({} refused by the driver, {} damaged), {} written ({} MiB), {} not",
+            "{} kept on disk; {} found there in {:.0} ms of reading (longest {:.1} ms; {} refused by the driver, {} damaged), {} written ({} MiB), {} not",
             self.len(),
             n(&c.found),
+            n(&c.reading_us) as f64 / 1000.0,
+            n(&c.longest_us) as f64 / 1000.0,
             n(&c.refused),
             n(&c.damaged),
             n(&c.written),
