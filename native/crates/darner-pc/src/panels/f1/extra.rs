@@ -245,8 +245,16 @@ const MIP_BIASES: &[(&str, &str)] = &[
 /// `DARNER_NO_...` switch from it.
 const EFFECT: &[(&str, &str)] = &[("0", "menu.choice.off"), ("1", "menu.choice.on")];
 
+/// Shiraz: a pad trigger's sensitivity (3.5's LT and RT sensitivity, `darner_input::feel`): 25 % to 150 %, 100 as the pad reads.
+const TRIGGER_SENSITIVITIES: &[(&str, &str)] = &[("25", "25%"), ("30", "30%"), ("35", "35%"), ("40", "40%"), ("45", "45%"), ("50", "50%"), ("55", "55%"), ("60", "60%"), ("65", "65%"), ("70", "70%"), ("75", "75%"), ("80", "80%"), ("85", "85%"), ("90", "90%"), ("95", "95%"), ("100", "100%"), ("105", "105%"), ("110", "110%"), ("115", "115%"), ("120", "120%"), ("125", "125%"), ("130", "130%"), ("135", "135%"), ("140", "140%"), ("145", "145%"), ("150", "150%")];
+/// Shiraz: the triggers' dead zone (3.5's trigger deadzone): 0 % to 40 %.
+const TRIGGER_DEADZONES: &[(&str, &str)] = &[("0", "0%"), ("2", "2%"), ("4", "4%"), ("6", "6%"), ("8", "8%"), ("10", "10%"), ("12", "12%"), ("14", "14%"), ("16", "16%"), ("18", "18%"), ("20", "20%"), ("22", "22%"), ("24", "24%"), ("26", "26%"), ("28", "28%"), ("30", "30%"), ("32", "32%"), ("34", "34%"), ("36", "36%"), ("38", "38%"), ("40", "40%")];
+
 /// Every start option, by its key in `LAYOUT` (`+key`).
 pub(super) const STARTS: &[Start] = &[
+    Start { key: "lt_sensitivity", store: Store::Controls, values: TRIGGER_SENSITIVITIES, first: None },
+    Start { key: "rt_sensitivity", store: Store::Controls, values: TRIGGER_SENSITIVITIES, first: None },
+    Start { key: "trigger_deadzone", store: Store::Controls, values: TRIGGER_DEADZONES, first: None },
     Start {
         key: "vehicle_auto_center",
         store: Store::Controls,
@@ -902,6 +910,10 @@ pub(super) fn current(s: &State, i: usize) -> usize {
             }
             "invert_y" => return usize::from(mouse::look_invert_y()),
             "lt_strength" | "rt_strength" | "strength_step" => return nearest(o, strength_now(o.key)),
+            "lt_sensitivity" | "rt_sensitivity" | "trigger_deadzone" => {
+                let _ = mouse::look_sensitivity(); // reads controls.ini the first time
+                return nearest(o, darner_input::feel::get(o.key));
+            }
             key if key.starts_with("vibration_") || key == "trigger_vibration_strength" => {
                 return vibration_now(o, key);
             }
@@ -951,8 +963,13 @@ fn nearest(o: &Start, now: f32) -> usize {
 
 /// The value an option has when the file has none: the first, but for the panels' size, whose
 /// default (100 %) is in the middle so that smaller sizes come before it.
+/// The index of row `i`'s default value.
+pub(super) fn default_index(i: usize) -> usize {
+    default_of(&STARTS[i])
+}
+
 fn default_of(o: &Start) -> usize {
-    if o.key == "panel_scale" { o.values.iter().position(|(v, _)| *v == "100").unwrap_or(0) } else { 0 }
+    if matches!(o.key, "panel_scale" | "lt_sensitivity" | "rt_sensitivity") { o.values.iter().position(|(v, _)| *v == "100").unwrap_or(0) } else { 0 }
 }
 
 /// Whether what goes first (the environment, the command line) fixes the option.
@@ -1248,6 +1265,7 @@ pub(super) fn set(s: &mut State, i: usize, to: usize) {
                 "wheel_invert" => mouse::set_wheel_invert(value == "1"),
                 "mouse_linear_look" => mouse::set_linear_look(value == "1"),
                 "lt_strength" | "rt_strength" | "strength_step" => mouse::set_strength_option(o.key, value.parse().unwrap_or(100.0)),
+                "lt_sensitivity" | "rt_sensitivity" | "trigger_deadzone" => mouse::set_feel_option(o.key, value.parse().unwrap_or(100.0)),
                 key if key.starts_with("vibration_") || key == "trigger_vibration_strength" => {
                     mouse::set_vibration_option(key, value)
                 }

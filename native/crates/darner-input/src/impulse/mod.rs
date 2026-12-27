@@ -54,7 +54,63 @@ fn asked(name: &str) -> Option<String> {
 
 pub fn enabled() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| asked("DARNER_IMPULSE_TRIGGERS").is_none_or(|v| v != "0"));
+    shiraz_on().unwrap_or(*ON)
+}
+
+/// Shiraz: Accurate Xbox Vibration as 3.5 had it (`larp-hle` `impulse.rs`, its 1.7.1 tuning). Off unless the launcher's switch is on
+/// (`SHIRAZ_IMPULSE`, which the launcher always sets); the trigger motors' strength (`SHIRAZ_IMPULSE_STRENGTH`, 0 to 1); the car's feedback off
+/// (`SHIRAZ_IMPULSE_CAR=0`); the cases left out (`SHIRAZ_IMPULSE_OFF`: braking, traction, shifts, damage, crashes, landings).
+fn shiraz_on() -> Option<bool> {
+    static ON: LazyLock<Option<bool>> = LazyLock::new(|| asked("SHIRAZ_IMPULSE").map(|v| v.trim() == "1"));
     *ON
+}
+
+fn shiraz_strength() -> f32 {
+    static STRENGTH: LazyLock<f32> =
+        LazyLock::new(|| asked("SHIRAZ_IMPULSE_STRENGTH").and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| s.is_finite()).map_or(1.0, |s| s.clamp(0.0, 1.0)));
+    *STRENGTH
+}
+
+fn shiraz_car() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| asked("SHIRAZ_IMPULSE_CAR").is_none_or(|v| v.trim() != "0"));
+    *ON
+}
+
+/// Whether the launcher left case `source` on.
+fn shiraz_case(source: Source) -> bool {
+    static OFF: LazyLock<String> = LazyLock::new(|| asked("SHIRAZ_IMPULSE_OFF").unwrap_or_default().to_ascii_lowercase());
+    let name = match source {
+        Source::Braking => "braking",
+        Source::Traction => "traction",
+        Source::Shifts => "shifts",
+        Source::Damage => "damage",
+        Source::Crashes => "crashes",
+        Source::Landings => "landings",
+        _ => return true,
+    };
+    !OFF.split(',').any(|off| off.trim() == name)
+}
+
+/// 3.5's felt curve: low levels are much weaker, full stays full, so the strength reads as it says.
+fn shiraz_felt(level: f32) -> f32 {
+    if level.is_nan() || level <= 0.0 { 0.0 } else { level.min(1.0).powf(1.5) }
+}
+
+/// 3.5's ramps: a level rises over about three output periods (36 ms) and falls over about eight (100 ms), so the motors don't jump.
+static RAMP: Mutex<[f32; 2]> = Mutex::new([0.0; 2]);
+
+fn shiraz_ramp(target: [f32; 2]) -> [f32; 2] {
+    const RISE: f32 = 0.55;
+    const FALL: f32 = 0.25;
+    let mut now = RAMP.lock().unwrap_or_else(PoisonError::into_inner);
+    for (n, t) in now.iter_mut().zip(target) {
+        let t = t.clamp(0.0, 1.0);
+        *n += (t - *n) * if t > *n { RISE } else { FALL };
+        if *n < 0.004 {
+            *n = 0.0;
+        }
+    }
+    *now
 }
 
 fn test_mode() -> bool {
@@ -145,7 +201,7 @@ pub unsafe fn vehicle(base: usize, now: Option<Vehicle>) {
         // SAFETY: the caller's promise.
         slip: if by_wheels() { unsafe { model.1.read(base, throttle, brake, now_ms) } } else { None },
     });
-    let (lt, rt) = model.0.update(&sample, &Config::with_gain(gain()).only(|source| vibration::on(source) && felt(drives, shifts, source)));
+    let (lt, rt) = model.0.update(&sample, &Config::with_gain(gain()).only(|source| vibration::on(source) && felt(drives, shifts, source) && shiraz_case(source) && shiraz_car()));
     VEHICLE_LT.store(vibration::vehicle_trigger(lt).to_bits(), Ordering::Relaxed);
     VEHICLE_RT.store(vibration::vehicle_trigger(rt).to_bits(), Ordering::Relaxed);
     VEHICLE_AT.store(now_ms, Ordering::Relaxed);
@@ -234,6 +290,13 @@ fn levels(now: u64) -> GamepadVibration {
         let (low, high) = GRIP.lock().unwrap_or_else(PoisonError::into_inner).speeds();
         let heard = frame::pads_are_the_games() && Feedback::current().enabled() && now.saturating_sub(VEHICLE_AT.load(Ordering::Relaxed)) < STALE_MS;
         let (lt, rt) = if heard { (load(&VEHICLE_LT), load(&VEHICLE_RT)) } else { (0.0, 0.0) };
+        // Shiraz: with the launcher's switch, 3.5's curve, ramps and strength over the car's feedback.
+        let (lt, rt) = if shiraz_on().is_some() {
+            let [lt, rt] = shiraz_ramp([lt, rt].map(shiraz_felt));
+            (lt * shiraz_strength(), rt * shiraz_strength())
+        } else {
+            (lt, rt)
+        };
         (f32::from(low) / 65535.0, f32::from(high) / 65535.0, lt, rt)
     };
     let [low, high, lt, rt] = [low, high, lt, rt].map(|level| f64::from(level.clamp(0.0, 1.0)));

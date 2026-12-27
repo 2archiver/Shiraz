@@ -232,7 +232,9 @@ impl Reader {
     /// The game's part of what the pads read, nothing while something of ours has the input (`out`).
     fn game_pad(&mut self, out: bool, all: PadState) -> PadState {
         let buttons = self.buttons.pass_buttons(out, all.buttons & !OURS);
-        if out { PadState::REST } else { PadState { buttons, ..all } }
+        // Shiraz: the triggers as 3.5 shaped them ([`crate::feel`]).
+        let (left_trigger, right_trigger) = crate::feel::triggers(all.left_trigger, all.right_trigger);
+        if out { PadState::REST } else { PadState { buttons, left_trigger, right_trigger, ..all } }
     }
 }
 

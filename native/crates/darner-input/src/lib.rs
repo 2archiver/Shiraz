@@ -50,6 +50,7 @@ mod sdl;
 mod seat;
 mod stadia;
 pub mod strength;
+pub mod feel;
 mod touchpad;
 pub mod truekeys;
 mod vehicle;
@@ -195,6 +196,7 @@ pub unsafe fn install(base: usize, host: Host) -> Result<(), String> {
     let darners = controls_ini::all();
     vibration::sync(|key| darners.get(key).cloned());
     strength::sync(|key| darners.get(key).cloned());
+    feel::sync(|key| darners.get(key).cloned());
     strength::bind(|key| darners.get(key).cloned());
     ways::sync(|key| darners.get(key).cloned());
     dualsense::begin();

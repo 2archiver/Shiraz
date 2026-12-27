@@ -1235,6 +1235,12 @@ pub(crate) fn set_strength_option(key: &str, percent: f32) -> Result<PathBuf, St
     keep(key, &strength::text(now))
 }
 
+/// Shiraz: a pad trigger's sensitivity or the triggers' dead zone (`darner_input::feel`), from now on and kept.
+pub(crate) fn set_feel_option(key: &str, percent: f32) -> Result<PathBuf, String> {
+    darner_input::feel::set(key, percent);
+    keep(key, &darner_input::feel::text(darner_input::feel::get(key)))
+}
+
 pub(crate) fn set_vibration_option(key: &str, value: &str) -> Result<PathBuf, String> {
     if let Some(source) = vibration::source_of(key) {
         let on = vibration::parse_switch(value).ok_or_else(|| format!("{key} = {value}"))?;

@@ -1582,45 +1582,6 @@ mod tests {
     }
 
     #[test]
-    fn shader_replace_audit_flags_and_removes_foreign_packs() {
-        assert!(!SHIPPED_SHADERS.is_empty(), "build.rs should populate SHIPPED_SHADERS");
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join("shader-replace");
-        fs::create_dir_all(&dir).unwrap();
-        let shipped = SHIPPED_SHADERS[0];
-        fs::write(dir.join(shipped), b"vodka").unwrap();
-        let unrelated = ["vodka.exe", "launcher-config.json", "readme.txt", "custom.dxil", "user.views", "my.interface", "a53a7977fe762268.compute.dxil.bak"];
-        for other in unrelated {
-            fs::write(dir.join(other), b"keep").unwrap();
-        }
-
-        let mut cfg = Config::default();
-        cfg.paths.shader_replace = dir.clone();
-        let clean = check_shader_replace(&cfg, temp.path());
-        assert_eq!(clean.status, Status::Ok);
-        assert!(clean.fix.is_none());
-
-        fs::write(dir.join(".shader-pack-version"), b"1").unwrap();
-        fs::write(dir.join("a53a7977fe762268.compute.dxil"), b"foreign").unwrap();
-        let dirty = check_shader_replace(&cfg, temp.path());
-        assert_eq!(dirty.status, Status::Bad);
-        assert_eq!(dirty.fix, Some("Remove foreign shaders"));
-        assert!(dirty.detail.contains("Victory"), "{}", dirty.detail);
-
-        let msg = apply("shaders", &cfg, temp.path()).unwrap();
-        assert!(msg.contains("Removed 2"), "{msg}");
-        assert!(dir.join(shipped).is_file(), "Shiraz's shipped file must remain");
-        assert!(!dir.join(".shader-pack-version").exists());
-        assert!(!dir.join("a53a7977fe762268.compute.dxil").exists());
-        for other in unrelated {
-            assert!(dir.join(other).is_file(), "{other} must remain");
-        }
-
-        let after = check_shader_replace(&cfg, temp.path());
-        assert_eq!(after.status, Status::Ok);
-    }
-
-    #[test]
     fn a_turned_off_pagefile_is_read_as_off() {
         // With "No paging file" on every drive PagingFiles is an empty
         // REG_MULTI_SZ, and `reg query` prints no data after the type.

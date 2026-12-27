@@ -68,10 +68,13 @@ fn shown(opt: &Opt) -> bool {
 }
 
 /// 3.5's Controls page, by the native controls' keys (`super::extra::STARTS`), each with 3.5's name where it means what 3.5's row did. Not here,
-/// for the native input has nothing for them yet: 3.5's stick sensitivity (mouse to stick), its pad trigger curves and dead zone, sprint mode,
-/// native PC actions, the weapon wheel switch, key bindings (Shiraz's launcher has them) and reset to defaults.
+/// for the native input has nothing for them yet: 3.5's stick sensitivity (mouse to stick), sprint mode, native PC actions and the weapon wheel
+/// switch; key bindings are in Shiraz's launcher. The last row puts every control here back to its default ([`RESET`]).
 const CONTROLS: &[(&str, Option<&str>)] = &[
     ("sensitivity", Some("Aim sensitivity")),
+    ("lt_sensitivity", Some("LT sensitivity")),
+    ("rt_sensitivity", Some("RT sensitivity")),
+    ("trigger_deadzone", Some("Trigger deadzone")),
     ("invert_y", Some("Invert Y")),
     ("vehicle_auto_center", Some("Vehicle auto-center")),
     ("controls", None),
@@ -89,15 +92,29 @@ const CONTROLS: &[(&str, Option<&str>)] = &[
 const CONTROLS_PAGE: usize = 2;
 const CONTROL: usize = 1 << 20;
 
+/// The Controls page's last row: every control there back to its default (3.5's "Reset to defaults").
+const RESET: usize = usize::MAX;
+
 /// A control's row: its place among the native controls, if it is one.
 fn control(o: usize) -> Option<usize> {
-    o.checked_sub(CONTROL)
+    o.checked_sub(CONTROL).filter(|_| o != RESET)
+}
+
+/// Every control of the page that the environment doesn't fix, back to its default.
+fn reset_controls(s: &mut State) {
+    for c in CONTROLS.iter().filter_map(|(key, _)| super::extra::start(key)) {
+        if !super::extra::fixed(c) {
+            super::extra::set(s, c, super::extra::default_index(c));
+        }
+    }
 }
 
 /// The options of page `page`, by index into the state's (a control's: [`CONTROL`] and its place).
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     if page == CONTROLS_PAGE {
-        return CONTROLS.iter().filter_map(|(key, _)| super::extra::start(key)).map(|i| CONTROL + i).collect();
+        let mut list: Vec<usize> = CONTROLS.iter().filter_map(|(key, _)| super::extra::start(key)).map(|i| CONTROL + i).collect();
+        list.push(RESET);
+        return list;
     }
     if page == 0 {
         // 3.5's rows in 3.5's order, then the native renderer's others.
@@ -222,6 +239,11 @@ pub(super) fn act_on(s: &mut State, act: u32) -> bool {
             n.cursor[page] = (at + list.len() - 1) % list.len();
         } else if act & DOWN != 0 {
             n.cursor[page] = (at + 1) % list.len();
+        } else if act & CONFIRM != 0 && list[at] == RESET {
+            drop(n);
+            reset_controls(s);
+            nav().note = Some("Every control here is back to its default.".to_owned());
+            return true;
         } else if act & CONFIRM != 0
             && let Some(c) = control(list[at])
         {
@@ -379,6 +401,9 @@ fn view(s: &State) -> View {
         .iter()
         .enumerate()
         .map(|(i, &o)| {
+            if o == RESET {
+                return Item { label: "Reset to defaults".to_owned(), value: String::new(), when: "now".to_owned(), when_tone: Tone::Now, fixed: false };
+            }
             if let Some(c) = control(o) {
                 return control_item(s, c, n.edit.filter(|_| i == at));
             }
@@ -395,6 +420,10 @@ fn view(s: &State) -> View {
             Item { label, value, when: when.to_owned(), when_tone, fixed: false }
         })
         .collect();
+    if list.get(at) == Some(&RESET) {
+        let about = "Puts every control on this page back to its default (the ones the environment fixes stay).".to_owned();
+        return View { page, pages: pages(s).into_iter().map(|p| PAGES[p]).collect(), at, top: n.top[page], items, editing: false, about, effect: "Takes effect at once.".to_owned(), effect_tone: Tone::Now, note: n.note.clone().unwrap_or_default() };
+    }
     if let Some(c) = list.get(at).and_then(|&o| control(o)) {
         let (effect, tone) = control_effect(c);
         let view = View { page, pages: pages(s).into_iter().map(|p| PAGES[p]).collect(), at, top: n.top[page], items, editing: n.edit.is_some(), about: super::extra::words(super::extra::STARTS[c].key, "about").to_owned(), effect: effect.to_owned(), effect_tone: tone, note: n.note.clone().unwrap_or_default() };

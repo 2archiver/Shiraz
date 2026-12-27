@@ -45,6 +45,38 @@ pub fn command(root: &Path, config: &crate::config::Config, prepare: bool) -> an
 /// What the launcher's settings mean for the native renderer: the console it plays as, the cap on unpacked textures kept on the disk, the data
 /// folder of the other renderer, whose saves and in-game settings the native start copies in once (native/apps/start/src/import.rs), Shiraz's
 /// version for its log, and Benchmark mode with its preset ([`benchmark`]).
+/// Accurate Xbox Vibration, as the launcher's Controls set it (`native/crates/darner-input/src/impulse`): always said, so that off is off.
+fn impulse(launch: &crate::config::LaunchOptions) -> Vec<(&'static str, String)> {
+    if !launch.xbox_accurate_vibration {
+        return vec![("SHIRAZ_IMPULSE", "0".into())];
+    }
+    let mut env = vec![("SHIRAZ_IMPULSE", "1".to_owned())];
+    let strength = match launch.xbox_trigger_strength.as_str() {
+        "75" => "0.75",
+        "50" => "0.5",
+        "25" => "0.25",
+        _ => "1",
+    };
+    env.push(("SHIRAZ_IMPULSE_STRENGTH", strength.into()));
+    if !launch.xbox_car_feedback {
+        env.push(("SHIRAZ_IMPULSE_CAR", "0".into()));
+    }
+    let off: Vec<&str> = [
+        (launch.xbox_rumble_braking, "braking"),
+        (launch.xbox_rumble_traction, "traction"),
+        (launch.xbox_rumble_shifts, "shifts"),
+        (launch.xbox_rumble_damage, "damage"),
+        (launch.xbox_rumble_crashes, "crashes"),
+        (launch.xbox_rumble_landings, "landings"),
+    ]
+    .into_iter()
+    .filter(|(on, _)| !on)
+    .map(|(_, name)| name)
+    .collect();
+    env.push(("SHIRAZ_IMPULSE_OFF", off.join(",")));
+    env
+}
+
 fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
     let mut all = vec![
         (
@@ -68,6 +100,7 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
         "SHIRAZ_OWNED",
         owned(config.launch.ultimate_edition, config.launch.vice_city_pack),
     ));
+    all.extend(impulse(&config.launch));
     if let Some(cap) = config.launch.dstorage_cache_gb {
         all.push(("DARNER_DSTORAGE_CACHE_GB", cap.to_string()));
     }
@@ -184,14 +217,14 @@ impl Said {
                 return (total > 0).then_some(News::Pack(done.min(total), total));
             }
         }
+        if rest.starts_with("pipelines: compiling") {
+            return Some(News::Said(compiling(0, 1, None)));
+        }
         if let Some(far) = rest.strip_prefix("pipelines ") {
             let numbers: Vec<i64> = far.split_whitespace().filter_map(|n| n.parse().ok()).collect();
             if let [done, work, _made, _missing, left] = numbers[..] {
                 let work = work.max(0) as u64;
                 return (work > 0).then(|| News::Pipelines((done.max(0) as u64).min(work), work, u64::try_from(left).ok()));
-            }
-            if far.starts_with("compiling") {
-                return Some(News::Said(compiling(0, 1, None)));
             }
             return None;
         }
@@ -214,6 +247,18 @@ impl Said {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accurate_xbox_vibration_is_said_as_the_launcher_has_it() {
+        let mut launch = crate::config::LaunchOptions::default();
+        assert_eq!(impulse(&launch), vec![("SHIRAZ_IMPULSE", "0".to_owned())]);
+        launch.xbox_accurate_vibration = true;
+        launch.xbox_trigger_strength = "50".into();
+        launch.xbox_rumble_shifts = false;
+        let env = impulse(&launch);
+        assert!(env.contains(&("SHIRAZ_IMPULSE", "1".to_owned())) && env.contains(&("SHIRAZ_IMPULSE_STRENGTH", "0.5".to_owned())));
+        assert!(env.contains(&("SHIRAZ_IMPULSE_OFF", "shifts".to_owned())));
+    }
 
     #[test]
     fn the_add_on_switches_name_their_ids_and_nothing_else() {
