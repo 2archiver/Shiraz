@@ -6,6 +6,7 @@ members = [
     # Shiraz: its own start of the native mode (apps/start/README.md).
     "apps/start",
     "crates/darner-*",
+    "crates/shiraz-fixes",
     # TrueKeys (truekeys/README.md): the keyboard and mouse.
     "truekeys/crates/*",
     "crates/darner-core",
@@ -51,6 +52,8 @@ darner-sound = { path = "crates/darner-sound" }
 darner-core = { path = "crates/darner-core" }
 darner-pe = { path = "crates/darner-pe" }
 darner-loader = { path = "crates/darner-loader" }
+# Shiraz: the fixes in the game's own code, shared with the other renderer.
+shiraz-fixes = { path = "crates/shiraz-fixes" }
 darner-formats = { path = "crates/darner-formats" }
 darner-game = { path = "crates/darner-game" }
 darner-grips = { path = "crates/darner-grips" }

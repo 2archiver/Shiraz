@@ -1,0 +1,24 @@
+[package]
+name = "shiraz-fixes"
+description = "Fixes in the game's own code for where it stops itself, for both renderers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+larp-loader.workspace = true
+tracing.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+iced-x86.workspace = true
+
+[lints]
+workspace = true

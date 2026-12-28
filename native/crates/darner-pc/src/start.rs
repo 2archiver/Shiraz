@@ -230,6 +230,8 @@ fn set_up() -> Result<Option<usize>, String> {
         trainer::install(base);
         impulse::install();
     }
+    // Shiraz: where the game stops itself or stands still, the same fixes as in the Default renderer (from Mandy). After every other change.
+    shiraz_fixes::install(title::BUILD, base, shiraz_fixes::Has::DrawRoom);
     let libraries = system::libraries();
     let programs: Vec<_> = std::iter::once((title::PROGRAM, &image)).chain(libraries.iter().map(|(name, library)| (&**name, library))).collect();
     // (Only with `DARNER_PC_CENSUS`.)

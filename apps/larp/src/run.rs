@@ -384,6 +384,8 @@ pub fn run(
     // (`LARP_CAS_TO_LOCK_ADD=0` / `LARP_FAST_SCAN_4DA9EC0=0` off), last so every other title
     // patch is already in place.
     crate::rage_opt::install(&hash, image.base(), image.info());
+    // Shiraz 3.8: where the game stops itself or stands still, the same fixes as Native's (from Mandy). After every other change.
+    shiraz_fixes::install(&hash, image.base(), shiraz_fixes::Has::None);
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),
