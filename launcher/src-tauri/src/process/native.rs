@@ -480,7 +480,7 @@ mod tests {
         let root = install_folder(Some(&install), &config.paths.larp_exe);
         assert_eq!(root, install);
         let why = command(&root, &config, false).unwrap_err().to_string();
-        assert!(why.contains(&start.display().to_string()) && !why.contains("AppData"), "{why}");
+        assert!(why.contains(&start.display().to_string()) && !why.contains("io.github.2archiver.shiraz"), "{why}");
     }
 
     #[test]
