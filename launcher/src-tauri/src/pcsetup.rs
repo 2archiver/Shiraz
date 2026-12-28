@@ -9,14 +9,7 @@
 
 use std::{
     fs,
-    io::Read,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-    },
-    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
@@ -24,7 +17,7 @@ use serde::Serialize;
 
 use crate::{config::Config, process::command};
 
-include!("shipped_shaders.rs");
+include!(concat!(env!("OUT_DIR"), "/shipped_shaders.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,159 +77,8 @@ pub fn recommended_preset(vram_gb: f64) -> Option<(&'static str, &'static str)> 
 // ---------------------------------------------------------------------------
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = command(program);
-    cmd.args(args);
-    let (_, out) = limited(cmd, SMALL_TOOL_LIMIT, true).ok()?;
-    Some(String::from_utf8_lossy(&out).into_owned())
-}
-
-// ---------------------------------------------------------------------------
-// Shiraz 3.6: every program a check starts has a time limit, and an update stops them.
-// ---------------------------------------------------------------------------
-
-/// How long reg.exe, tasklist.exe or PowerShell may take for one check.
-const SMALL_TOOL_LIMIT: Duration = Duration::from_secs(15);
-
-/// Shiraz 3.6: the launcher's hold on its PC checks. An update asks them to stop ([`Stop::stop`]):
-/// checks then start no program and skip their remaining steps, and a program a check started is
-/// ended, only by its own handle.
-#[derive(Default)]
-pub struct Stop {
-    stopped: AtomicBool,
-    /// Programs started by checks that are still running.
-    running: AtomicUsize,
-}
-
-impl Stop {
-    pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
-    }
-
-    /// Lets checks run again (an update that failed).
-    pub fn allow(&self) {
-        self.stopped.store(false, Ordering::SeqCst);
-    }
-
-    pub fn stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
-    }
-
-    /// Whether a program a check started is still running.
-    pub fn programs_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst) != 0
-    }
-}
-
-thread_local! {
-    /// The hold of the checks this thread runs ([`run_checks`]); none for a fix.
-    static CURRENT: std::cell::RefCell<Option<Arc<Stop>>> = const { std::cell::RefCell::new(None) };
-}
-
-fn current() -> Option<Arc<Stop>> {
-    CURRENT.with(|c| c.borrow().clone())
-}
-
-fn checks_stopped() -> bool {
-    current().is_some_and(|stop| stop.stopped())
-}
-
-/// Why a check's program gave no answer.
-#[derive(Debug, PartialEq, Eq)]
-enum Limited {
-    NotStarted,
-    TooLong,
-    Stopped,
-}
-
-/// Runs `cmd` to its end, at most `limit`, and ends it early when its checks are asked to stop.
-/// Its exit status and, with `capture`, what it printed.
-fn limited(mut cmd: Command, limit: Duration, capture: bool) -> std::result::Result<(ExitStatus, Vec<u8>), Limited> {
-    if checks_stopped() {
-        return Err(Limited::Stopped);
-    }
-    cmd.stdin(Stdio::null()).stderr(Stdio::null());
-    cmd.stdout(if capture { Stdio::piped() } else { Stdio::null() });
-    let stop = current();
-    let mut child = cmd.spawn().map_err(|_| Limited::NotStarted)?;
-    struct Running(Option<Arc<Stop>>);
-    impl Drop for Running {
-        fn drop(&mut self) {
-            if let Some(stop) = &self.0 {
-                stop.running.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-    }
-    if let Some(stop) = &stop {
-        stop.running.fetch_add(1, Ordering::SeqCst);
-    }
-    let _running = Running(stop);
-    // Read the output on a thread of its own, so a full pipe never stalls the program.
-    let reader = child.stdout.take().map(|mut out| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = out.read_to_end(&mut bytes);
-            bytes
-        })
-    });
-    let began = Instant::now();
-    let ended = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) => {}
-            Err(_) => break Err(Limited::NotStarted),
-        }
-        if checks_stopped() {
-            break Err(Limited::Stopped);
-        }
-        if began.elapsed() >= limit {
-            break Err(Limited::TooLong);
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
-    if ended.is_err() {
-        // Only our own child, by its own handle.
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let bytes = reader.and_then(|r| r.join().ok()).unwrap_or_default();
-    ended.map(|status| (status, bytes))
-}
-
-/// The time each step of the checks took, for the launcher's log.
-#[derive(Default)]
-struct Steps(Vec<(&'static str, u128, &'static str)>);
-
-impl Steps {
-    /// Runs step `name` unless the checks were stopped, and notes its time.
-    fn run<T>(&mut self, name: &'static str, step: impl FnOnce() -> T) -> Option<T> {
-        if checks_stopped() {
-            self.0.push((name, 0, " skipped"));
-            return None;
-        }
-        let began = Instant::now();
-        let out = step();
-        let note = if checks_stopped() { " stopped" } else { "" };
-        self.0.push((name, began.elapsed().as_millis(), note));
-        Some(out)
-    }
-
-    fn line(&self) -> String {
-        let all: u128 = self.0.iter().map(|s| s.1).sum();
-        let steps: Vec<String> = self.0.iter().map(|(n, ms, note)| format!("{n} {ms} ms{note}")).collect();
-        format!("PC checks took {all} ms: {}", steps.join(", "))
-    }
-}
-
-/// Appends `line` to `logs/launcher.log` beside vodka.exe (best effort).
-fn note_in_log(root: &Path, line: &str) {
-    use std::io::Write;
-    let logs = root.join("logs");
-    if fs::create_dir_all(&logs).is_err() {
-        return;
-    }
-    if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(logs.join("launcher.log")) {
-        let _ = writeln!(log, "[launcher] {line}");
-    }
+    let out = command(program).args(args).output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The data of value `name` under `key` as `reg query` prints it.
@@ -583,6 +425,20 @@ fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
     })
 }
 
+fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
+    if facts.vendor != 0x10de {
+        return None;
+    }
+    let title = "NVIDIA shader cache profile";
+    let code = command(exe).current_dir(root).arg("nvprofile").status().ok()?.code();
+    Some(match code {
+        Some(0) => Check::new("nvprofile", title, Status::Ok, "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets)."),
+        Some(2) => Check::new("nvprofile", title, Status::Warn, "The driver's shader heap is at its default 512 MB: 8 GB cards can hit 0x887A0005 device resets.")
+            .fix("Apply NVIDIA profile", true, false),
+        _ => Check::new("nvprofile", title, Status::Info, "Could not be checked."),
+    })
+}
+
 // Registry value names are full executable paths. Let Windows match them
 // case-insensitively without a round trip through the console code page.
 #[cfg(windows)]
@@ -683,7 +539,7 @@ fn check_gpu_preference(facts: &Facts, exe: &Path) -> Option<Check> {
 }
 
 fn gpu_pref_check(value: Option<&str>) -> Check {
-    let title = "GPU used by the game";
+    let title = "GPU used by vodka.exe";
     let Some(value) = value else {
         return Check::new("gpupref", title, Status::Info, "Could not be checked.");
     };
@@ -776,7 +632,30 @@ fn check_game_files(game_dir: &Path) -> Check {
     }
 }
 
-/// Match the shader filenames the older renderer's packages held (3.5 and before); the updater retires them.
+/// Summary of files inside `shader-replace/` compared against VODKA's own shipped list.
+#[derive(Debug, Default)]
+pub struct ShaderPackAudit {
+    pub vodka_files: usize,
+    release_files: usize,
+    /// Shader files and pack markers that are not VODKA's (see [`release_shader_name`]).
+    pub foreign_files: Vec<PathBuf>,
+    pub foreign_dxil: usize,
+    pub has_victory_marker: bool,
+    pub is_source_tree: bool,
+}
+
+/// Resolves the active `shader-replace` directory the same way `process.rs` does.
+pub fn resolve_shader_replace_dir(config: &Config, root: &Path) -> Option<PathBuf> {
+    if !config.paths.shader_replace.as_os_str().is_empty() {
+        return config.paths.shader_replace.is_dir().then(|| config.paths.shader_replace.clone());
+    }
+    let source_shaders = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
+    [root.join("shader-replace"), source_shaders]
+        .into_iter()
+        .find(|p| p.is_dir())
+}
+
+/// Match the shader filenames packaged by scripts/build-release.ps1.
 pub(crate) fn release_shader_name(name: &str) -> bool {
     let mut parts = name.split('.');
     let hash = parts.next().unwrap_or_default();
@@ -787,6 +666,108 @@ pub(crate) fn release_shader_name(name: &str) -> bool {
         && parts.next().is_none()
 }
 
+/// Audits `dir` for foreign shader-pack files (e.g. Victory/ReVictory or LarpCity packs
+/// mixed into VODKA's `shader-replace/`).
+pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
+    let mut audit = ShaderPackAudit::default();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return audit;
+    };
+    let files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    // Dev checkouts pointing directly at `shaders/replace` contain `.hlsl` sources.
+    if files.iter().any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("hlsl"))) {
+        audit.is_source_tree = true;
+        audit.vodka_files = files.len();
+        return audit;
+    }
+    for path in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if SHIPPED_SHADERS.binary_search(&lower.as_str()).is_ok() {
+            audit.vodka_files += 1;
+            if RELEASE_SHADERS.binary_search(&name).is_ok() {
+                audit.release_files += 1;
+            }
+        } else if lower == ".shader-pack-version" || release_shader_name(&lower) {
+            if lower == ".shader-pack-version" {
+                audit.has_victory_marker = true;
+            }
+            if lower.ends_with(".dxil") {
+                audit.foreign_dxil += 1;
+            }
+            audit.foreign_files.push(path);
+        }
+    }
+    audit.foreign_files.sort();
+    audit
+}
+
+fn check_shader_replace(config: &Config, root: &Path) -> Check {
+    let title = "Shader replacements";
+    let Some(dir) = resolve_shader_replace_dir(config, root) else {
+        return Check::new(
+            "shaders",
+            title,
+            Status::Bad,
+            "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.",
+        );
+    };
+    let audit = audit_shader_replace(&dir);
+    if !audit.foreign_files.is_empty() {
+        let n = audit.foreign_files.len();
+        let detail = if audit.has_victory_marker {
+            format!(
+                "Found {n} foreign file(s) in shader-replace (Victory / ReVictory shader pack detected via .shader-pack-version). Foreign shader packs use a different layout and cause missing pipelines / a black 3D world."
+            )
+        } else if audit.foreign_dxil > 0 {
+            format!(
+                "Found {n} unrecognized file(s) in shader-replace ({} foreign .dxil). Mixing shader packs from other forks (Victory, LarpCity, etc.) causes missing pipelines and a black 3D world.",
+                audit.foreign_dxil
+            )
+        } else {
+            format!(
+                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only Shiraz's shipped shaders remain."
+            )
+        };
+        let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
+            Status::Bad
+        } else {
+            Status::Warn
+        };
+        return Check::new("shaders", title, status, detail).fix("Remove foreign shaders", false, false);
+    }
+    if audit.vodka_files == 0 && !audit.is_source_tree {
+        return Check::new(
+            "shaders",
+            title,
+            Status::Bad,
+            "The shader-replace folder has no Shiraz shader files. Re-extract shader-replace from shiraz-win64.zip.",
+        );
+    }
+    if config.paths.shader_replace.as_os_str().is_empty() && !audit.is_source_tree
+        && audit.release_files < RELEASE_SHADERS.len()
+    {
+        let missing = RELEASE_SHADERS.len() - audit.release_files;
+        return Check::new(
+            "shaders",
+            title,
+            Status::Warn,
+            format!("Incomplete bundled shader pack ({missing} missing). Restore shader-replace from the matching Shiraz release."),
+        );
+    }
+    Check::new(
+        "shaders",
+        title,
+        Status::Ok,
+        format!("Clean ({} Shiraz shader files, no foreign shader packs).", audit.vodka_files),
+    )
+}
 
 /// Programs that remap controllers (and can swap or double buttons) and
 /// overlays that hook the game's presentation.
@@ -877,68 +858,61 @@ fn check_memory(facts: &Facts, cache_dir: &Path) -> Check {
     Check::new("memory", title, status, notes.join(" "))
 }
 
-/// Every check, for the launcher's config and the settings it read.
-///
-/// Shiraz 3.6: each step's time goes to the launcher's log, and [`Stop::stop`] (an update) ends
-/// the step running and skips the rest.
-pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str, stop: &Arc<Stop>) -> Vec<Check> {
-    CURRENT.with(|c| *c.borrow_mut() = Some(stop.clone()));
-    struct Done;
-    impl Drop for Done {
-        fn drop(&mut self) {
-            CURRENT.with(|c| *c.borrow_mut() = None);
-        }
-    }
-    let _done = Done;
-    let mut steps = Steps::default();
-    let checks = run_steps(&mut steps, config, root, console, texture);
-    note_in_log(root, &steps.line());
-    checks
+// Setup can fall back to the launcher directory for unrelated checks. Having
+// a root directory therefore says nothing about whether the runner is valid.
+fn setup_runner(exe: &Path) -> Result<&Path> {
+    crate::config::validate_path("larpExe", exe)?;
+    Ok(exe)
 }
 
-fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
-    let facts = steps.run("graphics card", facts).unwrap_or_default();
-    let procs = steps.run("running programs", processes).unwrap_or_default();
+/// Every check, for the launcher's config and the settings it read.
+pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+    let facts = facts();
+    let procs = processes();
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
-    checks.extend(steps.run("pagefile", || check_pagefile(&facts)));
-    // Shiraz 3.7: the game runs as the native renderer's program, `native\shiraz-game.exe`; the driver's own profile for it is the native
-    // renderer's to set (its log says when it needs an administrator).
-    let game = native_game(root);
-    checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, &game)).flatten());
-    checks.extend(steps.run("GPU scheduling", || check_hags(&facts)).flatten());
-    checks.extend(steps.run("game files", || check_game_files(&config.paths.game_dir)));
+    checks.push(check_pagefile(&facts));
+    if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
+        if let Some(reason) = crate::cpu::incompatibility(exe) {
+            checks.push(Check::new("cpu", "CPU", Status::Bad, reason));
+        } else {
+            checks.extend(check_nvprofile(&facts, exe, root));
+        }
+        checks.extend(check_gpu_preference(&facts, exe));
+    }
+    checks.extend(check_hags(&facts));
+    checks.push(check_game_files(&config.paths.game_dir));
+    checks.push(check_shader_replace(config, root));
     checks.push(check_controllers(&procs));
     checks.extend(check_overlays(&procs));
-    checks.extend(steps.run("memory and disk", || check_memory(&facts, &config.paths.cache_dir)));
+    checks.push(check_memory(&facts, &config.paths.cache_dir));
     checks
 }
 
-/// The game's program as the native renderer makes it, which Windows is told of by its path.
-fn native_game(root: &Path) -> PathBuf {
-    root.join("native").join("shiraz-game.exe")
-}
-
-enum SetupFix {
+enum SetupFix<'a> {
     Pagefile,
     Hags,
-    GpuPref(PathBuf),
+    NvProfile(&'a Path),
+    GpuPref(&'a Path),
+    Shaders,
 }
 
 // An explicit fix can arrive independently of the last automatic check.
-fn setup_fix(id: &str, root: &Path) -> Result<SetupFix> {
+fn setup_fix<'a>(id: &str, exe: &'a Path) -> Result<SetupFix<'a>> {
     match id {
         "pagefile" => Ok(SetupFix::Pagefile),
         "hags" => Ok(SetupFix::Hags),
-        "gpupref" => Ok(SetupFix::GpuPref(native_game(root))),
+        "nvprofile" => Ok(SetupFix::NvProfile(setup_runner(exe)?)),
+        "gpupref" => Ok(SetupFix::GpuPref(setup_runner(exe)?)),
+        "shaders" => Ok(SetupFix::Shaders),
         other => bail!("Nothing to apply for {other}"),
     }
 }
 
 /// Applies the system fix of check `id` (the preset is the frontend's).
-pub fn apply(id: &str, _config: &Config, root: &Path) -> Result<String> {
-    match setup_fix(id, root)? {
+pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
+    match setup_fix(id, &config.paths.larp_exe)? {
         SetupFix::Pagefile => {
             let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
             elevated_powershell(&format!(
@@ -952,9 +926,37 @@ pub fn apply(id: &str, _config: &Config, root: &Path) -> Result<String> {
             )?;
             Ok("Hardware-accelerated GPU scheduling turned on. Restart Windows to apply it.".into())
         }
+        SetupFix::NvProfile(exe) => {
+            if let Some(reason) = crate::cpu::incompatibility(exe) {
+                bail!(reason);
+            }
+            if crate::process::run_nvprofile_elevated(exe, root) {
+                Ok("NVIDIA shader cache profile applied.".into())
+            } else {
+                bail!("The NVIDIA profile was not applied (administrator approval canceled or failed).")
+            }
+        }
         SetupFix::GpuPref(exe) => {
-            set_gpu_pref_high(&exe).context("Windows refused the GPU preference.")?;
-            Ok("Shiraz's game program now runs on the High performance GPU.".into())
+            set_gpu_pref_high(exe).context("Windows refused the GPU preference.")?;
+            Ok("vodka.exe now runs on the High performance GPU.".into())
+        }
+        SetupFix::Shaders => {
+            let dir = resolve_shader_replace_dir(config, root)
+                .context("Could not find the shader-replace folder to clean.")?;
+            let audit = audit_shader_replace(&dir);
+            let mut removed = 0usize;
+            for file in &audit.foreign_files {
+                fs::remove_file(file)
+                    .with_context(|| format!("Removing foreign shader file {}", file.display()))?;
+                removed += 1;
+            }
+            if removed == 0 {
+                Ok("shader-replace is already clean.".into())
+            } else {
+                Ok(format!(
+                    "Removed {removed} foreign file(s) from shader-replace. Run Prepare Shaders once if needed."
+                ))
+            }
         }
     }
 }
@@ -1072,14 +1074,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fixes_are_for_the_native_game_program() {
-        let root = tempfile::tempdir().unwrap();
-        assert!(matches!(setup_fix("pagefile", root.path()), Ok(SetupFix::Pagefile)));
-        assert!(matches!(setup_fix("hags", root.path()), Ok(SetupFix::Hags)));
-        assert!(matches!(setup_fix("gpupref", root.path()), Ok(SetupFix::GpuPref(p)) if p == root.path().join("native").join("shiraz-game.exe")));
-        for gone in ["nvprofile", "shaders", "other"] {
-            assert!(setup_fix(gone, root.path()).is_err(), "{gone}");
+    fn setup_runner_rejects_invalid_checks_and_fixes() {
+        let temp = tempfile::tempdir().unwrap();
+        let title = temp.path().join(crate::config::GAME_EXE);
+        let launcher = temp.path().join("VODKA-Launcher.exe");
+        let missing = temp.path().join("missing.exe");
+        fs::write(&title, b"fixture").unwrap();
+        fs::write(&launcher, b"fixture").unwrap();
+
+        for exe in [title.as_path(), launcher.as_path(), missing.as_path(), Path::new("relative.exe")] {
+            assert!(setup_runner(exe).is_err(), "{}", exe.display());
+            for id in ["nvprofile", "gpupref"] {
+                assert!(setup_fix(id, exe).is_err(), "{id}: {}", exe.display());
+            }
         }
+        assert!(matches!(setup_fix("pagefile", &title), Ok(SetupFix::Pagefile)));
+        assert!(matches!(setup_fix("hags", &title), Ok(SetupFix::Hags)));
+        assert!(matches!(setup_fix("shaders", &title), Ok(SetupFix::Shaders)));
+    }
+
+    #[test]
+    fn setup_runner_allows_a_renamed_runner_beside_the_title() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join(crate::config::GAME_EXE), b"fixture").unwrap();
+        let runner = temp.path().join("portable.EXE");
+        fs::write(&runner, b"fixture").unwrap();
+        let exe = runner.as_path();
+        assert_eq!(setup_runner(exe).unwrap(), exe);
+        assert!(matches!(setup_fix("nvprofile", exe), Ok(SetupFix::NvProfile(p)) if p == exe));
+        assert!(matches!(setup_fix("gpupref", exe), Ok(SetupFix::GpuPref(p)) if p == exe));
     }
 
     #[test]
@@ -1394,6 +1417,78 @@ mod tests {
     }
 
     #[test]
+    fn partial_bundled_shaders_are_reported_without_a_cleanup_action() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("shader-replace");
+        fs::create_dir(&dir).unwrap();
+        let mut config = Config::default();
+        config.paths.shader_replace.clear();
+        assert!(!RELEASE_SHADERS.is_empty());
+        assert!(!RELEASE_SHADERS.contains(&"64ea0f3428db6a24.pixel.dxil"));
+        assert!(SHIPPED_SHADERS.contains(&"6697dff15287e544.compute.dxil"));
+        assert!(!RELEASE_SHADERS.contains(&"6697dff15287e544.compute.dxil"));
+        for name in RELEASE_SHADERS {
+            fs::write(dir.join(name), b"fixture").unwrap();
+        }
+        assert_eq!(check_shader_replace(&config, temp.path()).status, Status::Ok);
+        for name in SHIPPED_SHADERS {
+            fs::write(dir.join(name), b"fixture").unwrap();
+        }
+        assert_eq!(check_shader_replace(&config, temp.path()).status, Status::Ok);
+
+        fs::remove_file(dir.join(RELEASE_SHADERS[0])).unwrap();
+        let check = check_shader_replace(&config, temp.path());
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains("1 missing"));
+        assert!(check.fix.is_none());
+
+        fs::write(dir.join(RELEASE_SHADERS[0].to_ascii_uppercase()), b"fixture").unwrap();
+        let check = check_shader_replace(&config, temp.path());
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains("1 missing"));
+        assert!(check.fix.is_none());
+    }
+
+    #[test]
+    fn shader_replace_audit_flags_and_removes_foreign_packs() {
+        assert!(!SHIPPED_SHADERS.is_empty(), "build.rs should populate SHIPPED_SHADERS");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("shader-replace");
+        fs::create_dir_all(&dir).unwrap();
+        let shipped = SHIPPED_SHADERS[0];
+        fs::write(dir.join(shipped), b"vodka").unwrap();
+        let unrelated = ["vodka.exe", "launcher-config.json", "readme.txt", "custom.dxil", "user.views", "my.interface", "a53a7977fe762268.compute.dxil.bak"];
+        for other in unrelated {
+            fs::write(dir.join(other), b"keep").unwrap();
+        }
+
+        let mut cfg = Config::default();
+        cfg.paths.shader_replace = dir.clone();
+        let clean = check_shader_replace(&cfg, temp.path());
+        assert_eq!(clean.status, Status::Ok);
+        assert!(clean.fix.is_none());
+
+        fs::write(dir.join(".shader-pack-version"), b"1").unwrap();
+        fs::write(dir.join("a53a7977fe762268.compute.dxil"), b"foreign").unwrap();
+        let dirty = check_shader_replace(&cfg, temp.path());
+        assert_eq!(dirty.status, Status::Bad);
+        assert_eq!(dirty.fix, Some("Remove foreign shaders"));
+        assert!(dirty.detail.contains("Victory"), "{}", dirty.detail);
+
+        let msg = apply("shaders", &cfg, temp.path()).unwrap();
+        assert!(msg.contains("Removed 2"), "{msg}");
+        assert!(dir.join(shipped).is_file(), "Shiraz's shipped file must remain");
+        assert!(!dir.join(".shader-pack-version").exists());
+        assert!(!dir.join("a53a7977fe762268.compute.dxil").exists());
+        for other in unrelated {
+            assert!(dir.join(other).is_file(), "{other} must remain");
+        }
+
+        let after = check_shader_replace(&cfg, temp.path());
+        assert_eq!(after.status, Status::Ok);
+    }
+
+    #[test]
     fn a_turned_off_pagefile_is_read_as_off() {
         // With "No paging file" on every drive PagingFiles is an empty
         // REG_MULTI_SZ, and `reg query` prints no data after the type.
@@ -1404,53 +1499,5 @@ mod tests {
         // Another value that only starts with the name is not it.
         assert_eq!(parse_reg_value("    PagingFilesOld    REG_SZ    x\r\n", "PagingFiles"), None);
         assert_eq!(parse_reg_value("ERROR: The system was unable to find the specified registry key or value.\r\n", "PagingFiles"), None);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_check_program_that_never_ends_is_ended_when_the_checks_stop() {
-        let stop = std::sync::Arc::new(super::Stop::default());
-        super::CURRENT.with(|c| *c.borrow_mut() = Some(stop.clone()));
-        let stopper = {
-            let stop = stop.clone();
-            std::thread::spawn(move || {
-                while !stop.programs_running() {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                stop.stop();
-            })
-        };
-        let mut cmd = crate::process::command("ping.exe");
-        cmd.args(["-n", "1000", "127.0.0.1"]);
-        let began = std::time::Instant::now();
-        let ended = super::limited(cmd, std::time::Duration::from_secs(600), true);
-        stopper.join().unwrap();
-        assert_eq!(ended.err(), Some(super::Limited::Stopped));
-        assert!(began.elapsed() < std::time::Duration::from_secs(10));
-        assert!(!stop.programs_running());
-        // Stopped: no new program starts.
-        let mut again = crate::process::command("ping.exe");
-        again.args(["-n", "1", "127.0.0.1"]);
-        assert_eq!(super::limited(again, std::time::Duration::from_secs(5), false).err(), Some(super::Limited::Stopped));
-        super::CURRENT.with(|c| *c.borrow_mut() = None);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_check_program_past_its_limit_is_ended() {
-        let mut cmd = crate::process::command("ping.exe");
-        cmd.args(["-n", "1000", "127.0.0.1"]);
-        let began = std::time::Instant::now();
-        assert_eq!(super::limited(cmd, std::time::Duration::from_millis(300), false).err(), Some(super::Limited::TooLong));
-        assert!(began.elapsed() < std::time::Duration::from_secs(10));
-    }
-
-    #[test]
-    fn the_steps_line_names_each_step_and_its_time() {
-        let mut steps = super::Steps::default();
-        assert_eq!(steps.run("pagefile", || 1), Some(1));
-        let line = steps.line();
-        assert!(line.starts_with("PC checks took "), "{line}");
-        assert!(line.contains("pagefile "), "{line}");
     }
 }

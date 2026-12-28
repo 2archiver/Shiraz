@@ -2,7 +2,7 @@ use std::{
     cmp::Ordering,
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -77,7 +77,7 @@ pub fn shown_version(raw: &str) -> String {
     }
 }
 
-const MAX_RELEASE_ZIP: u64 = 512 * 1024 * 1024;
+const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
@@ -696,7 +696,7 @@ fn retry_download(error: &anyhow::Error) -> bool {
 
 /// Resolve the selected tag again. Only the official release hosts determine what to install.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
-    let info = match version {
+    let mut info = match version {
         Some(tag) => history::rollback(tag)?,
         None => check()?,
     };
@@ -825,8 +825,6 @@ mod tests {
             "shader-replace/nvidia-od/191ecaed66eea3b1.compute.dxil",
             "shader-replace/0123456789abcdef.pixel.views",
             "SDL3.dll",
-            "native/shiraz-native-start.exe",
-            "native/shiraz_native.dll",
         ] {
             assert!(super::allowed_release_entry(path).is_some(), "{path:?}");
         }
@@ -1228,50 +1226,6 @@ mod tests {
         }
         assert_eq!(fs::read(&save_file).unwrap(), b"heat_haze=off\n");
         assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
-    }
-
-    /// Shiraz 3.6: an update from 3.5 makes the native renderer's new `native` folder, and a
-    /// later one leaves what the native start made there itself as it is.
-    #[test]
-    fn a_new_native_folder_is_created_and_its_made_files_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let native = [
-            "native/shiraz-native-start.exe",
-            "native/shiraz-native.exe",
-            "native/shiraz_native.dll",
-        ];
-        let release = |bytes: &[u8]| {
-            let mut zw = zip::ZipWriter::new(tempfile::tempfile().unwrap());
-            for name in ["vodka.exe", "vodka-launcher.exe"].into_iter().chain(native) {
-                zw.start_file(name, SimpleFileOptions::default()).unwrap();
-                zw.write_all(bytes).unwrap();
-            }
-            zw.finish().unwrap()
-        };
-        fs::write(dir.path().join("vodka.exe"), b"3.5").unwrap();
-        apply_archive(release(b"3.6"), dir.path()).unwrap();
-        for name in native {
-            assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"3.6", "{name}");
-        }
-
-        let made = [
-            "native/render.pack",
-            "native/shiraz-game.exe",
-            "native/D3D12/D3D12Core.dll",
-            "native/logs/native.log",
-        ];
-        for name in made {
-            let path = dir.path().join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, b"made").unwrap();
-        }
-        apply_archive(release(b"3.7"), dir.path()).unwrap();
-        for name in native {
-            assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"3.7", "{name}");
-        }
-        for name in made {
-            assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"made", "{name}");
-        }
     }
 
     #[test]

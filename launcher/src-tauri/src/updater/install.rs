@@ -104,7 +104,10 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
     })
 }
 
-include!("../retired_shaders.rs");
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/larp-gpu/src/retired_shaders.rs"
+));
 
 fn linked(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]

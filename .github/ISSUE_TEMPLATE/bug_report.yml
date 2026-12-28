@@ -7,7 +7,7 @@ body:
       value: |
         Please include logs and specs from the same run. Check for updates before reporting.
 
-        On Windows, check **PC Setup** for recommendations.
+        On Windows, check **PC Setup** for recommendations. For experimental Radeon or Linux builds, include the build ID. On Linux, include your distribution, Wine or Proton version, and vkd3d-proton version.
 
   - type: input
     id: version
@@ -109,7 +109,8 @@ body:
       description: |
         **Drag and drop the files into this box** (zip them if GitHub refuses a file):
         - Windows: `launcher.log` from **Console → Open Logs Folder**
-        - For crashes, attach `7952987A/crashes.log` from your data folder. See Game & Paths in the launcher.
+        - Linux: choose **Log → Save log** in the Linux launcher. For the full terminal output, append `> vodka.log 2>&1` to the `linux/run.sh` command.
+        - For crashes, attach `7952987A/crashes.log` from your data folder. See Game & Paths on Windows. On Linux the default is `~/.local/share/vodka/data`.
       placeholder: Drop launcher.log and crashes.log here
     validations:
       required: true

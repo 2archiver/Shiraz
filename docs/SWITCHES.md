@@ -2,47 +2,162 @@
 
 These are Shiraz's own settings for testing and fine-tuning. **You don't need any of them to play.** The defaults are what Shiraz is tested with.
 
-Most people should use the launcher or the in-game **F10** menu instead.
+Most people should use the launcher or the in-game **F10** menu instead. Where a switch has a launcher or F10 setting, the tables say so.
 
-Since 3.7 Shiraz has one renderer, the native one (`shiraz-game.exe`), and these are its switches. The older renderer's switches (most of them `LARP_`) went with it; they are in [Shiraz 3.5's copy of this page](https://github.com/2archiver/Shiraz/blob/v3.5/docs/SWITCHES.md).
-
-**On this page:** [How to set one](#how-to-set-one) · [Switches](#switches) · [No longer used](#no-longer-used)
+**On this page:** [How to set one](#how-to-set-one) · [Set in the launcher](#set-in-the-launcher) · [Lighting and picture](#lighting-and-picture) · [Phone](#phone) · [Rain](#rain) · [Upscaling and frame generation](#upscaling-and-frame-generation) · [Loading and hard disk](#loading-and-hard-disk) · [Video memory](#video-memory) · [Crash guards and waits](#crash-guards-and-waits) · [Log lines](#log-lines) · [Folders and saves](#folders-and-saves) · [No longer used](#no-longer-used)
 
 ## How to set one
 
 Each switch is an environment variable, read once when the game starts. Open PowerShell in your Shiraz folder, set the switch, then start the launcher from the same window:
 
 ```powershell
-$env:SHIRAZ_FRESH_AS_TITLE = '0'
+$env:SHIRAZ_PHONE_SCREEN = '0'
 .\vodka-launcher.exe
 ```
 
 It lasts until you close that window. To go back to the default, open the launcher the normal way.
 
-"On" means on unless you set the switch to `0`.
+- "On" means on unless you set the switch to `0`.
+- Changing a switch that starts with `LARP_` can make Shiraz rebuild its shaders once.
+- [CHANGELOG.md](../CHANGELOG.md) lists each version's switches, including a few that aren't here.
 
-## Switches
+## Set in the launcher
 
-The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK` itself on every start, from its own settings.
+The launcher sets these itself on every start and replaces any value of yours, so change them in the launcher. The variable is for starting `vodka.exe` directly, or from another launcher.
+
+| Launcher setting | Variable | Default | What it does |
+| --- | --- | --- | --- |
+| Advanced → Max FPS | `SHIRAZ_MAX_FPS` | off | Uses the game's own lower settings for draw distance, people, cars, render size, shadows, fog and particles. The picture gets plainer. Cutscenes keep the game's own draw distance, and lighting, the focus fix and the phone stay the same. |
+| Advanced → Reverse ReBAR | `SHIRAZ_RRB` | off | When video memory is nearly full, puts textures, copies and then geometry in the PC's memory (from Darner). |
+| Advanced → Quick Start | `SHIRAZ_QUICK_START` | 30 seconds | How long the loading screen waits for shaders, from `5` to `3600` seconds. Without the launcher it is off, and the loading screen waits for all of them. |
+| Advanced → Hardware ray tracing | `SHIRAZ_FORCE_NO_RT` | off | `1` uses Shiraz's lighting without ray tracing even on a DXR 1.1 card. In the launcher, that is Hardware ray tracing turned off. |
+| Advanced → Benchmark mode | `SHIRAZ_BENCHMARK` | off | For testers on DXR 1.1 cards who send runs to activity.wtf. While it is on, no other switch here that changes the picture, the workload or the waits does anything. See [Benchmark mode](BENCHMARK.md). |
+| Advanced → Clear discarded textures | `SHIRAZ_ZERO_DISCARDED` | on | Gives reused textures a clean start, as the console does (from LarpCity). |
+| Game & Paths → Rain Fix | `LARP_RAIN_FIX` | on | VODKA's fix for missing rain in free roam. Without the launcher it is off unless you set `1`. |
+| Always on, no setting | `LARP_CLAMP_HDR` | on | The fix for "galaxy" eyes and glass (from clancy-larp). Without the launcher it is off unless you set `1`. |
+
+## Lighting and picture
+
+The first seven rows only matter when Shiraz's lighting without ray tracing is running, which is automatic below DXR 1.1.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `SHIRAZ_PREPARE_ONLY` | unset | Set by Prepare Shaders to a progress file: the game compiles every pipeline, writes its progress there and ends, with no window. |
-| `SHIRAZ_IMPULSE` | from Accurate Xbox Vibration | `1` or `0`: 3.5's trigger rumble on or off. `SHIRAZ_IMPULSE_STRENGTH` (percent), `SHIRAZ_IMPULSE_CAR=0` (none in cars) and `SHIRAZ_IMPULSE_OFF` come from the launcher's other vibration settings. |
-| `SHIRAZ_BENCHMARK` | off | Benchmark mode: the receipt in the log, and a draw waits for its pipeline as long as it takes. See [Benchmark mode](BENCHMARK.md). |
-| `SHIRAZ_FRESH_AS_TITLE` | on | New memory on the card for a buffer begins with the game's own bytes there, not another buffer's. `0` turns it off. |
-| `SHIRAZ_TILES_FIRST` | off | `1`: a buffer's new card memory comes from the first heap with room, as Darner does, not the fullest. |
-| `SHIRAZ_IDLE_HEAPS_FIRST` | on | `0`: buffer heaps with nothing in them keep the usual place in what stays on the card. |
-| `DARNER_PC_CONTROLS` | Shiraz | `truekeys` uses TrueKeys (by FiveNine) for the keyboard and mouse, with its own pictures in the button prompts. Unset: Shiraz's own controls and 3.5's prompts. |
-| `SHIRAZ_NATIVE_DATA_DIR` | `%LOCALAPPDATA%\Shiraz\native\data` | Moves the native renderer's saves and settings. (3.6) |
-| `SHIRAZ_NATIVE_CACHE_DIR` | `%LOCALAPPDATA%\Shiraz\native\cache` | Moves the native renderer's pipeline cache. (3.6) |
-| `SHIRAZ_NATIVE_STALE_AWAY` | on | Textures surely no longer part of the picture get Windows' lowest priority to stay on the card. `0` leaves them. (3.6) |
-| `SHIRAZ_NATIVE_XESS_PATH` | Shiraz's `xess` folder | The folder with `libxess.dll` for XeSS upscaling. (3.6) |
-| `SHIRAZ_EXPOSURE_WAIT` | on | The exposure's sum waits for its emptied histogram, against a white flash when turning into the sun. (3.6, from Tequila) |
+| `SHIRAZ_NO_RT_DEFAULTS` | on below DXR 1.1 | `0` turns off Shiraz's automatic settings for cards without ray tracing: the next two rows and `LARP_FG_MIN_FPS`. |
+| `LARP_SOFT_RT`, `LARP_SOFT_RT_MISS` | `1` below DXR 1.1 | Runs ray-traced programs with every ray missing, so what reads them gets sane values. |
+| `LARP_RDNA1_AMBIENT` | `0.85` below DXR 1.1 | Strength of the indoor light estimate. |
+| `SHIRAZ_INDOOR_LIGHT` | `1.08` | Multiplies that strength, from `0.5` to `1.5`. `1` is the 2.1 look. |
+| `SHIRAZ_GI_BOUND` | `2.5` | How far the game's own probe light may go over the estimate, from `1` to `16`. `4` is the 2.1 limit. |
+| `SHIRAZ_AMBIENT_DETAIL` | `1` | A little more shape in the indoor light, from `0` to `1`. `0` is the 2.1 look. |
+| `SHIRAZ_BOUNCE_LIGHT` (F10 → Picture → Bounce light) | off | Nearby surfaces light each other: `low`, `medium` or `high`. |
+| `SHIRAZ_BOUNCE_DEPTH` | on | The bounce light reads the scene depth the game gives its upscaler (3.5). The RT-off ambient light keeps its own. `0` gives the bounce light the ambient light's depth, as in 3.4. |
+| `SHIRAZ_CUTSCENE_DETAIL` | on | Cutscenes use the game's own draw distance and vehicle detail, whatever you chose. `0` keeps your choice. |
+| `LARP_ANISOTROPY` | `16` | Least anisotropic filtering, from `2` to `16`, for sharper ground at a distance. `title` keeps the game's own. |
+| `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow, as the game draws it at its low ray tracing setting. |
+| `LARP_LOCAL_WAVE_BODY` | on | `0` runs the hair shadow checks as before 2.0. |
+| `LARP_SHADOW_UINT` | on | `0` reads the shadow tile lists as before 1.9.8. |
+| `LARP_SUN_TILE_PACK` | on | `0` leaves sun shadow tile packing as before 2.4. |
+| `LARP_CUBE_ARRAYS` | on | `0` reads distant streetlamp light as before 2.4. |
+| `LARP_EXPOSURE_WAIT` | on | Waits before the game adds up its exposure, to stop a white picture. |
+
+## Phone
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_PHONE_SCREEN` | on | `0` leaves the phone screen as 1.9.7 had it. |
+| `SHIRAZ_PHONE_SCREEN_REACH` | `3` | How soon after the phone's body a screen must be drawn to count as the phone's, from `1` to `8`. `1` is the rule before 2.9. |
+| `SHIRAZ_PHOTO_LAYOUT` | on | Reads phone camera photos at their real row spacing (from clancy-larp). |
+
+## Rain
+
+The main one, [Rain Fix](#set-in-the-launcher), is in the launcher.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_RAIN_IN_MISSIONS` | on | `0` leaves falling rain to the game in missions and cutscenes, as in 2.3. |
+
+## Upscaling and frame generation
+
+Choose these in the launcher or F10. The switches only adjust how they behave.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_XESS_SHARPEN` | on | Sharpens XeSS's picture as much as FSR's. `0` leaves it unsharpened, as in 2.2. |
+| `SHIRAZ_FG_RESET_KEPT` | on | Shows the game's own picture at a camera cut, so a generated one can't hold the old shot. |
+| `LARP_FG_MIN_FPS` | `25` below DXR 1.1 | Frame generation steps aside under this many real frames a second. Off on other cards unless you set it. |
+
+## Loading and hard disk
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `LARP_HARD_DISK_READS` | on | Uses extra read workers when the game is on a hard disk. |
+| `SHIRAZ_DISK_ORDER` | on | On a hard disk, takes reads in the order they sit on the disk. The oldest never waits past 1.5 seconds. |
+| `SHIRAZ_READ_MERGE` | on | On a hard disk, reads waiting parts of a file that sit close together in one go. `0` reads each alone. |
+| `SHIRAZ_QUICK_READS` | on | Reads that need no disk skip the queue. `0` queues them, as before 2.0. |
+| `LARP_DSTORAGE_BARRIER_PRIO` | on | Streaming reads go oldest first, and a read the game is waiting on goes ahead (VODKA 0.9.1). |
+| `LARP_TEXEVENTS_DEFER_BLOCKED` | on | A texture whose data isn't ready holds up only reads of its own address (VODKA #2796). |
+| `SHIRAZ_DRIVER_CACHE_WARM` | on | On NVIDIA with Spare RAM on, has the driver read its shader cache file while the game loads, not at the first new shader in play (after VIcious Cycle). `0` leaves it to the first new shader. |
+| `SHIRAZ_LATE_PIPELINE_WAIT_MS` | `1000` | How long, in milliseconds, something in the world waits for a new shader before it is skipped for that frame. `0` waits as long as it takes. |
+
+## Video memory
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `LARP_GEOMETRY_CHUNK_MB` | `0.25` on small cards, else `4` | Size in MB of each streamed geometry chunk: `0.25`, `0.5`, `1`, `2` or `4`. `1` is 3.0's size on small cards. |
+| `SHIRAZ_GEOMETRY_HEAP_MB` | `2` | Size in MB of the memory blocks that hold geometry chunks under 1 MB: `1`, `2` or `4`. A block goes back only once it is empty, so smaller ones go back more often. `4` is 3.4's. |
+| `LARP_ALLOCATOR_RESETS` | `1800` | After how many uses a block of the driver's command memory is let go and made again, so it shrinks back to what a frame needs. `0` keeps them for the whole run, as 3.4 did on Windows. |
+| `SHIRAZ_GEOMETRY_COMPACT` | off | `1` moves geometry out of half-empty blocks of video memory so they can be given back. On in 3.3, off again in 3.4. |
+| `SHIRAZ_DARNER_RANKS` | off | `1` uses 3.3's order for what Windows moves off the card first when it runs out (from Darner). 3.4 uses 3.2's again. |
+| `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between memory blocks as 1.8.1 did, even when it frees nothing. |
+| `SHIRAZ_UPLOAD_CHANGED` | on | Sends only the parts of a buffer that changed. `0` sends it whole. |
+| `SHIRAZ_ALIAS_SYNC` | on | A texture that takes over shared memory waits for the work before it, a likely cause of shadow flicker. |
+| `SHIRAZ_ALIAS_LATE_VIEWS` | on | `0` stops clearing old views of textures let go after a mode change, as in 2.1. |
+| `SHIRAZ_RRB_MARGIN_MB` | a tenth of the budget, at least `512` | With Reverse ReBAR on, how much video memory to keep free. |
+| `SHIRAZ_RRB_KEEP_MB` | `2048` | With Reverse ReBAR on, how much of the PC's own memory to keep free. |
+
+## Long session fixes
+
+New in 3.4, aimed at the slowdown late in long sessions and the start on top of your car. They have no setting. Only the first world wait is on: the others change how video memory is used, and 3.4 goes back to 3.2's handling after 3.3 could drop to 3 fps, so they wait for logs of their own. None of them works while Benchmark mode is on, and the log says at launch which ones are on.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_FAR_TEXTURES` | off | `1` puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. |
+| `SHIRAZ_LAZY_TWINS` | on (3.5) | Makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). `0` makes them straight away, as 3.4 did. |
+| `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up, at most twice, and never once you are in play (3.5). `0` turns it off. |
+| `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES` | off | `1` turns down the game's asks for a whole 2 MB page for a texture under 64 KB (from OceanDrive). Off until a run shows the game copes; the log counts them either way. |
+| `SHIRAZ_BUFFER_AHEAD` | off | `1` copies buffers the game has just written in the background, so a draw finds its copy ready (Shiraz's own version, after Vertex). Off: it isn't aimed at the slowdown. |
+
+## Crash guards and waits
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_SCRIPT_NULL` | on | Answers a mission script's call on something that is gone, instead of crashing (from Darner). |
+| `SHIRAZ_POOL_RACE_FIX` | on | Waits for the game's memory pools to be set up, which could stop the game at launch (from Darner). |
+| `SHIRAZ_QUEUE_PUT_YIELD` | off | `1` has threads waiting for a turn in the game's queues give up their CPU core (from clancy-larp). On in 3.3, off again in 3.4. |
+
+## Log lines
+
+These only change what the log says.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_GAME_SPEED_LOG` | on | Game time against real time, every 30 seconds. |
+| `SHIRAZ_CPU_THREADS` | on | The busiest threads, every 30 seconds. |
+| `SHIRAZ_HOT_THREAD` | on | When one thread uses 40% of a core or more, where its time goes (the game's code, Shiraz's or the driver's), every 30 seconds. |
+| `SHIRAZ_HEAT` | on | Graphics card temperature and clocks, and CPU speed, every 30 seconds. |
+| `SHIRAZ_NOPOOL_LINE` | on | What holds video memory outside Shiraz's own pools (from Tequila). |
+| `SHIRAZ_RAIN_DRAWS` | on | What is drawn only while it rains. |
+| `LARP_THIN_TRACE_MS` | `200` | Writes a timeline when the command-list threads are waited on for this many milliseconds. `0` turns it off. |
+
+## Folders and saves
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_DATA_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves settings and saves. In the launcher, use **Settings → Game & Paths**. |
+| `SHIRAZ_CACHE_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves the shader cache. In the launcher, use **Settings → Game & Paths**. |
+| `SHIRAZ_IMPORT_LARP_SAVES` | off | `1` copies larp or VODKA saves in once, if Shiraz has none yet. The originals aren't changed. |
 
 ## No longer used
 
 | Variable | What happened |
 | --- | --- |
-| The older renderer's switches (`LARP_`, and `SHIRAZ_` ones not listed above) | Gone in 3.7 with the older renderer. Native doesn't read them. |
 | `SHIRAZ_RAIN_STRENGTH` | Does nothing since 2.6, when Rain strength was taken out of F10. It made no visible difference on a GTX 1650. |
