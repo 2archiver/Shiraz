@@ -121,7 +121,7 @@ fn ended(kind: Kind, report: &RunReport) -> Option<String> {
         && let Some(why) = report.native.cannot(report.exit.code())
     {
         return Some(format!(
-            "Shiraz can't start on this PC: {why}. The native renderer is experimental: choose Compatibility, the default renderer, under Renderer in the launcher to play on this PC."
+            "Shiraz can't start on this PC: {why}. The native renderer is experimental: pick Default under Settings → Game & Paths → Renderer to play on this PC."
         ));
     }
     let code = report
@@ -169,12 +169,13 @@ impl Runner {
         Ok(())
     }
 
+    /// `base`: the launcher's own folder for its settings and logs, which is not where Shiraz is installed (`native::install_folder`).
     pub fn start(&self, app: AppHandle, base: &Path, config: Config, kind: Kind) -> Result<()> {
         ensure!(kind != Kind::Profile, "The NVIDIA shader profile is the compatibility renderer's; the native renderer needs none.");
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         config.validate()?;
-        let command = native::command(base, &config, kind == Kind::Shaders)?;
+        let command = native::command(&super::native_root(&config), &config, kind == Kind::Shaders)?;
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
         // Shiraz 2.8: past 64 MB at a start launcher.log becomes launcher.old.log (the one before that goes) and a new one starts, so a run's log

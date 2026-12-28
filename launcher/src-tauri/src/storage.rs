@@ -35,7 +35,10 @@ fn folders(id: &str, roots: &Roots) -> Result<Vec<PathBuf>> {
     Ok(match id {
         "shaders" => vec![roots.cache_dir.join("shaders")],
         "dstorage" => vec![roots.cache_dir.join("dstorage")],
-        "logs" => vec![roots.base.join("logs")],
+        // The launcher's, and the native renderer's beside its program in Shiraz's install folder.
+        "logs" => std::iter::once(roots.base.join("logs"))
+            .chain(roots.launcher_dir.map(|dir| dir.join("native").join("logs")).filter(|dir| dir.is_dir() && !is_vodkas(dir)))
+            .collect(),
         "leftovers" => roots
             .launcher_dir
             .map(crate::updater::leftover_folders)
@@ -147,6 +150,16 @@ mod tests {
         assert!(cache.join("dstorage").join("c.bin").is_file());
         assert!(base.join("saves").join("save.dat").is_file());
         assert!(clear("saves", &roots).is_err());
+
+        // The native renderer's logs lie where Shiraz is installed, which is not where the launcher keeps its own; what else is there stays.
+        let install = temp.path().join("games 2.0").join("shiraz-win64");
+        write(&install.join("native").join("logs").join("native.log"), 20);
+        write(&install.join("native").join("render.pack"), 30);
+        let roots = Roots { cache_dir: &cache, base: &base, launcher_dir: Some(&install) };
+        let logs = usage(&roots).into_iter().find(|u| u.id == "logs").unwrap();
+        assert_eq!((logs.path, logs.bytes, logs.files), (base.join("logs"), 27, 2));
+        assert_eq!(clear("logs", &roots).unwrap().bytes, 0);
+        assert!(install.join("native").join("render.pack").is_file());
     }
 
     #[test]

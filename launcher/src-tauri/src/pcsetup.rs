@@ -229,10 +229,11 @@ impl Steps {
     }
 }
 
-/// Appends `line` to `logs/launcher.log` beside vodka.exe (best effort).
-fn note_in_log(root: &Path, line: &str) {
+/// Appends `line` to `logs/launcher.log` in the launcher's own folder `base`, the log of its runs (best effort). To 3.7 it went to a second
+/// launcher.log in Shiraz's install folder, which nobody sends.
+fn note_in_log(base: &Path, line: &str) {
     use std::io::Write;
-    let logs = root.join("logs");
+    let logs = base.join("logs");
     if fs::create_dir_all(&logs).is_err() {
         return;
     }
@@ -1036,7 +1037,7 @@ fn setup_runner(exe: &Path) -> Result<&Path> {
 ///
 /// Shiraz 3.6: each step's time goes to the launcher's log, and [`Stop::stop`] (an update) ends
 /// the step running and skips the rest.
-pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str, stop: &Arc<Stop>) -> Vec<Check> {
+pub fn run_checks(config: &Config, root: &Path, base: &Path, console: &str, texture: &str, stop: &Arc<Stop>) -> Vec<Check> {
     CURRENT.with(|c| *c.borrow_mut() = Some(stop.clone()));
     struct Done;
     impl Drop for Done {
@@ -1047,7 +1048,7 @@ pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str, st
     let _done = Done;
     let mut steps = Steps::default();
     let checks = run_steps(&mut steps, config, root, console, texture);
-    note_in_log(root, &steps.line());
+    note_in_log(base, &steps.line());
     checks
 }
 
@@ -1061,7 +1062,7 @@ fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, tex
     if config.launch.renderer == crate::config::NATIVE {
         // Shiraz 3.7: the native renderer (experimental) runs as `native\shiraz-game.exe`; the driver's profile for it is its own to set,
         // and the compatibility renderer's shader-replace folder is not read.
-        let game = native_game(root);
+        let game = native_game(config);
         checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, &game)).flatten());
     } else if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
         if let Some(reason) = crate::cpu::incompatibility(exe) {
@@ -1083,8 +1084,8 @@ fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, tex
 }
 
 /// The native renderer's game program, which Windows is told of by its path (Shiraz 3.7).
-fn native_game(root: &Path) -> PathBuf {
-    root.join("native").join("shiraz-game.exe")
+fn native_game(config: &Config) -> PathBuf {
+    crate::process::native_root(config).join("native").join("shiraz-game.exe")
 }
 
 enum SetupFix<'a> {
@@ -1110,7 +1111,7 @@ fn setup_fix<'a>(id: &str, exe: &'a Path) -> Result<SetupFix<'a>> {
 /// Applies the system fix of check `id` (the preset is the frontend's).
 pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
     if id == "gpupref" && config.launch.renderer == crate::config::NATIVE {
-        set_gpu_pref_high(&native_game(root)).context("Windows refused the GPU preference.")?;
+        set_gpu_pref_high(&native_game(config)).context("Windows refused the GPU preference.")?;
         return Ok("Shiraz's native game program now runs on the High performance GPU.".into());
     }
     match setup_fix(id, &config.paths.larp_exe)? {

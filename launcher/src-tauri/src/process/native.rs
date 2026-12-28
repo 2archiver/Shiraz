@@ -1,12 +1,12 @@
 //! Shiraz 3.7: the native renderer's start, `native\shiraz-native-start.exe` (native/apps/start/README.md), for Play and for Prepare Shaders
 //! (`prepare`: the shader pack and the game's PC program, and no game). It runs only when Native (experimental) is the renderer picked in the launcher.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// What the start ends with where the native renderer cannot start (`native/apps/start/src/main.rs`).
 const CANNOT: i32 = 75;
-const START: &str = "native/shiraz-native-start.exe";
+const START: &str = if cfg!(windows) { r"native\shiraz-native-start.exe" } else { "native/shiraz-native-start.exe" };
 /// What the start's lines begin with.
 const LINE: &str = "shiraz-native ";
 /// The message while the shader pack is made.
@@ -30,7 +30,22 @@ pub fn compiling(done: u64, work: u64, left: Option<u64>) -> String {
     format!("Preparing Shiraz's pipelines for this card (once): {percent}%{left}. Stopping is safe: Prepare Shaders goes on from here next time.")
 }
 
-/// The start of the native renderer in Shiraz's folder `root`, for the game of `config`; `prepare`: only its shader pack and program.
+/// The folder Shiraz is installed in, whose `native` folder holds the native renderer: the launcher's own (`launcher`), or, where the native
+/// renderer is not beside the launcher, that of the chosen vodka.exe. Never the launcher's settings folder (`Launcher::base`): that is
+/// `%APPDATA%\io.github.2archiver.shiraz` unless Shiraz is portable, and 3.7 looked there and found nothing. With the native renderer in
+/// neither, the folder it belongs in, for the message.
+pub fn install_folder(launcher: Option<&Path>, vodka_exe: &Path) -> PathBuf {
+    let chosen = vodka_exe.parent().filter(|dir| dir.is_absolute());
+    let folders = || launcher.into_iter().chain(chosen);
+    folders()
+        .find(|dir| dir.join(START).is_file())
+        .or_else(|| folders().next())
+        .map(Path::to_owned)
+        .unwrap_or_default()
+}
+
+/// The start of the native renderer in Shiraz's folder `root` ([`install_folder`]), for the game of `config`; `prepare`: only its shader pack
+/// and program.
 pub fn command(root: &Path, config: &crate::config::Config, prepare: bool) -> anyhow::Result<Command> {
     let mut start = start_with(root, &config.paths.game_dir, prepare).ok_or_else(|| {
         anyhow::anyhow!(
@@ -82,6 +97,12 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
         (
             "SHIRAZ_NATIVE_IMPORT_FROM",
             config.paths.data_dir.to_string_lossy().into_owned(),
+        ),
+        // Where the other renderer's list of the engine's pipelines lies, which the first Prepare Shaders starts from
+        // (native/apps/start/src/main.rs, `list_of_3_5`): only read, and the native renderer keeps its own cache where it was.
+        (
+            "SHIRAZ_CACHE_DIR",
+            config.paths.cache_dir.to_string_lossy().into_owned(),
         ),
         ("DARNER_CONSOLE", config.launch.console.clone()),
         (
@@ -320,6 +341,8 @@ mod tests {
             all.contains(&("SHIRAZ_NATIVE_IMPORT_FROM", "D:\\data".to_owned())),
             "{all:?}"
         );
+        config.paths.cache_dir = "D:\\cache".into();
+        assert!(carried(&config).contains(&("SHIRAZ_CACHE_DIR", "D:\\cache".to_owned())));
         config.launch.dstorage_cache_gb = Some(0);
         assert!(carried(&config).contains(&("DARNER_DSTORAGE_CACHE_GB", "0".to_owned())));
     }
@@ -394,6 +417,45 @@ mod tests {
                 assert_eq!(get(all, key).as_deref(), Some(value), "{key}");
             }
         }
+    }
+
+    /// 3.7's Native never started: it looked for its start in the launcher's settings folder. The two folders differ in every normal install, and
+    /// an install folder may have a space in it.
+    #[test]
+    fn the_native_renderer_is_found_where_shiraz_is_installed_not_where_its_settings_are() {
+        let pc = tempfile::tempdir().unwrap();
+        let settings = pc.path().join("AppData").join("Roaming").join("io.github.2archiver.shiraz");
+        let install = pc.path().join("my games 2.0").join("shiraz-win64");
+        let game = pc.path().join("the game");
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::create_dir_all(install.join("native")).unwrap();
+        let start = install.join("native").join("shiraz-native-start.exe");
+        std::fs::write(&start, b"").unwrap();
+        let mut config = crate::config::Config::default();
+        config.paths.game_dir = game.clone();
+        config.paths.larp_exe = install.join("vodka.exe");
+
+        // Beside the launcher, whatever vodka.exe is chosen (another one, or none yet).
+        for chosen in [install.join("vodka.exe"), pc.path().join("other").join("vodka.exe"), PathBuf::new()] {
+            assert_eq!(install_folder(Some(&install), &chosen), install, "{}", chosen.display());
+        }
+        // A launcher kept elsewhere than the rest of Shiraz: the chosen vodka.exe says where that is.
+        assert_eq!(install_folder(Some(&settings), &config.paths.larp_exe), install);
+
+        // Play and Prepare Shaders start it from there, each path whole.
+        for prepare in [false, true] {
+            let run = command(&install_folder(Some(&install), &config.paths.larp_exe), &config, prepare).unwrap();
+            assert_eq!(run.get_program(), start.as_os_str());
+            assert_eq!(run.get_current_dir(), start.parent());
+            assert_eq!(run.get_args().last(), Some(game.as_os_str()));
+        }
+
+        // Where it really is missing, the message names Shiraz's folder.
+        std::fs::remove_file(&start).unwrap();
+        let root = install_folder(Some(&install), &config.paths.larp_exe);
+        assert_eq!(root, install);
+        let why = command(&root, &config, false).unwrap_err().to_string();
+        assert!(why.contains(&start.display().to_string()) && !why.contains("AppData"), "{why}");
     }
 
     #[test]

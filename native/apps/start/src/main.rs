@@ -45,7 +45,7 @@ const RUNTIME: &str = "D3D12/D3D12Core.dll";
 /// Microsoft's C++ runtime, which the game's program asks Windows for by name.
 const CPP: [&str; 3] = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
 /// What this start ends with where the native mode cannot start at all (no such card, another build of the game, a part missing): the launcher then
-/// starts Shiraz's other renderer and says why. Anything the game program itself ends with comes after the line `shiraz-native started`.
+/// says why and starts nothing else. Anything the game program itself ends with comes after the line `shiraz-native started`.
 const CANNOT: u8 = 75;
 /// The data folder of Shiraz's other renderer, whose saves and settings are copied in once (the launcher sets it).
 const IMPORT_FROM: &str = "SHIRAZ_NATIVE_IMPORT_FROM";
@@ -191,7 +191,7 @@ fn runtime(folder: &Path) -> Result<()> {
     let Some(ours) = ours else {
         ensure!(
             to.is_file(),
-            "Microsoft's D3D12Core.dll 1.620 is neither in {} nor in Shiraz's own D3D12 folder",
+            "Microsoft's Direct3D 12 Agility SDK is not installed ({} is not there): press Install beside it under Runtimes in the launcher",
             to.display()
         );
         return Ok(());

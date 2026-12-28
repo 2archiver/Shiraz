@@ -59,6 +59,10 @@ jobs:
         shell: pwsh
         run: .\scripts\build-release.ps1 -SkipInstaller
 
+      - name: Check both renderers start from the zip
+        shell: pwsh
+        run: .\scripts\tests\start-from-zip.ps1 -Zip dist\shiraz-win64.zip
+
       - name: Name the zip by its commit
         shell: pwsh
         run: |

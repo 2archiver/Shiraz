@@ -541,8 +541,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
 
 /// The folder `vodka.exe` runs from (its runtimes, the MFG ini), or the
 /// launcher's own folder when vodka.exe is not chosen yet.
-fn runtime_root(state: &Launcher, config: &Config) -> PathBuf {
-    process::runtime_dir(&config.paths.larp_exe).unwrap_or_else(|_| state.base.clone())
+fn runtime_root(config: &Config) -> PathBuf {
+    process::runtime_dir(&config.paths.larp_exe).unwrap_or_else(|_| process::native_root(config))
 }
 
 // The NVIDIA check runs the nvprofile command, which can save driver settings.
@@ -558,8 +558,8 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         guarded_pc_checks(&state, || {
-            let root = runtime_root(&state, &config);
-            pcsetup::run_checks(&config, &root, &console, &texture, &state.checks_stop)
+            let root = runtime_root(&config);
+            pcsetup::run_checks(&config, &root, &state.base, &console, &texture, &state.checks_stop)
         })
     })
     .await
@@ -573,7 +573,7 @@ async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply
         let (_operation, settings) =
             begin_operation(&state, "Another launcher operation is in progress")?;
         drop(settings);
-        let root = runtime_root(&state, &config);
+        let root = runtime_root(&config);
         reply(pcsetup::apply(&id, &config, &root))
     })
     .await
@@ -785,6 +785,18 @@ fn main() {
     #[cfg(windows)]
     dll_search::restrict();
     std::hint::black_box(BUILD_ID);
+    // `vodka-launcher.exe --check-install <empty folder>`: opens no window, says in `check-install.txt` there whether both renderers start from
+    // this launcher, and ends (scripts/tests/start-from-zip.ps1).
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--check-install") {
+        let folder = PathBuf::from(args.next().unwrap_or_default());
+        let (code, text) = match process::check_install(&folder) {
+            Ok(text) => (0, text),
+            Err(error) => (1, format!("{error:#}\n")),
+        };
+        let _ = fs::write(folder.join("check-install.txt"), text);
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {

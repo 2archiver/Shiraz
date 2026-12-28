@@ -62,6 +62,35 @@ pub fn runtime_dir(exe: &Path) -> Result<PathBuf> {
         .to_owned())
 }
 
+/// The folder the native renderer's `native` folder is in: Shiraz's install folder ([`native::install_folder`]).
+pub fn native_root(config: &Config) -> PathBuf {
+    let launcher = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
+    native::install_folder(launcher.as_deref(), &config.paths.larp_exe)
+}
+
+/// Whether the launcher finds and starts both renderers from where it lies, with its settings in `base`, another folder, as in every normal
+/// install (scripts/tests/start-from-zip.ps1 asks it of the zip itself). The native start is really run, on `base`, a folder with no game in it:
+/// it must answer that it can't read the game there.
+pub fn check_install(base: &Path) -> Result<String> {
+    let mut config = Config::initial(base);
+    config.paths.game_dir = base.to_owned();
+    let vodka = config.paths.larp_exe.clone();
+    ensure!(vodka.is_file(), "no vodka.exe found from the launcher's folder");
+    let root = native_root(&config);
+    ensure!(vodka.parent() == Some(root.as_path()), "vodka.exe is {}, but the native renderer is looked for in {}", vodka.display(), root.display());
+    let mut start = native::command(&root, &config, true)?;
+    let program = start.get_program().to_string_lossy().into_owned();
+    let out = start.output().with_context(|| format!("starting {program}"))?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut said = native::Said::default();
+    for line in text.lines() {
+        said.observe(line);
+    }
+    let why = said.cannot(out.status.code()).with_context(|| format!("{program} ended with {} and said: {text}", out.status))?;
+    ensure!(why.contains("game_scarlett_master.exe"), "{program} said: {why}");
+    Ok(format!("vodka.exe: {}\nnative renderer: {program}\nit said: {why}\n", vodka.display()))
+}
+
 /// Whether the chosen renderer is the native one.
 fn native_chosen(config: &Config) -> bool {
     config.launch.renderer == config::NATIVE
