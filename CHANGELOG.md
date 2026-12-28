@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.7 — Shiraz 3.7: native only, with Shiraz's own menus
+
+**Shiraz now draws with its own build of a native renderer, and only with it.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12. It is built on Darner's native renderer, with Shiraz's menus, names and work for a 4 GB card on top.
+
+- **Shiraz's own F10 and F9 are back.** F10 has 3.5's settings menu, with its Picture and Controls pages, words and wine-red look, and Reset to defaults. F9 is 3.5's performance panel. No Darner name, logo or colours on screen.
+- **The game's own pause menu and 3.5's button prompts**, with Shiraz's keyboard and mouse controls as the usual ones.
+- **3.5's trigger feel and Accurate Xbox Vibration:** LT and RT sensitivity, the trigger deadzone and 3.5's trigger rumble.
+- **Prepare Shaders makes the native renderer's shaders and pipelines before you play.** It shows how far it is, and a stopped run carries on where it was. An update makes again only the shaders that changed. The first build gives each thread its own memory and starts on the largest shaders.
+- **Card memory on a 4 GB card:** new buffer memory comes from the fullest heap first, empty heaps are the first Windows moves off the card, new memory begins with the game's own bytes, and textures Windows moved off come back once there is room (from Darner 12.27).
+- **Shader fixes:** helper lanes take their own value in wave reads (from LarpRTX), and every loop the safety limit stops is named in the log once, for Benchmark mode's G4.
+- **No flood of achievement pop-ups** when a save loads: those a save already has are kept quietly.
+- **Darner 12.27's fixes:** twice the room for the world's objects, a script reading a missing object goes on, no second car shadow with FSR frame generation, faster recording.
+- **Your saves and in-game settings from 3.5 come along** on the first start, into the native renderer's own folder. XeSS upscaling and frame generation, FSR, DittoSR, Benchmark mode, and the Ultimate Edition and Vice City Pack switches are all there.
+- **The older renderer is gone**, with its settings in the launcher. `vodka.exe` now only opens the launcher. Building from the source with `scripts\build-release.ps1` gives the native renderer too.
+
+Credits: Darner (TrustNo1 and contributors) and its first form Hustler (CoinTosser), Tequila (recompdev), LarpRTX (cixxwastaken), LarpCity, TrueKeys (FiveNine) and VODKA (skuza), with the others in docs/CREDITS.md. What is Shiraz's own and what came from where is in docs/OWN_AND_PORTED.md.
+
+3.7 hasn't been run on a real PC yet. The first shader build after coming from 3.5 takes several minutes; coming from 3.6 it is shorter. You can go back to 3.5 with **Settings → Game & Paths → Previous versions**; saves made in 3.7 stay in the native renderer's folder.
+
 ## 3.6 — Shiraz 3.6: a native renderer
 
 **Shiraz now draws with a native renderer.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12. It is Darner's native renderer, whose first form is Hustler by CoinTosser, brought into Shiraz with its credits and under Shiraz's own names and folders. There is no setting for it: it is simply how Shiraz runs now. The native renderer is new in Shiraz.

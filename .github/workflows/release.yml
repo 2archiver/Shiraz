@@ -111,6 +111,41 @@ jobs:
           $sizes = Get-Item dist/shiraz-win64.zip, dist/shiraz-update-win64.zip | ForEach-Object { '{0} {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }
           Write-Host ($sizes -join ', ')
 
+      - name: Check 3.5's and 3.6's own updaters take this release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Shiraz 3.7: a player on 3.5 or 3.6 updates with that version's launcher, not this
+          # one, so its own updater code (the same ignored tests, at its tag) installs the new
+          # zips over the last release. 3.5 takes at most 256 MB unpacked and needs a vodka.exe.
+          # (The step before updated its copies in place: the last release is unpacked again.)
+          $zip = Join-Path $env:RUNNER_TEMP 'previous-zip/shiraz-win64.zip'
+          if (-not (Test-Path -LiteralPath $zip)) { Write-Host 'No earlier release to update from.'; exit 0 }
+          $env:SHIRAZ_UPDATE_ZIP = (Resolve-Path dist/shiraz-win64.zip).Path
+          $env:SHIRAZ_UPDATE_SMALL = (Resolve-Path dist/shiraz-update-win64.zip).Path
+          $env:SHIRAZ_UPDATE_SUMS = (Resolve-Path dist/SHA256SUMS.txt).Path
+          foreach ($old in 'v3.5', 'v3.6') {
+            git rev-parse --verify --quiet "refs/tags/$old" *> $null
+            if ($LASTEXITCODE) { Write-Host "No tag $old."; continue }
+            $tree = Join-Path $env:RUNNER_TEMP "launcher-$old"
+            git worktree add --detach $tree $old
+            if ($LASTEXITCODE) { throw "Checking out $old failed." }
+            foreach ($copy in 'full', 'small') {
+              $to = Join-Path $env:RUNNER_TEMP "from-$old-$copy"
+              if (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Recurse -Force }
+              Expand-Archive -LiteralPath $zip -DestinationPath $to -Force
+            }
+            $env:SHIRAZ_UPDATE_FROM = Join-Path $env:RUNNER_TEMP "from-$old-full"
+            $env:SHIRAZ_UPDATE_FROM_SMALL = Join-Path $env:RUNNER_TEMP "from-$old-small"
+            Write-Host "Updating with $old's own updater to $env:TAG"
+            Push-Location (Join-Path $tree 'launcher/src-tauri')
+            cargo test --locked update_from_the_last_release -- --ignored --nocapture
+            $code = $LASTEXITCODE
+            Pop-Location
+            if ($code) { throw "$old's updater did not take this release." }
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: shiraz-win64-${{ env.TAG }}
