@@ -91,6 +91,9 @@ jobs:
             if ($over) { Write-Host "not done within $seconds s"; return 1 }
             return $p.ExitCode
           }
+          # What this runner is: its software card's memory comes out of the PC's.
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Host "$((Get-CimInstance Win32_Processor | Select-Object -First 1).Name), $([int]($os.TotalVisibleMemorySize / 1KB)) MiB, $([int]($os.FreePhysicalMemory / 1KB)) free, $([int]($os.TotalVirtualMemorySize / 1KB)) with the page file, $([int]($os.FreeVirtualMemory / 1KB)) of that free"
           $ran = Run-Tests (@('--test-threads=1') + $not) 1500
           if ($ran -eq 0) { exit 0 }
           $said = Get-Content said.txt
