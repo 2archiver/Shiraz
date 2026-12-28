@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
 use crate::system::{self, Game};
-use crate::{achievements, advice, engine, impulse, mods, online, panels, player, render, rows, scale, scene, scripthook, session, settings, title, trainer, update_check};
+use crate::{ engine, impulse, mods, online, panels, player, render, rows, scale, scene, scripthook, session, settings, title, trainer, update_check};
 
 /// Everything of ours is in place when this comes back: with where the thread goes on, at the engine's own entry point. If the game cannot start, the
 /// process ends here and says why.
@@ -47,7 +47,7 @@ fn tell(why: &str) {
     // SAFETY: plain calls, with texts that have an end.
     unsafe {
         if GetStdHandle(STD_ERROR_HANDLE).is_null() {
-            let (text, name) = (wide(&format!("The game cannot start: {why}.")), wide("Grand Theft Auto VI"));
+            let (text, name) = (wide(&format!("The game cannot start: {why}.")), wide("Shiraz"));
             MessageBoxW(std::ptr::null_mut(), text.as_ptr(), name.as_ptr(), MB_OK | MB_ICONERROR);
         }
     }
@@ -216,8 +216,8 @@ fn set_up() -> Result<Option<usize>, String> {
         settings::install(base)?;
         render::install(base, &places)?;
         panels::install();
-        advice::begins();
-        achievements::install(base);
+        // Shiraz: no start-up advice over the picture; what the PC lacks is in the log.
+        // Shiraz: no achievements of Darner's: the engine's own count of them goes where it always went, and nothing here listens.
         // Shiraz: no check for a newer Darner; Shiraz's launcher updates Shiraz.
         // (Only with `DARNER_SCENE`: a test's.)
         scene::install(base, image.info(), &game.temporary);
@@ -225,7 +225,7 @@ fn set_up() -> Result<Option<usize>, String> {
         #[cfg(feature = "bench-remote")]
         crate::bench_remote::begins(base, image.info().size_of_image as usize);
         darner_input::install(base, host)?;
-        achievements::tell_of_steps();
+        crate::steps::tell_of_steps();
         scripthook::install(title::BUILD, base);
         trainer::install(base);
         impulse::install();

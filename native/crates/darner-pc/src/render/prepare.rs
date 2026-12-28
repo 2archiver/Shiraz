@@ -353,10 +353,20 @@ pub fn prepare_for_the_launcher(places: &Places, report: &Path) -> i32 {
 
 /// Has everything compiled that is missing; with `report`, for the launcher, without a window. Whether everything is compiled now.
 fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Path>) -> Result<bool, String> {
+    // Shiraz 3.7: in play too, how far it is goes to the launcher (a line of this program's output, as `shiraz-native-start` says it in Prepare
+    // Shaders), not into a window of its own: what a player sees before the game is in Shiraz's launcher.
+    let said = std::cell::Cell::new(None::<Instant>);
     let tell = |far: Far, left: Option<Duration>| {
+        let left = left.map_or(-1, |l| l.as_secs() as i64);
+        let line = format!("{} {} {} {} {left}", far.done, far.work, far.made, far.missing);
         if let Some(report) = report {
-            let left = left.map_or(-1, |l| l.as_secs() as i64);
-            let _ = std::fs::write(report, format!("{} {} {} {} {left}\n", far.done, far.work, far.made, far.missing));
+            let _ = std::fs::write(report, format!("{line}\n"));
+        } else if far.done >= far.work || said.get().is_none_or(|then| then.elapsed() >= Duration::from_millis(500)) {
+            said.set(Some(Instant::now()));
+            use std::io::Write as _;
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "shiraz-native pipelines {line}");
+            let _ = out.flush();
         }
     };
     let Some(folder) = folder(places) else { return Err("nothing is kept (DARNER_PC_RENDER_KEEP=0)".into()) };
@@ -386,12 +396,9 @@ fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Pat
     let (mut tried, mut shown, mut said, mut last) = (false, false, false, Far::default());
     let mut look = |far: Far| {
         last = far;
-        if report.is_some() {
-            tell(far, speed.left(Instant::now(), far));
-        } else if !tried && (far.work >= SEEN || began.elapsed() >= LONG) {
-            tried = true;
-            shown = waiting::open();
-        }
+        // (No window of its own: the launcher shows how far it is.)
+        tell(far, speed.left(Instant::now(), far));
+        let _ = (&mut tried, SEEN, LONG);
         if !said && far.missing > 0 {
             said = true;
             let n = far.missing;

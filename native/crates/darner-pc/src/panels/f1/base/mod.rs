@@ -306,13 +306,6 @@ pub(crate) mod firstperson {
     }
 }
 
-pub(crate) mod achievements {
-    pub(crate) fn enabled() -> bool {
-        true
-    }
-
-}
-
 pub(crate) mod awake {
     pub(crate) fn set_live() {}
 }

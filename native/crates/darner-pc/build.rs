@@ -1,5 +1,4 @@
 //! The texts of the F1 menu: Darner's own in every language it has (`locales/*.json`), as a table in the program.
-mod build_pictures;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -257,7 +256,6 @@ fn main() {
         println!("cargo:rustc-cfg=darner_profile_train");
     }
     println!("cargo:rerun-if-changed=build.rs");
-    build_pictures::write();
     forwarder();
     usual();
     let dir = Path::new("../../darner/locales");
