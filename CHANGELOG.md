@@ -11,6 +11,7 @@
 - **Card memory on a 4 GB card:** the heap the game's draws read from gets high priority to stay on the card, and emptier buffer heaps are left to empty so Windows can take them back.
 - **A fix from LarpCity #1376:** a released view heap waits for the work still using it.
 - **The title's ray scene rests** while nothing reads it.
+- **Sharper textures after a refused growth:** the next request asks again from the level shown, so the levels between aren't left missing (from Suspect 3.0.1, after Larp More Better v0.9.0).
 - **Max FPS is gone**, as asked.
 
 **Native renderer (experimental)**
@@ -24,7 +25,7 @@
 
 Building from the source with `scripts\build-release.ps1` gives both renderers.
 
-Credits: VODKA (skuza), Darner (TrustNo1 and contributors) and its first form Hustler (CoinTosser), LarpCity, Coroq, Tequila (recompdev), LarpRTX (cixxwastaken) and TrueKeys (FiveNine), with the others in docs/CREDITS.md. What is Shiraz's own and what came from where is in docs/OWN_AND_PORTED.md.
+Credits: VODKA (skuza), Darner (TrustNo1 and contributors) and its first form Hustler (CoinTosser), LarpCity, Coroq, Suspect (DKSus17), Larp More Better, Tequila (recompdev), LarpRTX (cixxwastaken) and TrueKeys (FiveNine), with the others in docs/CREDITS.md. What is Shiraz's own and what came from where is in docs/OWN_AND_PORTED.md.
 
 3.7 hasn't been run on a real PC yet. The Native renderer is new and unproven; if it gives you trouble, pick Default again. Going back to 3.5 is in **Settings → Game & Paths → Previous versions**.
 

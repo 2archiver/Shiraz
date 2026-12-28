@@ -16,7 +16,7 @@ The older renderer, taken out in 3.7, was never part of this count.
 
 ## The Default renderer
 
-Shiraz 3.7's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. The rest of this page is about the Native renderer.
+Shiraz 3.7's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. 3.7 adds one from Suspect 3.0.1 (after Larp More Better v0.9.0): a refused texture growth asks again from the level shown. Its own and ported parts are listed in 3.5's docs and CHANGELOG. The rest of this page is about the Native renderer.
 
 ## Shiraz's own
 
