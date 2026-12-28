@@ -1948,6 +1948,34 @@ fn transition_runs(textures: &[Texture], enabled: bool) -> std::borrow::Cow<'_, 
     Cow::Owned(runs)
 }
 
+/// Shiraz 3.8: whether one `Barrier` call of these would let a copy or an indirect fetch pass the shader whose write it reads, and so takes
+/// [`FULL`] in the place of its globals.
+///
+/// NVIDIA's driver holds neither back behind a barrier that names no access on either side ([`Read::host_access`] makes such ones of the pairs
+/// Direct3D refuses), and such a barrier also takes a copy's wait from the others of its call. A copy passes one that names an access before it
+/// alone, too, unless the stages after it are all. Shaders wait behind every form, and everything waits behind the full barrier. Measured on an
+/// RTX 3070 Ti by LarpCity (#1501, `fe1e73a5`, gamingwithhomie, GPL-3.0-or-later), where the full barrier took the card as long as one with names.
+/// A texture's own entry on its way to a copy calls for nothing: no copy of a texture came ahead of its writer there.
+fn passes_a_copy(globals: &[Global], textures: &[Texture]) -> bool {
+    const LATE: u32 = SYNC_ALL | SYNC_COPY | SYNC_EXECUTE_INDIRECT;
+    let (mut weak, mut late) = (textures.iter().any(|t| t.access == FULL.access), false);
+    for g in globals {
+        if *g == FULL {
+            return false;
+        }
+        let to_a_copy = g.sync[1] & (SYNC_ALL | SYNC_COPY) == SYNC_COPY;
+        weak |= g.access == FULL.access || (g.access[1] == ACCESS_COMMON && to_a_copy);
+        late |= g.sync[1] & LATE != 0;
+    }
+    weak && late
+}
+
+/// [`passes_a_copy`], unless `SHIRAZ_FULL_AHEAD_OF_COPIES=0`.
+fn full_ahead_of_copies(globals: &[Global], textures: &[Texture]) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    passes_a_copy(globals, textures) && *ON.get_or_init(|| crate::enabled_by_default("SHIRAZ_FULL_AHEAD_OF_COPIES"))
+}
+
 /// Only compact the ranges of identical finalized tuples. The original
 /// per-entry layouts and write intent have already been published by Read.
 fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Texture]) {
@@ -1955,6 +1983,7 @@ fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Te
     let enabled = textures.len() > 1 && *RUNS.get_or_init(|| crate::enabled_by_default("LARP_TRANSITION_RUNS"));
     let runs = transition_runs(textures, enabled);
     let textures = runs.as_ref();
+    let globals = if full_ahead_of_copies(globals, textures) { &[FULL][..] } else { globals };
     let mut groups = [D3D12_BARRIER_GROUP::default(), D3D12_BARRIER_GROUP::default()];
     let mut count = 0;
     if !globals.is_empty() {
@@ -4807,5 +4836,47 @@ mod zero_tests {
         assert_eq!(order.sync, [SYNC_COMPUTE_SHADING, SYNC_ALL]);
         assert_eq!(order.access, [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON]);
         assert!(Wait::after_compute("577248728544d74b").is_none());
+    }
+}
+
+#[cfg(test)]
+mod copies_wait_tests {
+    use super::*;
+
+    fn texture(access: [u32; 2]) -> Texture {
+        Texture {
+            sync: [SYNC_COMPUTE_SHADING; 2],
+            access,
+            layout: [LAYOUT_COMMON; 2],
+            resource: std::ptr::null_mut(),
+            sub: WHOLE,
+            flags: 0,
+        }
+    }
+
+    #[test]
+    fn a_copy_or_an_indirect_fetch_waits_behind_what_names_no_access() {
+        const ANY: [u32; 2] = [ACCESS_COMMON; 2];
+        let of = |sync, access| passes_a_copy(&[Global { sync, access }], &[]);
+        assert!(of([SYNC_ALL, SYNC_COPY], ANY));
+        assert!(of([SYNC_ALL, SYNC_EXECUTE_INDIRECT], ANY));
+        assert!(of([SYNC_COMPUTE_SHADING, SYNC_ALL], ANY));
+        // Any access behind a named one: too weak ahead of a copy, not ahead of all.
+        assert!(of([SYNC_COMPUTE_SHADING, SYNC_COPY], [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON]));
+        assert!(!of([SYNC_COMPUTE_SHADING, SYNC_ALL], [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON]));
+        assert!(!of([SYNC_COMPUTE_SHADING, SYNC_COPY], [ACCESS_UNORDERED_ACCESS, ACCESS_COPY_SOURCE]));
+        // Shaders wait behind the pair as it is, and the full barrier is enough by itself.
+        assert!(!of([SYNC_ALL, SYNC_COMPUTE_SHADING], ANY));
+        assert!(!passes_a_copy(&[FULL, Global { sync: [SYNC_ALL, SYNC_COPY], access: ANY }], &[]));
+    }
+
+    #[test]
+    fn a_weak_barrier_beside_a_copys_takes_its_wait() {
+        let copy = Global { sync: [SYNC_COMPUTE_SHADING, SYNC_COPY], access: [ACCESS_UNORDERED_ACCESS, ACCESS_COPY_SOURCE] };
+        let weak = Global { sync: [SYNC_ALL, SYNC_COMPUTE_SHADING], access: [ACCESS_COMMON; 2] };
+        assert!(passes_a_copy(&[copy, weak], &[]) && passes_a_copy(&[weak, copy], &[]));
+        assert!(passes_a_copy(&[copy], &[texture([ACCESS_COMMON; 2])]));
+        assert!(!passes_a_copy(&[copy], &[texture([ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE])]));
+        assert!(!passes_a_copy(&[], &[texture([ACCESS_COMMON; 2])]));
     }
 }
