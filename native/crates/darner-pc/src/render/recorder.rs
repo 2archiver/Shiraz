@@ -38,6 +38,7 @@ use super::plan::{Plan, Run, Source, StagePlan, WordsAt};
 use super::programs::{Program, Programs};
 use super::rays::Rays;
 use super::rr;
+use super::runaway;
 use super::records::{Says, Words};
 use super::resources::{self, Name, What};
 use super::slow;
@@ -52,6 +53,8 @@ use crate::title::get;
 
 /// A piece of the tables' buffer a recorder writes words and constants to.
 const PIECE: u64 = 64 << 10;
+/// The most entries of a table whose words fit into one.
+const MOST_WORDS: u32 = (PIECE / 4) as u32;
 /// Zeros that stand for constants and raw bytes nobody bound.
 const NOTHING: u64 = 1 << 20;
 /// No slot, no place, no value.
@@ -72,6 +75,41 @@ pub(crate) struct Open {
     pub(crate) marks: Vec<u64>,
     /// What its markers stand for, while the runtime keeps its commands ([`crash`]).
     pub(crate) crumbs: Vec<crash::Crumb>,
+}
+
+/// The list a call records into, while it does so: a draw asks for it twice, and need not count that it has it. The list itself stays with the lists' keeper,
+/// which has it reset when the card is through and never lets go of one ([`Lists`]); who ended it asks for the next one before recording on.
+struct Borrowed {
+    list: std::mem::ManuallyDrop<ID3D12GraphicsCommandList7>,
+    /// Counted all the same (`DARNER_PC_RENDER_LIST_COUNTED=1`).
+    counted: bool,
+}
+
+impl Borrowed {
+    #[inline]
+    fn of(list: &ID3D12GraphicsCommandList7, counted: bool) -> Borrowed {
+        // SAFETY: the same pointer. Only a counted one is ever released ([`Drop`]); the other is no owner.
+        let list = if counted { list.clone() } else { unsafe { std::ptr::read(list) } };
+        Borrowed { list: std::mem::ManuallyDrop::new(list), counted }
+    }
+}
+
+impl std::ops::Deref for Borrowed {
+    type Target = ID3D12GraphicsCommandList7;
+    #[inline]
+    fn deref(&self) -> &ID3D12GraphicsCommandList7 {
+        &self.list
+    }
+}
+
+impl Drop for Borrowed {
+    #[inline]
+    fn drop(&mut self) {
+        if self.counted {
+            // SAFETY: once, and nobody uses it after.
+            unsafe { std::mem::ManuallyDrop::drop(&mut self.list) };
+        }
+    }
 }
 
 /// What the engine says of textures' states and of memory.
@@ -234,6 +272,9 @@ counts! {
     /// Constants copied for a list, and their bytes.
     beside,
     beside_bytes,
+    /// Constants of a program that were looked up, and those the list still had from the same entry of the same table.
+    constants,
+    constants_kept,
 }
 
 impl Renderer {
@@ -457,7 +498,7 @@ impl Renderer {
             n(&c.changes),
             n(&c.entered),
             n(&c.handed)
-        )
+        ) + &format!("; {} constants of programs, {} of them where the list had them", n(&c.constants), n(&c.constants_kept))
     }
 }
 
@@ -578,6 +619,8 @@ struct Set {
     values: [u64; 64],
     /// Parameters of `values` that were set for this signature.
     valid: u64,
+    /// The table (its stamp) and the entry a value was found by, where that would find the same again ([`Recorder::lasts`]).
+    from: [(u64, u32); 64],
     /// The root constants: at which parameter and how many ([`NONE`]: none yet), and the words. (A stage has one block of them, and there are two at most.)
     blocks: [(u32, u32); 2],
     words: [[u32; 64]; 2],
@@ -585,7 +628,7 @@ struct Set {
 
 impl Default for Set {
     fn default() -> Self {
-        Set { signature: 0, system: false, values: [0; 64], valid: 0, blocks: [(NONE, 0); 2], words: [[0; 64]; 2] }
+        Set { signature: 0, system: false, values: [0; 64], valid: 0, from: [(0, 0); 64], blocks: [(NONE, 0); 2], words: [[0; 64]; 2] }
     }
 }
 
@@ -687,6 +730,24 @@ pub(crate) struct Recorder {
     last_view: Option<(u64, BufferView)>,
     /// Words gathered for a table before they are copied into the tables' buffer.
     word_scratch: Vec<u32>,
+    /// A table of the call that is being recorded is longer than [`MOST_WORDS`]: the call is left out.
+    too_long: bool,
+    /// Switches ([`counts_lists`], [`keeps_constants`]).
+    counts_lists: bool,
+    keeps_constants: bool,
+}
+
+/// `DARNER_PC_RENDER_LIST_COUNTED=1`: whoever records into a list counts that it has it, as before ([`Borrowed`]).
+fn counts_lists() -> bool {
+    static COUNTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| darner_core::switch::on("DARNER_PC_RENDER_LIST_COUNTED"));
+    *COUNTED
+}
+
+/// `DARNER_PC_RENDER_CONSTANTS_KEPT=0`: the address of a program's constants is looked up for every draw, as before ([`Recorder::lasts`]).
+fn keeps_constants() -> bool {
+    const SWITCH: &str = "DARNER_PC_RENDER_CONSTANTS_KEPT";
+    static KEPT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os(SWITCH).is_none() || darner_core::switch::on(SWITCH));
+    *KEPT
 }
 
 /// Reads a `T` of the context.
@@ -756,6 +817,9 @@ impl Recorder {
             skin: None,
             last_view: None,
             word_scratch: Vec::new(),
+            too_long: false,
+            counts_lists: counts_lists(),
+            keeps_constants: keeps_constants(),
         })
     }
 
@@ -817,8 +881,9 @@ impl Recorder {
     }
 
     /// The list, as long as one is open.
-    fn list(&self) -> ID3D12GraphicsCommandList7 {
-        self.open.as_ref().expect("a list is open").list.clone()
+    #[inline]
+    fn list(&self) -> Borrowed {
+        Borrowed::of(&self.open.as_ref().expect("a list is open").list, self.counts_lists)
     }
 
     /// Opens a list of ours: the next thing the engine's list has its queue do ([`super::submit::Order`]). `false`: there is none to be had.
@@ -1301,6 +1366,11 @@ impl Recorder {
                 super::receipt::MISSES_WITHOUT_RAYS.one();
                 self.write_down(pipe, "LEFT OUT (no rays)", None, None, None);
                 return;
+            }
+            let asked = groups;
+            let groups = if indirect.is_none() && self.program.as_ref().is_some_and(|(_, program)| program.bounded) { runaway::bounded(asked) } else { asked };
+            if groups != asked {
+                r.why_of("the screen's particles asked for more groups than a card may be given", || format!("{asked:?}, run as {groups:?}"));
             }
             let began = slow::begins();
             match indirect {
@@ -1837,7 +1907,7 @@ impl Recorder {
             // SAFETY: the caller's.
             unsafe { self.stage(list, pipe, n, &roots, plan, stage_no as u32, stage, quad) };
         }
-        true
+        !std::mem::take(&mut self.too_long)
     }
 
     #[inline]
@@ -1849,6 +1919,7 @@ impl Recorder {
         }
         set.valid |= bit;
         set.values[param as usize] = value;
+        set.from[param as usize] = (0, 0);
         let handle = D3D12_GPU_DESCRIPTOR_HANDLE { ptr: value };
         // SAFETY: a parameter of the root signature in place, of this kind (the plan is made with it), and a value for it.
         unsafe {
@@ -2134,6 +2205,16 @@ impl Recorder {
         }
     }
 
+    /// Whether an entry's address, once found, is the same until its table is put together anew: then the table's stamp. So it is in a table put together for
+    /// a draw where the entry is a record of that draw's own: its address stands in the cell, and what is copied for it serves the whole list. Not where
+    /// the entry is one of the engine's lasting records, alone or in a ready table: the engine may write those anew while they are bound, and says nothing of it.
+    #[inline]
+    fn lasts(&self, n: usize, i: usize, entry: u32) -> Option<u64> {
+        let t = &self.tables[n][i];
+        let own = t.run == NONE && t.stamp != 0 && t.cells.get(entry as usize).is_some_and(|c| c.known && c.va != 0);
+        own.then_some(t.stamp)
+    }
+
     /// The card's address of a copy of an entry's constants that begins on 256 bytes, made once a list, and their size. (Blocks of constants in
     /// the game's files begin on 16 bytes, which a card of a PC does not take as constants.) `None`: they are no constants, or have no memory.
     unsafe fn beside(&mut self, n: usize, i: usize, entry: u32) -> Option<(u64, u32)> {
@@ -2185,7 +2266,7 @@ impl Recorder {
         slot
     }
 
-    /// Room in the tables' buffer: its place there and where to write.
+    /// Room in the tables' buffer: its place there and where to write. No more than a [`PIECE`]: behind it is another recorder's ([`Self::words`] looks).
     fn room(&mut self, bytes: u64, align: u64) -> (u64, *mut u32) {
         debug_assert!(bytes <= PIECE);
         let mut at = self.piece.1.next_multiple_of(align);
@@ -2239,6 +2320,12 @@ impl Recorder {
             } else {
                 self.tables[n][i].cells.len() as u32
             };
+            // (The layout has the number in 16 bits, four times what there is room for.)
+            if count > MOST_WORDS {
+                r.why_of("a table of views too long to be written down; what wants it is left out", || format!("{count} entries, {MOST_WORDS} at the most"));
+                self.too_long = true;
+                return 0;
+            }
             // (Looked up first: a view made on the way takes room of the ring, not of the words.)
             let mut words = std::mem::take(&mut self.word_scratch);
             words.clear();
@@ -2359,6 +2446,17 @@ impl Recorder {
                 self.set(list, n, param, Kind::Unordered, r.rays.pool());
             }
             for v in &stage.cbvs {
+                self.tally.constants += 1;
+                let place = roots.table_at(v.slot).filter(|_| self.keeps_constants);
+                // (Another table, list or signature: another stamp, or nothing valid.)
+                if let Some(i) = place
+                    && let Some(stamp) = self.lasts(n, i, v.entry)
+                    && self.sets[n].valid & 1 << v.param != 0
+                    && self.sets[n].from[v.param as usize] == (stamp, v.entry)
+                {
+                    self.tally.constants_kept += 1;
+                    continue;
+                }
                 let va = match roots.table_at(v.slot) {
                     Some(i) => match self.bytes_of(n, i, v.entry) {
                         va if va % 256 == 0 => va,
@@ -2375,6 +2473,11 @@ impl Recorder {
                     }
                 }
                 self.set(list, n, v.param, Kind::Constants, if va == 0 { nothing } else { va });
+                if va != 0
+                    && let Some(stamp) = place.and_then(|i| self.lasts(n, i, v.entry))
+                {
+                    self.sets[n].from[v.param as usize] = (stamp, v.entry);
+                }
             }
             for (all, (first, count), values, kind) in
                 [(&stage.root_srvs, roots.shader, shader, Kind::Shader), (&stage.root_uavs, roots.unordered, unordered, Kind::Unordered)]

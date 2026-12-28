@@ -126,11 +126,25 @@ pub(super) fn traces() -> bool {
     get().is_none_or(|c| *TRACES.get_or_init(|| rays_of(&c.device) >= D3D12_RAYTRACING_TIER_1_1.0))
 }
 
+/// The card has no memory but the PC's: it is one inside a processor. (`false` while there is none.)
+pub(super) fn shares_memory() -> bool {
+    get().is_some_and(|c| c.shares)
+}
+
+/// The memory of a card with `own` bytes. One that `shares` the PC's has a corner of it by name (128 MiB on Intel's, often 512 on AMD's), and may use the
+/// `half` of what is left that Windows lets every card have: with the corner a third of it counts, for the game needs the rest. (By the corner alone the
+/// game aimed for 43 MiB of textures.)
+fn memory_for(own: u64, half: u64, shares: bool) -> u64 {
+    if shares { own + half / 3 * 2 } else { own }
+}
+
 /// The card's device and the queue for graphics, once [`make`] has made them, and the bytes of memory it has.
 pub(super) struct Card {
     pub(super) device: ID3D12Device,
     pub(super) graphics: ID3D12CommandQueue,
     pub(super) memory: u64,
+    /// That is the PC's own ([`shares_memory`]).
+    shares: bool,
     /// (Kept, so that the samplers keep their places.)
     _samplers: Vec<ID3D12RootSignature>,
 }
@@ -453,7 +467,13 @@ pub(super) fn make() -> Result<(), String> {
         if let Some(kind) = *RADEON.get_or_init(|| Radeon::of(said.VendorId, said.DeviceId)) {
             tracing::info!("PC renderer: one of AMD's cards ({kind:?}, {:#06x}): made for with the care its driver wants", said.DeviceId);
         }
-        let _ = CARD.set(Card { device, graphics, memory: said.DedicatedVideoMemory as u64, _samplers: samplers });
+        // SAFETY: a plain query with the structure it is for.
+        let shares = unsafe { asked::<D3D12_FEATURE_DATA_ARCHITECTURE>(&device, D3D12_FEATURE_ARCHITECTURE) }.UMA.as_bool();
+        let memory = memory_for(said.DedicatedVideoMemory as u64, said.SharedSystemMemory as u64, shares);
+        if shares {
+            tracing::info!("PC renderer: the card shares the PC's memory: {} MiB of it count as the card's", memory >> 20);
+        }
+        let _ = CARD.set(Card { device, graphics, memory, shares, _samplers: samplers });
         return Ok(());
     }
     Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })
@@ -470,6 +490,15 @@ mod tests {
         let with_left = |was, left| is_short(was, room - left, room);
         assert_eq!([with_left(false, SHORT), with_left(false, SHORT - 1)], [false, true]);
         assert_eq!([with_left(true, SHORT), with_left(true, NOT_SHORT - 1), with_left(true, NOT_SHORT)], [true, true, false]);
+    }
+
+    #[test]
+    fn a_card_inside_a_processor_has_a_part_of_the_pcs_memory() {
+        const GIB: u64 = 1 << 30;
+        assert_eq!(memory_for(8 * GIB, 16 * GIB, false), 8 * GIB, "a card with its own");
+        assert_eq!(memory_for(GIB / 8, 15 * GIB, true), 10 * GIB + GIB / 8, "an Arc B390 in a PC with 30 GiB");
+        assert_eq!(memory_for(GIB / 8, 6 * GIB, true), 4 * GIB + GIB / 8);
+        assert_eq!(memory_for(8 * GIB, 12 * GIB, true), 16 * GIB, "what the player set aside for it comes on top");
     }
 
     #[test]

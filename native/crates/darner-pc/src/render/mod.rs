@@ -119,6 +119,7 @@ pub(crate) mod records;
 mod receipt;
 pub(crate) mod renewed;
 pub(crate) mod resources;
+mod runaway;
 mod sampler_places;
 pub(crate) mod samplers;
 mod sizes;
@@ -262,6 +263,13 @@ fn left_for_textures([used, room]: [u64; 2], later: u64, free: u64) -> i64 {
 /// Whether something that is on as a rule stays on: `variable` is not `0` (or `off`, `false`, `no`).
 pub(crate) fn stays_on(variable: &str) -> bool {
     !is_off(std::env::var(variable).ok().as_deref())
+}
+
+/// Whether formats' families come from a table and the materials' constants are marked by whole words (`DARNER_PC_RENDER_SHORTCUTS=0`: looked for in a
+/// list, and marked one by one). Both ways say the same.
+fn shortcuts() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| stays_on("DARNER_PC_RENDER_SHORTCUTS"))
 }
 
 fn is_off(said: Option<&str>) -> bool {

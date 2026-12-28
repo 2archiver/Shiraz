@@ -417,6 +417,34 @@ fn only_the_far_windows_wait_unasked() {
     assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a6), indirect) && !waits_for_windows(None, indirect));
 }
 
+/// The screen's particles get no more groups than a card may be given, and the engine's own number where that is one.
+#[test]
+fn a_runaway_count_of_particles_is_held() {
+    let Some(code) = compiled("cs_6_6", "RWByteAddressBuffer o : register(u4, space1); [numthreads(1, 1, 1)] void main() { o.InterlockedAdd(0, 1); }") else { return };
+    let data = Data { stage: COMPUTE, roots: [vec![], vec![], vec![ROOT_UAV]], ..Data::default() }.written();
+    const PARTICLES: u64 = 0x186d_e577_8eb5_55c8;
+    let object = Object { programs: vec![(5, PARTICLES)], parts: vec![] };
+    let Some(mut d) = Desk::new("particles", &[(PARTICLES, 3, 0, data, code)], &[object]) else { return };
+    let program = d.m.take(0x130);
+    put(program + 0x108, [0xffu8; 4]);
+    put(program + 0x112, [ROOT_UAV, 1]);
+    put(program + 0x120, 1usize);
+    d.set(at::PROGRAM, program);
+    d.set(Pipe::Compute.values().3, RESULTS);
+    let mut ran = |groups: [u32; 3]| {
+        d.write(RESULTS, &[0]);
+        // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+        unsafe { d.rec.dispatch(groups, None) };
+        (d.results(1)[0], d.r.whys.lock().unwrap().values().sum::<u64>())
+    };
+    assert_eq!(ran([3, 2, 1]), (6, 0));
+    assert_eq!(ran([70_000, 1, 1]), (65_535, 1));
+    assert_eq!(ran([u32::MAX, u32::MAX, 1]), (0, 2));
+    d.rec.segment();
+    let said = d.gpu.complaints();
+    assert!(said.is_empty(), "{said:?}");
+}
+
 #[test]
 fn a_dispatch_reads_everything_the_engine_bound() {
     for (flags, raw) in [(0, "plain_raw"), (1, "packed_raw")] {
@@ -513,8 +541,10 @@ fn reads(name: &str, flags: u32, code: Vec<u8>) -> bool {
         d.rec.dispatch([1, 1, 1], None);
         d.rec.tell();
         let before = [&d.r.counts.tables, &d.r.counts.table_words, &d.r.counts.runs].map(|c| c.load(Relaxed));
+        assert_eq!((d.count(|c| &c.constants), d.count(|c| &c.constants_kept)), (2, 0), "a list looks them up once");
         d.rec.dispatch([1, 1, 1], None);
         d.rec.tell();
+        assert_eq!((d.count(|c| &c.constants), d.count(|c| &c.constants_kept)), (3, 1));
         assert_eq!([&d.r.counts.tables, &d.r.counts.table_words, &d.r.counts.runs].map(|c| c.load(Relaxed)), before);
         // Other constants for the next one: the table is another, and only it. (It writes where the others did, in the same list: the engine
         // says so between them, else the card may run them side by side and any of them can be the last to write.)
@@ -526,6 +556,7 @@ fn reads(name: &str, flags: u32, code: Vec<u8>) -> bool {
         d.rec.dispatch([1, 1, 1], None);
         d.rec.tell();
         assert_eq!(d.count(|c| &c.tables), before[0] + 1);
+        assert_eq!(d.count(|c| &c.constants_kept), 1, "another table");
     }
     (want[0], want[1]) = (77, 99);
     assert_eq!(d.results(want.len()), want);
@@ -611,6 +642,18 @@ fn reads(name: &str, flags: u32, code: Vec<u8>) -> bool {
     (want[1], want[8], want[3]) = (801, 803, 805);
     assert_eq!(d.results(want.len()), want);
     assert_eq!((d.count(|c| &c.beside), d.r.kept.numbers().0), (1, 1));
+    // A lasting record the engine writes anew while it is bound, and says nothing of it: the next call in the same list has what it says now.
+    let kept = d.count(|c| &c.constants_kept);
+    for (n, first) in [850u32, 860].into_iter().enumerate() {
+        let at = HIGH + 0x1400 + 0x100 * n as u64;
+        d.write(at, &[first, first + 1, first + 2, first + 3, first + 4, first + 5]);
+        put(d.record(24), constant_record(at, 64));
+        d.r.views.describe(24, &Says::Constant { address: at, size: 64 });
+        d.rec.tracker.memory();
+        unsafe { d.rec.dispatch([1, 1, 1], None) };
+    }
+    assert_eq!(d.results(want.len())[8], 863);
+    assert_eq!(d.count(|c| &c.constants_kept), kept);
     // The engine's own record for no constants, copied into a slot: nought, and nothing is said about it.
     let none = [u32::from_le_bytes(*b"vVIE"), 0x17ae, 1, 0, 0, 0, 0, 0];
     let engines = d.m.of(none);
@@ -756,6 +799,40 @@ fn a_plain_table_word_reuses_the_cell_view_and_rejects_a_stale_one() {
     let slot = unsafe { d.rec.slot_of_cell(1, 0, 0, cell) };
     assert_ne!(slot, NONE);
     assert_eq!(d.r.views.transient_count(), before + 1, "a stale view is not reused");
+}
+
+/// A table of as many entries as fit into a piece is written there; the call that wants a longer one is left out, and the next one runs again.
+#[test]
+fn a_table_longer_than_its_room_is_refused() {
+    let code = format!("{FINDS} cbuffer W : register(b0) {{ uint4 w[1]; }}; RWByteAddressBuffer o : register(u4, space1); [numthreads(1, 1, 1)] void main() {{ o.Store(0, entry(w[0].x, 0) + 1); }}");
+    let Some(code) = compiled("cs_6_6", &code) else { return };
+    let data = Data { stage: COMPUTE, words: vec![[0, u32::from(TABLE_A), TABLE, 0]], roots: [vec![], vec![252, 253], vec![ROOT_UAV]], ..Data::default() }.written();
+    let object = Object { programs: vec![(5, 0xc0de)], parts: vec![] };
+    let Some(mut d) = Desk::new("too-long", &[(0xc0de, 3, 0, data, code)], &[object]) else { return };
+    let program = d.m.take(0x130);
+    put(program + 0x108, [0xffu8, 0xff, TABLE_A, 0xff]);
+    put(program + 0x112, [ROOT_UAV, 1]);
+    put(program + 0x120, 1usize);
+    d.set(at::PROGRAM, program);
+    d.set(Pipe::Compute.values().3, RESULTS);
+    let mut ran = |entries: u16| {
+        let layout = d.layout(entries, &[], &[], &[]);
+        put(program + 0xe8 + 16, layout);
+        d.raise(engine::table_bits(2));
+        d.write(RESULTS, &[0]);
+        // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+        unsafe { d.rec.dispatch([1, 1, 1], None) };
+        assert!(d.rec.piece.1 <= PIECE);
+        (d.results(1)[0] != 0, d.count(|c| &c.left_out), d.r.whys.lock().unwrap().values().sum::<u64>())
+    };
+    assert_eq!(ran(3), (true, 0, 0));
+    assert_eq!(ran(MOST_WORDS as u16), (true, 0, 0));
+    assert_eq!(ran(MOST_WORDS as u16 + 1), (false, 1, 1));
+    assert_eq!(ran(u16::MAX), (false, 2, 2));
+    assert_eq!(ran(4), (true, 2, 2));
+    d.rec.segment();
+    let said = d.gpu.complaints();
+    assert!(said.is_empty(), "{said:?}");
 }
 
 const PLACES: &str = "
