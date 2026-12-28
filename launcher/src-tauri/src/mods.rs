@@ -428,7 +428,7 @@ fn native_mods(folders: &[ModFolder], warnings: &mut Vec<String>) -> Vec<ModEntr
                 continue;
             }
         };
-        // As in apps/larp/src/mods.rs, a shadowed host cannot claim ASIs here.
+        // As the older renderer did (3.5), a shadowed host cannot claim ASIs here.
         let host = !seen.contains("vicehook.dll")
             && items
                 .iter()

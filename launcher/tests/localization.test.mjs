@@ -216,7 +216,8 @@ test('shader preparation modes are available in Advanced and use translated labe
   const field = launchFields.find(field => field.key === 'prepareMode')
   assert.equal(field.control, 'select')
   assert.deepEqual(field.choices.map(([value]) => value), ['full', 'balanced', 'fast'])
-  assert.equal(advancedEngineFields.filter(key => key === field.key).length, 1)
+  // Shiraz 3.7: the older renderer's row, out of Advanced with it.
+  assert.equal(advancedEngineFields.filter(key => key === field.key).length, 0)
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
     const labels = field.choices.map(([, label]) => catalog[label])
@@ -288,7 +289,7 @@ function requiredMessages() {
       if (key !== 'gameLanguage' || value === 'auto') required.add(label)
     }
   }
-  const settings = read('../../crates/larp-game/src/settings.rs')
+  const settings = read('../src-tauri/src/title_settings.rs')
   for (const file of ['main', 'controls', 'ui', 'palette', 'backend-text', 'mods', 'shaderStats']) {
     const root = ts.createSourceFile(file + '.ts', read('../src/' + file + '.ts'), ts.ScriptTarget.Latest, true)
     if (file === 'main') for (const label of titleChoiceLabels(root, settings)) required.add(label)
@@ -320,8 +321,6 @@ function requiredMessages() {
   const nativeSources = ['main', 'process', 'runtimes', 'pcsetup', 'save_import']
     .map(name => read('../src-tauri/src/' + name + '.rs')).join('\n')
   for (const message of [
-    "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).",
-    "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.",
     "Downloading official archive",
     "Verifying archive files",
     "Installing verified files",
@@ -329,8 +328,6 @@ function requiredMessages() {
     "Stop the current operation before importing saves.",
     "Choose a save folder separate from the current Shiraz saves.",
     "Backup already exists. Please retry the import.",
-    "AMD shader compiler crashed (0xC0000005). Update your Radeon driver. If it happens again, share launcher.log.",
-    "Crash (0xC0000005 in AMD shader compiler): Update your AMD Radeon driver, try Series S, and share launcher.log if the crash repeats.",
   ]) {
     assert.ok(nativeSources.includes(JSON.stringify(message)), 'Native message changed: ' + message)
     required.add(message)
@@ -655,7 +652,7 @@ test('on-foot layout is a single localized switch reflecting the saved preferenc
 })
 
 test('aircraft bindings match F10 defaults and have translated controls', async () => {
-  const runtime = read('../../crates/larp-hle/src/modules/gameinput/mnk.rs').replaceAll('\r\n', '\n')
+  const runtime = read('../../native/crates/darner-input/src/mnk.rs').replaceAll('\r\n', '\n')
   const aircraft = keybindGroups.find(group => group.title === 'Vehicles & Aircraft').actions
   for (const [key, pad, binding] of [
     ['AircraftPitchForward', 'LS Up', 'Shift'],
@@ -712,22 +709,6 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
   }
 })
 
-test('Play: repeated zero reads have a distinct localized archive hint', async () => {
-  const hint = 'The game read only zeros from a compressed archive entry twice. Verify your game files and check the storage drive.'
-  const packs = 'The game could not read packs.rpf. Verify your game files and try again.'
-  assert.ok(read('../src-tauri/src/process.rs').includes(JSON.stringify(hint)), 'Native archive hint changed')
-  await setLanguage('en', null)
-  assert.equal(backendText(hint), hint)
-  for (const code of languages) {
-    await setLanguage(code, null)
-    const translated = backendText(hint)
-    assert.ok(translated.trim(), code)
-    assert.notEqual(translated, hint, code)
-    assert.notEqual(translated, backendText(packs), code)
-    assert.equal(translated, t(hint), code)
-  }
-})
-
 test('Bindings: saving a stale edit explains how to recover in each language', async () => {
   const conflict = 'Bindings changed on disk. Your edit was not saved. Reload and try again.'
   assert.ok(read('../src-tauri/src/bindings.rs').includes('"bindings-changed"'))
@@ -737,31 +718,6 @@ test('Bindings: saving a stale edit explains how to recover in each language', a
     await setLanguage(code, null)
     assert.notEqual(backendText(conflict), conflict, code)
     assert.equal(backendText(conflict), t(conflict), code)
-  }
-})
-
-test('Play: the missing shader-replace launch error is localized and keeps its path', async () => {
-  const literal = /"(Missing 'shader-replace' folder next to vodka\.exe \(\{\}\)\.[^"]*)"/.exec(read('../src-tauri/src/process.rs'))?.[1]
-  assert.ok(literal, 'process.rs no longer sends this message')
-  const path = 'F:\\Games (SSD)\\VODKA\\shader-replace'
-  const message = literal.replace('{}', path)
-  const key = 'Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.'
-  await setLanguage('en', null)
-  assert.equal(backendText(message), message)
-  for (const code of languages) {
-    await setLanguage(code, null)
-    assert.notEqual(backendText(message), message, code + ' shows the English backend text')
-    assert.equal(backendText(message), t(key) + ' (' + path + ')', code)
-  }
-})
-
-test('Play: the first shader scan line is not shown as raw tool output', async () => {
-  const sent = /println!\("(containers\s+scanning for shaders)"\)/.exec(read('../../apps/larp/src/translate/prepare.rs'))?.[1]
-  assert.ok(sent, 'prepare.rs no longer prints this line')
-  for (const code of [...languages, 'en']) {
-    await setLanguage(code, null)
-    assert.notEqual(backendText(sent), sent, code + ' shows the raw tool output')
-    assert.equal(backendText(sent), t('Scanning game shader archives (~1–2 min on first pass)…'), code)
   }
 })
 

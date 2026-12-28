@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 // Share the runtime's read-only layout parser. Discovery cannot prune saves.
 #[allow(dead_code)]
-#[path = "../../../crates/larp-hle/src/modules/xgamesave/layout.rs"]
+#[path = "save_layout.rs"]
 pub(crate) mod save_layout;
 
 pub(crate) const TITLE: &str = "7952987A";

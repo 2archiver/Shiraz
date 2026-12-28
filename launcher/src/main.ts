@@ -2482,11 +2482,7 @@ function drawSettingsTabContent(): void {
 
   let sections = ''
   for (const section of advancedSections) {
-    const rows =
-      filterKeys(section.keys, section.title, section.keys.join(' ')) +
-      (section.shaderFolder && matches(section.title, 'shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder'))
-        ? renderPathSettingRow('shaderReplace')
-        : '')
+    const rows = filterKeys(section.keys, section.title, section.keys.join(' '))
     if (!rows) continue
     if (section.folded) {
       const id = 'advanced-folded-' + section.keys[0]
@@ -3123,7 +3119,7 @@ function wireConsoleScroll(): void {
  * ============================================================================ */
 
 async function refreshReady(): Promise<void> {
-  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings', 'shaderReplace']
+  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
   const snapshot = allKeys.map(k => config.paths[k])
 
   const results = await Promise.allSettled(
@@ -3139,7 +3135,7 @@ async function refreshReady(): Promise<void> {
     const res = results[i]
     if (res.status === 'fulfilled') {
       if (field.optional && !raw) {
-        pathStates[key] = { state: 'optional', detail: key === 'shaderReplace' ? 'Auto' : 'Optional' }
+        pathStates[key] = { state: 'optional', detail: 'Optional' }
       } else {
         pathStates[key] = { state: 'ok', detail: field.optional ? 'Active' : 'Ready' }
       }
@@ -3689,8 +3685,12 @@ async function refreshSaveSources(): Promise<void> {
 }
 
 async function refreshPcChecks(): Promise<void> {
+  // Shiraz 3.6: no check starts while an update is on its way.
+  if (updateInstalling) return
   if (setupLoading) {
-    pcRecheck = true
+    // Check again only when what is checked changed meanwhile (Texture Detail read from
+    // settings.ini), not for every caller that asks while the first check runs.
+    if (settingValue('texture_detail') !== checkedTexture) pcRecheck = true
     return
   }
   setupLoading = true
@@ -3713,7 +3713,7 @@ async function refreshPcChecks(): Promise<void> {
     updateSetupBadge()
     if (pcRecheck) {
       pcRecheck = false
-      void refreshPcChecks()
+      if (!updateInstalling) void refreshPcChecks()
     }
   }
 }
@@ -4257,7 +4257,8 @@ function drawUpdateUi(): void {
     // the full zip if the installed FSR or XeSS files differ from the release's.
     const downloadSize = updateInfo.updateSize || updateInfo.assetSize
     const sizeText = downloadSize ? ` · ${formatBytes(downloadSize)}` : ''
-    const busy = isBusyProcess() || runtimeBusy || modsBusy || !!setupBusy
+    // Shiraz 3.6: only a running game keeps Update from being pressed; anything else is waited for.
+    const busy = isBusyProcess()
     banner.innerHTML = `
       <div class="update-banner-head">
         <div class="update-banner-copy">
@@ -4476,23 +4477,43 @@ async function showPreviousVersions(): Promise<void> {
   }
 }
 
+// Shiraz 3.6: one click on Update is enough. A click while a mod change, a runtime download or a
+// PC fix is running waits for it with the update's progress shown, instead of being dropped
+// without a word; the running PC check is stopped by the launcher itself (`freeze_for_update`);
+// and an operation that started just before is waited for and the install tried again by itself.
 async function installUpdate(version?: string): Promise<void> {
-  if (updateInstalling || modsBusy || setupBusy) return
+  if (updateInstalling) return
   if (isBusyProcess()) {
     setNotice(t('Stop Shiraz before installing an update.'), true)
-    return
-  }
-  if (runtimeBusy) {
-    setNotice(t('Wait for runtime installation to finish before updating.'), true)
     return
   }
   setUpdateEditingLocked(true)
   updateDismissed = false
   updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
   updateChrome()
+  const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   try {
+    for (let waited = 0; modsBusy || setupBusy || runtimeBusy; waited += 250) {
+      if (waited === 0) {
+        updateProgress = { stage: 'checking', message: 'Preparing update…', bytes: 0, total: null }
+        updateChrome()
+      }
+      await pause(250)
+    }
     await flushPendingWrites()
-    await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe, version: version ?? null })
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe, version: version ?? null })
+        return
+      } catch (error) {
+        // Another launcher operation took the lock just before: wait and try again, up to a minute.
+        if (String(error).includes('Another installation or update is already in progress') && attempt < 120) {
+          await pause(500)
+          continue
+        }
+        throw error
+      }
+    }
   } catch (error) {
     setUpdateEditingLocked(false)
     updateProgress = undefined

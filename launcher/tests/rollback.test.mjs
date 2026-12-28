@@ -31,7 +31,7 @@ function fixture() {
     updateChrome() {}, drawUpdateUi() {}, colorSaveTimer: undefined, bindingsSaveTimer: undefined,
     settingFlushTimer: undefined, configQueue: Promise.resolve(), settingsQueue: Promise.resolve(),
     bindingsQueue: Promise.resolve(), lastSaveFailure: null, flushSettingWrites() {},
-    structuredClone, savingCount: 0, updateSyncPill() {},
+    structuredClone, savingCount: 0, updateSyncPill() {}, setTimeout,
     invoke(command, args) {
       const request = Promise.withResolvers()
       requests.push({ command, args, ...request })
@@ -153,7 +153,7 @@ test('approval pins the selected tag across a concurrent latest check and waits 
 })
 
 test('busy or unsaved state stops a previously opened rollback', async () => {
-  for (const block of [{ starting: true }, { process: { active: true } }, { runtimeBusy: true },
+  for (const block of [{ starting: true }, { process: { active: true } },
     { async flushPendingWrites() { throw new Error('fixture save failure') } }]) {
     const s = fixture(), dialog = await open(s)
     dialog.picker.choose('0.6.2')
@@ -246,3 +246,38 @@ test('rollback drains nested writes and ignores late path validation and stale p
   assert.equal(s.requests.length, 2)
   assert.equal(s.config.paths.larpExe, core)
 })
+
+test('one click on Update waits for a running mod change, runtime download or PC fix, then installs', async () => {
+  for (const busy of ['modsBusy', 'runtimeBusy', 'setupBusy']) {
+    const s = fixture()
+    s[busy] = busy === 'setupBusy' ? 'nvprofile' : true
+    const update = s.installUpdate()
+    assert.equal(s.updateInstalling, true)
+    await new Promise(resolve => setTimeout(resolve, 600))
+    assert.equal(s.requests.length, 0, busy)
+    assert.deepEqual(s.notices, [], busy)
+    s[busy] = busy === 'setupBusy' ? null : false
+    await new Promise(resolve => setTimeout(resolve, 400))
+    assert.equal(s.requests.length, 1, busy)
+    assert.equal(s.requests[0].command, 'install_update')
+    s.requests[0].resolve({})
+    await update
+    assert.deepEqual(s.notices, [], busy)
+  }
+})
+
+test('an update that finds another operation just started tries again by itself', async () => {
+  const s = fixture()
+  const update = s.installUpdate()
+  await tick()
+  assert.equal(s.requests.length, 1)
+  s.requests[0].reject('Another installation or update is already in progress')
+  await new Promise(resolve => setTimeout(resolve, 700))
+  assert.equal(s.requests.length, 2)
+  assert.deepEqual(s.notices, [])
+  assert.equal(s.updateInstalling, true)
+  s.requests[1].resolve({})
+  await update
+  assert.deepEqual(s.notices, [])
+})
+

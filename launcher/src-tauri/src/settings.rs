@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
 #[allow(dead_code)]
-#[path = "../../../crates/larp-game/src/settings.rs"]
+#[path = "title_settings.rs"]
 mod title;
 pub use title::{Page, SETTINGS};
 

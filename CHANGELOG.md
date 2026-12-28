@@ -1,5 +1,242 @@
 # Changelog
 
+## 3.7 — Shiraz 3.7: native only, with Shiraz's own menus
+
+**Shiraz now draws with its own build of a native renderer, and only with it.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12. It is built on Darner's native renderer, with Shiraz's menus, names and work for a 4 GB card on top.
+
+- **Shiraz's own F10 and F9 are back.** F10 has 3.5's settings menu, with its Picture and Controls pages, words and wine-red look, and Reset to defaults. F9 is 3.5's performance panel. No Darner name, logo or colours on screen.
+- **The game's own pause menu and 3.5's button prompts**, with Shiraz's keyboard and mouse controls as the usual ones.
+- **3.5's trigger feel and Accurate Xbox Vibration:** LT and RT sensitivity, the trigger deadzone and 3.5's trigger rumble.
+- **Prepare Shaders makes the native renderer's shaders and pipelines before you play.** It shows how far it is, and a stopped run carries on where it was. An update makes again only the shaders that changed. The first build gives each thread its own memory and starts on the largest shaders.
+- **Card memory on a 4 GB card:** new buffer memory comes from the fullest heap first, empty heaps are the first Windows moves off the card, new memory begins with the game's own bytes, and textures Windows moved off come back once there is room (from Darner 12.27).
+- **Shader fixes:** helper lanes take their own value in wave reads (from LarpRTX), and every loop the safety limit stops is named in the log once, for Benchmark mode's G4.
+- **No flood of achievement pop-ups** when a save loads: those a save already has are kept quietly.
+- **Darner 12.27's fixes:** twice the room for the world's objects, a script reading a missing object goes on, no second car shadow with FSR frame generation, faster recording.
+- **Your saves and in-game settings from 3.5 come along** on the first start, into the native renderer's own folder. XeSS upscaling and frame generation, FSR, DittoSR, Benchmark mode, and the Ultimate Edition and Vice City Pack switches are all there.
+- **The older renderer is gone**, with its settings in the launcher. `vodka.exe` now only opens the launcher. Building from the source with `scripts\build-release.ps1` gives the native renderer too.
+
+Credits: Darner (TrustNo1 and contributors) and its first form Hustler (CoinTosser), Tequila (recompdev), LarpRTX (cixxwastaken), LarpCity, TrueKeys (FiveNine) and VODKA (skuza), with the others in docs/CREDITS.md. What is Shiraz's own and what came from where is in docs/OWN_AND_PORTED.md.
+
+3.7 hasn't been run on a real PC yet. The first shader build after coming from 3.5 takes several minutes; coming from 3.6 it is shorter. You can go back to 3.5 with **Settings → Game & Paths → Previous versions**; saves made in 3.7 stay in the native renderer's folder.
+
+## 3.6 — Shiraz 3.6: a native renderer
+
+**Shiraz now draws with a native renderer.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12. It is Darner's native renderer, whose first form is Hustler by CoinTosser, brought into Shiraz with its credits and under Shiraz's own names and folders. There is no setting for it: it is simply how Shiraz runs now. The native renderer is new in Shiraz.
+
+- **The first start prepares the shaders, and it can take a while.** Shiraz makes every shader in your game files into programs for your card once, with its progress in the launcher, and then the game prepares its pipelines before play in a window of its own. Closing it partway is safe: the next start goes on where it stopped.
+- **Your saves and in-game settings come along.** On its first start the native renderer copies the saves, the game's kept storage and `settings.ini` from 3.5 into its own folder, `%LOCALAPPDATA%\Shiraz\native\data`, before the game writes anything. The originals stay as they are, so going back to 3.5 still has them. What you save from now on stays in the native folder and doesn't go back to 3.5.
+- **Shiraz's older renderer stays as a backup.** If the native renderer can't start on a PC (an older card without mesh shaders, another game build, a missing file), the launcher starts the older one by itself and says why.
+- **Lighting, night and car lights, the phone and the menus are Darner's native ones.** Press F10 or F1 in the game for its menu.
+- **Your console choice carries over** (Series S by default), and so do the launcher's **Ultimate Edition** and **Vice City Pack** switches: the native renderer tells the game it owns exactly those, as 3.5 did, and nothing with them off. Darner's own Find DLC row isn't in Shiraz.
+- **Nothing of an installed Darner is read or written.** Saves, caches, screenshots and the log stay in Shiraz's own folders.
+- **No DLSS on a card without it:** no DLSS 5 page, no DLSS note and no DLSS in the upscaler's list. The window says Shiraz.
+- **XeSS upscaling in the native renderer**, ported from Tequila's native renderer (recompdev). Pick XeSS as the upscaler in F10. XeSS and FSR frame generation are there too, and so is **DittoSR's frame generation** (2x), driven as in 3.5.
+- **Your 3.5 picture choices carry over as they were:** the upscaler and its quality (XeSS Performance draws at 960x540 for 1080p, as before), frame generation on or off, and the generator. 3.5's optical flow generator isn't in the native renderer, so FSR's 2x takes its place.
+- **Reads for loading:** a read the game stands still for now goes before the streamed reads already waiting, and the next piece of a file is joined to a read from further down the line, so a hard disk seeks less.
+- **Benchmark mode works with the native renderer.** The launcher's Benchmark mode locks the run to the Series S or Series X preset, waits for every pipeline, and writes a "Shiraz benchmark receipt" with gates G0 to G6 to the log every 15 seconds. For now every native run ends in REJECT on G4, because the shader pack's loops have a pass limit. Details in docs/BENCHMARK.md.
+- **The log says where the processor's time and the card's idle time go.** Every 30 seconds a line gives each thread's share of the processor, and the card's time line now splits what lies between its lists: a new call, a wait for the card, a wait for the processor, or a picture going to the screen.
+- **Loading is measured for a read-ahead.** The log now says how many of the game's reads a read-ahead would have had, how long they waited and what it would have read for nothing. Nothing is read ahead yet and nothing is copied to C:; the numbers decide whether 3.7 gets one.
+- **Faster versions of six of the game's compute shaders in the native renderer**, from Shiraz's other renderer: LarpCity's five exact ones (the volumetric light gather, the temporal resolve and two smaller passes) and VODKA's volume step. The first start of 3.6 makes the shader pack with them. Their gain on the GTX 1650 isn't measured yet.
+- **Card memory:** textures the game has surely finished with go to the bottom of what Windows keeps on the card, so they are moved off before anything a frame uses. Nothing is freed or changed.
+- **Less of a white flash when turning into the sun**, from Tequila (recompdev).
+- **Update takes one click.** The launcher no longer throws the click away while it is checking your PC, and the PC checks can't hang. Updating from 3.5 still uses 3.5's own launcher once: let it finish "Checks complete" before you press Update. On Shiraz 3.0 or older, download 3.6 by hand once. If 3.5's launcher refuses the update over a size limit, download 3.6 by hand once too; 3.6's launcher takes the larger download from now on.
+
+**What's no longer there from 3.5's renderer:** Shiraz's own lighting for rooms without ray tracing, the phone screen fixes, the galaxy eyes clamp, optical flow frame generation, Max FPS, the bounce light, the first-load wait and the per-case Xbox vibration choices. The native renderer has its own versions of some of these, such as its own trigger rumble, FSR and XeSS frame generation and its own rain fix. Most of the launcher's Advanced settings only apply to the older renderer.
+
+Credits: Hustler (CoinTosser), Darner (TrustNo1, Khaled Abbas and contributors), Tequila (recompdev), LarpCity, TrueKeys (FiveNine) and VODKA (skuza), with the others whose code is in Shiraz in docs/CREDITS.md.
+
+The native renderer hasn't run inside Shiraz on a GTX 1650 yet, and no fps gain for 3.6 is measured. Focus mode is Darner's own.
+
+## 3.6 details
+
+
+- **Shiraz now draws with a native renderer.** The game's own program is made into a Windows
+  program on your PC and draws straight through Direct3D 12, instead of through Shiraz's
+  compatibility layer. This is Darner's native program (its first form is Hustler by
+  CoinTosser), imported with its history and credits, under Shiraz's own names and folders. It is
+  the only renderer you see: there is no setting for it. Lighting, the night and car lights, the
+  phone and the menus are Darner's native ones.
+- **Shiraz's older renderer is kept as a fall-back.** Where the native renderer can't start on a
+  PC at all (a card without mesh shaders, enhanced barriers, tiled resources tier 2 or resource
+  binding tier 3, another build of the game, or a missing part), the launcher starts the older
+  renderer by itself, once, and says why. `SHIRAZ_RENDERER=current` starts it directly.
+- **The first start makes the shader pack.** Shiraz reads every shader in your game files once and
+  makes them into programs for your kind of card (`native\render.pack`), with its progress in the
+  launcher; then the game compiles its pipelines before play with its own window. Closing it
+  partway is safe: a pack is only used once it is whole and noted as made, and the next start
+  goes on where the last one stopped. It is made again only for another kind of card.
+- **Your saves and in-game settings come along.** On its first start the native renderer copies
+  the older renderer's saves (the newest version of each), the game's kept storage and
+  `settings.ini` into its own folder, `%LOCALAPPDATA%\Shiraz\native\data`, before the game writes
+  anything. The originals are only read, so 3.5 and the older renderer keep playing from them,
+  and nothing is copied over saves the native renderer already has. The copy is made once; if it
+  fails, the native renderer doesn't start and the older one plays from the original saves.
+  Progress made in the native renderer does not flow back to the older one.
+- **The launcher's console choice carries over** (Series S by default), and so does the cap on
+  unpacked textures kept on the disk.
+- **Nothing of an installed Darner is read or written.** The native renderer keeps its saves,
+  settings, caches, screenshots (`Pictures\Shiraz`) and log (`native\logs\native.log`) in
+  Shiraz's own folders, and its NVIDIA profile is "Shiraz Native".
+- **No DLSS 5 page on a card without DLSS.** The native menu's DLSS 5 page shows only where
+  NVIDIA's library is there and the card traces rays, which every RTX card does and no GTX does.
+- **The window says Shiraz.**
+- **XeSS upscaling** (native). XeSS takes the engine's upscaler's place as FSR does, reading the
+  engine's description as for DLSS, with Intel's `libxess.dll` from Shiraz's own `xess` folder.
+  Ported from Tequila's native renderer, `native/crates/tequila-pc/src/render/xess.rs` at 4d7b4091
+  (recompdev, GPL-3.0-or-later), with its wiring in `dlss.rs`. The upscaler setting gains `xess`, so
+  a 3.5 `settings.ini` with XeSS chosen keeps it. On a card without DLSS the F1 upscaler row steps
+  over DLSS and its note isn't shown; the drop-down list still has it, and picking it gives the
+  game's own upscaler.
+- **Reads the game waits on go first** (native). A read a thread of the engine stands still for
+  went to the back of the urgent line, behind up to some 2,000 streamed reads on a hard disk; now it
+  goes in front, in its order.
+- **Joined reads look further** (native). The next piece of the same file is now looked for 32
+  places down its line, not only right behind, and read with the one before (same 256 KiB and 4 KiB
+  limits). Darner's own fresh-save prologue on the GTX 1650 laptop did 515,371 reads of about 30 KB
+  in 8 minutes, 29% of them joined; every other one is a seek on a hard disk. Not measured.
+- **Textures surely over with go to the bottom of what stays on the card** (native). Darner's log
+  on the GTX 1650 had card memory at up to 1.9 times Windows' budget, with 564 MiB of drawn textures
+  nobody wrote for two minutes, 147 MiB of them surely no part of the picture any more. Those now get
+  Windows' lowest residency priority, so Windows moves them off the card first; one written again
+  gets the usual priority back at the next log interval. Nothing is freed or changed, so one the game
+  reads again is only brought back. Darner saw no frame time change from card memory over budget on
+  its card, so the gain on a GTX 1650 needs a run. `SHIRAZ_NATIVE_STALE_AWAY=0` leaves them.
+- **Less of a white flash when turning into the sun** (native): the exposure's sum waits for its
+  emptied histogram, from Tequila f8be5fa3 (recompdev, GPL-3.0, after larp-more-better v0.6.1).
+  `SHIRAZ_EXPOSURE_WAIT=0` turns it off.
+- **Update takes one click.** In 3.5 a click on Update while the launcher's PC checks were still
+  running was thrown away with "Checking your PC…", so it could take many clicks. Now the click
+  always counts: the launcher stops its own running check (ending only the program that check
+  started, such as `vodka.exe nvprofile`), starts no new one and installs. A click while a mod
+  change, a runtime download or a PC fix is running waits for it with the update's progress
+  shown, and an update that meets another operation that just started tries again by itself.
+  The Update button is only greyed out while the game runs.
+- **The PC checks can't hang any more.** Every program they start has a time limit (15 seconds
+  for reg, tasklist and PowerShell, 30 for the NVIDIA profile check), they run once at start
+  instead of again for every page that asks meanwhile, and launcher.log gets a line with each
+  step's time, so a slow step shows up. Settings are kept, and a failed install unlocks the
+  launcher as before.
+- **Updating from 3.5 to 3.6 still uses 3.5's own launcher**, which has the old behaviour one last
+  time. Waiting until the Setup page shows its results before clicking Update avoids it.
+- **The downloads carry the native renderer.** The zip, the installer and the in-launcher update
+  (also from 3.5) now put its three files in a `native` folder in Shiraz's folder:
+  `shiraz-native-start.exe`, `shiraz-native.exe` and `shiraz_native.dll`. What it makes there
+  itself (the shader pack, the game's PC program, its log) is kept by updates and by uninstalling.
+
+
+### Shiraz's older renderer (now only the fall-back)
+
+These changes went into the older renderer before native became Shiraz's renderer. They only take
+effect where the native renderer can't start.
+
+- **XeSS's and frame generation's working memory can stay on the card ahead of the game's
+  textures (off by default).** Both libraries used to make the memory for a frame's own work themselves, at the
+  same priority as the game's streamed textures, so Windows could move it off the card as a
+  session went on. In the long 3.5 logs frames slowed as Windows moved memory other than the
+  streamed textures off the card, and Darner Native and VODKA 0.9.1, with frame generation off,
+  slowed far less over a session on the same PC. Shiraz now makes that memory itself, one step
+  above normal: Windows moves the streamed textures first, and this before anything that was
+  already high, so nothing high is pushed off sooner. If Windows starts moving more than 400 MB of
+  high priority memory, or frames stay over 250 ms, it goes back to normal by itself for the rest
+  of the run. Picture unchanged, frame generation's default unchanged. Whether it stops the
+  slowdown needs a long run; the log says how big the heaps are. Off by default since native became the
+  renderer: `SHIRAZ_UPSCALER_HEAPS=1` turns it on, as the raised heaps can go past a 4 GB card's
+  budget.
+- **The first load now also waits where the game hands you control.** On 3.5 you were still put
+  inside your car on the first load. In that log the two waits came on the first, near-empty
+  world frames, and then 3.5 took the game's own camera that comes next as the end of the first
+  load: that camera started with 4,910 of the game's disk reads still waiting and gave you
+  control 24 seconds later with 542 still waiting. Now the first load's camera waits where it
+  starts and again where it hands you control. The first load counts as over only after that camera, or 3 minutes after the world first came up; in the 3.3, 3.4 and first 3.5 logs 3.5's rule would have ended it before that camera, unheld, every time. A wait ends
+  early once the reads stop going down for 4 seconds, since a stuck read would otherwise keep it
+  to its 15 second cap, and all of a run's waits together last at most 30 seconds. Later
+  cutscenes and play never wait, as in 3.5. The log line now says how far the game's own clock
+  moved during each wait, which shows whether the game really stands still while it waits. That
+  the spawn comes from the disk being behind is still a guess.
+- **The rain log says what fills the depth the rain is tested against.** In the second long 3.5
+  log the rain's own draws (39 measured) reached the screen with triangles and ran no pixel at
+  all. They test depth against a 960x544 depth texture that isn't the scene's main one. The log
+  now says once each what clears it (and to what), what copies into it, which draws write depth
+  into it and whether it is taken into use from shared memory without being cleared. Logging
+  only; the rain isn't fixed.
+- **Bounce light gets real depth.** In the long 3.5 log the bounce light read nothing but zeros
+  as depth (mean depth 200 m, the largest value 0), so it never added light. The depth the game
+  gives its upscaler turned out to be the very texture the ambient light reads, so 3.5's fix
+  never took effect. Now the bounce light makes its own view of that texture's depth plane, and
+  a test on a WARP device with a depth-stencil texture like the game's shows it reading the depth
+  that was written. The RT-off ambient light keeps the game's own view, so its look is unchanged.
+  The log names the format and plane of the game's own view once, to show whether that view was
+  the cause (inferred, not proven: it may read the stencil plane, which as a float reads as 0).
+  Not run on the 1650 yet. Where the game left only the stencil plane readable and the depth
+  plane still in its depth-writing layout, the bounce light now makes the depth plane readable
+  for its own pass and puts it back right after; on a compute queue, where that isn't allowed,
+  it keeps the ambient light's depth as before. The log says once which layout it found.
+- **Less of the card's memory held empty in buffer heaps.** In the long 3.5 log the layer's card
+  heaps for the frame's buffers held 96 to 192 MB on the GTX 1650 with only 7 to 29 MB in use:
+  a buffer that didn't fit in the fullest heap landed in an emptier one and kept it. Now, when
+  they hold more than two heaps' worth (64 MB) free for 20 seconds, the emptiest one gets no new
+  buffers while another has room, and is released once its last buffer goes, which is only after
+  the card has finished with it. One heap at a time, and one that doesn't empty is given up after
+  two minutes. `SHIRAZ_BUFFER_HEAP_DRAIN=0` turns it off. The geometry heaps are left as they
+  are. The card memory summary counts the heaps released this way. Not run on the 1650 yet.
+- **A log line for what Windows keeps off the card.** Every 30 seconds the card memory summary
+  now sets the normal-priority memory Windows moved to the PC's memory against Shiraz's own
+  normal-priority textures, and names the copies of the game's memory and what lies outside the
+  pools (XeSS, frame generation, the driver), which every frame reads, with their sizes.
+- **A released view heap waits for the card.** When the game let go of a shader view heap, the
+  layer's copy of it went at once, though lists still on the card could read the textures and
+  buffers its slots show. Now it goes once the running submissions have finished, from
+  LarpCity 6084426c (#1376, gamingwithhomie, GPL-3.0-or-later). It guards against a rare wrong
+  read or card fault and costs nothing a frame.
+- **Not in 3.6: higher priority for the copies of the game's memory.** The 3.5 log says Windows
+  moves 0.7 to 1.0 GB of normal-priority memory that isn't textures off the card. Raising the
+  copies (about 500 MB) would have put up to 3,840 MB above normal in late play, past the
+  3,344 MB budget before XeSS and frame generation, which is what 3.3's 3 fps collapse is
+  suspected of. The new log line measures it first.
+- **XeSS's and frame generation's memory, measured properly.** Their size was the card's
+  growth while they started, and XeSS starts as the world loads, so in the long 3.5 log it was
+  given 659 MB that was partly the world's own. Now what Shiraz made meanwhile is taken out, and
+  both say once how much memory they take for a frame's own work, as Intel's libraries report
+  it. Together with the new line on what Windows moves off the card, the next long log can say
+  whether their memory is what goes to the PC's memory late in a session. Logging only.
+- **The rain log measures every new draw in rain.** The card's counts were taken by whichever
+  draw came first after each pause, so the instanced draw that is new in rain (up to 25,000
+  copies a frame in the 3.5 log) was never measured. Now the draw measured least goes first.
+  This is logging only; rain itself is unchanged.
+- **Faster versions of six of the game's compute shaders.** These write the same picture as the
+  game's own with less card work, and all of them run with ray tracing off:
+  - The sky and air light (cf7a9d328289d2a8), from **Coroq 1.5.1** (f0fef15,
+    `engine/shaders/by-hand`, GPL-3.0-or-later). Coroq says it gives the same picture to the bit.
+    On the GTX 1650 the game's version took 0.07 to 0.77 ms a frame in the card time logs.
+  - Two parts of the volumetric light gather (8bbcbda6008eaa37, c7feccae4e01e454), the temporal
+    resolve (df11dcd012cd7382) and two smaller passes (68029c67dca01425, e535cfd7baac93b8), from
+    **LarpCity v1.4-rc.4** (794fb715, GPL-3.0-or-later), with its exact math. The gather took
+    about 1.9 ms a frame on the GTX 1650 in the 2.7 card time log. LarpCity's faster but looser
+    math for them (`LARP_FAST_REPLACE`) is left out, because it can change the picture.
+  - Two of them are written for 32-lane waves, so on a card that runs 64 (some AMD cards) the
+    game's version is used instead, as in LarpCity. A GeForce always runs 32.
+  - The gain on the GTX 1650 isn't measured yet.
+- **The game's most used card memory stays on the card.** The card's copy of the game's graphics
+  heap, which every frame reads, now has high priority, so when the card is full Windows moves
+  textures to the PC's memory before it. In 3.5 it sat one step lower, probably in the same group as the
+  textures (likely, as Windows groups priorities), and the long 3.4 log had 1.2 to 1.8 GB of that group moved off late in the session.
+  Vodka Continued measured 47 instead of 61 fps with that heap moved off on an RTX 4070 SUPER.
+  This is the one rank taken from Vodka Continued d4c75ba (ClemEsBot1, GPL-3.0, after Darner
+  pull request 1180 by Baphomet), not 3.3's other ranks. The log says once what the heap was
+  made with. Not measured on the GTX 1650 yet.
+- **The log says what goes up of the game's graphics heap each frame, by kind.** The line was
+  only in debug builds. It shows how much of the roughly 28 MB a frame is the game's kept data,
+  which it sends whole at every cache write-back. Coroq 1.5.1 sends only the pages of it that
+  changed, and the next log shows whether that is worth bringing in.
+- **Less CPU work a frame with ray tracing off.** On a card without ray queries, like the GTX
+  1650, every ray already misses and nothing builds or reads the game's ray tracing scene, but
+  the game still prepared it every frame. Now that task rests, in the form the game uses in its
+  menus. Coroq 1.5.1 (the Coroq contributors, GPL-3.0-or-later) measured 6 to 7 ms less CPU work
+  a frame on 6 cores with the same picture. It acts only on game build 1.0.2.1 when every byte
+  of the game's code there matches. The log says in how many frames it rested and how long the
+  game's call took, and the hot thread line shows whether the busy game thread gets lighter.
+  The GTX 1650 is mostly held back by its card, so the fps gain may be small. Not run on the
+  GTX 1650 yet.
 ## 3.5 — Shiraz 3.5: no first-cutscene freeze from the driver's shader cache, more card memory in long sessions, a bounce light that can work, and the first-load wait fixed
 
 - **No more long freeze at the first new shader in play.** With Spare RAM on, the NVIDIA driver

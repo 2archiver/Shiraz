@@ -54,14 +54,6 @@ export const pathFields: PathFieldMeta[] = [
     ext: 'ini',
     help: 'Optional custom bindings.ini file',
   },
-  {
-    key: 'shaderReplace',
-    label: 'Shader Replacements Folder',
-    shortLabel: 'Shaders',
-    optional: true,
-    advanced: true,
-    help: 'Leave blank to use bundled shader-replace/',
-  },
 ]
 
 export type LaunchControlType = 'segmented' | 'select' | 'toggle' | 'integer' | 'decimal' | 'dll'
@@ -369,12 +361,6 @@ export const launchFields: LaunchFieldMeta[] = [
     key: 'zeroDiscarded',
     label: 'Clear discarded textures',
     description: 'Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.',
-    control: 'toggle',
-  },
-  {
-    key: 'maxFps',
-    label: 'Max FPS',
-    description: 'Trades picture for speed: the game\'s own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game\'s own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.',
     control: 'toggle',
   },
   {
@@ -696,24 +682,17 @@ export interface AdvancedSection {
   keys: string[]
   /** Shown folded, with this line under its title (open while filtering). */
   folded?: string
-  /** Also shows the shader replacements folder row. */
-  shaderFolder?: boolean
 }
 
 /**
- * Shiraz 3.1: the Advanced tab by what each row is for (it was Performance, Shiraz and
- * Overrides, 35 rows open at once). Every row of 3.0 is still here, with the same key,
- * saved value and default; rows for testers and for finding faults are folded away.
- * No DLSS preset, INT8, sharpener, Ray Reconstruction or MFG rows.
+ * Shiraz 3.7: the Advanced tab holds only what the native renderer reads. The rows of the older renderer (Quick Start, Reverse ReBAR, the
+ * shader threads and waits, memory budgets and the shader replacements folder) are gone with it; their saved values stay in the config,
+ * unread. The game's own settings (TAA, scaling, sync, motion blur) stay: native reads settings.ini.
  */
 export const advancedSections: AdvancedSection[] = [
   {
     title: 'Speed & picture',
     keys: [
-      'maxFps',
-      'reverseRebar',
-      'asyncCompute',
-      'mipBias',
       'taa',
       'scaling_mode',
       'sync_interval',
@@ -722,36 +701,14 @@ export const advancedSections: AdvancedSection[] = [
     ],
   },
   {
-    title: 'Startup & shaders',
-    keys: [
-      'quickStart',
-      'prepareMode',
-      'lazyPipelines',
-      'waitWorldShaders',
-      'driverCompiles',
-      'askEarly',
-      'adaptiveWorkers',
-      'hideNotResponding',
-    ],
-  },
-  {
     title: 'Memory & streaming',
-    keys: ['useSpareRam', 'streamBudget', 'cardBudget', 'keptMipsMb', 'dstorageCacheGb'],
+    keys: ['dstorageCacheGb'],
   },
   {
     title: 'Testing & troubleshooting',
     folded: 'For testers and for finding faults: most players never need these',
-    shaderFolder: true,
     keys: [
       'benchmark',
-      'gpuCrashDiagnostics',
-      'zeroDiscarded',
-      'submitAhead',
-      'fineTimer',
-      'patchWaits',
-      'thinThreads',
-      'subrenderWorkers',
-      'hardwareRt',
       'ultimateEdition',
       'viceCityPack',
     ],

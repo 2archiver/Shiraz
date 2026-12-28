@@ -1,24 +1,27 @@
 <#
 .SYNOPSIS
-Builds and packages the portable Windows x64 release (vodka.exe and vodka-launcher.exe).
+Builds and packages the portable Windows x64 release: vodka-launcher.exe, the native renderer's
+three files in native\, and from Shiraz 3.7 a small vodka.exe that only opens the launcher (the
+updaters of 3.5 and earlier take a release only with one).
 .DESCRIPTION
 Both programs are built from the current checkout with a fresh build ID (commit + time) that is
-compiled into them (apps/larp/build.rs, launcher/src-tauri/build.rs). Before and after zipping,
+compiled into them (apps/vodka/build.rs, launcher/src-tauri/build.rs). Before and after zipping,
 the script checks that both executables carry that ID, so an executable left over from an
 earlier build or another target folder can never be packaged (v0.4.14 shipped a stale
 vodka.exe that way). It also refuses a checkout with uncommitted changes and versions that
 disagree between the launcher manifests and CHANGELOG.md.
 .PARAMETER TargetDir
 Cargo output directory. Defaults to CARGO_TARGET_DIR, then the checkout's target directory.
-The launcher is built into <TargetDir>\launcher.
+The launcher is built into <TargetDir>\launcher, the native renderer (its own workspace,
+native\) into <TargetDir>\native.
 .PARAMETER SkipBuild
 Packages existing builds. Both must carry a build ID of the current commit, from the same run
 of this script.
 .PARAMETER SkipInstaller
 Builds only portable packages and removes any previous installer from dist.
 .PARAMETER WithLinux
-Also package vodka-linux-x86_64.tar.gz for Wine or Proton using Python 3.10+ on PATH.
-Omitting this switch removes any previous Linux archive from dist.
+Refused from Shiraz 3.7: the Linux package was the older renderer's. Any previous Linux archive is
+removed from dist.
 .PARAMETER AllowDirty
 Packages a checkout with uncommitted changes, including untracked files (test builds only).
 .EXAMPLE
@@ -186,22 +189,23 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or $mismatches.Count) {
 # Resolve the installer tool before the long build: a missing NSIS should fail now,
 # not after the fat-LTO link and shader pass (the pnpm check below does the same).
 $makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
-if ($WithLinux) {
-    $python = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $python) { throw 'Packaging with -WithLinux requires Python 3.10+ on PATH.' }
-    & $python.Source -B -c 'import sys; sys.exit(sys.version_info < (3, 10))'
-    if ($LASTEXITCODE -ne 0) { throw 'Packaging with -WithLinux requires Python 3.10+ on PATH.' }
-    $linuxPackager = Join-Path $repo 'linux\package.py'
-    foreach ($path in $linuxPackager, (Join-Path $repo 'linux\launcher.py')) {
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing Linux packaging input '$path'." }
-    }
-}
+if ($WithLinux) { throw 'From Shiraz 3.7 there is no Linux package: it was the older renderer''s.' }
 
 $exe = Join-Path $TargetDir "$targetTriple\release\vodka.exe"
 $launcherExe = Join-Path $launcherTargetDir 'release\larp-launcher.exe'
+# Shiraz 3.6: the native renderer, a Cargo workspace of its own (native/). The launcher starts
+# native\shiraz-native-start.exe, which needs shiraz-native.exe and shiraz_native.dll beside it.
+# make-pack.exe stays out: the start links the pack maker itself.
+$nativeDir = Join-Path $repo 'native'
+$nativeTargetDir = Join-Path $TargetDir 'native'
+$nativeFiles = [ordered]@{
+    'native/shiraz-native-start.exe' = Join-Path $nativeTargetDir 'release\shiraz-native-start.exe'
+    'native/shiraz-native.exe' = Join-Path $nativeTargetDir 'release\shiraz-native.exe'
+    'native/shiraz_native.dll' = Join-Path $nativeTargetDir 'release\shiraz_native.dll'
+}
 
 if ($SkipBuild) {
-    foreach ($path in @($exe, $launcherExe)) {
+    foreach ($path in @($exe, $launcherExe) + @($nativeFiles.Values)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Release executable missing at '$path'. Run the script without -SkipBuild first."
         }
@@ -242,16 +246,13 @@ if ($SkipBuild) {
     Invoke-Build $launcherDir @{ COREPACK_ENABLE_AUTO_PIN = '0' } { & $pnpm[0] @pnpmArgs install --frozen-lockfile }
     Invoke-Build $launcherDir @{ COREPACK_ENABLE_AUTO_PIN = '0' } { & $pnpm[0] @pnpmArgs run build }
 
-    # vodka.exe: fat LTO and one codegen unit, as the published builds are.
+    # vodka.exe (Shiraz 3.7): the small program that opens the launcher (apps/vodka).
     Invoke-Build $repo @{
-        DXC = $dxc
-        RUSTFLAGS = '-C target-cpu=x86-64-v3'
+        RUSTFLAGS = $null
         CARGO_ENCODED_RUSTFLAGS = $null
         CARGO_TARGET_DIR = $TargetDir
-        CARGO_PROFILE_RELEASE_LTO = 'fat'
-        CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
         VODKA_BUILD_ID = $buildId
-    } { cargo build --release --locked -p larp --target $targetTriple }
+    } { cargo build --release --locked -p vodka --target $targetTriple }
 
     # Embed the web UI built above.
     Invoke-Build (Join-Path $launcherDir 'src-tauri') @{
@@ -260,74 +261,25 @@ if ($SkipBuild) {
         CARGO_TARGET_DIR = $launcherTargetDir
         VODKA_BUILD_ID = $buildId
     } { cargo build --release --locked }
+
+    # The native renderer, as native.yml builds it. darner-pack's build.rs compiles its shaders
+    # with the same DXC. No DARNER_BUILD_ID: a "dev" build never asks Darner's releases for updates.
+    Invoke-Build $nativeDir @{
+        DXC = $dxc
+        RUSTFLAGS = $null
+        CARGO_ENCODED_RUSTFLAGS = $null
+        CARGO_TARGET_DIR = $nativeTargetDir
+        DARNER_BUILD_ID = $null
+        # Shiraz 3.7: the native log's header says which build it is (darner-pc start.rs).
+        SHIRAZ_BUILD_ID = $buildId
+    } { cargo build --release --locked -p darner-native -p shiraz-native-start }
 }
 
 Assert-BuildId 'vodka.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
 Assert-BuildId 'vodka-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $buildId
-
-# build.rs writes shader output below the checkout, independent of CARGO_TARGET_DIR.
-$shaderSource = Join-Path $repo 'shaders\replace'
-$shaderOutput = Join-Path $repo 'target\shader-replace'
-# Exclude shaders listed in RETIRED (crates/larp-gpu/src/retired_shaders.rs) so clean installs
-# do not ship retired replacements or log "is retired" lines on boot (#227).
-$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs')
-# Fail closed if the Rust format changes, even if some entries still look valid.
-$retiredBlocks = [regex]::Matches(($shaderReplaceRs -replace '(?m)//.*$', ''),
-    '(?ms)^[ \t]*const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
-if ($retiredBlocks.Count -ne 1) { throw 'Expected one RETIRED shader list in retired_shaders.rs.' }
-$retiredBlock = $retiredBlocks[0].Groups[1].Value.Trim() -replace ',$', ''
-$retiredShaders = foreach ($entry in $retiredBlock.Split(',')) {
-    if ($entry.Trim() -cnotmatch '^"([0-9a-f]{16}\.(?:compute|pixel|vertex|mesh))"$') {
-        throw "Invalid or empty RETIRED shader entry in retired_shaders.rs: '$entry'."
-    }
-    $Matches[1]
-}
-$latestInclude = Get-ChildItem -LiteralPath (Join-Path $repo 'shaders') -File -Recurse |
-    Where-Object Extension -In '.hlsli', '.h' |
-    Sort-Object LastWriteTimeUtc -Descending |
-    Select-Object -First 1
-$sources = @(Get-ChildItem -LiteralPath $shaderSource -File |
-    Where-Object Extension -In '.hlsl', '.views', '.interface', '.cbvs', '.srvs', '.tsrvs', '.tuavs' |
-    Where-Object {
-        $stem = [IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant()
-        $retiredShaders -notcontains $stem
-    })
-if (-not ($sources | Where-Object Extension -EQ '.hlsl')) { throw 'No replacement shader sources found.' }
-
-function Get-ShaderOutput([IO.FileInfo]$source, [string]$name) {
-    $path = Join-Path $shaderOutput $name
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing shader output '$path'." }
-    $output = Get-Item -LiteralPath $path
-    if ($source.Extension -eq '.hlsl') {
-        if ($output.Length -lt 32 -or $output.LastWriteTimeUtc -lt $source.LastWriteTimeUtc -or
-            ($latestInclude -and $output.LastWriteTimeUtc -lt $latestInclude.LastWriteTimeUtc)) {
-            throw "Shader output '$path' is incomplete or stale. Rebuild before packaging."
-        }
-    } elseif ((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $source.FullName).Hash) {
-        throw "Shader metadata '$path' differs from its source. Rebuild before packaging."
-    }
-    $output
-}
-
-# Only this compute shader has an unoptimized Blackwell variant. Keep the
-# relative paths explicit so an old or unrelated output cannot enter the ZIP.
-$shadowName = '191ecaed66eea3b1.compute.dxil'
-$shaderFiles = [ordered]@{}
-foreach ($source in $sources) {
-    $name = if ($source.Extension -eq '.hlsl') {
-        [IO.Path]::ChangeExtension($source.Name, '.dxil')
-    } else {
-        $source.Name
-    }
-    $shaderFiles[$name] = Get-ShaderOutput $source $name
-    if ($name -eq $shadowName) {
-        $odName = "nvidia-od/$shadowName"
-        $od = Get-ShaderOutput $source $odName
-        if ((Get-FileHash -LiteralPath $od.FullName).Hash -eq (Get-FileHash -LiteralPath $shaderFiles[$name].FullName).Hash) {
-            throw "Blackwell shader '$odName' is identical to the optimized shader. Rebuild before packaging."
-        }
-        $shaderFiles[$odName] = $od
-    }
+# The native files carry no build ID: with -SkipBuild they are packaged as found.
+foreach ($path in $nativeFiles.Values) {
+    if ((Get-Item -LiteralPath $path).Length -eq 0) { throw "Native renderer file '$path' is empty." }
 }
 
 $package = 'shiraz-win64'
@@ -345,28 +297,20 @@ $backup = Join-Path $stage 'previous'
 
 $rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CHANGELOG.md')
 $subfolders = @{
-    'linux' = '^((setup|run|common)\.sh|README\.md)$'
     'scripts' = '^get-runtimes\.ps1$'
-    'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS)\.txt$'
-    'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'
     # Shiraz: the FSR 3.1 and XeSS runtimes ship in the zip (get-runtimes.ps1, pinned and verified).
     'fsr' = '^(amd_fidelityfx_(loader|upscaler|framegeneration)_dx12\.dll|LICENSE\.md)$'
     'xess' = '^(libxess(_fg)?\.dll|libxell\.dll|LICENSE\.txt)$'
     # Vancete/DittoSR 0.7.1 (MIT), for its opt-in frame generation.
     'dittosr' = '^(amd_fidelityfx_dx12\.dll|THIRD-PARTY-NOTICES\.md|LICENSE(-(snapdragon-gsr|ffx_api|cortao|optiscaler))?\.txt)$'
+    # Shiraz 3.6: the native renderer ($nativeFiles).
+    'native' = '^(shiraz-native-start\.exe|shiraz-native\.exe|shiraz_native\.dll)$'
 }
 $copies = [ordered]@{
-    'linux/run.sh' = 'linux\run.sh'
-    'linux/setup.sh' = 'linux\setup.sh'
-    'linux/common.sh' = 'linux\common.sh'
-    'linux/README.md' = 'linux\README.md'
     'LICENSE' = 'LICENSE'
     'README.md' = 'README.md'
     'CHANGELOG.md' = 'CHANGELOG.md'
     'scripts/get-runtimes.ps1' = 'scripts\get-runtimes.ps1'
-    'licenses/D3D12MA-LICENSE.txt' = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
-    'licenses/D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
-    'licenses/VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
 }
 
 # A release folder where someone installed runtimes or copied personal data is in use.
@@ -382,16 +326,6 @@ if (Test-Path -LiteralPath $release) {
         }
         if ($item.PSIsContainer -and $subfolders.ContainsKey($item.Name)) {
             foreach ($file in Get-ChildItem -LiteralPath $item.FullName -Force) {
-                if ($item.Name -eq 'shader-replace' -and $file.PSIsContainer -and $file.Name -eq 'nvidia-od' -and
-                    -not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-                    foreach ($od in Get-ChildItem -LiteralPath $file.FullName -Force) {
-                        if ($od.PSIsContainer -or ($od.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-                            $od.Name -ne $shadowName) {
-                            throw "Move '$($od.FullName)' out of the release folder before rebuilding."
-                        }
-                    }
-                    continue
-                }
                 if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                     $file.Name -notmatch $subfolders[$item.Name]) {
                     throw "Move '$($file.FullName)' out of the release folder before rebuilding."
@@ -413,11 +347,8 @@ try {
     foreach ($name in $copies.Keys) {
         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination (Join-Path $payload $name)
     }
-    if ($shaderFiles.Contains("nvidia-od/$shadowName")) {
-        New-Item -ItemType Directory -Path (Join-Path $payload 'shader-replace\nvidia-od') | Out-Null
-    }
-    foreach ($name in $shaderFiles.Keys) {
-        Copy-Item -LiteralPath $shaderFiles[$name].FullName -Destination (Join-Path $payload "shader-replace/$name")
+    foreach ($name in $nativeFiles.Keys) {
+        Copy-Item -LiteralPath $nativeFiles[$name] -Destination (Join-Path $payload $name)
     }
     # Shiraz: FSR 3.1 (AMD FidelityFX 2.4.0, MIT) and XeSS 3.0.2 (Intel, redistributable) in the zip,
     # downloaded from their publishers and checked against get-runtimes.ps1's pinned hashes and signers.
@@ -433,8 +364,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
-    $entryNames = @('vodka.exe', 'vodka-launcher.exe') + @($copies.Keys) +
-        @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" }) + @($runtimeEntries)
+    $entryNames = @('vodka.exe', 'vodka-launcher.exe') + @($copies.Keys) + @($nativeFiles.Keys) + @($runtimeEntries)
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entryName in $entryNames) {
@@ -457,6 +387,11 @@ try {
             $stream = $entries[$name].Open()
             try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
             Assert-BuildId "zipped $name" $memory.ToArray() $buildId
+        }
+        foreach ($name in $nativeFiles.Keys) {
+            if ($entries[$name].Length -ne (Get-Item -LiteralPath $nativeFiles[$name]).Length) {
+                throw "The zipped $name differs from the build."
+            }
         }
     } finally {
         $archive.Dispose()
@@ -508,9 +443,6 @@ try {
             }
             'Delete "$INSTDIR\' + $entryName.Replace('/', '\') + '"'
         }
-        if ($shaderFiles.Contains("nvidia-od/$shadowName")) {
-            $deletes += 'RMDir "$INSTDIR\shader-replace\nvidia-od"'
-        }
         Set-Content -LiteralPath $uninstallFiles -Value $deletes -Encoding ascii
         Invoke-Build $repo @{} {
             & $makensis /V2 "/DVERSION=$version" "/DPAYLOAD=$payload" "/DICON=$icon" "/DOUTFILE=$setup" "/DUNINSTALL_FILES=$uninstallFiles" $nsi
@@ -522,17 +454,6 @@ try {
         $sumLines.Add("$setupHash  $setupName")
     }
 
-    if ($WithLinux) {
-        $linuxArchive = Join-Path $stage $linuxName
-        Invoke-Build $repo @{} {
-            & $python.Source -B $linuxPackager $payload $linuxArchive
-        }
-        if (-not (Test-Path -LiteralPath $linuxArchive -PathType Leaf) -or (Get-Item -LiteralPath $linuxArchive).Length -eq 0) {
-            throw "Linux archive '$linuxArchive' is missing or empty."
-        }
-        $linuxHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $linuxArchive).Hash.ToLowerInvariant()
-        $sumLines.Add("$linuxHash  $linuxName")
-    }
     $sums = Join-Path $stage 'SHA256SUMS.txt'
     Set-Content -LiteralPath $sums -Value $sumLines -Encoding ascii
 
@@ -541,7 +462,7 @@ try {
         # A locked old installer must stop a portable-only release before the new
         # folder or zip appears. File.Delete is a no-op when no installer exists.
         if ($SkipInstaller) { [IO.File]::Delete((Join-Path $dist $setupName)) }
-        if (-not $WithLinux) { [IO.File]::Delete((Join-Path $dist $linuxName)) }
+        [IO.File]::Delete((Join-Path $dist $linuxName))
         [IO.Directory]::Move($payload, $release)
     } catch {
         if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $release) }
@@ -551,9 +472,6 @@ try {
     Move-Item -LiteralPath $updateZip -Destination (Join-Path $dist $updateZipName) -Force
     if ($setup) {
         Move-Item -LiteralPath $setup -Destination (Join-Path $dist $setupName) -Force
-    }
-    if ($WithLinux) {
-        Move-Item -LiteralPath $linuxArchive -Destination (Join-Path $dist $linuxName) -Force
     }
     Move-Item -LiteralPath $sums -Destination (Join-Path $dist 'SHA256SUMS.txt') -Force
 } finally {
@@ -569,5 +487,4 @@ try {
 }
 
 $installerNote = if ($makensis) { ", $(Join-Path $dist $setupName)" } else { '' }
-$linuxNote = if ($WithLinux) { ", $(Join-Path $dist $linuxName)" } else { '' }
-Write-Host "Wrote $(Join-Path $dist $zipName), $updateZipName$installerNote$linuxNote and SHA256SUMS.txt: v$version, build $buildId ($($shaderFiles.Count) shader files)."
+Write-Host "Wrote $(Join-Path $dist $zipName), $updateZipName$installerNote and SHA256SUMS.txt: v$version, build $buildId."
