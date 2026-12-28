@@ -2517,6 +2517,9 @@ fn complete(
     // must not displace the complete source for later retained copies.
     // Preserve the initial 2D fallback when only some pieces are present.
     if (three_d || r.shown_whole) && (!whole || c.first >= layout.desc.mips) {
+        // Shiraz 3.7 (from Suspect 3.0.1, after Larp More Better v0.9.0): the refused growth leaves the
+        // target where the texture shown is, so the next one asks for every level from there.
+        target_the_shown_base(r);
         return;
     }
     let mut ops = Vec::new();
@@ -2536,6 +2539,33 @@ fn complete(
     }
     r.shown = Some((c.first, shape, hosted));
     (r.shown_name, r.shown_whole, r.shown_hashes) = (indexed, whole, hashes);
+}
+
+/// A refused growth with no newer change queued: the next one is asked from the shown base again
+/// (Suspect 3.0.1, after Larp More Better v0.9.0). Without it the target stays at the finer level
+/// that was refused, the next change asks only for the levels past it, and the ones between stay
+/// missing: the texture stays blurry.
+fn target_the_shown_base(r: &mut Record) {
+    r.target = shown_base_target(r.target, r.changes.is_empty(), r.shown.as_ref().map(|(base, ..)| *base));
+}
+
+/// [`target_the_shown_base`]'s rule: the shown texture's first level when no newer change waits.
+fn shown_base_target(target: u32, no_newer: bool, shown: Option<u32>) -> u32 {
+    match shown {
+        Some(base) if no_newer => base,
+        _ => target,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_refused_growth_asks_again_from_the_shown_base() {
+    // Shown from level 2, a growth to level 0 refused: the next asks from 2, so levels 1 and 0 come.
+    assert_eq!(shown_base_target(0, true, Some(2)), 2);
+    // A newer change is queued: it keeps its own target.
+    assert_eq!(shown_base_target(0, false, Some(2)), 0);
+    // Nothing shown yet: nothing to go back to.
+    assert_eq!(shown_base_target(1, true, None), 1);
 }
 
 /// `hosted` (of `shape`, from title level `first`) is `handle`'s texture
