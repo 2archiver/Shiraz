@@ -61,35 +61,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.older || github.sha }}
-      # The software card takes its memory out of what Windows can promise, and a window of 4 GiB was refused on most runners: a second page file
-      # gives it more. (Windows makes one at once when it is asked by its own call. Where it will not, the tests say so as before.)
-      - name: More memory for the software card
-        run: |
-          Add-Type -TypeDefinition @'
-          using System;
-          using System.Runtime.InteropServices;
-          public static class PageFile {
-            [StructLayout(LayoutKind.Sequential)] struct Text { public ushort Length, MaximumLength; public IntPtr Buffer; }
-            [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Right { public int Count; public long Luid; public int Attributes; }
-            [DllImport("ntdll.dll")] static extern int NtCreatePagingFile(ref Text name, ref long least, ref long most, int priority);
-            [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
-            [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string system, string name, out long luid);
-            [DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool none, ref Right right, int length, IntPtr before, IntPtr size);
-            public static string Make(string path, long bytes) {
-              IntPtr token; Right right = new Right(); right.Count = 1; right.Attributes = 2;
-              if (!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle, 0x28, out token)) return "no token";
-              if (!LookupPrivilegeValue(null, "SeCreatePagefilePrivilege", out right.Luid)) return "no such right";
-              AdjustTokenPrivileges(token, false, ref right, 0, IntPtr.Zero, IntPtr.Zero);
-              string full = "\\??\\" + path;
-              Text name = new Text(); name.Length = (ushort)(full.Length * 2); name.MaximumLength = (ushort)(full.Length * 2 + 2); name.Buffer = Marshal.StringToHGlobalUni(full);
-              long least = bytes, most = bytes;
-              return "0x" + NtCreatePagingFile(ref name, ref least, ref most, 0).ToString("x8");
-            }
-          }
-          '@
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{ n = 'free GB'; e = { [int]($_.Free / 1GB) } } | Out-String | Write-Host
-          $drive = if (Test-Path 'D:\') { 'D:' } else { 'C:' }
-          Write-Host "a page file of 24 GB on $drive says $([PageFile]::Make("$drive\tests-pagefile.sys", 24GB))"
       - name: Test the renderer and the fixes in the game's code
         run: |
           if (Test-Path crates\shiraz-fixes) {
