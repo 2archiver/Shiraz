@@ -83,6 +83,7 @@ pub(crate) mod laid;
 mod lead;
 mod lend;
 pub(crate) mod light;
+mod kin;
 mod layouts;
 pub(crate) mod libraries;
 pub(crate) mod limit;

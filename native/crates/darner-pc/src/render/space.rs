@@ -2126,7 +2126,7 @@ impl Space {
         if !*ON.get_or_init(|| !std::env::var("SHIRAZ_IDLE_HEAPS_FIRST").is_ok_and(|v| v.trim() == "0")) {
             return;
         }
-        let how = if idle { D3D12_RESIDENCY_PRIORITY_MINIMUM } else { D3D12_RESIDENCY_PRIORITY_NORMAL };
+        let how = if idle { D3D12_RESIDENCY_PRIORITY_MINIMUM } else { D3D12_RESIDENCY_PRIORITY_HIGH };
         // SAFETY: a live heap; both lists live for the call. (If it fails the heap counts as any other.)
         let set = unsafe { self.device.cast::<ID3D12Device1>().and_then(|d| d.SetResidencyPriority(1, &heap.cast().ok(), &how)) };
         if set.is_ok() && idle {
