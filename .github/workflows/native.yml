@@ -9,16 +9,22 @@ on:
       - '.github/workflows/native.yml'
       - 'rust-toolchain.toml'
   workflow_dispatch:
+    inputs:
+      older:
+        description: 'Run the renderer tests alone, on this older commit: to see whether a failure is new'
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-checks-${{ github.ref }}
+  group: native-checks-${{ github.ref }}-${{ inputs.older }}
   cancel-in-progress: true
 
 jobs:
   native:
+    if: ${{ !inputs.older }}
     runs-on: windows-2025
     timeout-minutes: 120
     defaults:
@@ -54,10 +60,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ inputs.older || github.sha }}
       - name: Test the renderer and the fixes in the game's code
         run: |
-          cargo test --locked -p shiraz-fixes --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path crates\shiraz-fixes) {
+            cargo test --locked -p shiraz-fixes --lib
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           # Left out: two that compare with files made elsewhere. The sum of the texture unpacker's sources is another one with Windows' line
           # ends (as with darner-pack above), and quad_mask.dxil with another dxc than the runner's.
           $not = @('--skip', 'the_files_begin_as_they_always_did', '--skip', 'the_quad_masks_program_is_its_sources_signed')
