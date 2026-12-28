@@ -98,6 +98,14 @@ jobs:
           # The names under the last "failures:". (With one thread a test's own words can stand between its name and its result.)
           $at = ($said | Select-String '^failures:$' | Select-Object -Last 1).LineNumber
           $failed = @($said | Select-Object -Skip $at | Where-Object { $_ -match '^    (\S+)$' } | ForEach-Object { $_.Trim() })
+          # The runners are not all alike: on some the software card has no room for a window of 4 GiB, and every test that wants one fails
+          # (68 of them on one, 9 on others, with the same code). Then nothing is said of the code: the list is shown with a warning.
+          $null = Run-Tests @('--exact', 'render::space::tests::the_arena_is_the_cards_memory_in_one_piece', '--nocapture') 180
+          if (Get-Content said.txt, errors.txt | Select-String 'a window: .*0x8007000E') {
+            Write-Host "::warning::The software card of this runner has no room for the renderer's memory. $($failed.Count) tests could not run: start this job again for another runner."
+            $failed | ForEach-Object { Write-Host "  $_" }
+            exit 0
+          }
           $still = @()
           foreach ($test in $failed) {
             if ((Run-Tests @('--exact', $test, '--nocapture') 180) -ne 0) { $still += $test }
