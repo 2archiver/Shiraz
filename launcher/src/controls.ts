@@ -364,12 +364,6 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
-    key: 'maxFps',
-    label: 'Max FPS',
-    description: 'Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.',
-    control: 'toggle',
-  },
-  {
     key: 'reverseRebar',
     label: 'Reverse ReBAR',
     description: 'For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC\'s memory instead, so the card stays under its limit. Leave it off if your card has room.',
@@ -699,7 +693,6 @@ export const advancedSections: AdvancedSection[] = [
   {
     title: 'Speed & picture',
     keys: [
-      'maxFps',
       'taa',
       'scaling_mode',
       'sync_interval',

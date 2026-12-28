@@ -1155,8 +1155,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Din. FPS 1 aşağı/FPS 2 sağ",
   "Dyn FPS 1 Right/FPS 2 Down": "Din. FPS 1 sağ/FPS 2 aşağı",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Kapalı: oyun başladığında başlatıcı olduğu yerde kalır. Açık: simge durumuna küçülür ve oyundan çıkınca geri gelir.",
-  "Max FPS": "Max FPS",
-  "Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.": "Görüntü kalitesini hıza değişir: daha az insan ve araç, FSR veya XeSS ölçekleme açıkken en küçük işleme boyutu. Açıkken her şey daha sade ve yumuşak görünür. Çizim mesafesi ayarladığınız gibi kalır, böylece ara sahneler ayrıntılarını korur. Bir sonraki başlatmada etkili olur.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "Az video belleği olan kartlar için: neredeyse dolduğunda dokular ve oyun belleği kopyaları PC'nin belleğinde tutulur, böylece kart sınırının altında kalır. Kartında yer varsa kapalı bırak.",
   "HUD placement": "HUD konumu",

@@ -1155,8 +1155,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "ديناميكي: FPS 1 للأسفل/FPS 2 لليمين",
   "Dyn FPS 1 Right/FPS 2 Down": "ديناميكي: FPS 1 لليمين/FPS 2 للأسفل",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "إيقاف: يبقى المشغّل في مكانه عند بدء اللعبة. تشغيل: يُصغَّر ويعود عند الخروج من اللعبة.",
-  "Max FPS": "أقصى FPS",
-  "Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.": "يقايض جودة الصورة بالسرعة: عدد أقل من الناس والسيارات، وأصغر حجم عرض عند تشغيل ترقية FSR أو XeSS. تبدو الأشياء أبسط وأنعم أثناء تشغيله. تبقى مسافة الرسم كما ضبطتها، فتحتفظ المشاهد السينمائية بتفاصيلها. يسري في التشغيل التالي.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "لبطاقات الرسوميات ذات الذاكرة القليلة: عندما تمتلئ تقريبًا، تُحفظ الخامات ونسخ ذاكرة اللعبة في ذاكرة الكمبيوتر بدلًا منها، لتبقى البطاقة تحت حدها. اتركه مطفأً إن كان في بطاقتك متسع.",
   "HUD placement": "موضع واجهة HUD",

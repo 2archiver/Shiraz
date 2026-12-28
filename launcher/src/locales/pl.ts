@@ -1155,8 +1155,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Dyn. FPS 1 w dół/FPS 2 w prawo",
   "Dyn FPS 1 Right/FPS 2 Down": "Dyn. FPS 1 w prawo/FPS 2 w dół",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Wyłączone: launcher zostaje na miejscu po starcie gry. Włączone: minimalizuje się i wraca po wyjściu z gry.",
-  "Max FPS": "Max FPS",
-  "Trades picture for speed: fewer people and cars, and the smallest render size when FSR or XeSS upscaling is on. Things look plainer and softer while it is on. Draw distance stays as you have it, so cutscenes keep their detail. Takes effect at the next start.": "Wymienia jakość obrazu na szybkość: mniej ludzi i samochodów oraz najmniejszy rozmiar renderowania, gdy skalowanie FSR lub XeSS jest włączone. Gdy jest włączone, obraz wygląda prościej i łagodniej. Zasięg rysowania zostaje taki, jak go ustawisz, więc przerywniki zachowują szczegóły. Działa od następnego uruchomienia.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "Dla kart z małą pamięcią wideo: gdy jest prawie pełna, tekstury i kopie pamięci gry trafiają do pamięci komputera, żeby karta została poniżej limitu. Zostaw wyłączone, jeśli karta ma miejsce.",
   "HUD placement": "Położenie HUD",
