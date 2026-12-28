@@ -1,4 +1,4 @@
-//! Shiraz Benchmark mode's lock (v2 gate rubric, "gate-relaxing toggles must be off in every
+//! Shiraz Benchmark mode's lock (v3 gate rubric, "gate-relaxing toggles must be off in every
 //! preset" and G6 "defaults match a declared preset").
 //!
 //! With Benchmark mode on, the game's environment is made one of two declared presets before

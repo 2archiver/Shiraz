@@ -679,6 +679,7 @@ pub(crate) fn after_present() {
     }
     r.id = r.id.wrapping_add(1);
     r.meter.presented(status.frames_presented);
+    crate::dlssfg::xess_showed(status.frames_presented);
     // The next frame starts here on the presenting thread: XeLL's wait for it.
     sleep(api, r);
     if r.enabled && status.frame_gen_result < 0 {

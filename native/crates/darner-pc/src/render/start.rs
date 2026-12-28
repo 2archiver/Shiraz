@@ -128,9 +128,9 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let views = Views::new(&device, space.clone(), textures.clone(), tables, files.clone())?;
     // A draw waits for its pipeline. What is left out may never come again: the engine fills tables its lighting divides by once, while it
     // starts, and draws into atlases when something appears.
-    // (Shiraz's Benchmark mode waits as long as the driver takes, short of a pipeline it is stuck on: nothing is left out to save time.)
+    // (Shiraz's Benchmark mode waits as long as the driver takes: nothing is left out to save time.)
     let wait = if super::receipt::on() {
-        Duration::from_secs(600)
+        super::programs::WITHOUT_LIMIT
     } else if std::env::var("DARNER_PC_RENDER_WAIT").is_ok_and(|v| v.trim() == "0") {
         Duration::ZERO
     } else {

@@ -4,7 +4,7 @@ Shiraz is built on **VODKA** by skuza (`skuza-oss/vodka` on GitHub, now disconti
 
 ## The native renderer
 
-Since 3.6 Shiraz draws with the native program of **Darner** (TrustNo1, Khaled Abbas and Darner's contributors, GPL-3.0-or-later), imported at `native/` with its history, notices and credits (see `native/IMPORTED.md`, `native/darner/NOTICE.md` and `native/darner/CREDITS.md`). Its first form is **Hustler** by **CoinTosser** (GPL-3.0-or-later). It links **TrueKeys** by FiveNine (GPL-3.0-only) for keyboard and mouse, and Darner's co-op crates after **Menyoo DX12** (MIT). Shiraz's own changes to it are in commits of their own. Its exposure wait is from **Tequila** f8be5fa3 (recompdev, GPL-3.0), after larp-more-better.
+Shiraz's experimental Native renderer (since 3.6; the Default renderer is the one built on VODKA) is the native program of **Darner** (TrustNo1, Khaled Abbas and Darner's contributors, GPL-3.0-or-later), imported at `native/` with its history, notices and credits (see `native/IMPORTED.md`, `native/darner/NOTICE.md` and `native/darner/CREDITS.md`). Its first form is **Hustler** by **CoinTosser** (GPL-3.0-or-later). It links **TrueKeys** by FiveNine (GPL-3.0-only) for keyboard and mouse, and Darner's co-op crates after **Menyoo DX12** (MIT). Shiraz's own changes to it are in commits of their own. Its exposure wait is from **Tequila** f8be5fa3 (recompdev, GPL-3.0), after larp-more-better.
 
 ## Code brought into Shiraz
 

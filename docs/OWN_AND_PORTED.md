@@ -1,6 +1,6 @@
-# Shiraz 3.7: what is Shiraz's own, and what is ported
+# Shiraz 3.8: what is Shiraz's own, and what is ported
 
-Shiraz 3.7 plays with one renderer, a native one. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
+Shiraz has two renderers: Default, built on VODKA, and Native, experimental. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
@@ -12,11 +12,11 @@ Shiraz commit after it. Commits that brought in other projects' code as it was a
 Darner 12.27's ports (`4f113aedd`, `85f6e9f59`, `4617faeb1`) and Tequila's XeSS and exposure fix (`e707caa33`, `5d97aec2b`). That leaves out a few
 lines of Shiraz's own fitting in those commits, so the share is a little low rather than high. The total is every line of Rust under `native/`.
 Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted Darner's later imports as Shiraz's by mistake.)
-The older renderer, taken out in 3.7, was never part of this count.
+The Default renderer is not part of this count.
 
 ## The Default renderer
 
-Shiraz 3.7's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. The rest of this page is about the Native renderer.
+Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. The rest of this page is about the Native renderer.
 
 ## Shiraz's own
 

@@ -1,7 +1,7 @@
 //! Shiraz Benchmark mode (`SHIRAZ_BENCHMARK=1` in the game's environment, which a build from
 //! source and any launcher can set; Shiraz's launcher has it under Advanced → Benchmark mode).
 //!
-//! Made for testers who submit runs to Activity.wtf, whose v2 rubric has seven gates. Its rule: the
+//! Made for testers who submit runs to Activity.wtf, whose v3 rubric has seven gates. Its rule: the
 //! console's logical GPU workload, waits and frame accounting stay as they are; a counted drop is
 //! still a failure. Normal play keeps its fast defaults (quick start, capped waits, loop caps) and
 //! would not pass; Benchmark mode trades them for waits and stalls:
@@ -10,9 +10,13 @@
 //!   program, and checks the replacement shaders against the ones the build made
 //!   ([`note_build`]). A log cannot vouch for its own program, so the line stays HOLD until
 //!   someone compares the hash with the release's.
-//! - G1, pipelines: every draw and dispatch waits for its pipeline, however long it takes, quick
+//! - G1a, pipelines: every draw and dispatch waits for its pipeline, however long it takes, quick
 //!   start is off, no program is on a skip list on any card, and no draw uses another pipeline
 //!   until its own is made. A pipeline the driver refuses is still not drawn, and counted.
+//! - G1b, replacement shaders: the programs of the title that run from the `shader-replace` folder
+//!   in place of their translation are counted, and any of them fails the gate. It fails on every
+//!   run for now: the title's ray-traced programs walk the console's own structures, and only their
+//!   rewrites trace the card's (`shaders/replace/README.md`, "Ray tracing").
 //! - G2, ray tracing: nothing is dropped for an unbuilt top level, no card falls back to software
 //!   rays, and every structure that could not be built is counted. Below DXR tier 1.1 the gate is
 //!   N/A-CARD, which is not a pass.
@@ -20,7 +24,8 @@
 //!   memory values, with no limit and no way to set one; a watchdog warns while a present waits.
 //! - G4, loops and mesh work: translated loops have no iteration limit, a mesh dispatch passes its
 //!   x, y and z as given, an indirect one runs from its 12-byte record, and indirect dispatches
-//!   run whole.
+//!   run whole. What is cut to Direct3D's own 65,535 groups in a dimension is counted and holds the
+//!   gate, as the rubric has it for a true limit of the API.
 //! - G5, frames: frame generation is off; presents Windows took, generated frames and generated
 //!   frames dropped are counted apart, from the start of the run.
 //! - G6, the preset: the run is locked to a declared Series S or Series X preset ([`lock`]) and
@@ -303,12 +308,14 @@ struct Gate {
     verdict: Verdict,
     /// The violation counters: any above 0 fails the gate.
     counters: Vec<(&'static str, u64)>,
+    /// What a true limit of Direct3D cut: any above 0 holds the gate where nothing fails it.
+    limits: Vec<(&'static str, u64)>,
     note: String,
 }
 
 impl Gate {
     fn line(&self) -> String {
-        let counters: Vec<String> = self.counters.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let counters: Vec<String> = self.counters.iter().chain(&self.limits).map(|(k, v)| format!("{k}={v}")).collect();
         let note = if self.note.is_empty() { String::new() } else { format!(" ({})", self.note) };
         format!("{} {}: {} | {}{note}", self.name, self.title, self.verdict.text(), counters.join(" "))
     }
@@ -383,7 +390,7 @@ struct Seen {
     shaders_translated: u64,
 }
 
-fn gates(s: &Seen) -> [Gate; 7] {
+fn gates(s: &Seen) -> [Gate; 8] {
     let g0 = {
         let folder = match (s.shaders_built, s.shaders_used.as_deref()) {
             ("", _) | (_, None) => None,
@@ -396,9 +403,11 @@ fn gates(s: &Seen) -> [Gate; 7] {
             // A program's log cannot prove which program wrote it.
             verdict: if folder == Some(false) { Verdict::Fail } else { Verdict::Hold },
             counters,
+            limits: Vec::new(),
             note: format!(
                 "Shiraz {}, build {}, vodka.exe SHA-256 {}, replacement shaders {}; compare the hash with vodka.exe in \
-                 the release's zip, whose own hash is in its SHA256SUMS.txt",
+                 the release's zip, whose own hash is in its SHA256SUMS.txt; source of the tag, GPL-3.0 licence and \
+                 lineage: github.com/2archiver/Shiraz, LICENSE, UPSTREAMS.md, docs/CREDITS.md",
                 s.version,
                 s.build,
                 s.program.as_deref().unwrap_or("being taken"),
@@ -415,10 +424,11 @@ fn gates(s: &Seen) -> [Gate; 7] {
         title,
         verdict: Verdict::of(&counters),
         counters,
+        limits: Vec::new(),
         note,
     };
-    let g1 = counted(
-        "G1",
+    let g1a = counted(
+        "G1a",
         "Pipelines",
         vec![
             ("not_ready_skips", s.not_ready_skips),
@@ -426,12 +436,16 @@ fn gates(s: &Seen) -> [Gate; 7] {
             ("indirect_dropped", s.indirect_dropped),
             ("stand_in_pipelines", s.stand_ins),
         ],
-        format!(
-            "every wait for a pipeline is without a limit, and no program is on a skip list; {} of the game's programs \
-             have a full rewrite in the release's shader-replace folder that runs in their place all the time, never \
-             while something compiles",
-            s.rewrites
-        ),
+        "every wait for a pipeline is without a limit, and no program is on a skip list".to_owned(),
+    );
+    let g1b = counted(
+        "G1b",
+        "Replacement shaders",
+        vec![("replacement_shaders", s.rewrites as u64)],
+        "the game's programs with a full rewrite in the release's shader-replace folder, which runs in place of the \
+         translation all the time, never while something compiles; the ray-traced ones have no translation that traces \
+         the card's structures, so this gate fails on every run for now"
+            .to_owned(),
     );
     let tier = s.tier.map_or("not known".to_owned(), |t| format!("{}.{}", t / 10, t % 10));
     let mut g2 = counted(
@@ -474,20 +488,21 @@ fn gates(s: &Seen) -> [Gate; 7] {
             s.presents_held, s.longest_wait_ms, s.presents_warned
         ),
     );
-    let g4 = counted(
+    let mut g4 = counted(
         "G4",
         "Loops & mesh",
-        vec![
-            ("loop_limit", s.loop_limit),
-            ("compute_dispatches_cut", s.compute_cut),
-            ("mesh_dispatches_cut", s.mesh_cut),
-            ("indirect_mesh_dropped", s.mesh_indirect_dropped),
-        ],
+        vec![("loop_limit", s.loop_limit), ("indirect_mesh_dropped", s.mesh_indirect_dropped)],
         format!(
-            "mesh dispatches with y or z groups, passed as given: {}; indirect mesh dispatches run: {}",
+            "mesh dispatches with y or z groups, passed as given: {}; indirect mesh dispatches run through \
+             ExecuteIndirect: {}; the two *_over_api_limit counts are dispatches that asked for more than Direct3D's \
+             65,535 groups in a dimension and hold the gate",
             s.mesh_yz, s.mesh_indirect_run
         ),
     );
+    g4.limits = vec![("compute_over_api_limit", s.compute_cut), ("mesh_over_api_limit", s.mesh_cut)];
+    if g4.verdict == Verdict::Pass && Verdict::of(&g4.limits) == Verdict::Fail {
+        g4.verdict = Verdict::Hold;
+    }
     let g5 = counted(
         "G5",
         "FG & counters",
@@ -503,7 +518,7 @@ fn gates(s: &Seen) -> [Gate; 7] {
             s.title_presents, s.shown, s.hidden
         ),
     );
-    [g0, g1, g2, g3, g4, g5, preset_gate(s)]
+    [g0, g1a, g1b, g2, g3, g4, g5, preset_gate(s)]
 }
 
 /// G6: the run against its declared preset.
@@ -515,6 +530,7 @@ fn preset_gate(s: &Seen) -> Gate {
             title,
             verdict: Verdict::Fail,
             counters: vec![("no_declared_preset", 1)],
+            limits: Vec::new(),
             note: "the run was not locked to a preset".to_owned(),
         };
     };
@@ -546,9 +562,11 @@ fn preset_gate(s: &Seen) -> Gate {
         title,
         verdict,
         counters,
+        limits: Vec::new(),
         note: format!(
-            "declared preset {}: {}; seen: presents {}x{}, {render}{}{}; switches taken out for it: {removed}. Benchmark \
-             mode is itself a switch, off by default: normal play does not run this preset",
+            "entry point scored: vodka.exe run in Benchmark mode (SHIRAZ_BENCHMARK=1, the launcher's Benchmark mode with \
+             the Default renderer), not normal play; declared preset {}: {}; seen: presents {}x{}, {render}{}{}; switches taken out for it: {removed}. Benchmark \
+             mode is itself a switch, off by default: normal play does not run this preset and is non-parity",
             p.name,
             p.about,
             s.output.0,
@@ -585,7 +603,7 @@ fn text(s: &Seen, elapsed: Duration) -> String {
     let gates = gates(s);
     let lines: Vec<String> = gates.iter().map(|g| format!("  {}", g.line())).collect();
     format!(
-        "Shiraz benchmark receipt (v2 gates G0 to G6) after {} presents, {:.0} s; every counter counts from the start \
+        "Shiraz benchmark receipt (v3 gates G0 to G6) after {} presents, {:.0} s; every counter counts from the start \
          of the run:\n{}\n  shaders: {} from the cache, {} translated this run (none from the cache is a cold run)\n  \
          result: {}",
         s.title_presents,
@@ -685,14 +703,14 @@ mod tests {
     #[test]
     fn benchmark_receipt_of_a_clean_run_holds_only_on_the_hash_and_claims_no_full_pass() {
         let s = clean();
-        for name in ["G1", "G2", "G3", "G4", "G5", "G6"] {
+        for name in ["G1a", "G1b", "G2", "G3", "G4", "G5", "G6"] {
             assert_eq!(verdict(&s, name), Verdict::Pass, "{name}");
         }
         assert_eq!(verdict(&s, "G0"), Verdict::Hold);
         let text = text(&s, Duration::from_secs(15));
         assert!(text.contains("result: HOLD (G0 only"), "{text}");
         assert!(!text.contains("FULL PASS") && !text.contains("PASS-C"), "{text}");
-        for name in ["G0", "G1", "G2", "G3", "G4", "G5", "G6"] {
+        for name in ["G0", "G1a", "G1b", "G2", "G3", "G4", "G5", "G6"] {
             assert!(text.contains(&format!("\n  {name} ")), "{name}: {text}");
         }
     }
@@ -703,10 +721,11 @@ mod tests {
         type Break = fn(&mut Seen);
         let breaks: &[(&str, Break)] = &[
             ("G0", |s| s.shaders_used = Some("other".to_owned())),
-            ("G1", |s| s.not_ready_skips = 1),
-            ("G1", |s| s.not_run = 1),
-            ("G1", |s| s.indirect_dropped = 1),
-            ("G1", |s| s.stand_ins = 1),
+            ("G1a", |s| s.not_ready_skips = 1),
+            ("G1a", |s| s.not_run = 1),
+            ("G1a", |s| s.indirect_dropped = 1),
+            ("G1a", |s| s.stand_ins = 1),
+            ("G1b", |s| s.rewrites = 1),
             ("G2", |s| s.rt_skipped = 1),
             ("G2", |s| s.instance_misses = 1),
             ("G2", |s| s.refused_builds = 1),
@@ -718,8 +737,6 @@ mod tests {
             ("G3", |s| s.forced_runs = 1),
             ("G3", |s| s.presents_forced = 1),
             ("G4", |s| s.loop_limit = 1 << 20),
-            ("G4", |s| s.compute_cut = 1),
-            ("G4", |s| s.mesh_cut = 1),
             ("G4", |s| s.mesh_indirect_dropped = 1),
             ("G5", |s| s.generated = 1),
             ("G5", |s| s.generated_dropped = 1),
@@ -737,6 +754,19 @@ mod tests {
             change(&mut s);
             assert_eq!(verdict(&s, name), Verdict::Fail, "{n}: {name}");
             assert_eq!(result(&gates(&s)), format!("REJECT ({name})"), "{n}");
+        }
+    }
+
+    /// The rubric's one exception: what only Direct3D's own limit cut holds G4, counted, and never passes it.
+    #[test]
+    fn benchmark_receipt_holds_on_a_true_limit_of_direct3d() {
+        for cut in [|s: &mut Seen| s.compute_cut = 1, |s: &mut Seen| s.mesh_cut = 1] {
+            let mut s = clean();
+            cut(&mut s);
+            assert_eq!(verdict(&s, "G4"), Verdict::Hold);
+            assert!(gates(&s).iter().any(|g| g.line().contains("_over_api_limit=1")));
+            s.loop_limit = 1;
+            assert_eq!(verdict(&s, "G4"), Verdict::Fail);
         }
     }
 

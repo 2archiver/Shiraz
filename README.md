@@ -65,9 +65,9 @@ Benchmark mode is for testers with ray tracing (DXR 1.1) cards who send runs to 
 - waits for every shader, and skips or cuts nothing to save time
 - keeps hardware ray tracing on and frame generation off
 - ignores your picture settings, memory budgets and mods until you turn it off
-- writes a "Shiraz benchmark receipt" to the log every 15 seconds, with a line for each of the reviewers' gates, G0 to G6
+- writes a "Shiraz benchmark receipt" to the log every 15 seconds, with a line for each of the reviewers' gates, G0 to G6 (rubric v3)
 
-A card below DXR 1.1, such as the GTX 1650, gets N/A-CARD on the ray tracing gate, which isn't a pass. No receipt from a DXR 1.1 card has come back yet. [Benchmark mode in full](https://github.com/2archiver/Shiraz/blob/main/docs/BENCHMARK.md) has the presets, what each gate counts and which runs to send.
+A card below DXR 1.1, such as the GTX 1650, gets N/A-CARD on the ray tracing gate, which isn't a pass. No receipt from a DXR 1.1 card has come back yet, and no run passes rubric v3 for now: it bars replacement shaders, which Shiraz needs for ray tracing. [Benchmark mode in full](https://github.com/2archiver/Shiraz/blob/main/docs/BENCHMARK.md) has the presets, what each gate counts and which runs to send.
 
 ## Shiraz's own switches
 
@@ -86,6 +86,6 @@ You need Rust, the Visual Studio Build Tools, the DirectX Shader Compiler, Node.
 
 ## Credits and licence
 
-Shiraz draws with **Darner**'s native renderer (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. Its launcher and older renderer are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
+Shiraz's Default renderer and its launcher are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. Its experimental Native renderer is **Darner**'s (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
 
 Shiraz is free software under **GPL-3.0-or-later**, like VODKA. See [LICENSE](LICENSE). The complete source of every release is in this repository, as [section 6 of the GPL](https://www.gnu.org/licenses/gpl-3.0.html#section6) asks. Third-party code keeps its own licence and notices.

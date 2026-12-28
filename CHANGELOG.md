@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.8 — Shiraz 3.8: Native starts
+
+**The Native renderer starts now.** In 3.7 the launcher looked for it in its own settings folder (`AppData\Roaming`) instead of the folder you extracted Shiraz to, so Play and Prepare Shaders only said it was missing, although it was there. Nothing was wrong with your download.
+
+**Launcher**
+
+- **PC Setup** sets the high performance GPU for the Native program where it really is, and its line about the PC checks goes into the launcher.log you send, not into a second one.
+- **The first Prepare Shaders of Native** finds the Default renderer's list of pipelines when you moved the shader cache folder too.
+- **Storage** counts and clears the Native renderer's logs with the launcher's.
+- **Clearer messages:** a card Native can't run on is sent to the Default renderer by its right name, and a missing Direct3D 12 Agility SDK says to install it under Runtimes.
+
+**Frame counts**
+
+- **F9's rate in brackets with XeSS frame generation** is what Intel's library says it showed. Before, it was the game's frames times two, also where a frame had not been generated.
+- **No false alarm in the log** about memory the card owns ("title memory read inside a buffer the GPU owns") when the game only looked whether a page was there.
+
+**Benchmark mode follows gate rubric v3**
+
+- The receipt has G1 in its two halves: G1a, the waits for shaders, and **G1b, replacement shaders, which fails on every run of both renderers for now.** docs/BENCHMARK.md says where each gate stands and why.
+- In Native a draw waits for its shader as long as the driver takes, and switches left in your environment are taken out.
+- What only Direct3D's own limit cuts is counted and holds G4 instead of failing it.
+
+Normal play's defaults are as they were, and no fps change is meant by this version. A first 3.7 log from the GTX 1650 has the Default renderer about as fast as 3.5 at the same amount of drawing.
+
+Every release is now checked by extracting its zip to a folder with a space in the name and having its own launcher find and start both renderers there. Native hasn't been played in Shiraz on a real PC since 3.6, so its speed and looks are still open; if it gives you trouble, pick **Default** under **Settings → Game & Paths → Renderer**.
+
 ## 3.7 — Shiraz 3.7: two renderers, Default and Native
 
 **Shiraz 3.7 has two renderers, and you pick one in the launcher.** **Settings → Game & Paths → Renderer** has **Default**, the renderer Shiraz has always used, and **Native (experimental)**, Shiraz's own build of a native renderer. Default is picked for everyone, also when you update from 3.5 or 3.6. Play runs the one picked and nothing else, and each has its own Prepare Shaders.

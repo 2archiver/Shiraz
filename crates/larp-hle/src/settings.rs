@@ -660,7 +660,7 @@ const BENCHMARK_FREE: &[&str] = &["display_mode", "panel_scale"];
 /// The text shown for an option Benchmark mode keeps at its preset.
 pub(super) const BENCHMARK_TEXT: &str = "Benchmark mode";
 
-/// Shiraz Benchmark mode (v2 gates, G6): the file's values are not used and the menu does not
+/// Shiraz Benchmark mode (v3 gates, G6): the file's values are not used and the menu does not
 /// change them, but for [`BENCHMARK_FREE`]: every other option is the run's declared preset's
 /// (`larp_gpu::bench::lock` put those in the environment) or the title's own. The file itself
 /// stays as it is, for the next run in normal play. Off, it changes nothing.

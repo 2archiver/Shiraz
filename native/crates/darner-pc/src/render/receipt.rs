@@ -1,5 +1,5 @@
 //! Shiraz's Benchmark mode in the native renderer (`SHIRAZ_BENCHMARK=1`, `docs/BENCHMARK.md`): a "Shiraz benchmark receipt" in the log at the end of
-//! the first frame and every [`EVERY`] after it, with the seven gates of the testers' rubric (G0 to G6) as far as this renderer counts them
+//! the first frame and every [`EVERY`] after it, with the seven gates of the testers' rubric v3 (G0 to G6, G1 in its halves a and b) as far as this renderer counts them
 //! ([`gates`]). It counts and says, and changes nothing that is drawn, waited for or shown.
 //!
 //! The counters here are added to where something is not done as the console does it, which is never on the way of an ordinary draw; with Benchmark
@@ -22,6 +22,18 @@ const EVERY: Duration = Duration::from_secs(15);
 /// are made into the pack (`lower::count_iteration`: 128 in a pixel program, 256 in a vertex or mesh one, 4,096 in a compute one). (Its own copy here:
 /// this crate does not link the converter. Change both together.)
 const LOOP_LIMIT: u64 = 1 << 12;
+
+/// The title's programs `render.pack` has a rewrite of ours for (`native/darner/shaders/replace`, `<hash>.<stage>.hlsl`), which runs in place of the
+/// translation (G1b). (Its own copy, as [`LOOP_LIMIT`]; the test below counts the folder.)
+const REWRITES: u64 = 99;
+
+#[cfg(test)]
+#[test]
+fn the_rewrites_of_the_receipt_are_those_of_the_folder() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../darner/shaders/replace");
+    let names = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+    assert_eq!(names.filter(|n| n.strip_suffix(".hlsl").is_some_and(|n| n.split('.').count() == 2)).count() as u64, REWRITES);
+}
 
 /// Direct3D runs no more groups than this in a dimension of a dispatch or a mesh draw.
 pub(super) const MOST_GROUPS: u32 = 65_535;
@@ -184,7 +196,8 @@ fn seen(r: &Renderer, lists: &Submission, device: &super::device::Device, frames
         indirect_dropped: INDIRECT_DROPPED.get(),
         lists_lost,
         lists_stale,
-        pipeline_wait_ms: r.programs.wait().as_millis() as u64,
+        wait_without_limit: r.programs.wait() == super::programs::WITHOUT_LIMIT,
+        rewrites: REWRITES,
         card_known: card.is_some(),
         traces: super::card::traces(),
         tier: *TIER.get_or_init(|| card.map(|c| super::card::rays_of(&c.device))),

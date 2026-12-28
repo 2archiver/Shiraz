@@ -53,8 +53,23 @@ pub fn command(root: &Path, config: &crate::config::Config, prepare: bool) -> an
             root.join(START).display()
         )
     })?;
-    start.envs(carried(config));
+    let set = carried(config);
+    if config.launch.benchmark {
+        // A switch left in the player's environment (`setx`, a batch file) could loosen a gate or change the picture: none goes along.
+        for name in std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|name| is_switch(name)) {
+            start.env_remove(name);
+        }
+    }
+    start.envs(set);
     Ok(start)
+}
+
+/// Whether `name` is a variable the native renderer or its start could read as a switch, which Benchmark mode takes out before it sets its own:
+/// all of them but where files are.
+fn is_switch(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let ours = ["DARNER_", "SHIRAZ_", "LARP_", "VODKA_"].iter().any(|p| name.starts_with(p));
+    ours && !["_DIR", "_PATH", "_FOLDER"].iter().any(|end| name.ends_with(end))
 }
 
 /// What the launcher's settings mean for the native renderer: the console it plays as, the cap on unpacked textures kept on the disk, the data
@@ -390,6 +405,16 @@ mod tests {
         let all = carried(&config);
         for name in ["DARNER_CROWD_DENSITY", "DARNER_TRAFFIC_DENSITY", "DARNER_UPSCALER_SCALE", "DARNER_DRAW_DISTANCE", "SHIRAZ_MAX_FPS"] {
             assert_eq!(get(&all, name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn benchmark_mode_takes_switches_out_of_the_environment_and_leaves_folders() {
+        for switch in ["DARNER_PC_RENDER_WAIT", "darner_leave_out", "SHIRAZ_FRESH_AS_TITLE", "LARP_RT"] {
+            assert!(is_switch(switch), "{switch}");
+        }
+        for other in ["PATH", "LOCALAPPDATA", "SHIRAZ_CACHE_DIR", "SHIRAZ_NATIVE_XESS_PATH", "MY_DARNER_NOTE"] {
+            assert!(!is_switch(other), "{other}");
         }
     }
 

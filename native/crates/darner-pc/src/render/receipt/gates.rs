@@ -65,8 +65,10 @@ pub(super) struct Seen {
     pub(super) indirect_dropped: u64,
     pub(super) lists_lost: u64,
     pub(super) lists_stale: u64,
-    /// How long a draw waits for its pipeline, in milliseconds.
-    pub(super) pipeline_wait_ms: u64,
+    /// Whether a draw waits for its pipeline as long as the driver takes.
+    pub(super) wait_without_limit: bool,
+    /// Programs of the title that run as rewrites of ours.
+    pub(super) rewrites: u64,
     // G2
     /// Whether there is a card yet, whether it traces rays out of ordinary programs (DXR 1.1), its tier (11 is 1.1) and whether rays are on.
     pub(super) card_known: bool,
@@ -162,12 +164,14 @@ pub(super) struct Gate {
     pub(super) verdict: Verdict,
     /// The violation counters: any above 0 fails the gate.
     counters: Vec<(&'static str, u64)>,
+    /// What passed a true limit of Direct3D: any above 0 holds the gate where nothing fails it.
+    limits: Vec<(&'static str, u64)>,
     note: String,
 }
 
 impl Gate {
     pub(super) fn line(&self) -> String {
-        let counters: Vec<String> = self.counters.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let counters: Vec<String> = self.counters.iter().chain(&self.limits).map(|(k, v)| format!("{k}={v}")).collect();
         let note = if self.note.is_empty() { String::new() } else { format!(" ({})", self.note) };
         let counters = if counters.is_empty() { String::new() } else { format!(" | {}", counters.join(" ")) };
         format!("{} {}: {}{counters}{note}", self.name, self.title, self.verdict.text())
@@ -182,17 +186,19 @@ fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
-pub(super) fn gates(s: &Seen) -> [Gate; 7] {
+pub(super) fn gates(s: &Seen) -> [Gate; 8] {
     let g0 = Gate {
         name: "G0",
         title: "Provenance & compliance",
         // A program's log cannot prove which program wrote it.
         verdict: Verdict::Hold,
         counters: Vec::new(),
+        limits: Vec::new(),
         note: format!(
             "Shiraz {}, native renderer; shiraz_native.dll SHA-256 {}: compare it with the release's SHA256SUMS.txt; shiraz-game.exe SHA-256 {} and \
              render.pack SHA-256 {} (made for {}) are made on this PC from the game's own files, so compare them with other runs of the same release, game \
-             build and kind of card",
+             build and kind of card; source of the tag, GPL-3.0 licence and lineage: github.com/2archiver/Shiraz, LICENSE, UPSTREAMS.md, docs/CREDITS.md, \
+             native/IMPORTED.md",
             s.version,
             hash(&s.library),
             hash(&s.program),
@@ -200,29 +206,36 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             s.pack_for.as_deref().unwrap_or("not known"),
         ),
     };
-    let counted = |name, title, counters: Vec<(&'static str, u64)>, note| Gate { name, title, verdict: Verdict::of(&counters), counters, note };
-    let g1 = counted(
-        "G1",
+    let counted = |name, title, counters: Vec<(&'static str, u64)>, note| Gate { name, title, verdict: Verdict::of(&counters), counters, limits: Vec::new(), note };
+    let g1a = counted(
+        "G1a",
         "Pipelines",
         vec![
             ("draws_and_dispatches_left_out", s.left_out),
             ("work_without_a_list", s.no_list),
             ("indirect_dropped", s.indirect_dropped),
             ("lists_not_run", s.lists_lost),
+            ("pipeline_wait_limited", u64::from(!s.wait_without_limit)),
         ],
         format!(
             "of those left out: {} with no pipeline of the engine's yet, {} by a quad mask that leaves no pixel, {} in light passes the player left out, \
-             {} whose pipeline was not there after a wait of {} ms or was stuck in the driver, {} whose pipeline the driver refused; lists the engine \
-             began anew and dropped itself: {}; some of the game's programs run as Shiraz's rewrites in render.pack (shaders/replace) \
-             all the time, never while something compiles, and are not counted here",
+             {} whose pipeline was not there in time, {} whose pipeline the driver refused; lists the engine began anew and dropped itself: {}; \
+             every wait for a pipeline is without a limit in Benchmark mode",
             s.not_made,
             s.masked,
             s.light_left_out,
             s.late,
-            s.pipeline_wait_ms,
             s.refused,
             s.lists_stale,
         ),
+    );
+    let g1b = counted(
+        "G1b",
+        "Replacement shaders",
+        vec![("replacement_shaders", s.rewrites)],
+        "the game's programs render.pack has a rewrite for (native/darner/shaders/replace), which runs in place of the translation all the time, never \
+         while something compiles; the ray-traced ones have no translation that traces the card's structures, so this gate fails on every run for now"
+            .to_owned(),
     );
     let tier = s.tier.map_or("not known".to_owned(), |t| format!("{}.{}", t / 10, t % 10));
     let g2 = if s.card_known && !s.traces {
@@ -231,6 +244,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             title: "RT geometry",
             verdict: Verdict::NotThisCard,
             counters: Vec::new(),
+            limits: Vec::new(),
             note: format!(
                 "this card's ray-tracing tier is {tier}, below DXR 1.1: the game runs with ray tracing off. This is not a pass; the gate needs a run on a \
                  DXR 1.1 card"
@@ -253,6 +267,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             title: "RT geometry",
             verdict,
             counters,
+            limits: Vec::new(),
             note: format!(
                 "card ray-tracing tier {tier}; rays run on the card, never in software; not counted: how the card's own builder builds a structure \
                  against the console's, and frames with as many new structures as the engine itself allows"
@@ -266,6 +281,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             title: "Present sync",
             verdict: Verdict::at_best_held(&counters),
             counters,
+            limits: Vec::new(),
             note: format!(
                 "the queues' waits for each other's words, the engine's fence waits and the present's wait for the card are made without a limit; \
                  counted are waits no queue was given because no fence could be made for the word; the engine's own waits for its frame events end \
@@ -275,12 +291,13 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
         }
     };
     let g4 = {
-        let counters = vec![("loop_limit", s.loop_limit), ("loops_stopped", s.loops_stopped), ("dispatches_over_the_limit", s.over_limit)];
+        let counters = vec![("loop_limit", s.loop_limit), ("loops_stopped", s.loops_stopped)];
         Gate {
             name: "G4",
             title: "Loops & mesh",
             verdict: Verdict::at_best_held(&counters),
             counters,
+            limits: vec![("groups_over_api_limit", s.over_limit)],
             note: "render.pack's translated loops are left after 128 passes in a pixel program, 256 in a vertex or mesh one and loop_limit in a compute one \
                    unless they count to a constant (darner-shader, made into the pack); \
                    loops_stopped is how many loops of vertex, mesh and compute programs the limit has stopped at least once, each named once in the \
@@ -308,7 +325,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 7] {
             s.frames, s.shown, s.presents_taken, s.presents_hidden, s.given_real, s.given_generated
         ),
     );
-    [g0, g1, g2, g3, g4, g5, preset_gate(s)]
+    [g0, g1a, g1b, g2, g3, g4, g5, preset_gate(s)]
 }
 
 /// G6: the run against the preset `DARNER_CONSOLE` declares.
@@ -321,6 +338,7 @@ fn preset_gate(s: &Seen) -> Gate {
             title,
             verdict: Verdict::Fail,
             counters: vec![("no_declared_preset", 1)],
+            limits: Vec::new(),
             note: format!("DARNER_CONSOLE is {console}, which is no preset"),
         };
     };
@@ -358,10 +376,12 @@ fn preset_gate(s: &Seen) -> Gate {
         title,
         verdict,
         counters,
+        limits: Vec::new(),
         note: format!(
-            "declared preset {} (DARNER_CONSOLE={console}): {ow}x{oh} by {}{from}; seen: picture {}x{}, {render}, upscaler {}; texture LOD bias {:+}, \
+            "entry point scored: shiraz-game.exe in Benchmark mode (SHIRAZ_BENCHMARK=1, the launcher's Benchmark mode with the Native renderer), not \
+             normal play; declared preset {} (DARNER_CONSOLE={console}): {ow}x{oh} by {}{from}; seen: picture {}x{}, {render}, upscaler {}; texture LOD bias {:+}, \
              {} levels coarser, sharper textures {}, anisotropic filtering {}, sharpening {}, HDR {}; the game's own display options are not locked. \
-             Benchmark mode is itself a switch, off by default: normal play does not run this preset",
+             Benchmark mode is itself a switch, off by default: normal play does not run this preset and is non-parity",
             p.name,
             p.upscaler.name(),
             s.output[0],
@@ -398,7 +418,7 @@ pub(super) fn text(s: &Seen, elapsed: Duration) -> String {
     let gates = gates(s);
     let lines: Vec<String> = gates.iter().map(|g| format!("  {}", g.line())).collect();
     format!(
-        "Shiraz benchmark receipt (native renderer, v2 gates G0 to G6) after {} frames, {:.0} s; every counter counts from the start of the run:\n{}\n  \
+        "Shiraz benchmark receipt (native renderer, v3 gates G0 to G6) after {} frames, {:.0} s; every counter counts from the start of the run:\n{}\n  \
          pipelines: {} from the disk, {} made this run (none from the disk is a cold run)\n  result: {}",
         s.frames,
         elapsed.as_secs_f64(),
@@ -424,6 +444,7 @@ mod tests {
             traces: true,
             tier: Some(11),
             rays_on: true,
+            wait_without_limit: true,
             frames: 100,
             shown: 100,
             given_real: 100,
@@ -443,7 +464,7 @@ mod tests {
     #[test]
     fn benchmark_receipt_of_a_clean_run_holds_on_the_hashes_and_the_waits_and_claims_no_pass() {
         let s = clean();
-        for name in ["G1", "G2", "G5", "G6"] {
+        for name in ["G1a", "G1b", "G2", "G5", "G6"] {
             assert_eq!(verdict(&s, name), Verdict::Pass, "{name}");
         }
         for name in ["G0", "G3", "G4"] {
@@ -452,7 +473,7 @@ mod tests {
         let text = text(&s, Duration::from_secs(15));
         assert!(text.contains("result: HOLD (G0, G3, G4); no violation counted so far"), "{text}");
         assert!(!text.to_ascii_lowercase().contains("full pass;") && !text.contains("PASS-C"), "{text}");
-        for name in ["G0", "G1", "G2", "G3", "G4", "G5", "G6"] {
+        for name in ["G0", "G1a", "G1b", "G2", "G3", "G4", "G5", "G6"] {
             assert!(text.contains(&format!("\n  {name} ")), "{name}: {text}");
         }
         assert!(text.contains("shiraz-game.exe SHA-256 00ff") && text.contains("shiraz_native.dll SHA-256 11ee"), "{text}");
@@ -464,7 +485,11 @@ mod tests {
         let s = Seen { loop_limit: 1 << 20, ..clean() };
         assert_eq!(verdict(&s, "G4"), Verdict::Fail);
         assert_eq!(result(&gates(&s)), "REJECT (G4)");
-        assert!(gates(&s)[4].line().contains("loop_limit=1048576"));
+        assert!(gates(&s)[5].line().contains("loop_limit=1048576"));
+        // Direct3D's own limit is counted and only holds the gate, which is held at best anyway.
+        let over = Seen { over_limit: 2, ..clean() };
+        assert_eq!(verdict(&over, "G4"), Verdict::Hold);
+        assert!(gates(&over)[5].line().contains("groups_over_api_limit=2"));
     }
 
     /// Any one counted drop, limit or change fails its gate and the run: a counter is never a note.
@@ -472,17 +497,19 @@ mod tests {
     fn benchmark_receipt_fails_the_gate_of_every_violation() {
         type Break = fn(&mut Seen);
         let breaks: &[(&str, Break)] = &[
-            ("G1", |s| s.left_out = 1),
-            ("G1", |s| s.no_list = 1),
-            ("G1", |s| s.indirect_dropped = 1),
-            ("G1", |s| s.lists_lost = 1),
+            ("G1a", |s| s.left_out = 1),
+            ("G1a", |s| s.no_list = 1),
+            ("G1a", |s| s.indirect_dropped = 1),
+            ("G1a", |s| s.lists_lost = 1),
+            ("G1a", |s| s.wait_without_limit = false),
+            ("G1b", |s| s.rewrites = 1),
             ("G2", |s| s.rays_on = false),
             ("G2", |s| s.ray_passes_left_out = 1),
             ("G2", |s| s.misses_without_rays = 1),
             ("G2", |s| s.structures_without_memory = 1),
             ("G2", |s| s.traced_before_built = 1),
             ("G3", |s| s.waits_not_made = 1),
-            ("G4", |s| s.over_limit = 1),
+            ("G4", |s| s.loops_stopped = 1),
             ("G5", |s| s.generation_asked = 1),
             ("G5", |s| s.given_generated = 1),
             ("G5", |s| s.generated_left_out = 1),
@@ -514,7 +541,7 @@ mod tests {
     fn benchmark_receipt_says_not_this_card_below_dxr_1_1_and_never_a_pass() {
         let s = Seen { traces: false, tier: Some(10), rays_on: false, ..clean() };
         assert_eq!(verdict(&s, "G2"), Verdict::NotThisCard);
-        let line = gates(&s)[2].line();
+        let line = gates(&s)[3].line();
         assert!(line.starts_with("G2 RT geometry: N/A-CARD"), "{line}");
         assert!(result(&gates(&s)).contains("cannot give a full pass"));
         // Before there is a card nothing is known of it, which is not a pass either.
@@ -538,7 +565,7 @@ mod tests {
         s.left_out = 3;
         s.presents_failed = 1;
         let result = result(&gates(&s));
-        assert_eq!(result, "REJECT (G1, G4, G5)");
+        assert_eq!(result, "REJECT (G1a, G4, G5)");
         let held = super::result(&gates(&Seen { loop_limit: 0, ..clean() }));
         assert!(held.starts_with("HOLD (G0, G3, G4)"), "{held}");
         for text in [result, held] {

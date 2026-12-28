@@ -96,7 +96,7 @@ pub(crate) fn presented() {
 }
 
 /// Frames shown by a present beyond the one it was given: those Streamline's
-/// frame generation adds to it.
+/// or XeSS's frame generation adds to it.
 pub(crate) fn presented_more(n: u64) {
     PRESENTS.fetch_add(n, Ordering::Relaxed);
 }
@@ -735,14 +735,12 @@ mod sampler {
             // frame time; after the rate, in brackets, what the swap chain
             // was given while frame generation runs.
             let each = crate::dlssfg::generated_each();
-            let xess = crate::xefg::status().map(|(_, shown_each)| shown_each);
+            // (Shiraz 3.8: XeSS's own are counted as its library says them too, `dlssfg::xess_showed`, and no
+            // longer worked out as the rate times the multiplier.)
+            let xess = crate::xefg::status().is_some();
             let shown = match (self.presents.front(), self.presents.back()) {
-                (Some(&(t0, c0)), Some(&(t1, c1))) if (each > 0 || xess.is_some()) && t1 > t0 => {
-                    let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
-                    Some(match xess {
-                        Some(shown_each) => rate * f64::from(shown_each),
-                        None => rate,
-                    })
+                (Some(&(t0, c0)), Some(&(t1, c1))) if (each > 0 || xess) && t1 > t0 => {
+                    Some((c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64())
                 }
                 _ => None,
             };

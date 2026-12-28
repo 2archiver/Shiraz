@@ -91,6 +91,9 @@ impl Program {
     }
 }
 
+/// The wait of a draw for its pipeline in Benchmark mode: none is too long.
+pub(super) const WITHOUT_LIMIT: Duration = Duration::MAX;
+
 impl Programs {
     pub(crate) fn new(pipelines: Pipelines, describe: Describe, wait: Duration) -> Programs {
         Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, drawn: None, counts: Counts::default(), failed: Mutex::default() }
@@ -214,14 +217,14 @@ impl Programs {
         }
         // (It may only have been asked for ahead of its time, or its state went because nobody wanted it for long: now it is wanted.)
         let _ = self.pipelines.get(&p.of, quad);
-        if let Some(of) = made.stuck() {
+        if let Some(of) = made.stuck().filter(|_| self.wait != WITHOUT_LIMIT) {
             self.counts.late.fetch_add(1, Relaxed);
             self.say(&format!("{of}: the driver has been compiling it for more than half a minute; what it draws is left out until it is there"));
             return None;
         }
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
-        let there = !self.wait.is_zero() && made.wait(self.wait).is_some();
+        let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { !self.wait.is_zero() && made.wait(self.wait).is_some() };
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Programs, began.elapsed());
@@ -231,6 +234,29 @@ impl Programs {
             self.counts.late.fetch_add(1, Relaxed);
         }
         there.then_some(made)
+    }
+
+    /// Benchmark mode (gate G1a): the draw stands until its pipeline is made or the driver refuses it, however long that takes, and the log says so
+    /// now and then. Whether it was made.
+    fn stand_until_made(&self, p: &Program, quad: bool, made: &Made) -> bool {
+        const SAY_EVERY: Duration = Duration::from_secs(30);
+        let began = Instant::now();
+        let mut say = SAY_EVERY;
+        loop {
+            if made.wait(SAY_EVERY).is_some() {
+                return true;
+            }
+            if made.failed().is_some() {
+                return false;
+            }
+            if began.elapsed() >= say {
+                say += SAY_EVERY;
+                tracing::warn!(s = began.elapsed().as_secs(), of = p.names(), "Shiraz benchmark: G1a: a draw is still waiting for its pipeline; it waits as long as the driver takes");
+            }
+            // (Its state may have gone between, because nobody had wanted it for long: it is asked for again.)
+            std::thread::sleep(Duration::from_millis(1));
+            let _ = self.pipelines.get(&p.of, quad);
+        }
     }
 
     fn say(&self, why: &str) {
