@@ -120,6 +120,9 @@ fn ended(kind: Kind, report: &RunReport) -> Option<String> {
     if !report.native.started
         && let Some(why) = report.native.cannot(report.exit.code())
     {
+        if kind == Kind::Shaders {
+            return Some(format!("Prepare Shaders could not finish: {why}. What it made so far is kept."));
+        }
         return Some(format!(
             "Shiraz can't start on this PC: {why}. The native renderer is experimental: pick Default under Settings → Game & Paths → Renderer to play on this PC."
         ));
