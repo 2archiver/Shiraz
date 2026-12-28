@@ -748,7 +748,7 @@ pub fn make<C: AsRef<[u8]> + Sync>(
 /// Shiraz: [`make`], where with `lanes` the pixel programs that read across lanes ([`reads_across_lanes`]) are made anew and not taken from
 /// `before`: for a pack that was made before such programs' helper lanes took their own value of wave reductions and lane reads (the converter's
 /// `helper_reads_own`, from LarpRTX). With `reports`, every program but the pixel ones is made anew too: for a pack made before they reported
-/// their loops the limit stops ([`set_card`]).
+/// their loops the limit stops ([`set_card`]): those that may loop ([`loops_back`]).
 #[allow(clippy::too_many_arguments)]
 pub fn make_redoing<C: AsRef<[u8]> + Sync>(
     containers: &[(u64, C)],
@@ -768,7 +768,7 @@ pub fn make_redoing<C: AsRef<[u8]> + Sync>(
         let found = Mutex::new(HashSet::new());
         let look = |n: usize| {
             let (hash, container) = containers[n];
-            if guarded(|| native(container)).is_ok_and(|p| if p.stage == HwStage::Ps { lanes && reads_across_lanes(&p.code) } else { reports }) {
+            if guarded(|| native(container)).is_ok_and(|p| if p.stage == HwStage::Ps { lanes && reads_across_lanes(&p.code) } else { reports && loops_back(&p.code) }) {
                 found.lock().unwrap_or_else(|e| e.into_inner()).insert(hash);
             }
         };
@@ -787,6 +787,18 @@ pub fn make_redoing<C: AsRef<[u8]> + Sync>(
     let taken = |hash| before.as_ref().filter(|_| !anew_too.contains(&hash)).and_then(|before| before.has(hash));
     let refused: &[u64] = if card.nvidia { &REFUSED } else { &[] };
     make_of(containers, card, &taken, refused, work, out, threads, check, tell, &|hash, container| program(hash, container, behind.contains(&hash)))
+}
+
+/// Shiraz: whether GFX10 code may loop: a branch to itself or back, or a jump through a register (which may go back). Code that cannot be read
+/// counts as such. Only such programs have loops the limit can stop, so only they change with the loop report ([`set_card`]).
+pub fn loops_back(code: &[u8]) -> bool {
+    use darner_shader::gfx10::{self, Encoding};
+    let Ok(all) = gfx10::decode(code) else { return true };
+    all.iter().any(|i| {
+        let name = i.name().unwrap_or("");
+        let back = i.words.first().is_some_and(|w| (*w as u16 as i16) < 0);
+        (i.encoding == Encoding::Sopp && (name == "s_branch" || name.starts_with("s_cbranch_")) && back) || name == "s_setpc_b64"
+    })
 }
 
 /// Shiraz: whether GFX10 code reads other lanes than its own in a way a wave reduction or a lane read is made of: `v_readlane_b32`, a
@@ -922,6 +934,17 @@ fn make_of<C: AsRef<[u8]> + Sync>(
 
 #[cfg(test)]
 mod tests {
+    /// Shiraz: code with a branch back may loop; one with branches forward only does not.
+    #[test]
+    fn a_branch_back_is_a_loop() {
+        let code = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let (nop, endpgm) = (0xBF80_0000u32, 0xBF81_0000u32);
+        // s_branch back over itself and the nop, then forward over the nop.
+        assert!(super::loops_back(&code(&[nop, 0xBF82_FFFE, endpgm])));
+        assert!(!super::loops_back(&code(&[0xBF82_0001, nop, endpgm])));
+        assert!(!super::loops_back(&code(&[nop, endpgm])));
+    }
+
     use super::*;
 
     const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, lanes: 32, rays: true };
