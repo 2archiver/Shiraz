@@ -627,6 +627,11 @@ impl Pipelines {
         self.shared.compiled.as_ref().map_or(0, Compiled::not_written)
     }
 
+    /// The turn that goes on now ([`Self::turn`]).
+    pub(super) fn turn_now(&self) -> u32 {
+        self.shared.turn.load(Ordering::Relaxed)
+    }
+
     /// A draw is about to use the state of `made`: true if there is one, and then it stays for [`STAYS`] turns. If not, [`Self::get`] asks for it.
     pub(crate) fn want(&self, made: &Made) -> bool {
         made.want(self.shared.turn.load(Ordering::Relaxed))
@@ -1928,6 +1933,58 @@ pub(crate) mod tests {
         assert_eq!((s.made, s.gone, s.waiting, going()), (2, 1, 0, 1));
     }
 
+    /// What was first drawn with together in an earlier run is wanted together again: a draw that waits for one has the others made too.
+    #[test]
+    fn a_draw_that_waits_brings_what_was_met_beside_it() {
+        use super::super::ahead::{Drawn, tests::of};
+        use super::super::programs::Programs;
+        let (Some(device), Some(pack)) = (device(), small_pack("beside")) else { return };
+        let at = super::super::compiled::tests::folder("beside");
+        let compiled = Compiled::open(&at, super::super::compiled::card(&device).unwrap()).unwrap();
+        let pipelines = Pipelines::with(&device, pack, 3, Some(compiled)).unwrap();
+        let all: Vec<Arc<[u8]>> = (1..=300).map(triangle).collect();
+        let (drawn, _) = Drawn::open(&at).unwrap();
+        for (n, words) in all.iter().enumerate() {
+            drawn.note(&of(words), false, words);
+            // (The last hundred would have to be compiled.)
+            assert!(n >= 200 || pipelines.keep(&of(words), false) == Ok(true));
+        }
+        drop(drawn);
+        let words = all.clone();
+        let programs = Programs::new(pipelines, Box::new(move |object| Some(words[object - 1].clone())), Duration::from_secs(20)).noted_in(Some(Drawn::open(&at).unwrap().0));
+        let draw = |object: usize| assert!(programs.ready(&programs.of(object).unwrap(), false).is_some());
+        let made = || {
+            let began = Instant::now();
+            while programs.waiting() > 0 && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let s = programs.pipelines.stats();
+            (s.made, s.from_disk)
+        };
+        draw(70);
+        let (first, from_disk) = made();
+        assert!((60..=130).contains(&first) && from_disk == first, "{first} made, {from_disk} of them from disk");
+        // Its neighbours are there: they wait for nothing, and bring nothing.
+        (65..128).for_each(draw);
+        assert_eq!(made(), (first, first));
+        // What is not kept on disk is only made when it is drawn with, and brings no others.
+        draw(290);
+        assert_eq!(made(), (first + 1, first));
+        drop(programs);
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
+    /// The engine's words for a pipeline that draws the triangle, one for each `mask`.
+    fn triangle(mask: u32) -> Arc<[u8]> {
+        let part = |kind: D3D12_PIPELINE_STATE_SUBOBJECT_TYPE, value: u32| [kind.0 as u32, 4, value].map(u32::to_le_bytes).concat();
+        let of = [
+            part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, mask),
+            part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, DXGI_FORMAT_D32_FLOAT.0 as u32),
+            part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0 as u32),
+        ];
+        [&[1, 0][..], &V_TRIANGLE.to_le_bytes(), &[1], &of.concat()].concat().into()
+    }
+
     /// Draws on several threads want pipelines while others go: none is left out, and none has a state that is gone.
     #[test]
     fn a_state_somebody_draws_with_does_not_go() {
@@ -1939,16 +1996,7 @@ pub(crate) mod tests {
         const OF: usize = 64;
         const THREADS: usize = 4;
         let (Some(device), Some(pack)) = (device(), small_pack("race")) else { return };
-        let words = |mask: u32| -> Arc<[u8]> {
-            let part = |kind: D3D12_PIPELINE_STATE_SUBOBJECT_TYPE, value: u32| [kind.0 as u32, 4, value].map(u32::to_le_bytes).concat();
-            let of = [
-                part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, mask),
-                part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, DXGI_FORMAT_D32_FLOAT.0 as u32),
-                part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0 as u32),
-            ];
-            [&[1, 0][..], &V_TRIANGLE.to_le_bytes(), &[1], &of.concat()].concat().into()
-        };
-        let all: Vec<Arc<[u8]>> = (1..=OF as u32).map(words).collect();
+        let all: Vec<Arc<[u8]>> = (1..=OF as u32).map(triangle).collect();
         let describe = Box::new(move |object: usize| Some(all[object - 1].clone()));
         let programs = Programs::new(Pipelines::new(&device, pack, 3).unwrap().at_most(8), describe, Duration::from_secs(20));
         /// How often a thread came round, and the state it draws with now.

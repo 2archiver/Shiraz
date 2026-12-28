@@ -92,7 +92,9 @@ rate is what Windows says of the one the window is on, asked again when that cha
 
 `refresh.rs` counts by the screen instead: `sync_interval` has every present wait for so many of its refreshes, and `pace` keeps each frame of the world
 for the same number of them. Its `auto` begins near 30 frames a second and goes down by a refresh every 48 frames while nearly all of them have the time
-for it; after the first one that does not hold it tries only now and then. The wait lies in the present, so the figures (F3) show it as PRESENT with a
+for it; after the first one that does not hold it tries only now and then. Where the screen has a variable rate its next refresh comes only with the
+frame that waits for it, or after 20 ms and more (a laptop stood at 21.5 frames a second that way, its card half idle): after a few such waits the
+clock says when a frame is due. The wait lies in the present, so the figures (F3) show it as PRESENT with a
 card that has little to do. Menus are not paced: frames of fewer than 200 draws, if thirty in a row are, as the open map has about that many. `idle.rs`: with `pause_idle`, a game that is paused and untouched for that long makes five frames a second until somebody
 touches something. That is a longer wait in our own clock; the card's clocks and power are not touched.
 
@@ -298,6 +300,12 @@ One of them, `0aa7934094794dbf` (animation graphs, worked out in rounds), does s
 `ROUNDS_ON_RADV`; `card.rs` says which card it is). It is in no pack: a pack knows the card, but not Wine.
 `renewed/rounds.rs` runs it on this PC's card and on WARP against the same sums done by the processor.
 
+Another, `ab5455fc6abb804f` (the sun's shadow in the tiles that have casters which let light through in a colour), does so on NVIDIA's cards on Windows
+alone (`SUN_ON_NVIDIA`). It does what the translated program does in a third of the card's time: 0.18 ms where that took 0.56, on an RTX 3060 Ti in a frame
+of the title's at 1704x960 with 1,731 such tiles. NVIDIA's drivers 616 to 620 are said to make it wrong for Blackwell cards (by Tequila, where the program is
+from): `sun_holds` leaves the pack's there. Packs for other cards bind their views otherwise, and keep theirs too. `renewed/sun.rs` runs it on this PC's card
+with a made-up shadow map, and, given a player's pack, beside the title's own program: 16 random pictures come out the same.
+
 The sun's ray traced shadows (`RTShadowTrace32*`, twenty programs of `shaders/replace`) cut leaves out of their cards: `sun_uv_alpha.hlsli` tests the
 leaf's texture at a hit, as the lamps' pass does. They come with the pack, not from here: the lists of lighting tiles they read have another word since
 then, and a copy with the old one would undo that. `renewed/leaves.rs` runs the test itself on this PC's card.
@@ -334,6 +342,13 @@ Baphomet's agent, six short starts; at 3840x2160 the three starts that had it we
 What is surely over with counts least for Windows (`SetResidencyPriority`), so it leaves a full card before the files' textures do; a picture of the frame's
 size after 1,200 frames, others after 3,600. (Sizes are compared rounded up to 32: the second set is 3840x2176 beside a frame of 3840x2160.) It counts as before as soon as something is done with it. With room on the card nothing changes. On an
 RTX 3060 Ti it made no difference that could be measured: Windows leaves what lies on the card there, whatever it counts, and what is made last lies outside.
+
+On a card that is over its limit that alone does not help: Windows leaves what lies there, and puts what is made last outside. So every 30 frames, while less
+than 256 MiB is left of what Windows gives us, the largest of them (32 MiB at a time) are copied into the PC's own memory, and the card's is given up
+(`Recorder::move_pictures`, after Darner). The engine's object, its views and their slots show the new one from then on. Once something is written into it, or
+copied out of it, it lies on the card again at that frame's end, and stays there twice as long each time. (Shiraz: Darner moves all that nobody wrote for
+3,600 frames. Some of those are read in every frame, as a lamp's shadows are, and over the bus that takes the card many times as long. A GTX 1650's log had 428
+MiB of all, 227 of them surely over with; those go.) The log says how many went, came back, and were written too late. `SHIRAZ_NATIVE_STALE_AWAY=0` turns both off.
 
 So a full card gets its room another way (`Recorder::move_pictures`). Every 30 frames, when less than 256 MiB is left of what Windows gives us, the largest
 textures nobody wrote for 3,600 frames are copied into the PC's own memory, 32 MiB at a time, and the card's is given up. The engine's object, its views and
@@ -401,6 +416,20 @@ Memory comes in heaps of 64 MiB, dealt out in steps of 64 KiB; textures whose fi
 first heap with room is taken, so that the last ones run empty and go. When the card is short of memory, and when many heaps have holes, the textures that are
 left in the emptiest move together: each is copied into a new place, its slots change over, and the old one goes when the last list that read it
 is done. (A trip into the rain went 824 MB over the card's memory before, 52 MB with it.)
+
+On a full card one heap that became empty stays for five seconds, for the next texture that needs one: given back at once it had to be made again a moment
+later, and Windows had to put something away for it. What moves so that its heap becomes empty never gets a heap made for it, nor goes into an empty one.
+
+A new heap has no memory at first (`D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT`): Windows is asked for it with `EnqueueMakeResident` and a fence, and the files'
+queue waits for that fence before the first list that writes into the heap. On a card that is nearly full Windows puts something away first, and `CreateHeap`
+took up to 90 ms for that, with the lock on the heaps held. Now nobody holds that lock meanwhile, and who finds no room either waits for the heap that is
+being made. Where Windows will not do that, a heap is made as before. (Both after Darner.)
+
+**What Windows moved out comes back** only with `DARNER_FETCH_BACK=1`: then, when 192 MiB or more lie outside and there is room again, the files' textures move
+into new heaps. Darner v2026.12.27.01 and Shiraz 3.7 and 3.8 did so always. In the logs of 12 of Darner's players the frames were no shorter afterwards, one
+player's took twice as long for 45 seconds, and two of the four NVIDIA cards that were lost there hung in the middle of such a move. That is no proof, and no
+fault was found. In the one log there is of it from a GTX 1650, 608 MiB lay outside before and 608 after. Without it, textures nobody shows leave up to an
+eighth of the card more free while something lies outside (`DARNER_MAKE_ROOM=0`: not).
 
 A new heap has no memory at first (`D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT`): Windows is asked for it with `EnqueueMakeResident` and a fence, and the files'
 queue waits for that fence before the first list that writes into the heap. On a card that is nearly full Windows puts something away first, and
@@ -541,10 +570,14 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   | started again without Windows' folder | 27.3 s | 158 s |
   | started again without blobs | 118.5 s | 1.3 s |
 * **`ahead.rs`: what was drawn with** is written down in `drawn.bin` when a draw first wants it, and every two minutes which of them were drawn with
-  since. The next start makes them, three quarters of what may stay (below), behind what draws wait for: what was drawn with last first, because that is
+  since. The next start makes them, three quarters of what may stay (below; 15 of 16 on a PC with 32 GB or more), behind what draws wait for: what was drawn with last first, because that is
   where the player goes on.
   (The lists of the last minutes begin so that a version that does not know them passes over them. When there is too much of them, a start writes the
   file anew in the order they say.)
+  What is drawn with for the first time where a player comes into a shop stands together in that list, too. So a draw that has to wait for one of its
+  pipelines has the 64 or 128 beside it made as well (`Beside`, at most once a minute for each piece of the list, and only what is on disk). A draw asks
+  for its pipeline when it needs it, so without this they come one behind the other: 64 of them from disk took 76 ms in the middle of twelve groups and
+  134 at the longest, asked for together 23 and 48 (12-28, the test `what_draws_wait_for_pipelines_that_are_wanted_together`).
 * **`usual.rs`: what runs usually draw with.** What a run draws with for the first time comes from disk in the middle of play, and may stand at the lock
   of Windows' file: up to 976 ms for one in a run of 12-24. But other runs were there before. So a build can carry the names of what those drew with whose
   lists were there (`DARNER_NATIVE_USUAL`, sixteen bytes each; the test `the_names_for_a_build` makes the file, what most runs have first), and a

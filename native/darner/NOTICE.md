@@ -163,3 +163,16 @@ SDK yet, so Darner neither ships nor downloads it. A player who wants Frame Warp
 own copy.
 
 The repository holds no game files, code or assets.
+
+## Brought into Shiraz's Native from Darner v2026.12.28.01, with Darner's own words on who made what
+
+- **The sun's shadow through coloured casters, faster** (native renderer: `ab5455fc6abb804f` in `darner-pc` `shaders/programs`; its choice in `render/renewed.rs`): recompdev's Tequila 0.7.2 (`github.com/recompdev/tequila`, `shaders/replace` and `needs_shadow_od`), GPL-3.0-or-later, on `191ecaed66eea3b1` (above). The title's own one angle at the shadow's edge, the word of a lighting tile and the bindings are Darner's.
+- **Memory for textures kept in RAM is made and given back on a thread of its own** (`darner-pc` `render/files.rs` `work_keeps`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **The program that evens out the shadows' tiles ends with its array** (`darner_shader` `emit/tile_balance.rs`): made by Jesper and Scully, given to Darner as a patch.
+- **A subnormal constant proves nothing about a sum** (`darner_shader` `emit/bitcode/opt/lean.rs`): found by Jesper and Scully.
+- **What nobody uses any more is given back on a thread of its own** (`darner-pc` `render/away.rs` and who hands it over): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **Heaps for textures get their memory in the background** (`darner-pc` `render/files_card.rs` `new_heap`, `comes`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **Whoever records a job goes first, a short one too** (`darner-pc` `engine/order.rs` `raise`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **Far trees and plants that went missing for a frame** (`darner_shader` `by_hash/code.rs`, six programs): found and mended by manupa14 (pull request 571 of larp-more-better), by way of Suspect 2.3.0 and Visix by six6336 (`github.com/six6336/Visix`, commit `264fcd5`, GPL-3.0-or-later).
+- **Mandy**, `git.gtahub.st/Mandy/Mandy` (GPL-3.0-or-later): the list of 51 more programs whose lanes without work read past the group's memory (`darner-pack` `IDLE_SINCE`), from commit `9ed213056` by OreoFR; brought by Jesper and Scully; and which program that prepares particles is looked at for too many groups in one dispatch, and from which numbers on (`native/crates/darner-pc/src/render/groups.rs`; commit `afa6250e3` by OreoFR, itself after another GPL-3.0-or-later port; written anew here; brought by Jesper and Scully).
+- **Pictures nobody draws into any more lie beside a full card** (`darner-pc` `render/stale.rs`, `render/textures.rs` `moves`, `render/transfer.rs` `move_pictures`): relaymlg's pull request 1331 for Darner (GPL-3.0-or-later). Shiraz moves only those that are surely over with, not all that nobody wrote for long.

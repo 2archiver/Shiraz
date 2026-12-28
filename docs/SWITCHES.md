@@ -232,3 +232,15 @@ Most are from Mandy, so they keep their `DARNER_` names. All of this is on by it
 | `DARNER_ROOM_IN_HEAPS=0`, `DARNER_FILES_AGAIN=0` | Counting free room in the textures' heaps as room; using a texture that was let go for the next one of its shape. |
 | `DARNER_STREAM_RAISE_EARLY=1`, `DARNER_OTHERS_MB=0` | Streaming budgets that follow what a small card really has free. |
 | `DARNER_PARTICLES_BOUND=0` | The most particles a card is given at once. |
+
+### After 3.8 (not released yet)
+
+From Darner v2026.12.28.01, but for the first.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_NATIVE_SUN_PROGRAM` | on | `0`: the sun's shadow where casters let coloured light through is worked out by the game's own program, not the faster one for NVIDIA cards. |
+| `DARNER_FETCH_BACK` | off | `1`: textures move into new memory by themselves after Windows took some of the card's, as in 3.7 and 3.8. |
+| `DARNER_MAKE_ROOM` | on | `0`: textures nobody shows don't leave more of the card free while Windows has some of it outside. |
+
+`SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

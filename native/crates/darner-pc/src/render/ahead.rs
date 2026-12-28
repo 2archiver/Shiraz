@@ -10,6 +10,7 @@ use std::fs::{File, OpenOptions};
 use std::hash::Hasher;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread::JoinHandle;
 
@@ -47,8 +48,45 @@ fn sum(words: &[u8]) -> u64 {
     s.finish()
 }
 
+/// What was met one after the other: where a player comes into a shop, some dozens are drawn with for the first time within a moment, and the next time
+/// again. So a draw that waits for one of them has those beside it made too, all at once instead of one behind the other.
+#[derive(Default)]
+struct Beside {
+    met: Vec<Wanted>,
+    at: HashMap<Name, usize>,
+    /// The turn in which each piece of [`PIECE`] was given out last, nought for never.
+    given: Vec<AtomicU32>,
+}
+
+/// So many are made together, and as many again if the one that is waited for stands in the second half of its piece.
+const PIECE: usize = 64;
+
+impl Beside {
+    fn of(met: Vec<Wanted>) -> Beside {
+        let at = met.iter().enumerate().map(|(i, (of, quad))| (name_of(of, *quad), i)).collect();
+        let given = (0..met.len().div_ceil(PIECE)).map(|_| AtomicU32::new(0)).collect();
+        Beside { met, at, given }
+    }
+
+    /// Those beside one, without what was given out within the last `lately` turns.
+    fn beside(&self, name: Name, turn: u32, lately: u32) -> impl Iterator<Item = &Wanted> {
+        let at = self.at.get(&name).copied();
+        let pieces = at.map_or(0..0, |at| at / PIECE..(at + PIECE / 2) / PIECE + 1);
+        let fresh = move |piece: &usize| {
+            let turn = turn.max(1);
+            self.given.get(*piece).is_some_and(|given| {
+                let last = given.load(Ordering::Relaxed);
+                (last == 0 || turn.saturating_sub(last) > lately) && given.compare_exchange(last, turn, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+            })
+        };
+        pieces.filter(fresh).flat_map(|piece| self.met.iter().skip(piece * PIECE).take(PIECE))
+    }
+}
+
 /// What was ever drawn with, in a file.
 pub(crate) struct Drawn {
+    /// What earlier runs met.
+    beside: Beside,
     /// Who writes at the file's end, and the names of what stands in it. (By what the descriptions say: their bytes differ from run to run.)
     known: Mutex<(End, HashSet<Name>)>,
     /// The thread behind [`End::Beside`].
@@ -194,7 +232,14 @@ impl Drawn {
         }
         let known = said.names.keys().copied().collect();
         let (end, writer) = end(file, beside);
-        Ok((Drawn { known: Mutex::new((end, known)), writer }, order.iter().map(|&i| said.met[i].0.clone()).collect()))
+        let before = order.iter().map(|&i| said.met[i].0.clone()).collect();
+        let beside = Beside::of(said.met.into_iter().map(|(of, _)| of).collect());
+        Ok((Drawn { beside, known: Mutex::new((end, known)), writer }, before))
+    }
+
+    /// What earlier runs met beside a pipeline, but for what was asked for that way within the last `lately` turns ([`Beside`]).
+    pub(crate) fn beside(&self, of: &Pipeline, quad: bool, turn: u32, lately: u32) -> impl Iterator<Item = &Wanted> {
+        self.beside.beside(name_of(of, quad), turn, lately)
     }
 
     /// Something is drawn with a pipeline. `words`: how the engine described it.
@@ -394,6 +439,38 @@ pub(super) mod tests {
         drop(pipelines);
         let after = memory(&gpu.device);
         println!("gone: {:.0} MiB of ordinary memory, {:.0} on the card", after.0 - before.0, after.1 - before.1);
+    }
+
+    /// How long draws stand that want 64 pipelines one after the other, all of them from disk: each asked for when its draw comes, or all of them at
+    /// once with the first (then they are made beside each other). `HUSTLER_TEST_MOST`: so many of the list. (See [`of_a_run`]; the first run compiles.)
+    #[test]
+    #[ignore = "needs the pack and the list a run of the game kept"]
+    fn what_draws_wait_for_pipelines_that_are_wanted_together() {
+        const GROUP: usize = 64;
+        let most = std::env::var("HUSTLER_TEST_MOST").map_or(1024, |v| v.parse().expect("a number"));
+        let gpu = crate::render::testgpu::Gpu::get().expect("a card");
+        let (pipelines, drawn) = of_a_run(&gpu.device);
+        let mut took = [Vec::new(), Vec::new()];
+        for (n, group) in drawn[..drawn.len().min(most)].chunks_exact(GROUP).enumerate() {
+            let together = n % 2 == 1;
+            let began = Instant::now();
+            for (i, (p, quad)) in group.iter().enumerate() {
+                let made = pipelines.get(p, *quad);
+                if i == 0 && together {
+                    // (As `Programs::beside` does it.)
+                    let kept = |p: &Pipeline, quad| pipelines.missing(p, quad).is_ok_and(|(what, _)| what == crate::render::pipelines::Missing::Nothing);
+                    group[1..].iter().filter(|(p, quad)| kept(p, *quad)).for_each(|(p, quad)| drop(pipelines.prepare(p, *quad)));
+                }
+                made.wait(Duration::from_secs(60));
+            }
+            took[usize::from(together)].push(began.elapsed().as_secs_f64() * 1000.0);
+        }
+        for (how, mut all) in ["one after the other", "all with the first"].into_iter().zip(took) {
+            all.sort_by(f64::total_cmp);
+            println!("{how}: {} groups of {GROUP}, half of them within {:.0} ms, the longest {:.0}", all.len(), all[all.len() / 2], all[all.len() - 1]);
+        }
+        let s = pipelines.stats();
+        println!("{} made, {} of them from disk, {} failed", s.made, s.from_disk, s.failed);
     }
 
     /// How many of the pipelines a list met last (`HUSTLER_TEST_LAST`) others had (`HUSTLER_TEST_DRAWN`: files, with `;` between them).

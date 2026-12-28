@@ -18,11 +18,16 @@
 //! vkd3d-proton RADV can read old values between two rounds, which deforms faces; ours keeps the first 4096 words in group memory. Nobody
 //! has seen the fault on another PC, and the pack's stays there. Its source is beside it in `shaders/programs`.
 //!
+//! And one that puts nothing right but takes a third of the time ([`SUN_ON_NVIDIA`]): the sun's shadow where casters let light through in a colour, from
+//! Tequila 0.7.2 (GPL-3.0-or-later). On NVIDIA's cards alone: packs for others bind otherwise. Its source is beside it too.
+//!
 //! They are made with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -DDARNER_VIEW_HEAP_SIZE=1000000u -I shaders/replace`
 //! from `shaders/replace/<hash>.compute.hlsl`, those with `.tabled` with `-DDARNER_PACK_TABLES` too, as `crates/darner-pack/build.rs` makes them.
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use super::desc::Stage;
+use super::driver_profile::NVIDIA;
+use super::mfg::{Arch, classify_adapter_description};
 
 const AMD: u32 = 0x1002;
 
@@ -42,12 +47,20 @@ static RENEWED: [(u64, &[&[u8]]); 9] = [
 /// For AMD cards under Wine alone. (Of the size of a wave it asks nothing: it goes by the group's own numbers, and has no operation on waves.)
 static ROUNDS_ON_RADV: (u64, &[&[u8]]) = (0x0aa7_9340_9479_4dbf, &[include_bytes!("../../shaders/programs/0aa7934094794dbf.dxil")]);
 
+/// For NVIDIA's cards on Windows alone, and not where the driver makes it wrong ([`sun_holds`]).
+static SUN_ON_NVIDIA: (u64, &[&[u8]]) = (0xab54_55fc_6abb_804f, &[include_bytes!("../../shaders/programs/ab5455fc6abb804f.dxil")]);
+
 /// The renderer's card is AMD's, and this is Wine.
 static RADV: AtomicBool = AtomicBool::new(false);
+/// The renderer's card and its driver are such that [`SUN_ON_NVIDIA`] runs.
+static SUN: AtomicBool = AtomicBool::new(false);
 
-/// Says what the renderer draws with: the maker of its card, and whether this is Wine. Before the first program is asked for.
-pub(super) fn drawn_with(vendor: u32, wine: bool) {
+/// Says what the renderer draws with: the maker of its card, its name, its driver's version as Windows counts it, and whether this is Wine. Before the
+/// first program is asked for.
+pub(super) fn drawn_with(vendor: u32, name: &str, driver: u64, wine: bool) {
     RADV.store(is_radv(vendor, wine), Relaxed);
+    // (Shiraz: `SHIRAZ_NATIVE_SUN_PROGRAM=0` leaves the pack's, to compare.)
+    SUN.store(sun_holds(vendor, name, driver, wine) && std::env::var("SHIRAZ_NATIVE_SUN_PROGRAM").map_or(true, |v| v.trim() != "0"), Relaxed);
     if is_radv(vendor, wine) {
         tracing::info!("PC renderer: an AMD card under Wine: the animation graphs' program is our own");
     }
@@ -55,6 +68,15 @@ pub(super) fn drawn_with(vendor: u32, wine: bool) {
 
 fn is_radv(vendor: u32, wine: bool) -> bool {
     vendor == AMD && wine
+}
+
+/// NVIDIA's compiler of the drivers 616 to 620 makes this program wrong for Blackwell cards (after Tequila, which leaves it out there; not seen here).
+/// Under Wine another compiler makes it, and nobody has looked.
+fn sun_holds(vendor: u32, name: &str, driver: u64, wine: bool) -> bool {
+    // (32.0.16.2147 is NVIDIA's 621.47.)
+    let (build, revision) = (driver >> 16 & 0xffff, driver & 0xffff);
+    let wrong = driver == 0 || (61600..62100).contains(&(build % 10 * 10_000 + revision));
+    vendor == NVIDIA && !wine && !(wrong && classify_adapter_description(name) == Arch::Blackwell)
 }
 
 fn word(bytes: &[u8], at: usize) -> Option<u32> {
@@ -94,14 +116,16 @@ fn declared(code: &[u8]) -> Option<Vec<[u32; 4]>> {
 
 /// The newer code for program `hash`, of which a pack has `code`.
 pub(super) fn of(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
-    on(RADV.load(Relaxed), hash, stage, code)
+    on([RADV.load(Relaxed), SUN.load(Relaxed)], hash, stage, code)
 }
 
-fn on(radv: bool, hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
+/// `apart`: whether [`ROUNDS_ON_RADV`] and [`SUN_ON_NVIDIA`] run.
+fn on(apart: [bool; 2], hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
     if stage != Stage::Compute {
         return None;
     }
-    let forms = RENEWED.iter().chain(radv.then_some(&ROUNDS_ON_RADV)).find(|r| r.0 == hash)?.1;
+    let apart = [&ROUNDS_ON_RADV, &SUN_ON_NVIDIA].into_iter().zip(apart).filter_map(|(one, runs)| runs.then_some(one));
+    let forms = RENEWED.iter().chain(apart).find(|r| r.0 == hash)?.1;
     let there = declared(code)?;
     forms.iter().copied().find(|new| declared(new).as_ref() == Some(&there) && (traces(code) || !traces(new)))
 }
@@ -114,6 +138,8 @@ mod nearby;
 mod rounds;
 #[cfg(test)]
 mod skin;
+#[cfg(test)]
+mod sun;
 #[cfg(test)]
 mod tiles;
 
@@ -153,21 +179,50 @@ mod tests {
         let (hash, forms) = ROUNDS_ON_RADV;
         for (vendor, wine, ours) in [(AMD, true, true), (AMD, false, false), (0x10de, true, false), (0x10de, false, false), (0x8086, true, false), (0, true, false)] {
             assert_eq!(is_radv(vendor, wine), ours, "{vendor:#x} {wine}");
-            let new = on(is_radv(vendor, wine), hash, Stage::Compute, forms[0]);
+            let new = on([is_radv(vendor, wine), false], hash, Stage::Compute, forms[0]);
             assert_eq!(new.map(<[u8]>::as_ptr), ours.then_some(forms[0].as_ptr()), "{vendor:#x} {wine}");
             // The others do not ask for the card.
-            assert!(RENEWED.iter().all(|(hash, forms)| on(is_radv(vendor, wine), *hash, Stage::Compute, forms[0]).is_some()));
+            assert!(RENEWED.iter().all(|(hash, forms)| on([is_radv(vendor, wine), false], *hash, Stage::Compute, forms[0]).is_some()));
         }
         // Nobody has said which card it is (and none of these tests does): the pack's.
         assert!(of(hash, Stage::Compute, forms[0]).is_none());
         // Not where the pack's binds anything else, and not in another stage.
-        assert!(on(true, hash, Stage::Compute, RENEWED[0].1[0]).is_none() && on(true, hash, Stage::Pixel, forms[0]).is_none());
+        assert!(on([true; 2], hash, Stage::Compute, RENEWED[0].1[0]).is_none() && on([true; 2], hash, Stage::Pixel, forms[0]).is_none());
     }
 
     /// What the converter's own binds in a pack for any card: the words, the constants of its table at a register, the tables' lists.
     #[test]
     fn the_graphs_program_binds_what_the_packs_does() {
         assert_eq!(declared(ROUNDS_ON_RADV.1[0]).unwrap(), [[2, 0, 0, 0], [2, 1, 128, 128], [4, 1, 252, 252]]);
+    }
+
+    /// On NVIDIA's Blackwell cards the drivers 616 to 620 are said to make it wrong: there, and wherever nobody has seen it, the pack's runs.
+    #[test]
+    fn the_suns_program_is_ours_on_nvidias_cards_with_a_driver_that_makes_it_right() {
+        let of = |n: u64| 32 << 48 | (10 + n / 10_000) << 16 | n % 10_000;
+        for (vendor, name, driver, wine, ours) in [
+            (NVIDIA, "NVIDIA GeForce RTX 3060 Ti", of(62147), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 3060 Ti", of(61742), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 4070 Ti", of(61742), false, true),
+            (NVIDIA, "NVIDIA RTX 5000 Ada Generation", of(61742), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 5070", of(61599), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 5070", of(61600), false, false),
+            (NVIDIA, "NVIDIA GeForce RTX 5090 Laptop GPU", of(61742), false, false),
+            (NVIDIA, "NVIDIA RTX PRO 6000 Blackwell Workstation Edition", of(62099), false, false),
+            (NVIDIA, "NVIDIA GeForce RTX 5070", of(62100), false, true),
+            // (A driver that does not say which it is.)
+            (NVIDIA, "NVIDIA GeForce RTX 5070", 0, false, false),
+            (NVIDIA, "NVIDIA GeForce RTX 3060 Ti", of(62147), true, false),
+            (AMD, "AMD Radeon RX 9070 XT", of(62147), false, false),
+            (0x8086, "Intel(R) Arc(TM) B580 Graphics", of(62147), false, false),
+        ] {
+            assert_eq!(sun_holds(vendor, name, driver, wine), ours, "{name} {driver:#x} {wine}");
+        }
+        let (hash, forms) = SUN_ON_NVIDIA;
+        assert_eq!(on([false, true], hash, Stage::Compute, forms[0]).map(<[u8]>::as_ptr), Some(forms[0].as_ptr()));
+        assert!(on([true, false], hash, Stage::Compute, forms[0]).is_none());
+        // Nobody has said which card it is (and none of these tests does): the pack's.
+        assert!(super::of(hash, Stage::Compute, forms[0]).is_none());
     }
 
     #[test]

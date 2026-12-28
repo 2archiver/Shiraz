@@ -19,6 +19,13 @@ use super::slow::{self, On};
 /// After so many turns what was drawn with in them is written down ([`Drawn::lately`]).
 const LATELY: u32 = 120;
 
+/// How many of the pipelines this PC drew with a start makes, where so many may stay ([`super::pipelines::kept_with`]). The rest of the room is for what is
+/// new. A PC with 32 GB or more leaves a sixteenth: one that had drawn with 6,661 left 517 of them out, and in play each came from disk while a frame waited
+/// for it. (A GTX 1650's list in Shiraz's logs had 6,290 where 6,144 were made.) One with less memory leaves a quarter: each takes 0.3 to 0.5 MB of it.
+fn at_start(most: usize) -> usize {
+    if most > KEPT { most * 15 / 16 } else { most * 3 / 4 }
+}
+
 /// What the engine's object stands for.
 pub(crate) struct Program {
     of: Pipeline,
@@ -72,6 +79,8 @@ pub(crate) struct Counts {
     pub(crate) late: AtomicU64,
     pub(crate) without: AtomicU64,
     waited_us: AtomicU64,
+    /// Made because a draw waited for one that earlier runs met beside them.
+    beside: AtomicU64,
     /// Threads whose draw waits now.
     standing: AtomicU64,
 }
@@ -113,13 +122,13 @@ impl Programs {
 
     /// Makes what was drawn with in earlier runs, the first of `before` first, and leaves room for what is new. (Behind what a draw waits for.)
     pub(crate) fn ahead(&self, before: &[Wanted]) {
-        before.iter().take(self.pipelines.most() * 3 / 4).for_each(|(of, quad)| drop(self.pipelines.prepare(of, *quad)));
+        before.iter().take(at_start(self.pipelines.most())).for_each(|(of, quad)| drop(self.pipelines.prepare(of, *quad)));
     }
 
     /// Makes what runs usually draw with ([`super::usual`]), as far as the room of [`Self::ahead`] goes, behind the `before` of this PC's own runs.
     /// Those.
     pub(crate) fn usual(&self, lists: &[std::path::PathBuf], before: &[Wanted]) -> Vec<Wanted> {
-        let room = (self.pipelines.most() * 3 / 4).saturating_sub(before.len());
+        let room = at_start(self.pipelines.most()).saturating_sub(before.len());
         let mut all = super::usual::wanted(lists, before);
         // (One that is not on disk would be compiled beside the game. That is for the step before play.)
         all.retain(|(of, quad)| self.pipelines.missing(of, *quad).is_ok_and(|(what, _)| what == super::pipelines::Missing::Nothing));
@@ -238,6 +247,7 @@ impl Programs {
         }
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
+        self.beside(&p.of, quad);
         let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { !self.wait.is_zero() && made.wait(self.wait).is_some() };
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
@@ -270,6 +280,20 @@ impl Programs {
             // (Its state may have gone between, because nobody had wanted it for long: it is asked for again.)
             std::thread::sleep(Duration::from_millis(1));
             let _ = self.pipelines.get(&p.of, quad);
+        }
+    }
+
+    /// A draw waits for a pipeline: has those made that earlier runs met beside it. Only what is kept on disk: whoever has no more than the one to
+    /// compile gets the processor for that.
+    fn beside(&self, of: &Pipeline, quad: bool) {
+        let kept = |of: &Pipeline, quad: bool| self.pipelines.missing(of, quad).is_ok_and(|(what, _)| what == super::pipelines::Missing::Nothing);
+        let Some(drawn) = self.drawn.as_ref().filter(|_| !self.wait.is_zero()) else { return };
+        let mut others = drawn.beside(of, quad, self.pipelines.turn_now(), super::pipelines::STAYS).peekable();
+        if others.peek().is_some() && kept(of, quad) {
+            others.filter(|(of, quad)| kept(of, *quad)).for_each(|(of, quad)| {
+                self.counts.beside.fetch_add(1, Relaxed);
+                drop(self.pipelines.prepare(of, *quad));
+            });
         }
     }
 
@@ -312,7 +336,7 @@ impl Programs {
         format!(
             "pipelines: {} objects of the engine's ({} not understood), {} made in {:.0} ms of threads (longest {:.0} ms), {} of them from disk in {:.0} ms, {} gone again ({} \
              may stay), {} waiting, {} failed; \
-             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs",
+             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for",
             n(&c.objects),
             n(&c.unknown),
             s.made,
@@ -330,7 +354,8 @@ impl Programs {
             s.raised,
             s.signatures,
             self.pipelines.kept(),
-            self.drawn.as_ref().map_or(0, Drawn::len)
+            self.drawn.as_ref().map_or(0, Drawn::len),
+            n(&c.beside)
         )
     }
 }
