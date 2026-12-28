@@ -4,19 +4,21 @@ Shiraz has two renderers: Default, built on VODKA, and Native, experimental. Thi
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 476,600 lines of Rust under `native/`, about 5,400 (about 1.1%) are Shiraz's own, written since the import. Most of
-the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
+**Share of the code.** Of about 484,500 lines of Rust under `native/`, about 5,500 (about 1.1%) are Shiraz's own, written since the import. Most of
+the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
+Mandy and Vodka Continued, which are not counted as Shiraz's.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
 Shiraz commit after it. Commits that brought in other projects' code as it was are left out: the import of Darner's outside files (`3a868f114`),
-Darner 12.27's ports (`4f113aedd`, `85f6e9f59`, `4617faeb1`) and Tequila's XeSS and exposure fix (`e707caa33`, `5d97aec2b`). That leaves out a few
+Darner 12.27's ports (`4f113aedd`, `85f6e9f59`, `4617faeb1`) and Tequila's XeSS and exposure fix (`e707caa33`, `5d97aec2b`), and 3.8's ports (every
+commit of 3.8 that names Mandy or Vodka Continued as its source). That leaves out a few
 lines of Shiraz's own fitting in those commits, so the share is a little low rather than high. The total is every line of Rust under `native/`.
 Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted Darner's later imports as Shiraz's by mistake.)
 The Default renderer is not part of this count.
 
 ## The Default renderer
 
-Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. The rest of this page is about the Native renderer.
+Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. 3.8 adds 17 fixes in the game's own code from Mandy (`crates/shiraz-fixes`, 14 of them in Native too), LarpCity's wait for copies (#1501), qfv's Windows 10 root signatures, and Shiraz's own work on waits, mesh draws and the defaults of bigger cards. The rest of this page is about the Native renderer.
 
 ## Shiraz's own
 
@@ -47,13 +49,17 @@ Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with 
 | --- | --- | --- |
 | XeSS upscaling | Tequila's native renderer (recompdev/tequila) | Fitted to Darner's upscaler slots and Shiraz's settings; no DLSS note or step on cards without DLSS. |
 | DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
+| The game's list of pipelines | Mandy's `pipeline-recipes.bin` | Turned into native's own list, carried in the start program and written beside the pack, for Prepare Shaders and for play without it. |
+| 14 fixes in the game's code | Mandy's classic renderer | Made into one crate both of Shiraz's renderers use, each fix with its own switch and none with a setting. |
+| Pictures the frame no longer uses | Mandy `475b59b8d` | In place of Shiraz's first version; `SHIRAZ_NATIVE_STALE_AWAY` still turns it off. |
+| Buffer heaps of 4 MiB, less in reserve | Mandy `27f063eba`, `9546fef0c` | With Shiraz's order, the fullest heap first. What no hole takes goes beside the card only on cards of 5 to 8 GB. |
+| Memory, processor work, crash and picture fixes of 3.8 | Mandy, about 45 changes, named in the commits | Fitted to Shiraz's own handling of finished textures and heaps. A changed pack is remade once, only the programs that changed. |
+| Pipelines the game makes only while playing; a heap is emptied only where all of it fits | Vodka Continued `23176d0`, #631 | Joined to Shiraz's own list of what fades; the check counts only textures somebody still has. |
 | Six compute programs | LarpCity v1.4-rc.4 (five) and VODKA (one), as Shiraz 3.5 used them | Made into native's pack in place of the converted ones. |
 | Helper lanes in wave reads | LarpRTX `74936197` (GPL-3.0-or-later), its find for loops near fires that hung NVIDIA cards | Written into Darner's converter (wave reductions and lane reads in pixel programs), and Prepare Shaders remakes only the pixel programs that read across lanes, once, instead of the whole pack. |
-| Buffer heaps of 1 MiB, 48 MiB kept empty | Darner 12.27 `a9f6cb1a` (tikD1337), `f88c1c33`, `ee2db096` | As in Darner; Shiraz's packing above sits on top. |
 | Textures back on the card | Darner 12.27 `dadeba34` | As in Darner: what Windows moved into ordinary memory comes back once there is room, and the log says how much lies outside. |
 | Objects, scripts, car shadows, speed | Darner 12.27 `b20897c7`, `387409fd`, `bc59b57d`, `07804768`, `305be3cc`, `7fa130f9`, `c2eeaa63`, `d352e16c` | Taken as they were: twice the room for the world's objects and 60,000 named things, a script reading a missing object's field goes on, no second car shadow with FSR frame generation, faster recorder tables, what is drawn for the first time is there at once. |
 | Exposure fix | Tequila `f8be5fa3` | The sums wait until their histogram is empty. |
-| Texture residency | Darner | Textures that are surely done with go to the bottom of what stays on the card. |
 | Disk reads | Darner | Reads the engine stands still for go first. |
 | Upscaler and frame generator choices | Darner | 3.5's saved upscaler and generator kept; no DLSS choices on cards without it; the menu's choices match the settings'. |
 | Darner's own texts and folders | Darner | Every shown name, file and folder is Shiraz's, so an installed Darner is never read or written. |

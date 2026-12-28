@@ -1,30 +1,53 @@
 # Changelog
 
-## 3.8 — Shiraz 3.8: Native starts
+## 3.8 — Shiraz 3.8: Native plays, and both renderers hold up longer
 
-**The Native renderer starts now.** In 3.7 the launcher looked for it in its own settings folder (`AppData\Roaming`) instead of the folder you extracted Shiraz to, so Play and Prepare Shaders only said it was missing, although it was there. Nothing was wrong with your download.
+**The Native renderer starts now.** In 3.7 the launcher looked for it in its own settings folder (`AppData\Roaming`) instead of the folder you extracted Shiraz to, so Play and Prepare Shaders only said it was missing. It is in the zip and in the update from 3.7, and every release is now checked by having its own launcher find and start both renderers.
+
+**Default is still the renderer you get** unless you pick Native under **Settings → Game & Paths → Renderer**.
+
+**Both renderers: 17 places where the game stops itself or stands still**
+
+The game was made for one console and stops itself when one of its own lists is full or something it wants is gone. A slow disk, a full card or a long session gets there. Shiraz now gives those lists more room, or skips the one thing that's missing and plays on: jobs, texture records, vehicle detail, objects that break apart, scripts as a session ends, and more. 14 are in both renderers and 3 only in Default, where Native has its own. They change only the game code they were made for (1.0.2.1), and there is nothing to set.
+
+**Default**
+
+- **Work waits for the copies it reads from**, so a pass no longer runs before its data is there.
+- **A frame waits for the work it shows.** Only what hasn't come after 5 seconds is passed.
+- **All of a mesh draw is drawn**, also when it asks for groups in more than one direction or leaves the count to the card.
+- **Cards with 6 GB or more** wait for each shader and leave nothing out of the picture. Ray tracing cards with 8 GB or more start at the console's own picture where you haven't picked an upscaler or size. On a GTX 1650 the picture settings and Quick Start stay as they were.
+- **Windows 10** starts where it refused some of the game's shader layouts.
+
+**Native**
+
+- **Room on small cards.** Textures that have to leave a full card wait in the PC's memory for 30 seconds and come back without being read from disk again. Pictures the frame no longer uses leave first, less is held in reserve, and memory blocks are only cleared out when what's in them fits elsewhere.
+- **Without Resizable BAR** (GTX 1650) about 127 MB that every frame reads now lies on the card instead of in the PC's memory.
+- **Less processor work for each draw.** With ray tracing off, the game also stops preparing its scene for the rays.
+- **Fewer freezes on a first drive.** Shiraz brings the list of the game's 99,323 pipelines, so Prepare Shaders compiles them before you play, with the forms the game only makes while playing. Before, a PC with no list of its own compiled most of them during play.
+- **What you see for the first time loads before finer detail**, and one reading thread stays free for urgent reads.
+- **Crash fixes** for long play: textures read after they were gone, objects moved by two threads at once, particles that asked a card for too much.
+- **Picture fixes:** no dark boxes where many lights meet at night, no black spots from broken light values, and sharpening leaves the sun as bright as it is.
+- **5.1 sound** where Windows mixes it, and no "not responding" window while it loads.
+
+After the update Native remakes the few shaders that changed, once.
 
 **Launcher**
 
-- **PC Setup** sets the high performance GPU for the Native program where it really is, and its line about the PC checks goes into the launcher.log you send, not into a second one.
+- **Prepare Shaders** says why Native couldn't finish, and that what it made is kept.
 - **The first Prepare Shaders of Native** finds the Default renderer's list of pipelines when you moved the shader cache folder too.
+- **PC Setup** sets the high performance GPU for the Native program where it really is.
 - **Storage** counts and clears the Native renderer's logs with the launcher's.
-- **Clearer messages:** a card Native can't run on is sent to the Default renderer by its right name, and a missing Direct3D 12 Agility SDK says to install it under Runtimes.
+- **Clearer messages** for a card Native can't run on and for a missing Direct3D 12 Agility SDK, which is under Runtimes.
 
-**Frame counts**
+**Frame counts and Benchmark mode**
 
-- **F9's rate in brackets with XeSS frame generation** is what Intel's library says it showed. Before, it was the game's frames times two, also where a frame had not been generated.
-- **No false alarm in the log** about memory the card owns ("title memory read inside a buffer the GPU owns") when the game only looked whether a page was there.
+- **F9's rate in brackets with XeSS frame generation** is what Intel's library says it showed, not the game's frames times two.
+- Benchmark mode follows gate rubric v3. docs/BENCHMARK.md says where each gate stands. Replacement shaders (G1b) still fail it in both renderers.
+- In Benchmark mode a draw in Native waits for its shader as long as the driver takes.
 
-**Benchmark mode follows gate rubric v3**
+**Still open:** Native's speed and looks on a GTX 1650 need a longer run, and the ray tracing part of this version needs one on an RTX card. If Native gives you trouble, pick **Default**.
 
-- The receipt has G1 in its two halves: G1a, the waits for shaders, and **G1b, replacement shaders, which fails on every run of both renderers for now.** docs/BENCHMARK.md says where each gate stands and why.
-- In Native a draw waits for its shader as long as the driver takes, and switches left in your environment are taken out.
-- What only Direct3D's own limit cuts is counted and holds G4 instead of failing it.
-
-Normal play's defaults are as they were, and no fps change is meant by this version. A first 3.7 log from the GTX 1650 has the Default renderer about as fast as 3.5 at the same amount of drawing.
-
-Every release is now checked by extracting its zip to a folder with a space in the name and having its own launcher find and start both renderers there. Native hasn't been played in Shiraz on a real PC since 3.6, so its speed and looks are still open; if it gives you trouble, pick **Default** under **Settings → Game & Paths → Renderer**.
+Much of the Native work is from Mandy, with more from Vodka Continued, LarpCity and qfv. docs/CREDITS.md and UPSTREAMS.md name it all, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
 
 ## 3.7 — Shiraz 3.7: two renderers, Default and Native
 

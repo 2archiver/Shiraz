@@ -137,6 +137,33 @@ New in 3.4, aimed at the slowdown late in long sessions and the start on top of 
 | `SHIRAZ_POOL_RACE_FIX` | on | Waits for the game's memory pools to be set up, which could stop the game at launch (from Darner). |
 | `SHIRAZ_QUEUE_PUT_YIELD` | off | `1` has threads waiting for a turn in the game's queues give up their CPU core (from clancy-larp). On in 3.3, off again in 3.4. |
 
+### Fixes in the game's own code (3.8, both renderers)
+
+From Mandy. All are on, and `0` turns one off. Each changes the game's code only where it is exactly what it was made for (1.0.2.1).
+
+| Variable | What it does |
+| --- | --- |
+| `SHIRAZ_POOL_FULL_NULL` | A pool with nothing left answers "nothing" and the game goes on, where it stopped itself. |
+| `SHIRAZ_CHILD_GUARD` | A part of an object that is gone is left out instead of being called. |
+| `SHIRAZ_LATE_UNSUBSCRIBE` | Leaving a list that is just being taken down is safe. |
+| `SHIRAZ_SLOT_POOLS` | Two small pools hand out each slot once, and more when all are out. |
+| `SHIRAZ_LIST_SEARCH` | A search for something no longer drawn ends, where it went on for good. |
+| `SHIRAZ_DETAIL_POINTS` | A vehicle's detail points stay as many as there is room for. |
+| `SHIRAZ_SPARE_JOBS` | More jobs than the game's own pool has. |
+| `SHIRAZ_LATE_MARK` | An entry counts as there once it is made, not before. |
+| `SHIRAZ_TEXTURE_ROOM` | Room for more than 40,000 texture records. |
+| `SHIRAZ_RESET_PASS` | A pass is made again only where what it is made from is there. |
+| `SHIRAZ_BROKEN_HALVES` | Things fixed to an object that breaks in two go over only by bones the other half has. |
+| `SHIRAZ_MISSING_PART` | A deadly hit on somebody without the part that remembers it is left out. |
+| `SHIRAZ_SCRIPT_END` | A session's scripts are cleared until none is left. |
+| `SHIRAZ_DRAW_RECORDS` | Default only: room for more draw records. |
+| `SHIRAZ_CONSTANT_ROOM` | Default only: more room for materials' constants. |
+| `SHIRAZ_RECORD_SET_GUARD` | Default only: record sets don't grow past what their sizes hold. |
+
+`SHIRAZ_JOBPOOL_SCALE=<n>` gives the frame's job pool n times its room (off). `SHIRAZ_JOBPOOL_LOG=1` and `SHIRAZ_CONSTANT_ROOM_LOG=1` log how full two of them get.
+
+`SHIRAZ_FULL_AHEAD_OF_COPIES=0` (Default) lets a pass run without waiting for the copies it reads from, as 3.7 did.
+
 ## Log lines
 
 These only change what the log says.
@@ -188,3 +215,18 @@ The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK`
 | `SHIRAZ_NATIVE_STALE_AWAY` | on | Textures surely no longer part of the picture get Windows' lowest priority to stay on the card. `0` leaves them. (3.6) |
 | `SHIRAZ_NATIVE_XESS_PATH` | Shiraz's `xess` folder | The folder with `libxess.dll` for XeSS upscaling. (3.6) |
 | `SHIRAZ_EXPOSURE_WAIT` | on | The exposure's sum waits for its emptied histogram, against a white flash when turning into the sun. (3.6, from Tequila) |
+
+### New in 3.8
+
+Most are from Mandy, so they keep their `DARNER_` names. All of this is on by itself. The full list is in [PC_RENDER.md](../native/docs/PC_RENDER.md).
+
+| Variable | What it turns off |
+| --- | --- |
+| `DARNER_PC_RENDER_FRAMES_ON_CARD=0`, `DARNER_PC_RENDER_PAGES_ON_CARD=0` | What every frame reads lying on a card without Resizable BAR. |
+| `DARNER_HOST_CACHE=0` | Textures that leave a full card waiting in the PC's memory for 30 seconds. |
+| `DARNER_PIPELINES_SOON=0` | Compiling a pipeline when the game makes it, not at its first draw. |
+| `DARNER_PIPELINES_KIN=0` | Compiling, before play, the forms the game only makes while playing. |
+| `DARNER_RAY_SCENE_REST=0` | Leaving out the scene for the rays with ray tracing off. |
+| `DARNER_ROOM_IN_HEAPS=0`, `DARNER_FILES_AGAIN=0` | Counting free room in the textures' heaps as room; using a texture that was let go for the next one of its shape. |
+| `DARNER_STREAM_RAISE_EARLY=1`, `DARNER_OTHERS_MB=0` | Streaming budgets that follow what a small card really has free. |
+| `DARNER_PARTICLES_BOUND=0` | The most particles a card is given at once. |

@@ -4,7 +4,7 @@ Benchmark mode is for testers who send runs to activity.wtf, whose reviewers che
 
 **No run of Shiraz passes the rubric for now.** Rubric v3 fails a build that runs replacement shaders in place of the translated ones (G1b), and both renderers do, in Benchmark mode too. The table [below](#where-shiraz-stands) says how each gate stands.
 
-Normal play would not pass those gates either, and it isn't meant to: it is **non-parity**. It starts before every shader is ready, limits some waits and follows your settings, because that plays better on a small card.
+Normal play would not pass those gates either, and it isn't meant to: it is **non-parity**. It follows your settings and its fixes for the game stay on. On cards under 6 GB, or with Quick Start on, it also starts before every shader is ready and limits some waits, because that plays better there. Since 3.8 cards with 6 GB or more wait for each draw's shader, all of a mesh draw is drawn, and a frame waits up to 5 seconds for the work it shows. Loops still have a limit in normal play, as a guard against a card that hangs.
 
 Shiraz has two renderers, and Play starts the one picked under **Settings → Game & Paths → Renderer**: Default (`vodka.exe`) or Native, experimental (`shiraz-game.exe`). Both write a receipt, but they don't count the same things: see [The native renderer](#the-native-renderer) below.
 
