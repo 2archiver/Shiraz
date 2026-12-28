@@ -22,6 +22,11 @@ const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f7165042
 const GAME: &str = "game_scarlett_master.exe";
 /// What is made of it, beside the library it begins in.
 const PROGRAM: &str = "shiraz-game.exe";
+/// Shiraz: memory for the shader pack's threads from a store of each thread's own, as the game's library has it (`apps/game`): converting the
+/// game's shaders asks for memory all the time on every thread, and Windows' own heap makes them wait for each other. What is made is the same.
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const LIBRARY: &str = "shiraz_native.dll";
 /// What makes it (`apps/game`'s `pc-program`).
 const MAKER: &str = "shiraz-native.exe";

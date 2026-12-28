@@ -20,7 +20,7 @@ The older renderer, taken out in 3.7, was never part of this count.
 | --- | --- | --- |
 | F10 menu | Shiraz 3.5's settings menu, rebuilt on native: 3.5's order, words and wine-red look, Picture and Controls pages, Reset to defaults. Darner's menu and logo are never painted. | `panels/f1/shiraz_menu.rs`, `panels/shiraz/` |
 | F9 | Shiraz 3.5's performance panel, fed by native's numbers. | `panels/shiraz/perf_look.rs`, `panels/overlay/mod.rs` |
-| Prepare Shaders | One button: the shader pack, then every pipeline compiled before Play; an update remakes only the shaders that changed and reuses the rest; a stopped run goes on from where it was; 3.5's list of pipelines is used once. Darner's pack maker does the converting. | `apps/start/src/main.rs`, `render/prepare.rs` |
+| Prepare Shaders | One button: the shader pack, then every pipeline compiled before Play; an update remakes only the shaders that changed and reuses the rest; a stopped run goes on from where it was; 3.5's list of pipelines is used once. Darner's pack maker does the converting; Shiraz gives it a memory store per thread and the largest programs first. | `apps/start/src/main.rs`, `render/prepare.rs` |
 | Start of the native mode | `shiraz-native-start`: Shiraz's own folders and names, the card check, the game's log, the exit code. | `apps/start/` |
 | 3.5 import | 3.5's saves and in-game settings copied in once; the console profile carried over. | `apps/start/src/import.rs` |
 | Benchmark mode | Shiraz's receipt with the testers' gates G0 to G6, the launcher's locked Series S and X presets, a draw waiting for its pipeline as long as it takes. | `render/receipt.rs`, `render/receipt/`, launcher `process/native.rs` |

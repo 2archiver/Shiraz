@@ -869,8 +869,12 @@ fn make_of<C: AsRef<[u8]> + Sync>(
     let state = Mutex::new(State { pack, went: Went::default(), failed: None, forms: HashMap::new(), pixels: HashMap::new(), large: BTreeMap::new() });
     let hold = || state.lock().unwrap_or_else(|e| e.into_inner());
 
+    // Shiraz: the largest programs first, so that no thread is still on a large one while the others have nothing left (the end of a pack
+    // made from nothing on a GTX 1650 PC went at half the speed of the rest).
+    let mut order: Vec<usize> = (0..containers.len()).collect();
+    order.sort_by_key(|&n| std::cmp::Reverse(containers[n].1.len()));
     let program = |n: usize| {
-        let (hash, container) = containers[n];
+        let (hash, container) = containers[order[n]];
         let kept = {
             let mut state = hold();
             if state.failed.is_some() {
