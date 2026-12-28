@@ -13,6 +13,7 @@ The game was made for one console and stops itself when one of its own lists is 
 **Default**
 
 - **Work waits for the copies it reads from**, so a pass no longer runs before its data is there.
+- **The game waits less for the card.** When it asks about one piece of finished work, it goes on as soon as that piece is in, not everything behind it.
 - **A frame waits for the work it shows.** Only what hasn't come after 5 seconds is passed.
 - **All of a mesh draw is drawn**, also when it asks for groups in more than one direction or leaves the count to the card.
 - **Cards with 6 GB or more** wait for each shader and leave nothing out of the picture. Ray tracing cards with 8 GB or more start at the console's own picture where you haven't picked an upscaler or size. On a GTX 1650 the picture settings and Quick Start stay as they were.
@@ -26,7 +27,7 @@ The game was made for one console and stops itself when one of its own lists is 
 - **Fewer freezes on a first drive.** Shiraz brings the list of the game's 99,323 pipelines, so Prepare Shaders compiles them before you play, with the forms the game only makes while playing. Before, a PC with no list of its own compiled most of them during play.
 - **What you see for the first time loads before finer detail**, and one reading thread stays free for urgent reads.
 - **Crash fixes** for long play: textures read after they were gone, objects moved by two threads at once, particles that asked a card for too much.
-- **Picture fixes:** no dark boxes where many lights meet at night, no black spots from broken light values, and sharpening leaves the sun as bright as it is.
+- **Picture fixes:** no dark boxes where many lights meet at night, no black spots from broken light values, no thin ring on the ground behind a wheel, and sharpening leaves the sun as bright as it is.
 - **5.1 sound** where Windows mixes it, and no "not responding" window while it loads.
 
 After the update Native remakes the few shaders that changed, once.

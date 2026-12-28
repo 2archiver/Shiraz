@@ -164,6 +164,8 @@ From Mandy. All are on, and `0` turns one off. Each changes the game's code only
 
 `SHIRAZ_FULL_AHEAD_OF_COPIES=0` (Default) lets a pass run without waiting for the copies it reads from, as 3.7 did.
 
+`SHIRAZ_LAND_EACH=0` (Default) has the game wait for all the work the card has finished to be taken in, as 3.7 did, not only for the part it asked about (from LarpCity).
+
 ## Log lines
 
 These only change what the log says.

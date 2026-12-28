@@ -14,7 +14,7 @@ The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.
 - **Mandy** (OreoFR, MoonEyes, Baphomet and contributors): 3.8's fixes in the game's code for both renderers, and most of 3.8's memory, speed, crash and picture work in Native, with the list of the game's pipelines.
 - **Vodka Continued** (akswfwq, awwab12): pipelines compiled before the game makes them, heaps emptied only where their textures fit, the graphics heap's priority.
 - **qfv** (Aspect12): root signatures Windows 10 accepts.
-- **LarpCity larp**: work that waits for its copies (gamingwithhomie), the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4).
+- **LarpCity larp**: work that waits for its copies and landings that end at the first signal (gamingwithhomie), the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4).
 - **Coroq** (the Coroq contributors, a fork of Kelvaroq): the faster sky shader, the rest for the game's ray scene with ray tracing off. Code only: Coroq's NOTICE keeps its name, logo and look to itself.
 - **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix.
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.

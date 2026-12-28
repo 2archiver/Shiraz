@@ -5886,8 +5886,9 @@ static RELAY_FETCH: Mutex<Option<FetchMark>> = Mutex::new(None);
 /// Since the last frame-rate line, of the thread that lands flights
 /// ([`late`]): landings, flights landed, microseconds it waited for the
 /// card with nothing to land, microseconds it waited for fetches of card
-/// copies' pieces, microseconds of landing in all.
-static RELAY_STATS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+/// copies' pieces, microseconds of landing in all, landings that ended at a
+/// fence signal with flights behind it left for the next ([`signal_cut`]).
+static RELAY_STATS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 
 /// Since the last frame-rate line, with [`inflight_fetch`]: pieces merged
 /// from the slots their flights fetched them to, their bytes, landings that
@@ -5980,6 +5981,77 @@ fn inflight_tickets_landed(plans: &[&CardPlan]) {
 /// bottom-of-pipe writes, signals) never before the flight.
 fn landable(line: &[Option<(usize, u64)>], completed: [u64; 2]) -> usize {
     line.iter().position(|f| f.is_some_and(|(q, f)| f > completed[q])).unwrap_or(line.len())
+}
+
+/// Whether a landing ends at the first fence signal (`SHIRAZ_LAND_EACH`, on
+/// unless turned off): see [`signal_cut`]. From LarpCity #1642
+/// (gamingwithhomie; the idea from VIctory-RTX3050-4gb, ImTaneax, by way of
+/// Vodka Continued, Sanjxz), GPL-3.0-or-later.
+fn land_each() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::enabled_by_default("SHIRAZ_LAND_EACH"))
+}
+
+/// What a thing of the line is, for [`signal_cut`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LateKind {
+    Run,
+    Write,
+    Signal,
+}
+
+impl Late {
+    fn kind(&self) -> LateKind {
+        match self {
+            Late::Run(_) => LateKind::Run,
+            Late::Write(..) => LateKind::Write,
+            Late::Signal(..) => LateKind::Signal,
+        }
+    }
+}
+
+/// How many of the things at the front of the line, all of which can land,
+/// one landing takes: those up to the first fence signal, with the writes
+/// and signals right behind it. A landing tells the title nothing before
+/// the work of all its flights is done ([`Host::relay_land`]), so a thread
+/// of the title that waits for that signal would wait for the flights
+/// behind it too. They stay first in the line and land next, with no wait
+/// between. Flights with no signal between them still land as one.
+fn signal_cut(landing: &[LateKind]) -> usize {
+    let Some(signal) = landing.iter().position(|k| *k == LateKind::Signal) else {
+        return landing.len();
+    };
+    landing[signal..].iter().position(|k| *k == LateKind::Run).map_or(landing.len(), |behind| signal + behind)
+}
+
+#[cfg(test)]
+#[test]
+fn a_landing_ends_at_the_first_signal_with_flights_behind_it() {
+    let landings = |things: &str| {
+        let mut line: Vec<LateKind> = things
+            .chars()
+            .map(|c| match c {
+                'F' => LateKind::Run,
+                'W' => LateKind::Write,
+                _ => LateKind::Signal,
+            })
+            .collect();
+        let (mut at, mut out) = (0, Vec::new());
+        while !line.is_empty() {
+            let n = signal_cut(&line);
+            assert!(n > 0, "a landing of nothing: {things}");
+            line.drain(..n);
+            out.push(things[at..at + n].to_string());
+            at += n;
+        }
+        out
+    };
+    assert_eq!(landings("FSFS"), ["FS", "FS"]);
+    assert_eq!(landings("FFWFS"), ["FFWFS"]);
+    assert_eq!(landings("FFF"), ["FFF"]);
+    assert_eq!(landings("FWSWSSFFWSF"), ["FWSWSS", "FFWS", "F"]);
+    assert_eq!(landings("SF"), ["S", "F"]);
+    assert_eq!(landings("SSWF"), ["SSW", "F"]);
 }
 
 /// For one plan of copies in the card's memory, with [`late`]: `flags`
@@ -8043,6 +8115,16 @@ fn relay_worker() {
                     // The first thing is a flight the card has not run.
                     break Err(fences[0].unwrap_or((crate::queues::GRAPHICS, 0)));
                 }
+                let n = if land_each() {
+                    let kinds: Vec<LateKind> = line.line[..n].iter().map(Late::kind).collect();
+                    let cut = signal_cut(&kinds);
+                    if cut < n {
+                        RELAY_STATS[5].fetch_add(1, Ordering::Relaxed);
+                    }
+                    cut
+                } else {
+                    n
+                };
                 line.settling = true;
                 let items: Vec<Late> = line.line.drain(..n).collect();
                 line.in_hand = items
@@ -8362,12 +8444,14 @@ fn late_line(frames: f64) {
             "the relay per frame: {:.1} flights landed in {:.1} landings by the thread that copies back, \
              beside the submitting thread; that thread waited {:.1} ms for the card with nothing to land and {:.1} ms for \
              fetches of card copies' pieces, and was {:.1} ms landing in all (the frame line's \"copying back\" is its time; \
-             \"settles\" above are waits of other threads for it)",
+             \"settles\" above are waits of other threads for it); {:.1} landings ended at a fence signal with flights \
+             behind it (SHIRAZ_LAND_EACH)",
             r[1],
             r[0],
             r[2] / 1000.0,
             r[3] / 1000.0,
             r[4] / 1000.0,
+            r[5],
         );
         if inflight_fetch() {
             let i: Vec<f64> = INFLIGHT_STATS.iter().map(|i| i.swap(0, Ordering::Relaxed) as f64 / frames).collect();
