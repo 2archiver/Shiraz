@@ -40,6 +40,7 @@ const fn nothing(key: &'static str, why: &'static str) -> Row {
 pub static ROWS: &[Row] = &[
     now("card_budget", "DARNER_CARD_BUDGET_MB", &["", "4096", "6144", "8192", "10240", "12288", "16384", "20480"]),
     now("rrb", "DARNER_RRB", &["0", "1"]),
+    now("host_cache", "DARNER_HOST_CACHE", crate::render::host_cache::CHOICES),
     now("ram_trim", "DARNER_RAM_TRIM", &["driver-cache", "soft", "whole", "off"]),
     now("pipeline_release", "DARNER_PIPELINE_RELEASE", &["1", "0"]),
     now("audio_heap_lock", "DARNER_AUDIO_HEAP_LOCK", &["0", "1"]),
@@ -122,6 +123,11 @@ pub fn set(key: &str, value: &str) -> bool {
     match key {
         "card_budget" => limit::set_most(value.parse().ok()),
         "rrb" => limit::set_beside(on),
+        "host_cache" => {
+            if !render::host_cache::set(value) {
+                return false;
+            }
+        }
         "ram_trim" => trim::set(trim::Mode::named(value).unwrap_or(trim::Mode::Off)),
         "pipeline_release" => render::pipelines_stay(!on),
         "cores" => cores::keep(value == "ccd"),
