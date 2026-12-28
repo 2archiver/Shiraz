@@ -97,7 +97,7 @@ jobs:
           $ran = Run-Tests (@('--test-threads=1') + $not) 1500
           if ($ran -eq 0) { exit 0 }
           $said = Get-Content said.txt
-          if (-not ($said | Select-String '^test result:')) { Write-Host 'The tests did not run to their end.'; exit 1 }
+          if (-not ($said | Select-String '^test result:')) { Write-Host "The tests did not run to their end ($ran)."; exit 1 }
           # The names under the last "failures:". (With one thread a test's own words can stand between its name and its result.)
           $at = ($said | Select-String '^failures:$' | Select-Object -Last 1).LineNumber
           $failed = @($said | Select-Object -Skip $at | Where-Object { $_ -match '^    (\S+)$' } | ForEach-Object { $_.Trim() })
