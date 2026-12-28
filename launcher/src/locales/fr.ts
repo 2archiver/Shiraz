@@ -109,6 +109,7 @@ export default {
   "Asynchronous compute": "Calcul asynchrone",
   "Auto": "Automatique",
   "Auto (0.2)": "Auto (0,2)",
+  "Auto (off)": "Auto (désactivé)",
   "Auto (1.5s)": "Auto (1,5 s)",
   "Auto (2.40)": "Auto (2,40)",
   "Auto (Desktop)": "Auto (bureau)",

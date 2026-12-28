@@ -5,7 +5,7 @@ use serde::Serialize;
 pub struct Hardware {
     pub gpu: Option<String>,
     pub vendor_id: Option<u32>,
-    vram_bytes: Option<usize>,
+    pub vram_bytes: Option<usize>,
     logical_cores: usize,
     os: String,
     /// Shiraz 1.7.1: the card's D3D12 ray-tracing tier as D3D12 numbers it (11 is DXR 1.1;

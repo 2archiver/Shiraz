@@ -395,7 +395,7 @@ fn ours(target: Target, value: Option<f64>) {
             larp_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
         }
         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
-        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
+        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value),
         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.2)),
         Target::Exposure => larp_gpu::exposure::ask(value.unwrap_or(0.0)),
         Target::BounceLight => larp_gpu::ask_bounce(value.unwrap_or(0.0)),

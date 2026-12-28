@@ -13,6 +13,7 @@ import {
   advancedSections,
   allowsNative,
   renderDimensions,
+  drawsConsolePicture,
   advancedGroup,
   advancedGroups,
   autoCenterOptions,
@@ -1020,6 +1021,9 @@ function formatSliderReadout(
   }
   if (key === 'upscaler_sharpening') {
     const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
+    // (The console's own picture has none, where that is the default.)
+    const none = settingValue('upscaler') === 'default' && settingValue('upscaler_mode') === 'default' && consolePicture()
+    if (val === 'default' && none) return { text: t('Auto (off)'), isDefault: true, index: 0, min: 0, max: 10, pct: 0 }
     if (val === 'default') return { text: t('Auto (0.2)'), isDefault: true, index: 2, min: 0, max: 10, pct: 20 }
     if (val === 'off') return { text: t('Off'), isDefault: false, index: 0, min: 0, max: 10, pct: 0 }
     const idx = Math.max(0, steps.indexOf(val))
@@ -1091,6 +1095,10 @@ function choicesFor(key: string, choices: string[]): string[] {
   return key === 'upscaler_mode' && !nativeAvailable() ? choices.filter(c => c !== 'native') : choices
 }
 
+function consolePicture(): boolean {
+  return drawsConsolePicture(config.launch.console, hardware?.vramBytes, hardware?.rtTier, config.launch.hardwareRt)
+}
+
 function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
   const def = definitions.get('upscaler_mode')
   const choices = choicesFor('upscaler_mode', def?.choices ?? ['native', 'ultra quality', 'quality', 'balanced', 'performance', 'ultra performance'])
@@ -1099,7 +1107,7 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
   const backend = settingValue('upscaler')
   const opts = ['default', ...choices].map(mode => {
     const label = mode === 'default' ? t('Auto') : formatChoiceLabel(mode)
-    const size = renderDimensions(profile, resolution, mode, backend, isNvidiaGpu())
+    const size = renderDimensions(profile, resolution, mode, backend, isNvidiaGpu(), consolePicture())
     return [mode, size ? `${label} · \u2066${size}\u2069` : label]
   })
   return `

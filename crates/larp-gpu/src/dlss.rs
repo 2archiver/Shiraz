@@ -75,6 +75,8 @@ const DEFAULT: u32 = u32::MAX;
 /// output size (an `f32`'s bits).
 static ASKED_UPSCALER: AtomicU32 = AtomicU32::new(DEFAULT);
 static ASKED_SCALE: AtomicU32 = AtomicU32::new(0x3F00_0000);
+/// Whether that size is one somebody chose, not the default.
+static SCALE_CHOSEN: AtomicBool = AtomicBool::new(false);
 
 /// What the title is answered with: the scale's bits, the upscaler above
 /// them ([`UPSCALER_SHIFT`]); nothing until the title first asks.
@@ -126,13 +128,50 @@ fn upscaler_of(taken: u64) -> u32 {
 
 /// The upscaler asked for, as it can answer: the default is DLSS where it
 /// is ready, else FSR where it is, else the title's own; one asked that is
-/// not ready leaves the title's own ([`status`] says why).
+/// not ready leaves the title's own ([`status`] says why). Shiraz 3.8: where
+/// nobody chose an upscaler or a size, a card that holds the console's own
+/// picture draws that ([`console_picture`]).
 fn asked_upscaler() -> u32 {
     match ASKED_UPSCALER.load(Relaxed) {
+        DEFAULT if !SCALE_CHOSEN.load(Relaxed) && console_picture() => OWN,
         DEFAULT => [FSR, XESS].into_iter().find(|&u| ready(u)).unwrap_or(OWN),
         u if ready(u) => u,
         _ => OWN,
     }
+}
+
+/// Shiraz 3.8: whether the default is the console's own picture on this card:
+/// the title's upscaler from 1280x720 (at 1920x1080), and no sharpening. On
+/// every other card the default is FSR from half the output size, which a
+/// GTX 1650 needs and a bigger card does not. The Series S profile only: the
+/// Series X one draws 1440p for 4K, which few cards of 8 GB keep up with.
+fn console_picture() -> bool {
+    if crate::console::current() != Console::SeriesS {
+        return false;
+    }
+    static HOLDS: OnceLock<bool> = OnceLock::new();
+    if let Some(&holds) = HOLDS.get() {
+        return holds;
+    }
+    // (Before the card is chosen nothing is known of it, and nothing is kept.)
+    let Some(host) = crate::host::made_host() else { return false };
+    *HOLDS.get_or_init(|| {
+        let (memory, rays) = (host.adapter_memory(), !larp_shader::soft_rt_miss());
+        let holds = holds_console_picture(memory, rays);
+        tracing::info!(
+            memory_mb = memory >> 20,
+            rays,
+            holds,
+            "upscaler: whether this card's default is the console's own picture (the title's upscaler from 1280x720)"
+        );
+        holds
+    })
+}
+
+/// 8 GB cards and up (they tell a little less) that trace rays: the cards of
+/// that size without are GTX 10 ones and RX 5000 ones, slower than those.
+fn holds_console_picture(memory: u64, rays: bool) -> bool {
+    memory >= 7 << 30 && rays
 }
 
 /// The settled output, only after the host has enlarged the write-combined
@@ -211,9 +250,10 @@ pub fn missing(upscaler: u32, why: &str) {
 
 /// Asks for a render size of `scale` of the output size (see
 /// [`render_size`]); from any thread, taken at the title's frame
-/// reset.
-pub fn ask_scale(scale: f64) {
-    ASKED_SCALE.store((scale as f32).to_bits(), Relaxed);
+/// reset. `None`: the default, half of it.
+pub fn ask_scale(scale: Option<f64>) {
+    ASKED_SCALE.store((scale.unwrap_or(0.5) as f32).to_bits(), Relaxed);
+    SCALE_CHOSEN.store(scale.is_some(), Relaxed);
 }
 
 /// The title's frame reset is hooked ([`resetting`] is called from it) and
@@ -2424,4 +2464,15 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn only_big_cards_that_trace_rays_default_to_the_consoles_picture() {
+    const MB: u64 = 1 << 20;
+    // (An RTX 5050 Laptop's, an RTX 2060's, a GTX 1650's and a GTX 1080's memory, as Windows tells it.)
+    assert!(holds_console_picture(7951 * MB, true));
+    assert!(!holds_console_picture(5955 * MB, true));
+    assert!(!holds_console_picture(3935 * MB, false));
+    assert!(!holds_console_picture(8079 * MB, false));
 }

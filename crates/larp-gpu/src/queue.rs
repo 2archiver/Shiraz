@@ -419,14 +419,11 @@ pub(crate) fn held_count() -> usize {
     WAITING_LEN.load(Ordering::Acquire)
 }
 
-/// Whether a present forces what its queues still hold. Normal play: always, and `settle` is not
-/// run. Benchmark mode: never; `settle` (the G3 wait, `crate::bench::settle_at_present`) comes
+/// Whether a present forces what its queues still hold. Normal play (Shiraz 3.8): only where
+/// `settle` came back without them having settled. Benchmark mode: never; `settle` (the G3 wait, `crate::bench::settle_at_present`) comes
 /// back once the queues have settled, and nothing sets it a limit.
-fn forces_at_present(benchmark: bool, settle: impl FnOnce()) -> bool {
-    if benchmark {
-        settle();
-    }
-    !benchmark
+fn forces_at_present(benchmark: bool, settle: impl FnOnce() -> bool) -> bool {
+    !settle() && !benchmark
 }
 
 /// Runs what waiting queues hold as far as their fences have been reached
@@ -1146,8 +1143,8 @@ extern "system" fn present(
     if crate::host::late() {
         release_held(false, Releaser::Present);
     }
-    // shortcut: what a queue still holds at a present runs now, whatever
-    // its fence or memory value: a wait is not kept across frames.
+    // What a queue still holds at a present, behind a fence or a memory
+    // value that has not come yet:
     //
     // On the console the queue that stands at a wait stays there, and the
     // present, posted behind it on the same queue, waits with it. The one
@@ -1159,20 +1156,27 @@ extern "system" fn present(
     // gate's store before the present; on the console the present simply
     // runs once the queue has passed the gate. Serving that faithfully
     // means a present held in the queue behind the wait and made by another
-    // thread once the queue reaches it. The layer instead runs, at the
-    // present, everything a queue still holds, the wait passed unmet. A
-    // run's log shows when it happens: "a wait for a memory value was not
+    // thread once the queue reaches it. Here the present itself waits until
+    // the queues have run what they hold, by their own fences and values
+    // (Shiraz 3.8; before, the layer ran everything at once, the wait
+    // passed unmet). Only where a value has not come after seconds, and
+    // so never will, is it passed, or the game would stand for good. A
+    // run's log shows when that happens: "a wait for a memory value was not
     // met at a present" (each wait passed so, the first 16) and "a queue
     // still held a submission at a present" (once).
     //
-    // Shiraz Benchmark mode (G3): the present waits for the queues to run what they hold by
-    // their own fences and memory values, as on the console, and nothing is forced: no limit,
-    // and no way to set one, with a watchdog warning in the log while it waits.
+    // Shiraz Benchmark mode (G3): nothing is ever forced: no limit, and no way to set one, with
+    // a watchdog warning in the log while it waits.
+    let settled = || {
+        release_held(false, Releaser::Present);
+        WAITING_LEN.load(Ordering::Acquire) == 0
+    };
     let forces = forces_at_present(crate::bench::on(), || {
-        crate::bench::settle_at_present(|| {
-            release_held(false, Releaser::Present);
-            WAITING_LEN.load(Ordering::Acquire) == 0
-        })
+        if crate::bench::on() {
+            crate::bench::settle_at_present(settled);
+            return true;
+        }
+        PRESENT_WAITS.settle(settled)
     });
     if forces {
         if WAITING_LEN.load(Ordering::Acquire) != 0 {
@@ -1358,21 +1362,83 @@ const fn queue_table(newer: bool) -> [*const (); 38] {
 static FUNCTIONS: Table<38> = Table(queue_table(false));
 static NEWER_FUNCTIONS: Table<38> = Table(queue_table(true));
 
+/// How long a present of normal play waits for its queues ([`forces_at_present`]). A queue that
+/// is still held after the first present's limit stands behind a value that never comes: what
+/// it holds runs then, and a present that finds such a one again waits only a moment, so that a
+/// value the title never writes costs seconds once and not at every frame. A present whose
+/// queues settled in time brings the whole limit back.
+struct PresentWaits {
+    ran_out: std::sync::atomic::AtomicBool,
+}
+
+static PRESENT_WAITS: PresentWaits = PresentWaits { ran_out: std::sync::atomic::AtomicBool::new(false) };
+
+impl PresentWaits {
+    const FIRST: std::time::Duration = std::time::Duration::from_secs(5);
+    const AGAIN: std::time::Duration = std::time::Duration::from_millis(50);
+
+    /// Runs `step` (one unforced pass over the queues; true once nothing is held) until it is
+    /// true or the limit is over. Whether it was.
+    fn settle(&self, step: impl FnMut() -> bool) -> bool {
+        self.settle_within(step, Self::FIRST, Self::AGAIN)
+    }
+
+    fn settle_within(&self, mut step: impl FnMut() -> bool, first: std::time::Duration, again: std::time::Duration) -> bool {
+        if step() {
+            return true;
+        }
+        let limit = if self.ran_out.load(Ordering::Relaxed) { again } else { first };
+        let began = std::time::Instant::now();
+        while began.elapsed() < limit {
+            std::thread::sleep(std::time::Duration::from_micros(200));
+            if step() {
+                self.ran_out.store(false, Ordering::Relaxed);
+                return true;
+            }
+        }
+        self.ran_out.store(true, Ordering::Relaxed);
+        false
+    }
+}
+
 #[cfg(test)]
 mod present_tests {
-    use super::forces_at_present;
+    use super::{PresentWaits, forces_at_present};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     #[test]
-    fn normal_play_forces_at_present_without_the_benchmark_wait() {
-        let mut waited = false;
-        assert!(forces_at_present(false, || waited = true));
-        assert!(!waited, "the G3 wait runs only in Benchmark mode");
+    fn normal_play_forces_at_present_only_what_never_settles() {
+        assert!(!forces_at_present(false, || true));
+        assert!(forces_at_present(false, || false));
+    }
+
+    #[test]
+    fn a_present_waits_for_its_queues_and_only_a_moment_once_one_never_settles() {
+        let waits = PresentWaits { ran_out: AtomicBool::new(false) };
+        let ms = Duration::from_millis;
+        let mut left = 3;
+        let late = || {
+            left -= 1;
+            left == 0
+        };
+        assert!(waits.settle_within(late, ms(60_000), ms(0)), "it goes on as soon as nothing is held");
+        assert!(!waits.settle_within(|| false, ms(20), ms(0)));
+        assert!(waits.ran_out.load(Ordering::Relaxed));
+        let began = Instant::now();
+        assert!(!waits.settle_within(|| false, ms(60_000), ms(5)));
+        assert!(began.elapsed() < ms(30_000), "the second one waits a moment");
+        assert!(waits.settle_within(|| true, ms(0), ms(0)));
     }
 
     #[test]
     fn benchmark_mode_waits_and_never_forces_at_present() {
         let mut waited = false;
-        assert!(!forces_at_present(true, || waited = true));
+        let wait = || {
+            waited = true;
+            false
+        };
+        assert!(!forces_at_present(true, wait));
         assert!(waited);
     }
 }

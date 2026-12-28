@@ -104,6 +104,7 @@ export default {
   "Asynchronous compute": "异步计算",
   "Auto": "自动",
   "Auto (0.2)": "自动（0.2）",
+  "Auto (off)": "自动（关闭）",
   "Auto (1.5s)": "自动（1.5 秒）",
   "Auto (2.40)": "自动（2.40）",
   "Auto (Desktop)": "自动（桌面分辨率）",

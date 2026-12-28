@@ -965,8 +965,14 @@ const renderScales = new Map([
   ['balanced', 0.58], ['performance', 0.5], ['ultra performance', 1 / 3],
 ])
 
+/** Mirrors `dlss::console_picture` (Rust): with nothing chosen, these cards draw the console's own picture. */
+export function drawsConsolePicture(profile: string, vramBytes: number | null | undefined, rtTier: number | null | undefined, hardwareRt = true): boolean {
+  return profile === 'series-s' && (vramBytes ?? 0) >= 7 * 2 ** 30 && (rtTier ?? 0) >= 11 && hardwareRt
+}
+
 // Preview the requested size. F9 reports the actual dispatch after any backend fallback.
-export function renderDimensions(profile: string, resolution: string, mode: string, upscaler: string, nvidia: boolean): string {
+export function renderDimensions(profile: string, resolution: string, mode: string, upscaler: string, nvidia: boolean, consolePicture = false): string {
+  if (consolePicture && upscaler === 'default' && mode === 'default') mode = 'quality'
   const output = outputSize(profile, resolution)
   const backend = upscaler === 'default' ? (nvidia ? 'dlss' : 'fsr') : upscaler
   const effective = mode === 'native' && !allowsNative(profile, resolution, upscaler, nvidia) ? 'quality' : mode

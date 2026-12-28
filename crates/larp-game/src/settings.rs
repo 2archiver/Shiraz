@@ -110,7 +110,7 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler => Some("FSR where its runtime is, else XeSS, else the title's own"),
+            Target::Upscaler => Some("the title's own on ray tracing cards of 8 GB and up (Series S), else FSR where its runtime is, else XeSS"),
             Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("off"),
@@ -484,7 +484,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select FSR or XeSS to change the render scale.",
+        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Auto is that on ray tracing cards with 8 GB or more, FSR on others. Select FSR or XeSS to change the render scale.",
         target: Target::Upscaler,
         choices: &[c("off", 0.0), c("fsr", 2.0), c("xess", 3.0)],
         when: When::Reset,

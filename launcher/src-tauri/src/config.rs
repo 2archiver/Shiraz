@@ -364,6 +364,22 @@ impl Default for Config {
     }
 }
 
+/// Shiraz 3.8: Quick Start on a new install. Small cards, and cards nothing is known of, begin with it, as before. From 6 GB
+/// (such a card tells a little less) the game waits for its shaders first, so that nothing is left out of its pictures
+/// (`larp-gpu`'s `waits_in_full`); Prepare Shaders does that waiting ahead. The switch is the player's as ever.
+fn quick_start_on_a_new_install(vram: Option<usize>) -> bool {
+    vram.is_none_or(|bytes| bytes < 11 << 29)
+}
+
+#[cfg(test)]
+#[test]
+fn quick_start_begins_on_with_small_cards_only() {
+    assert!(quick_start_on_a_new_install(None));
+    assert!(quick_start_on_a_new_install(Some(3935 << 20)));
+    assert!(!quick_start_on_a_new_install(Some(5955 << 20)));
+    assert!(!quick_start_on_a_new_install(Some(7951 << 20)));
+}
+
 impl Config {
     pub fn initial(base: &Path) -> Self {
         let from_env = |key| {
@@ -483,7 +499,11 @@ impl Config {
                 }
                 Ok(config)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::initial(base)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut config = Self::initial(base);
+                config.launch.quick_start = quick_start_on_a_new_install(crate::hardware::detect().vram_bytes);
+                Ok(config)
+            }
             Err(error) => Err(error).with_context(|| format!("Opening {}", path.display())),
         }
     }

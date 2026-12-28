@@ -2544,8 +2544,7 @@ mod state {
         super::count_dispatch();
         with_state(this, |list, s| s.dispatch(list, x, y, z, threads));
     }
-    /// `DispatchMesh(x, y, z)` (the PC method of List6); the title's mesh
-    /// programs take `x` groups only.
+    /// `DispatchMesh(x, y, z)` (the PC method of List6).
     pub(super) extern "system" fn dispatch_mesh(this: This, x: u32, y: u32, z: u32) {
         let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
         super::count_draw();
@@ -2553,8 +2552,6 @@ mod state {
         with_state(this, |list, s| s.dispatch_mesh(list, groups));
     }
     /// `DispatchMeshX(x, flags, indirect arguments, payload)`.
-    /// shortcut: dispatches whose group count is in GPU memory (indirect)
-    /// are dropped; make them ExecuteIndirect when the title uses them.
     pub(super) extern "system" fn dispatch_mesh_x(
         this: This,
         x: u32,
@@ -2565,13 +2562,7 @@ mod state {
         let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
         super::count_draw();
         if indirect != 0 {
-            if crate::bench::on() {
-                with_state(this, |list, s| super::mesh_indirect(list, s, indirect));
-                return;
-            }
-            crate::bench::MESH_INDIRECT_DROPPED.one();
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
+            with_state(this, |list, s| super::mesh_indirect(list, s, indirect));
             return;
         }
         with_state(this, |list, s| s.dispatch_mesh(list, [x, 1, 1]));
@@ -3287,42 +3278,26 @@ mod wait_tests;
 
 /// The groups a mesh dispatch of `x` by `y` by `z` groups runs on the host. The title's own direct
 /// call is always `(x, 1, 1)` and its mesh programs read their group's x alone (`larp-shader`'s
-/// `by_hash/code.rs`, the mesh dispatch record). Normal play runs x alone should y or z ever be
-/// more (said once); Shiraz Benchmark mode (G4) passes x, y and z as given.
+/// `by_hash/code.rs`, the mesh dispatch record). One with more y or z groups (none was seen) runs
+/// whole, as given, and is said once. (To 3.7 only in Benchmark mode: G4.)
 pub(crate) fn mesh_groups(x: u32, y: u32, z: u32) -> [u32; 3] {
-    mesh_groups_for(crate::bench::on(), [x, y, z])
-}
-
-fn mesh_groups_for(benchmark: bool, asked @ [x, y, z]: [u32; 3]) -> [u32; 3] {
-    if y == 1 && z == 1 {
-        return asked;
+    if y != 1 || z != 1 {
+        crate::bench::MESH_YZ.one();
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| tracing::info!(x, y, z, "mesh dispatches: one with y or z groups, passed as given (said once)"));
     }
-    crate::bench::MESH_YZ.one();
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    if benchmark {
-        ONCE.call_once(|| {
-            tracing::info!(x, y, z, "Shiraz benchmark: G4: a mesh dispatch with y or z groups, passed as given (said once)")
-        });
-        return asked;
-    }
-    ONCE.call_once(|| tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)"));
-    crate::bench::MESH_CUT.one();
-    [x, 1, 1]
+    [x, y, z]
 }
 
 #[cfg(test)]
 #[test]
-fn benchmark_mesh_dispatches_pass_x_y_and_z_and_normal_play_runs_x() {
-    for asked in [[7, 1, 1], [70_000, 1, 1], [0, 1, 1]] {
-        assert_eq!(mesh_groups_for(false, asked), asked);
-        assert_eq!(mesh_groups_for(true, asked), asked);
+fn mesh_dispatches_pass_x_y_and_z() {
+    for asked @ [x, y, z] in [[7, 1, 1], [70_000, 1, 1], [0, 1, 1], [4, 3, 2], [4, 0, 0]] {
+        assert_eq!(mesh_groups(x, y, z), asked);
     }
-    assert_eq!(mesh_groups_for(true, [4, 3, 2]), [4, 3, 2]);
-    assert_eq!(mesh_groups_for(true, [4, 0, 0]), [4, 0, 0]);
-    assert_eq!(mesh_groups_for(false, [4, 3, 2]), [4, 1, 1]);
 }
 
-/// Shiraz Benchmark mode (G4): a `DispatchMeshX` whose group count is in GPU memory at
+/// A `DispatchMeshX` whose group count is in GPU memory at
 /// `address` runs as an indirect mesh dispatch from its 12-byte record of x, y and z, as D3D12 reads
 /// it, instead of being dropped. No run has shown one: the layout is the one of the title's own
 /// indirect mesh signature (`larp-shader`'s `by_hash/code.rs`).
@@ -3337,6 +3312,6 @@ pub(crate) fn mesh_indirect(list: &crate::host::HostList, s: &mut crate::draw::S
     } else {
         crate::bench::MESH_INDIRECT_DROPPED.one();
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::warn!("Shiraz benchmark: G4: an indirect mesh dispatch could not run (said once)"));
+        ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one could not run (said once)"));
     }
 }

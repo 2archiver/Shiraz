@@ -1121,7 +1121,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
 fn wait_until_ready(p: &Arc<Pending>, frame: u64) {
     if p.culls() {
         wait_for(p, frame);
-    } else if slow_cuts_wait(p.slow.load(Ordering::Relaxed), crate::bench::on()) {
+    } else if slow_cuts_wait(p.slow.load(Ordering::Relaxed), waits_in_full()) {
         wait(p, frame);
     } else if waits_for_all() {
         // Non-lasting quad mask variants seamlessly fall back to their base
@@ -1144,11 +1144,53 @@ fn wait_until_ready(p: &Arc<Pending>, frame: u64) {
     }
 }
 
+/// Shiraz 3.8: whether every draw waits for its own pipeline until it is made, world geometry
+/// and shadows too, so that nothing is left out of a picture. In Benchmark mode, and in normal
+/// play on cards with room (from 6 GB): there a pipeline no earlier run had made takes the driver
+/// a part of a second. A GTX 1650 took 11 to 18 s over some while its PC was short of memory
+/// ([`late_wait_cap`]), so a small card goes on without them. Where the player chose quick start,
+/// the world begins before the shaders are ready and draws what is, as that setting says.
+fn waits_in_full() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if let Some(&on) = ON.get() {
+        return on;
+    }
+    if crate::bench::on() {
+        return *ON.get_or_init(|| true);
+    }
+    let Some(host) = crate::host::made_host() else { return false };
+    *ON.get_or_init(|| {
+        let memory = host.adapter_memory();
+        let on = waits_in_full_for(memory, quick_start().is_some());
+        tracing::info!(
+            on,
+            memory_mb = memory >> 20,
+            "pipelines: whether every draw waits until its own pipeline is made (cards from 6 GB, without quick start)"
+        );
+        on
+    })
+}
+
+/// [`waits_in_full`] for a card of `memory` bytes (one of 6 GB tells a little less).
+fn waits_in_full_for(memory: u64, quick_start: bool) -> bool {
+    memory >= 11 << 29 && !quick_start
+}
+
+#[cfg(test)]
+#[test]
+fn draws_wait_in_full_on_cards_with_room() {
+    const MB: u64 = 1 << 20;
+    assert!(waits_in_full_for(7951 * MB, false));
+    assert!(waits_in_full_for(5955 * MB, false));
+    assert!(!waits_in_full_for(3935 * MB, false), "a GTX 1650 plays on, as before");
+    assert!(!waits_in_full_for(7951 * MB, true), "the player chose to start early");
+}
+
 /// `LARP_WAIT_PIPELINES=1` forces synchronous waits even on depth-tested world
 /// geometry and shadow PSOs (useful for deterministic benchmarks or debugging).
 fn wait_all_graphics() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::bench::on() || std::env::var_os("LARP_WAIT_PIPELINES").is_some_and(|v| v == "1"))
+    waits_in_full() || *ON.get_or_init(|| std::env::var_os("LARP_WAIT_PIPELINES").is_some_and(|v| v == "1"))
 }
 
 /// `LARP_QUAD_VARIANT_WAIT=1` restores synchronous waiting on non-lasting quad
@@ -1212,7 +1254,7 @@ fn waits_for_all() -> bool {
 /// work they draw that frame is not carried on, so a dropped frame of it
 /// costs a flicker; the pipeline is still made and used once it is.
 fn late_wait_cap(p: &Pending) -> Option<Duration> {
-    if p.lasting() || p.shaders.iter().any(|shader| shader.cull) || crate::bench::on() {
+    if p.lasting() || p.shaders.iter().any(|shader| shader.cull) || waits_in_full() {
         return None;
     }
     let in_world = IN_WORLD.load(Ordering::Relaxed)
@@ -1516,19 +1558,27 @@ fn warning_due(elapsed: Duration, next: &mut Duration) -> bool {
 }
 
 fn worker_wait_limit(p: &Pending, startup: bool) -> Option<Duration> {
-    worker_wait_limit_for(startup, p.culls(), p.lasting(), crate::bench::on())
+    worker_wait_limit_for(startup, p.culls(), p.lasting(), crate::bench::on(), waits_in_full())
 }
 
 /// [`worker_wait_limit`] by its inputs. Shiraz 2.9: none in Benchmark mode
 /// (G1: every draw and dispatch waits for its pipeline however long it
-/// takes; the "still waiting" lines go on saying the wait).
-fn worker_wait_limit_for(startup: bool, culls: bool, lasting: bool, bench: bool) -> Option<Duration> {
+/// takes; the "still waiting" lines go on saying the wait), and only
+/// [`HANGS`] where draws wait in full.
+fn worker_wait_limit_for(startup: bool, culls: bool, lasting: bool, bench: bool, full: bool) -> Option<Duration> {
     // Missing a cull leaves indirect draws reading another frame's counts.
     if startup || culls || bench {
         return None;
     }
+    if full {
+        return Some(HANGS);
+    }
     Some(Duration::from_secs(if lasting { 10 } else { 4 }))
 }
+
+/// Shiraz 3.8: a pipeline the driver has not finished after this long is taken for one it never will, so the
+/// game does not stand for good ([`waits_in_full`]).
+const HANGS: Duration = Duration::from_secs(60);
 
 /// Whether a pipeline marked slow (a wait that ran out, [`wait_for_worker`])
 /// gets only the frame's budget at its next draws ([`wait`]). Shiraz 2.9: not
@@ -4507,15 +4557,17 @@ mod tests {
     #[test]
     fn benchmark_waits_are_unbounded_and_slow_does_not_cut_them() {
         // Normal play: as before.
-        assert_eq!(worker_wait_limit_for(false, false, false, false), Some(Duration::from_secs(4)));
-        assert_eq!(worker_wait_limit_for(false, false, true, false), Some(Duration::from_secs(10)));
-        assert_eq!(worker_wait_limit_for(true, false, false, false), None);
-        assert_eq!(worker_wait_limit_for(false, true, false, false), None);
+        assert_eq!(worker_wait_limit_for(false, false, false, false, false), Some(Duration::from_secs(4)));
+        assert_eq!(worker_wait_limit_for(false, false, true, false, false), Some(Duration::from_secs(10)));
+        assert_eq!(worker_wait_limit_for(true, false, false, false, false), None);
+        assert_eq!(worker_wait_limit_for(false, true, false, false, false), None);
         assert!(slow_cuts_wait(true, false));
         assert!(!slow_cuts_wait(false, false));
+        // Shiraz 3.8, a card with room: until the pipeline is made, or hangs.
+        assert_eq!(worker_wait_limit_for(false, false, false, false, true), Some(HANGS));
         // Benchmark mode (G1): no cap, and a slow mark never shortens a wait.
         for (startup, culls, lasting) in [(false, false, false), (false, false, true), (true, true, true)] {
-            assert_eq!(worker_wait_limit_for(startup, culls, lasting, true), None);
+            assert_eq!(worker_wait_limit_for(startup, culls, lasting, true, false), None);
         }
         assert!(!slow_cuts_wait(true, true));
         assert!(!slow_cuts_wait(false, true));

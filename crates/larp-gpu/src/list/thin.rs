@@ -2939,12 +2939,8 @@ fn translate_timed(list: This, stream: &[u64], abandoned: &AtomicBool, mut slowe
                 let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
                 counts.draws += 1;
                 let (x, indirect) = (word(w, 0) as u32, word(w, 2));
-                if indirect != 0 && crate::bench::on() {
+                if indirect != 0 {
                     super::with_back_state(back_mut(), |host, s| super::mesh_indirect(host, s, indirect));
-                } else if indirect != 0 {
-                    crate::bench::MESH_INDIRECT_DROPPED.one();
-                    static ONCE: std::sync::Once = std::sync::Once::new();
-                    ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
                 } else {
                     super::with_back_state(back_mut(), |host, s| s.dispatch_mesh(host, [x, 1, 1]));
                 }
