@@ -29,7 +29,9 @@ use windows::Win32::Security::SECURITY_ATTRIBUTES;
 use windows::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
 };
-use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentThread, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, WaitForSingleObject,
+};
 
 use super::ahead::{Wanted, in_order};
 use super::broken::{self, InHand};
@@ -107,15 +109,19 @@ impl Ready {
 
     /// (Somebody may have deleted what is kept: then the list is shorter than it was, or Windows' file is another one.)
     fn is(&self) -> bool {
+        self.place().is_some()
+    }
+
+    /// If nothing is missing: where the finished half is (without a name: nobody knows).
+    fn place(&self) -> Option<Place> {
         let have = std::fs::read(&self.file).unwrap_or_default();
         let have = have.strip_prefix(Self::TAG).and_then(|have| have.strip_prefix(&self.of.to_le_bytes()));
-        let Some(([len, made, bytes], name)) = have.and_then(|have| have.split_first_chunk::<24>()).map(|(numbers, name)| {
+        let ([len, made, bytes], name) = have.and_then(|have| have.split_first_chunk::<24>()).map(|(numbers, name)| {
             let [len, made, bytes] = [0, 8, 16].map(|at| u64::from_le_bytes(numbers[at..at + 8].try_into().expect("eight bytes")));
             ([len, made, bytes], String::from_utf8_lossy(name).into_owned())
-        }) else {
-            return false;
-        };
-        len > 0 && self.kept() >= len && (name.is_empty() || Place { name, made, bytes }.is_there())
+        })?;
+        let place = Place { name, made, bytes };
+        (len > 0 && self.kept() >= len && (place.name.is_empty() || place.is_there())).then_some(place)
     }
 
     /// `place`: where Windows keeps its half, if that is known.
@@ -383,7 +389,10 @@ fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Pat
     }
     let program = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
     let ready = Ready::new(&folder, &program, &head, &depends(places));
-    if ready.is() {
+    if let Some(place) = ready.place() {
+        if report.is_none() {
+            reads_ahead(place);
+        }
         tracing::info!("PC renderer: every pipeline is compiled already for this card, driver and programs");
         tell(Far { work: 1, done: 1, ..Far::default() }, Some(Duration::ZERO));
         return Ok(true);
@@ -434,9 +443,13 @@ fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Pat
     match came {
         Ok((true, names)) => {
             tracing::info!("PC renderer: everything is compiled before play: {missing} pipelines, {minutes:.1} minutes");
-            if let Err(why) = ready.say(Place::among(&names).as_ref()) {
+            let place = Place::among(&names);
+            if let Err(why) = ready.say(place.as_ref()) {
                 tracing::warn!("PC renderer: {}: {why}; the next start looks again", folder.display());
             }
+            // (Compiling wrote many times what Windows keeps in memory: what came first is on the drive alone by now.)
+            // (Only where the game follows: not in the launcher's Prepare Shaders.)
+            place.into_iter().filter(|_| report.is_none()).for_each(reads_ahead);
         }
         Ok(_) if missing == 0 => {
             tracing::info!("PC renderer: {looked} pipelines were looked at in {minutes:.1} minutes, and nobody waited for the rest; the next start looks again");
@@ -461,6 +474,29 @@ fn everything_before(device: &ID3D12Device, places: &Places, report: Option<&Pat
     // (It goes when the game's own window is there.)
     waiting::begins();
     Ok(whole)
+}
+
+/// `0`: the finished programs are read from the drive one by one, as draws want them.
+const READS: &str = "DARNER_PC_RENDER_READ_FINISHED";
+
+/// Has Windows keep the finished programs in memory if there is room beside everything else: a draw that wants one no run drew with before waits for the
+/// drive otherwise.
+fn reads_ahead(place: Place) {
+    if place.name.is_empty() || std::env::var(READS).is_ok_and(|v| v.trim() == "0") {
+        return;
+    }
+    let read = move || {
+        // (The drive goes on with what the game reads first.)
+        // SAFETY: this thread, until it ends.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+        let began = Instant::now();
+        match place.read_ahead() {
+            Ok(Some(bytes)) => tracing::info!("PC renderer: the finished programs' {} MiB are read ahead, in {:.0} ms", bytes >> 20, began.elapsed().as_secs_f64() * 1000.0),
+            Ok(None) => tracing::info!("PC renderer: the finished programs are not read ahead: the PC has too little free memory for that"),
+            Err(why) => tracing::info!("PC renderer: the finished programs are not read ahead: {why}"),
+        }
+    };
+    let _ = std::thread::Builder::new().name("pc-reads-programs".into()).spawn(read);
 }
 
 /// What the names of kept pipelines come from: the programs, and the lists that do not grow while the game runs. (This PC's own is looked at beside

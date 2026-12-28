@@ -44,6 +44,13 @@ const RESERVE: u64 = 1 << 30;
 const PLENTY: u64 = 12 << 30;
 /// The same if Windows does not say how much there is: bytes of such textures.
 const UNTOLD: u64 = 1 << 30;
+/// Of textures nobody shows, no more than this is kept, however much room there is (`DARNER_KEPT_TEXTURES_MB`). In a flight through the city the
+/// game was as fast with 128 MiB of them as with 2.4 GiB.
+const MOST_KEPT: u64 = 128;
+fn most_kept() -> u64 {
+    static MOST: OnceLock<u64> = OnceLock::new();
+    *MOST.get_or_init(|| std::env::var("DARNER_KEPT_TEXTURES_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(MOST_KEPT).saturating_mul(1 << 20))
+}
 /// Bytes of loaded textures that wait for a thread to lay them out. (Past it whoever brings one does it himself.)
 const STAGED: usize = 256 << 20;
 /// Memory for reads that is kept for the next ones, in blocks of two to the power of so much and more.
@@ -434,6 +441,47 @@ impl Record {
     }
 }
 
+/// Keep adjacent releases from one frame together. A slot can return in a
+/// different turn, so keep every pair in release order.
+#[derive(Default)]
+struct Leaving {
+    batches: VecDeque<(u64, Vec<(u32, u32)>)>,
+}
+
+impl Leaving {
+    // Limit growth under the books lock. A handle with more slots keeps its own vector.
+    const BATCH: usize = 4096;
+
+    fn add(&mut self, frame: u64, slots: impl ExactSizeIterator<Item = (u32, u32)>) {
+        if slots.len() == 0 {
+            return;
+        }
+        if let Some((last, batch)) = self.batches.back_mut()
+            && *last == frame
+            && batch.len() + slots.len() <= Self::BATCH
+        {
+            batch.extend(slots);
+        } else {
+            self.batches.push_back((frame, slots.collect()));
+        }
+    }
+
+    /// Detach whole batches before notifying slots. Usually only one batch
+    /// expires, so keep the first without allocating a list for it.
+    fn due(&mut self, now: u64) -> Option<impl Iterator<Item = Vec<(u32, u32)>> + use<>> {
+        let mut ready = std::iter::from_fn(|| {
+            let (since, _) = self.batches.front()?;
+            if since + FRAMES > now {
+                return None;
+            }
+            self.batches.pop_front().map(|(_, slots)| slots)
+        });
+        let first = ready.next()?;
+        let others: Vec<_> = ready.collect();
+        Some(std::iter::once(first).chain(others))
+    }
+}
+
 struct Books {
     /// By a handle's number: which generation of it is the one there is, and that.
     all: Vec<(u16, Option<Box<Record>>)>,
@@ -442,7 +490,7 @@ struct Books {
     plain: BTreeMap<(u64, Key), u64>,
     store: Store,
     /// Slots of handles that were given up, and in which frame.
-    leaving: VecDeque<(u64, Vec<(u32, u32)>)>,
+    leaving: Leaving,
 }
 
 fn record(all: &mut [(u16, Option<Box<Record>>)], handle: u64) -> Option<&mut Record> {
@@ -495,9 +543,7 @@ impl Books {
         if let (Some(name), Some(tex)) = (r.name, &r.latest) {
             self.store.leave(name, tex);
         }
-        if !r.slots.is_empty() {
-            self.leaving.push_back((frame, r.slots.iter().map(|(&slot, &(turn, _))| (slot, turn)).collect()));
-        }
+        self.leaving.add(frame, r.slots.iter().map(|(&slot, &(turn, _))| (slot, turn)));
         Some(r)
     }
 }
@@ -661,7 +707,7 @@ impl Files {
     pub(crate) fn new(device: &ID3D12Device) -> Result<Arc<Files>, String> {
         Ok(Arc::new(Files {
             card: Card::new(device)?,
-            books: Mutex::new(Books { all: Vec::new(), free: VecDeque::new(), plain: BTreeMap::new(), store: Store::default(), leaving: VecDeque::new() }),
+            books: Mutex::new(Books { all: Vec::new(), free: VecDeque::new(), plain: BTreeMap::new(), store: Store::default(), leaving: Leaving::default() }),
             buffers: RwLock::default(),
             reading: AtomicUsize::new(0),
             blocks: Arc::default(),
@@ -1234,7 +1280,7 @@ impl Files {
             let others = used.saturating_sub(spare + kept);
             budget.saturating_sub(reserve(budget)).saturating_sub(others).saturating_sub(beside)
         });
-        let most = most.min(promise::may_stay(kept, spare));
+        let most = most.min(promise::may_stay(kept, spare)).min(most_kept());
         let gone = books.store.trim(most);
         self.counts.trimmed.fetch_add(gone, Relaxed);
     }
@@ -1357,15 +1403,9 @@ impl Files {
 
     pub(crate) fn frame(&self) {
         let now = self.frame.fetch_add(1, Relaxed) + 1;
-        let mut gone = Vec::new();
-        {
-            let mut books = self.books();
-            while books.leaving.front().is_some_and(|(since, _)| since + FRAMES <= now) {
-                gone.extend(books.leaving.pop_front().expect("just seen").1);
-            }
-        }
+        let Some(gone) = self.books().leaving.due(now) else { return };
         if let Some(who) = self.tell.get().and_then(Weak::upgrade) {
-            gone.into_iter().for_each(|(slot, turn)| who.left(slot, turn));
+            gone.flatten().for_each(|(slot, turn)| who.left(slot, turn));
         }
     }
 

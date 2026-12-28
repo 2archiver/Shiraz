@@ -319,9 +319,12 @@ players their number grows (1268 MiB after five minutes, 1794 after 95 on a card
 3,600 frames and which sizes have most of it (`stale.rs`), and how much is surely over with: another one was written since in the same memory of the engine's,
 or it is as large as the pictures of a frame and none of them. The others may be read without being written, as maps of shadows are.
 
-Nothing is done about them so far. With one player long frames became more the fuller the card was (0.3 in five seconds at nine tenths of its limit, 2.6 above
-it); with another neither they nor the time for a frame did, up to 1.08 of it. To let these textures count least for Windows (`SetResidencyPriority`) is
-written and tried in tests (tag `wip-stale`), and waits for a log that shows how much there is of them.
+Some starts keep a second set of the frame's pictures that was drawn into in one frame of loading: 250 MiB at 2560x1440, 500 at 3840x2160 (measured by
+Baphomet's agent, six short starts; at 3840x2160 the three starts that had it were the slow ones).
+
+What is surely over with counts least for Windows (`SetResidencyPriority`), so it leaves a full card before the files' textures do; a picture of the frame's
+size after 1,200 frames, others after 3,600. (Sizes are compared rounded up to 32: the second set is 3840x2176 beside a frame of 3840x2160.) It counts as before as soon as something is done with it. With room on the card nothing changes. What it gives in
+the game is not measured.
 
 ## The files' textures
 
@@ -488,6 +491,10 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   22 minutes of driving this made nearly all of the longest frames. Seven of ten programs made in that time had been drawn with before and were only not
   there. So all of those are made at the start, and stay (below). For one a draw waited 20 ms and more for, the log says how much of that its thread was at
   work: next to nothing means that it stood at that lock.
+
+  And what no run has drawn with yet still comes from that file, in hundreds of small reads. So the start reads it from end to end once, in the
+  background (`Place::read_ahead`), if it leaves 12 GB of the PC's memory free: Windows keeps it as long as nobody needs the memory. So it does behind the step
+  before play, which writes far more than Windows keeps. (Not AMD's own archives.) `DARNER_PC_RENDER_READ_FINISHED=0`: not read.
 
   What was tried with 568 pipelines that had been drawn with, on one thread, each time in a program at a path the driver had never seen
   (`trial.rs`, 12-23, driver 621.47):
@@ -972,6 +979,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `DARNER_PC_RENDER_PACK=<file>` | the finished programs, with the list of the engine's pipelines beside them (`.pipelines`); without it `render.pack` beside the program |
 | `DARNER_PC_RENDER_COMPILE=<threads>` | compiles every pipeline that is not kept yet, and ends; the title does not run |
 | `DARNER_PC_RENDER_PREPARE=0` | the start does not look whether pipelines are missing, and compiles none before play |
+| `DARNER_PC_RENDER_READ_FINISHED=0` | the finished programs are not read into memory at the start; draws want them from the drive one by one |
 | `DARNER_PC_RENDER_KEEP=0` | compiled pipelines are neither kept nor used from disk |
 | `DARNER_PC_RENDER_PIPELINES=<n>` | so many pipeline states stay at the most, whatever memory the PC has (few of them: a test of taking away and making again) |
 | `DARNER_CARD_BUDGET_MB=<n>` | the game takes no more of the card's memory than this (4096, 6144, 8192, 10240, 12288) |

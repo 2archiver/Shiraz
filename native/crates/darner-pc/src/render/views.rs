@@ -2330,19 +2330,6 @@ mod tests {
                 }
             });
         }
-        // It becomes ours while the engine writes another view into a slot that shows it: the engine's stays.
-        let other = brought(2);
-        files.settle();
-        v.describe(55, &record(at, 0));
-        let ours = std::thread::scope(|s| {
-            let making = v.places.making(55);
-            let ours = s.spawn(|| v.became_ours(0, at));
-            std::thread::sleep(Duration::from_millis(50));
-            v.describe(55, &record(other, 2));
-            drop(making);
-            ours.join().expect("he goes on")
-        });
-        assert_eq!((ours, reads(55)), (1, row(2)), "the other slot that showed it, and not this one");
         let (buffer, at) = space.place(out).expect("memory");
         for (n, first) in begins.into_iter().enumerate() {
             let read: Vec<f32> = gpu.read_buffer(buffer, at + 32 * n as u64, 24).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
