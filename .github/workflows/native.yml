@@ -41,3 +41,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --release -p darner-core -p darner-formats -p darner-pe -p darner-deflate -p darner-archive -p darner-pack -p darner-game -p shiraz-native-start -- --skip bcpack::parity::cache_identity_matches_the_reference
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # Shiraz 3.8: the renderer's own tests. What needs a card or the game's files passes itself by where there is none.
+  renderer-tests:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the renderer and the fixes in the game's code
+        run: |
+          cargo test --locked --no-fail-fast -p shiraz-fixes -p darner-pc --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

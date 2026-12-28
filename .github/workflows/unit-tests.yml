@@ -33,7 +33,7 @@ jobs:
       - name: Run the chosen tests
         env:
           # On a push: the tests of the work in the next update.
-          FILTERS: ${{ github.event_name == 'push' && 'warp_bounce the_query_goes_to_the_least_measured_pipeline_drawing_now a_spread_of_card_buffer_heaps_is_drained_after_a_wait' || inputs.filters }}
+          FILTERS: ${{ github.event_name == 'push' && 'warp_bounce the_query_goes_to_the_least_measured_pipeline_drawing_now a_spread_of_card_buffer_heaps_is_drained_after_a_wait a_copy_or_an_indirect_fetch_waits_behind_what_names_no_access a_weak_barrier_beside_a_copys_takes_its_wait only_big_cards_that_trace_rays_default_to_the_consoles_picture draws_wait_in_full_on_cards_with_room mesh_dispatches_pass_x_y_and_z normal_play_forces_at_present_only_what_never_settles a_present_waits_for_its_queues_and_only_a_moment_once_one_never_settles flags_an_older_windows_refuses_are_kept_from_it' || inputs.filters }}
         run: |
           $filters = @()
           if ($env:FILTERS) { $filters = $env:FILTERS -split '\s+' | Where-Object { $_ } }
@@ -41,6 +41,9 @@ jobs:
           # test says whether the device took the barriers its last part needs).
           $show = @()
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $show = @('--nocapture') }
+          # The fixes in the game's own code are pure rules and small stubs: all of theirs, always.
+          cargo test --locked -p shiraz-fixes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p larp-game -p larp-gpu --lib -- @show @filters
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p larp --bin vodka -- @filters
