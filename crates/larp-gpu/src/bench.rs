@@ -774,7 +774,7 @@ mod tests {
     fn benchmark_receipt_says_not_this_card_below_dxr_1_1_and_never_a_pass() {
         let s = Seen { tier: Some(10), software_rays: true, ..clean() };
         assert_eq!(verdict(&s, "G2"), Verdict::NotThisCard);
-        let line = gates(&s)[2].line();
+        let line = gates(&s)[3].line();
         assert!(line.starts_with("G2 RT geometry: N/A-CARD"), "{line}");
         assert!(result(&gates(&s)).contains("cannot give a full pass"));
         // A card nobody asked about is not a pass either.
