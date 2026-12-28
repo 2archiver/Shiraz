@@ -11,14 +11,14 @@
 //! * [`engine`]: what is changed in the engine itself: mistakes of its own, sizes, and what the settings ask of it. [`settings`]: the player's file.
 //!   [`scale`]: the size it draws in.
 //! * [`panels`]: figures and the settings' menu over the picture.
-//!   `achievements`: the game's, kept on this PC. `screenshot`: the key for one.
+//!   `steps`: the note of the keys' trigger strength. `screenshot`: the key for one.
 //! * [`trainer`]: options that change the play, by the title's own script functions ([`scripthook`]).
 //! * [`scene`]: scripted scenes for tests. [`mods`]: libraries of others beside the program.
 //!
 //! * [`online`]: playing together (F1's Online tab), off until the player hosts or joins.
 //!
 //! [`title`] names the build all addresses are of; [`d3d`] is what every caller of Direct3D shares.
-mod achievements;
+mod steps;
 mod advice;
 #[cfg(feature = "bench-remote")]
 mod bench_remote;

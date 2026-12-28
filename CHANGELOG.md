@@ -10,7 +10,7 @@
 - **Prepare Shaders makes the native renderer's shaders and pipelines before you play.** It shows how far it is, and a stopped run carries on where it was. An update makes again only the shaders that changed. The first build gives each thread its own memory and starts on the largest shaders.
 - **Card memory on a 4 GB card:** new buffer memory comes from the fullest heap first, empty heaps are the first Windows moves off the card, new memory begins with the game's own bytes, and textures Windows moved off come back once there is room (from Darner 12.27).
 - **Shader fixes:** helper lanes take their own value in wave reads (from LarpRTX), and every loop the safety limit stops is named in the log once, for Benchmark mode's G4.
-- **No flood of achievement pop-ups** when a save loads: those a save already has are kept quietly.
+- **Everything is in the launcher: Prepare Shaders, then Play.** How far the shaders and pipelines are shows there, also if Play has some left to do. No windows, achievement pop-ups or start-up advice of Darner's before or during the game; Darner's achievements are gone.
 - **Darner 12.27's fixes:** twice the room for the world's objects, a script reading a missing object goes on, no second car shadow with FSR frame generation, faster recording.
 - **Your saves and in-game settings from 3.5 come along** on the first start, into the native renderer's own folder. XeSS upscaling and frame generation, FSR, DittoSR, Benchmark mode, and the Ultimate Edition and Vice City Pack switches are all there.
 - **The older renderer is gone**, with its settings in the launcher. `vodka.exe` now only opens the launcher. Building from the source with `scripts\build-release.ps1` gives the native renderer too.

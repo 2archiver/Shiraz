@@ -34,6 +34,7 @@ The older renderer, taken out in 3.7, was never part of this count.
 | Buffer memory packing | New card memory for buffers comes from the fullest heap that has room, so emptier heaps run empty and go back to the card; a heap with nothing in it is the first Windows puts away when the card is full. `SHIRAZ_TILES_FIRST=1` and `SHIRAZ_IDLE_HEAPS_FIRST=0` turn them off. (An earlier note here said a third of the buffer heaps in Darner 12.27's log held nothing: that figure counted heaps that are not dealt out in pieces, so it was wrong.) | `render/space.rs` |
 | `vodka.exe` | A small program that opens the launcher, since 3.7 took the older renderer out. It keeps the name because Shiraz 3.5's updater takes only a package with a `vodka.exe` in it. | `apps/vodka/` |
 | Loop report | Every program but the pixel ones says which of its loops the limit stopped, into a buffer of Shiraz's in the processor's memory at a view slot of its own; the log names each loop once, and Benchmark mode's G4 counts them. Darner's converter had the store, behind a switch and at a slot native uses for something else. | `render/loops.rs`, `darner-pack` `set_card`, `darner-shader` `set_loop_report` |
+| Launcher only | Prepare Shaders, then Play: how far the shaders and pipelines are shows in the launcher, in play too; no window, start-up advice or other notice of Darner's before or during the game, and no achievements of Darner's (its list, file, notices, page and words are out). | `render/prepare.rs`, `start.rs`, `panels/mod.rs` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
 
 ## Ported and changed
@@ -51,7 +52,6 @@ The older renderer, taken out in 3.7, was never part of this count.
 | Texture residency | Darner | Textures that are surely done with go to the bottom of what stays on the card. |
 | Disk reads | Darner | Reads the engine stands still for go first. |
 | Upscaler and frame generator choices | Darner | 3.5's saved upscaler and generator kept; no DLSS choices on cards without it; the menu's choices match the settings'. |
-| Achievements | Darner (its list, file and notice) | Darner's achievements page and pause entries are out; when a save loads and the game says again how far every achievement is (54 at once in 3.6), they are kept with no notice, and one got in play still shows. |
 | Darner's own texts and folders | Darner | Every shown name, file and folder is Shiraz's, so an installed Darner is never read or written. |
 
 ## Ported as it was

@@ -1,4 +1,4 @@
-//! Words that come over the picture by themselves for a few seconds: an achievement, a picture taken.
+//! Words that come over the picture by themselves for a few seconds: a picture taken, a key's trigger strength.
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

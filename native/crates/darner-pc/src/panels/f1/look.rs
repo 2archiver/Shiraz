@@ -326,7 +326,6 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
             ("look.section.output", &["+display_mode", "+hdr", "+hdr_paper_white", "+hdr_max_nits", "sync_interval", "+tearing", "+pace"]),
             ("look.section.start", &["+skip_intro", "+skip_start", "+dark_title"]),
             ("look.section.power", &["+keep_awake", "+pause_idle", "+record_side", "+cores"]),
-            ("look.section.achievements", &["+achievements"]),
             ("look.section.screenshots", &["+screenshot_folder"]),
             ("look.section.sound", &["+dsp_gain"]),
         ],
