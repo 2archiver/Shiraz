@@ -245,8 +245,8 @@ struct Copies {
     look: Vec<(u64, u32, u64)>,
 }
 
-/// Bytes for all of them.
-const COPIES: u64 = 32 << 20;
+/// Bytes for all of them. (Of the title's own memory constants are hardly ever shown: in 25 minutes of play not once.)
+const COPIES: u64 = 8 << 20;
 /// Copies of a frame that are looked at again.
 const LOOKS: usize = 64;
 
@@ -1118,17 +1118,21 @@ impl Views {
     pub(crate) fn became_ours(&self, object: usize, address: u64) -> usize {
         let mut n = 0;
         for shard in &self.shows {
-            let slots: Vec<(u32, Says)> = {
+            let slots: Vec<(u32, u32, Says)> = {
                 let mut shard = shard.lock().unwrap_or_else(|e| e.into_inner());
                 // (Slots that show something else by now are forgotten on the way.)
                 shard.retain(|&slot, s| s.turn.wrapping_sub(self.turns[slot as usize].load(Relaxed)) < 1 << 31);
-                shard.iter().filter(|(_, s)| s.what != 0 && (s.what == object as u64 || s.what == address)).map(|(&slot, s)| (slot, s.says.clone())).collect()
+                shard.iter().filter(|(_, s)| s.what != 0 && (s.what == object as u64 || s.what == address)).map(|(&slot, s)| (slot, s.turn, s.says.clone())).collect()
             };
-            n += slots.len();
-            for (slot, r) in &slots {
+            for (slot, turn, r) in &slots {
                 {
                     let _making = self.places.making(*slot);
+                    // (The engine may have written another view into it since: that one stays.)
+                    if !self.there(*slot, *turn) {
+                        continue;
+                    }
                     self.describe(*slot, r);
+                    n += 1;
                 }
                 self.tell_borrowers(*slot);
             }
@@ -2326,6 +2330,19 @@ mod tests {
                 }
             });
         }
+        // It becomes ours while the engine writes another view into a slot that shows it: the engine's stays.
+        let other = brought(2);
+        files.settle();
+        v.describe(55, &record(at, 0));
+        let ours = std::thread::scope(|s| {
+            let making = v.places.making(55);
+            let ours = s.spawn(|| v.became_ours(0, at));
+            std::thread::sleep(Duration::from_millis(50));
+            v.describe(55, &record(other, 2));
+            drop(making);
+            ours.join().expect("he goes on")
+        });
+        assert_eq!((ours, reads(55)), (1, row(2)), "the other slot that showed it, and not this one");
         let (buffer, at) = space.place(out).expect("memory");
         for (n, first) in begins.into_iter().enumerate() {
             let read: Vec<f32> = gpu.read_buffer(buffer, at + 32 * n as u64, 24).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
