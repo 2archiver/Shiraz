@@ -1462,6 +1462,94 @@ fn a_texture_of_the_files_keeps_what_is_not_copied_over() {
     d.quiet();
 }
 
+/// The card is full: a picture nobody wrote for long, over whose memory another was written since, lies in the PC's own memory from a frame's end on,
+/// with what is in it, and every view shows it there. Once it is written again it is back on the card at that frame's end, and stays there for longer.
+#[test]
+fn a_picture_nobody_writes_lies_beside_a_full_card_until_it_is_written() {
+    use super::super::stale::OLD;
+    let Some(mut d) = Desk::new("beside", &[], &[]) else { return };
+    let (picture, api, shape) = d.texture(28, TARGET | UNORDERED, 1, false, 0x9_0000_0000);
+    let (_, depth, deep) = d.texture(20, DEPTH | UNORDERED, 1, false, 0x9_1000_0000);
+    let onto = d.onto(picture, api, false, None);
+    d.set(at::TARGETS, [onto, 0]);
+    d.set(at::TARGET_COUNT, 1u32);
+    let tracker = d.m.take(0x200);
+    let trackers = d.m.of([tracker]);
+    put(d.r.engine.trackers, trackers);
+    let clear = |d: &mut Desk, colour: [f32; 4]| {
+        put(tracker + 0x84, colour);
+        // SAFETY: the context's thread, as below.
+        unsafe { d.rec.clear(1, false, false) };
+        d.rec.segment();
+    };
+    let ends = |d: &mut Desk, full: Option<u32>| {
+        // SAFETY: as above.
+        unsafe { d.rec.move_pictures(full) };
+        d.rec.segment();
+        d.r.textures.frame();
+        d.r.views.frame();
+    };
+    // Where it lies, and its texels.
+    let looks = |d: &Desk| {
+        let t = d.r.textures.get(api).expect("the picture");
+        let mut heap = D3D12_HEAP_PROPERTIES::default();
+        // SAFETY: a plain question about a live texture.
+        unsafe { t.resource.GetHeapProperties(Some(&mut heap), None) }.expect("its heap");
+        let to = super::super::testgpu::committed(&d.gpu.device, D3D12_HEAP_TYPE_DEFAULT, 8 * 256, D3D12_RESOURCE_FLAG_NONE);
+        d.gpu.copy_rows(&t.resource, &to, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM, [8, 8], 256, false);
+        let bytes = d.gpu.read_buffer(&to, 0, 8 * 256);
+        let texels: Vec<u32> = (0..64).map(|i| u32::from_le_bytes(bytes[i / 8 * 256 + i % 8 * 4..][..4].try_into().unwrap())).collect();
+        assert!(texels.iter().all(|&w| w == texels[0]), "{texels:x?}");
+        assert_eq!((t.beside, d.r.views.shown(101), d.r.views.shown(102)), (heap.MemoryPoolPreference == D3D12_MEMORY_POOL_L0, Some(format!("tex{}", t.id)), Some(format!("tex{}", t.id))));
+        (t.beside, texels[0])
+    };
+    clear(&mut d, [0.0, 1.0, 0.0, 1.0]);
+    d.r.views.own(101, api, &shape, None, false);
+    d.r.views.own(102, api, &shape, None, true);
+    d.r.textures.of(depth, &deep).expect("a depth texture");
+    let now = 40 * OLD;
+    // Two others that the title puts into the same memory later.
+    let others = [d.texture(28, TARGET, 1, false, 0x9_0000_0000), d.texture(28, TARGET, 1, false, 0x9_1000_0000)];
+    let written = |d: &Desk, at: u32| others.iter().for_each(|(_, o, shape)| d.r.textures.of(*o, shape).expect("another").used.was(at));
+    written(&d, 0);
+    let ago = |d: &Desk, frames: u32| [api, depth].map(|o| d.r.textures.get(o).expect("there").used.was(now - frames));
+    // With room on the card nothing goes, and nothing that was written lately.
+    ago(&d, OLD);
+    ends(&mut d, None);
+    assert_eq!(looks(&d), (false, 0xff00_ff00));
+    ago(&d, OLD - 1);
+    ends(&mut d, Some(now));
+    assert_eq!(looks(&d), (false, 0xff00_ff00));
+    // Nor what may still be read: nothing was written over it.
+    ago(&d, OLD);
+    ends(&mut d, Some(now));
+    assert_eq!(looks(&d), (false, 0xff00_ff00));
+    // Both go, and what they were on the card is gone when the frames are.
+    written(&d, now);
+    let before = [api, depth].map(|o| Arc::downgrade(&d.r.textures.get(o).expect("there")));
+    ends(&mut d, Some(now));
+    assert_eq!(looks(&d), (true, 0xff00_ff00), "{}", d.r.textures.line());
+    assert!(d.r.textures.get(depth).is_some_and(|t| t.beside && t.twins[0].is_some()));
+    assert!(d.r.textures.line().contains(" lie beside it (2 went there, 0 came back"), "{}", d.r.textures.line());
+    (0..8).for_each(|_| ends(&mut d, Some(now)));
+    assert!(before.iter().all(|t| t.strong_count() == 0));
+    assert!(looks(&d).0, "it stays there");
+    // Written again: back at that frame's end, with what was written.
+    clear(&mut d, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(looks(&d), (true, 0xff00_00ff));
+    ends(&mut d, None);
+    assert_eq!(looks(&d), (false, 0xff00_00ff));
+    assert!(d.r.textures.get(depth).is_some_and(|t| t.beside));
+    // It stays for twice as long now.
+    ago(&d, OLD);
+    ends(&mut d, Some(now));
+    assert!(!looks(&d).0);
+    ago(&d, 2 * OLD);
+    ends(&mut d, Some(now));
+    assert_eq!(looks(&d), (true, 0xff00_00ff));
+    d.quiet();
+}
+
 /// What the card writes into a texture that the title lays out in plain rows is in the title's memory when the list has run, where its processor
 /// reads it; so is a level of any texture for an item of the engine's.
 #[test]

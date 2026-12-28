@@ -1148,10 +1148,11 @@ impl Module {
     }
 
     /// Proves float `v` is strictly positive (`>= eps > 0.0`,
-    /// never `0.0`, negative, or `NaN`) for every possible input.
+    /// never `0.0`, negative, or `NaN`) for every possible input. A subnormal
+    /// constant proves nothing: the card may take it for 0.
     pub(crate) fn lean_min_positive_bound(&self, v: V, depth: u32) -> Option<f32> {
         if let Some(x) = self.lean_f32_value(v) {
-            return (x.is_finite() && x > 0.0).then_some(x);
+            return (x.is_normal() && x > 0.0).then_some(x);
         }
         let V::Inst(idx) = v else { return None };
         let next = depth.checked_sub(1)?;
@@ -1218,18 +1219,18 @@ impl Module {
             }
             _ => {}
         }
-        self.lean_float_bounds(v, depth).and_then(|(lo, _)| (lo > 0.0).then_some(lo))
+        self.lean_float_bounds(v, depth).and_then(|(lo, _)| (lo >= f32::MIN_POSITIVE).then_some(lo))
     }
 
     /// Proves float `v` can never be `±0.0` (so `fcmp oeq v, 0.0` is always false).
     pub(crate) fn lean_is_provably_nonzero_float(&self, v: V, depth: u32) -> bool {
         if let Some(x) = self.lean_f32_value(v) {
-            return x.is_finite() && x != 0.0;
+            return x.is_normal();
         }
         if self.lean_min_positive_bound(v, depth).is_some() {
             return true;
         }
-        if self.lean_float_bounds(v, depth).is_some_and(|(lo, hi)| lo > 0.0 || hi < 0.0) {
+        if self.lean_float_bounds(v, depth).is_some_and(|(lo, hi)| lo >= f32::MIN_POSITIVE || hi <= -f32::MIN_POSITIVE) {
             return true;
         }
         let V::Inst(idx) = v else { return false };
@@ -1280,7 +1281,7 @@ impl Module {
                             && (self.lean_min_positive_bound(*b, depth - 1).is_some()
                                 || self
                                     .lean_float_bounds(*b, depth - 1)
-                                    .is_some_and(|(_, hi)| hi < 0.0)))
+                                    .is_some_and(|(_, hi)| hi <= -f32::MIN_POSITIVE)))
                     }
                     Op::Call(f, args) => {
                         let name = self.funcs[*f as usize].name.as_str();

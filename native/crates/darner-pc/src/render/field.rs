@@ -250,9 +250,12 @@ impl Field {
             let sent = self.mapper.sent();
             b.gone.extend(freed.into_iter().map(|h| (sent, h)));
         }
-        while b.gone.front().is_some_and(|(sent, _)| *sent <= self.mapper.done()) {
-            b.gone.pop_front();
-        }
+        let done = self.mapper.done();
+        let count = b.gone.iter().take_while(|(sent, _)| *sent <= done).count();
+        let gone: Vec<_> = b.gone.drain(..count).map(|(_, heap)| heap).collect();
+        drop(b);
+        // (The engine's thread is in here, and a heap may take the driver milliseconds.)
+        super::away::goes(gone);
     }
 
     /// Bytes dealt out, and bytes of memory.

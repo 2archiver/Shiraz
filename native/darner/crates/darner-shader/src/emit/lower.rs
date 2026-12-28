@@ -2874,6 +2874,8 @@ thread_local! {
     static TYPED_COUNTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_agreed_branches`].
     static AGREED_BRANCHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// See [`with_fenced_lds`].
+    static FENCED_LDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_first_bits_of_nothing`].
     static FIRST_BITS_OF_NOTHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_idle_lds_reads`].
@@ -2974,6 +2976,18 @@ pub fn with_agreed_branches<R>(on: bool, f: impl FnOnce() -> R) -> R {
     AGREED_BRANCHES.set(on || was);
     let r = f();
     AGREED_BRANCHES.set(was);
+    r
+}
+
+/// Runs `f` with (`on`) a fence of the group's memory before each LDS read that no meeting of the halves stands before: one lane of a group that
+/// is a single host wave may have written what the others read, and nothing else says in the host's program that they see it. A fence alone, with
+/// no wait for the group, so it may stand where not every lane comes by. For the programs the caller names (the maker of the pack), so that every
+/// other program is lowered as before.
+pub fn with_fenced_lds<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let was = FENCED_LDS.get();
+    FENCED_LDS.set(on || was);
+    let r = f();
+    FENCED_LDS.set(was);
     r
 }
 
@@ -8662,8 +8676,14 @@ impl<'a> Lower<'a> {
             self.lds_counts[usize::from(left)] += 1;
             lds_barrier = !left;
         }
-        if live.is_none() || lds_barrier {
+        let fence = !lds_barrier && FENCED_LDS.get() && matches!(lds_use(inst), LdsUse::Read);
+        if live.is_none() || lds_barrier || fence {
             self.close_span();
+        }
+        if fence {
+            let mode = self.s.m.i32(8);
+            let void = self.s.t.void;
+            self.s.op(self.cur, "barrier", Attr::NoDuplicate, void, 80, &[mode]);
         }
         if lds_barrier {
             // the two host waves of a console wave meet before each LDS access: what the other
@@ -16513,6 +16533,7 @@ impl<'a> Lower<'a> {
             let kill = self.s.m.bin(c, Bin::Xor, g, t);
             self.s
                 .op(c, "discard", Attr::NoUnwind, self.s.t.void, 82, &[kill]);
+            self.s.kills = true;
         }
         if mesh && e.target == Target::Primitive {
             return self.emit_indices(e, guard);
@@ -16962,6 +16983,7 @@ impl<'a> Lower<'a> {
                     let t = self.s.m.bool(true);
                     self.s
                         .op(self.cur, "discard", Attr::NoUnwind, self.s.t.void, 82, &[t]);
+                    self.s.kills = true;
                 }
                 Term::Ret
             }
@@ -18313,6 +18335,94 @@ mod int_image_load_tests {
         })
         .expect("lower");
         lowered.dxil
+    }
+
+    /// A pixel program without inputs of its own (`v0` and `v1`: where the pixel lies in its triangle), of one target.
+    fn emit_plain_ps(words: &[u32]) -> Vec<u8> {
+        let native = NativeProgram {
+            stage: HwStage::Ps,
+            wave64: false,
+            vgprs: 8,
+            layout: Vec::new(),
+            used: Vec::new(),
+            io: StageIo::Ps {
+                inputs: Vec::new(),
+                input_addr: 1 << 1,
+                db_shader_control: 0,
+                cb_shader_mask: 0,
+                patches: Vec::new(),
+            },
+            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        };
+        let p = ir::build(&native.code, native.wave64, native.vgprs).expect("ir::build");
+        let st = structure::structure(&p).expect("structure");
+        let res = resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resource::track");
+        let stage_io = io::raise(&p, &native).expect("io::raise");
+        let element = |name: &str, kind, interp, cols, usage| super::SigElement {
+            name: name.into(),
+            index: 0,
+            kind,
+            comp: 9,
+            interp,
+            row: Some(0),
+            col: 0,
+            cols,
+            usage,
+            half: false,
+        };
+        let lowered = super::lower(&super::Parts {
+            native: &native,
+            p: &p,
+            st: &st,
+            io: &stage_io,
+            res: &res,
+            inputs: Vec::new(),
+            outputs: vec![element("SV_Target", 16, 0, 4, 15)],
+            prims: Vec::new(),
+            mesh_stride: 0,
+        })
+        .expect("lower");
+        lowered.dxil
+    }
+
+    /// A loop nobody can say the end of gets a limit, and a pixel that reaches it is thrown away. That alone doesn't cost the program the depth test before it;
+    /// a discard of the program's own does.
+    #[test]
+    fn a_loops_limit_leaves_the_depth_test_early() {
+        const EARLY: u64 = super::super::shader::flags::EARLY_DEPTH;
+        let round = [
+            0xBE80_0300 | 10 << 16 | 126,                 // s_mov_b32 s10, exec_lo
+            0x0600_0000 | 1 << 9 | 256,                   // v_add_f32 v0, v0, v1: the round
+            0x7C00_0000 | 0x04 << 17 | 1 << 9 | 256,      // v_cmp_gt_f32 vcc_lo, v0, v1
+            0x8000_0000 | 0x0E << 23 | 126 << 16 | 106 << 8 | 126, // s_and_b32 exec_lo, exec_lo, vcc_lo
+            0xBF80_0000 | 0x08 << 16 | 1,                 // s_cbranch_execz behind the loop
+            0xBF80_0000 | 0x02 << 16 | 0xFFFB,            // s_branch the round
+            0xBE80_0300 | 126 << 16 | 10,                 // s_mov_b32 exec_lo, s10
+        ];
+        // (A round that ends by asking whether to go on just stops at the limit: nothing is thrown away.)
+        let last = [round[0], round[1], round[2], round[3], 0xBF80_0000 | 0x09 << 16 | 0xFFFC, round[6]]; // s_cbranch_execnz the round
+        let kill = [
+            0x7C00_0000 | 0x04 << 17 | 1 << 9 | 256,      // v_cmp_gt_f32 vcc_lo, v0, v1
+            0x8000_0000 | 0x0E << 23 | 126 << 16 | 106 << 8 | 126, // s_and_b32 exec_lo, exec_lo, vcc_lo
+        ];
+        let export = [0xF800_180F, 0, S_ENDPGM];
+        // Whether the program asks for the early test.
+        let early = |parts: &[&[u32]]| {
+            super::super::with_lean(true, || {
+                let mut dxil = emit_plain_ps(&parts.concat());
+                // (Microsoft's validator takes the discard beside the early test, where it is there to ask.)
+                use super::super::validator::Validator;
+                if let Ok(mut v) = Validator::load(Validator::default_path().as_deref()) {
+                    v.validate(&mut dxil).expect("valid DXIL");
+                }
+                super::super::shader::TEST_FLAGS.get() & EARLY != 0
+            })
+        };
+        assert!(early(&[&export[..]]));
+        assert!(early(&[&round[..], &export]));
+        assert!(early(&[&last[..], &export]));
+        assert!(!early(&[&kill[..], &export]));
+        assert!(!early(&[&round[..], &kill, &export]));
     }
 
     /// The integer constants of the emitted module (CONSTANTS_BLOCK `CST_CODE_INTEGER`

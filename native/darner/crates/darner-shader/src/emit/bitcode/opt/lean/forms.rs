@@ -308,13 +308,17 @@ impl Module {
         (other == sum && (off == p || off == q) && (part == p || part == q)).then_some((off, sum))
     }
 
-    /// Whether all the program does to the world is to write its outputs: no discard, store, atomic or barrier.
-    pub(crate) fn lean_writes_outputs_alone(&self) -> bool {
+    /// Whether all the program does to the world is to write its outputs: no store, atomic or barrier, and no discard
+    /// but, with `stops`, those that stop a lane at the loops' limit.
+    pub(crate) fn lean_writes_outputs_alone(&self, stops: bool) -> bool {
         let (effects, reached) = (self.lean_effects(), self.lean_reached());
         (0..self.blocks.len()).filter(|&b| reached[b]).flat_map(|b| &self.blocks[b].body).all(|&i| match &self.insts[i as usize].op {
             Op::Store(..) | Op::AtomicRmw(..) | Op::CmpXchg(..) => false,
             Op::Call(f, _) => {
-                self.lean_class(&effects, i) != Effect::Writes || self.funcs[*f as usize].name.starts_with("dx.op.storeOutput")
+                self.lean_class(&effects, i) != Effect::Writes || {
+                    let name = &self.funcs[*f as usize].name;
+                    name.starts_with("dx.op.storeOutput") || (stops && name.starts_with("dx.op.discard"))
+                }
             }
             _ => true,
         })

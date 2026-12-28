@@ -1037,6 +1037,7 @@ extern "system" fn frame_ends() -> u64 {
         // SAFETY: the engine's thread at the end of its frame, with the context it goes on to use itself.
         with(ctx, false, "the frame's end", |r| unsafe {
             r.rows_in_place();
+            r.move_pictures(super::stale::full());
             if super::listing::on() {
                 super::listing::lay("-buffers.txt".into(), s.buffers.all().into_bytes());
                 if labels::on() {

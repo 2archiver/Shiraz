@@ -180,6 +180,16 @@ lights reach glass and other see-through things. The outline of a light was plac
 tiles, so the two were apart by up to a tile toward the right and lower edge: at 1704 by 960 (2560 by 1440 with DLSS Quality) by three quarters of one
 in width. A light missing from a tile it reaches is a dark triangle there. The edges go by the true size now (`by_hash/code.rs`, "Light grid").
 
+**A lamp's shadow, written by one lane and read by all (version 7 for NVIDIA, 6 for the others).** The program that lights by the lamps
+(`5cf00dc39042edaf`) has one lane write the place of a lamp's shadow into the group's memory, and all lanes read it there. Its group is one wave of a
+PC's card, so no meeting stood between, and nothing else said that the lanes see what was written. A fence of the group's memory stands before the read
+now (`emit::with_fenced_lds`), without a wait for the group: not every lane has to come by. That it went wrong on a card was never seen.
+
+**The depth is tested first where only the loops' limit discards (the same version).** The converter ends a loop that goes on for too long, and a pixel
+program then discards. That one discard kept the word from 674 programs that nothing but their colours comes of them, and with it the early test of the
+depth. Now it does not count (`lean_writes_outputs_alone`). `stops.rs` of `darner-pack` names them, for those who have a pack already. What it gains is
+not measured.
+
 **What a new version costs.** `make` takes the pack of the version before (`--before`), and only what has changed is converted. Version 4 of the last
 release was for NVIDIA's cards alone; the next one (5 there, 4 elsewhere) changes some sixty programs for everybody.
 

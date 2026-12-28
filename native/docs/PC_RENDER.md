@@ -332,8 +332,14 @@ Some starts keep a second set of the frame's pictures that was drawn into in one
 Baphomet's agent, six short starts; at 3840x2160 the three starts that had it were the slow ones).
 
 What is surely over with counts least for Windows (`SetResidencyPriority`), so it leaves a full card before the files' textures do; a picture of the frame's
-size after 1,200 frames, others after 3,600. (Sizes are compared rounded up to 32: the second set is 3840x2176 beside a frame of 3840x2160.) It counts as before as soon as something is done with it. With room on the card nothing changes. What it gives in
-the game is not measured.
+size after 1,200 frames, others after 3,600. (Sizes are compared rounded up to 32: the second set is 3840x2176 beside a frame of 3840x2160.) It counts as before as soon as something is done with it. With room on the card nothing changes. On an
+RTX 3060 Ti it made no difference that could be measured: Windows leaves what lies on the card there, whatever it counts, and what is made last lies outside.
+
+So a full card gets its room another way (`Recorder::move_pictures`). Every 30 frames, when less than 256 MiB is left of what Windows gives us, the largest
+textures nobody wrote for 3,600 frames are copied into the PC's own memory, 32 MiB at a time, and the card's is given up. The engine's object, its views and
+their slots show the new one from then on, so whoever still reads it finds the same picture, only more slowly. Once something is written into it, or copied out
+of it, it lies on the card again at that frame's end, and it stays there twice as long each time. The log's line of the textures says how many lie beside the
+card, how many went and came back, and how many were written too late: by a list that still had the one before, whose bytes are lost. That was never seen.
 
 ## The files' textures
 
@@ -395,6 +401,11 @@ Memory comes in heaps of 64 MiB, dealt out in steps of 64 KiB; textures whose fi
 first heap with room is taken, so that the last ones run empty and go. When the card is short of memory, and when many heaps have holes, the textures that are
 left in the emptiest move together: each is copied into a new place, its slots change over, and the old one goes when the last list that read it
 is done. (A trip into the rain went 824 MB over the card's memory before, 52 MB with it.)
+
+A new heap has no memory at first (`D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT`): Windows is asked for it with `EnqueueMakeResident` and a fence, and the files'
+queue waits for that fence before the first list that writes into the heap. On a card that is nearly full Windows puts something away first, and
+`CreateHeap` took up to 90 ms for that, with the lock on the heaps held. Now nobody holds that lock meanwhile, and who finds no room either waits for the
+heap that is being made. A heap does not go back before its memory was there. Where Windows will not do that, a heap is made as before.
 
 **Nobody hands a slot what it is to show.** A slot hears "look again" and looks itself, under its own lock (`Shows::arrived`, `awaited`: they get a
 function to ask, not an answer). Two threads that each carry an answer of their own time to a slot may arrive in the wrong order: the older one stood

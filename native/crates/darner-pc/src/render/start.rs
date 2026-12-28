@@ -166,6 +166,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let thread = |name: String, f: Box<dyn FnOnce() + Send>| {
         std::thread::Builder::new().name(name).spawn(f).map(drop).map_err(|e| format!("PC renderer: a thread: {e}"))
     };
+    thread("pc-away".into(), Box::new(super::away::work))?;
     {
         let f = files.clone();
         thread("pc-files".into(), Box::new(move || f.work()))?;
@@ -173,6 +174,10 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     for i in 0..LOAD_THREADS {
         let f = files.clone();
         thread(format!("pc-loads-{i}"), Box::new(move || f.work_loads()))?;
+    }
+    {
+        let f = files.clone();
+        thread("pc-keeps".into(), Box::new(move || f.work_keeps()))?;
     }
     // (The functions in place of its streaming name textures by handles, and write views of them without the device.)
     if !handles::answer(files, Writer::new(views, r.engine.views)) {

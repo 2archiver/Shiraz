@@ -40,7 +40,7 @@ const LANES: &str = "lanes1";
 /// Shiraz: the word that says its programs but the pixel ones report their loops the limit stops (`darner_pack::set_card`).
 const REPORTS: &str = "report1";
 /// Shiraz: the word that says the lights past the sixteenth of a tile are taken (`darner_pack`'s `LIGHTS`, among those it always makes anew).
-const LIGHTS: &str = "lights1";
+const LIGHTS: &str = "lights1 stops1";
 /// The programs that could not be made, each with its reason.
 const MISSING: &str = "render.pack.missing.txt";
 /// Microsoft's runtime the program asks Windows for (`D3D12SDKVersion` 620, `D3D12SDKPath` `.\D3D12\`), and where Shiraz carries it.

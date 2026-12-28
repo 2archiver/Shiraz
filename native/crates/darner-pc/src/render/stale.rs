@@ -29,6 +29,14 @@ const LATELY: u32 = 600;
 const PICTURES: usize = 8;
 const WIDE: u64 = 640;
 
+/// Whether the card is full is looked at after so many frames, and it is when less than so much is left of what Windows gives us: what is made then
+/// lies outside, and Windows leaves it there.
+const LOOK: u32 = 30;
+const LEFT: u64 = 256 << 20;
+/// So many bytes go beside the card at a time, and so many textures.
+const AT_A_TIME: u64 = 32 << 20;
+const FEW: usize = 16;
+
 /// Frames since the start.
 static NOW: AtomicU32 = AtomicU32::new(0);
 
@@ -36,6 +44,12 @@ static NOW: AtomicU32 = AtomicU32::new(0);
 pub(super) fn frame() -> Option<u32> {
     let now = NOW.fetch_add(1, Relaxed) + 1;
     now.is_multiple_of(EVERY).then_some(now)
+}
+
+/// The frame's number, when it is time to look whether the card is full, and it is.
+pub(super) fn full() -> Option<u32> {
+    let now = NOW.load(Relaxed);
+    (now.is_multiple_of(LOOK) && super::card::memory_used().is_some_and(|[used, room]| used + LEFT > room)).then_some(now)
 }
 
 /// A size as the one it is counted with: the second set of pictures is rounded up to 32, 3840x2176 beside a frame of 3840x2160.
@@ -53,6 +67,11 @@ pub(super) struct Used {
 impl Used {
     pub(super) fn now() -> Used {
         Used { last: AtomicU32::new(NOW.load(Relaxed)), least: AtomicBool::new(false) }
+    }
+
+    /// The same for one that takes its place, beside the card or on it again. (Beside it, it counts least until something is done with it.)
+    pub(super) fn of_another(last: u32, beside: bool) -> Used {
+        Used { last: AtomicU32::new(last), least: AtomicBool::new(beside) }
     }
 
     /// Something is written into it, or copied out of it. `true`: it counted least until now.
@@ -115,6 +134,28 @@ pub(super) fn over_with(all: &[Lies], now: u32) -> Vec<bool> {
     let picture = |l: &Lies| l.size[0] != l.size[1] && sizes.iter().any(|&(size, n)| size == rounded(l.size) && n >= PICTURES);
     let over = |l: &Lies| l.at != 0 && all.iter().any(|o| o.last > l.last && o.at != 0 && o.at < l.at.saturating_add(l.bytes) && l.at < o.at.saturating_add(o.bytes));
     all.iter().map(|l| (now.saturating_sub(l.last) >= OLD_PICTURE && picture(l)) || (is_old(l.last, now) && over(l))).collect()
+}
+
+/// One of those that may go beside the card: its bytes, when it was last written, and how often it came back from there.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Idle {
+    pub(super) bytes: u64,
+    pub(super) last: u32,
+    pub(super) back: u32,
+}
+
+/// Which of these go beside the card now: those nobody wrote for [`OLD`], the largest first. One that came back stays twice as long each time.
+pub(super) fn go_beside(all: &[Idle], now: u32) -> Vec<usize> {
+    let mut old: Vec<usize> = (0..all.len()).filter(|&i| now.saturating_sub(all[i].last) >= OLD << all[i].back.min(8)).collect();
+    old.sort_by_key(|&i| std::cmp::Reverse(all[i].bytes));
+    let mut bytes = 0;
+    old.retain(|&i| {
+        let goes = bytes == 0 || bytes + all[i].bytes <= AT_A_TIME;
+        bytes += if goes { all[i].bytes } else { 0 };
+        goes
+    });
+    old.truncate(FEW);
+    old
 }
 
 /// These count least when the card has not enough for everybody, or as much as others that are drawn into.
@@ -182,6 +223,19 @@ mod tests {
             all.extend([lies(0, set, OLD_PICTURE), lies(0, set, 1), lies(0, other, OLD_PICTURE)]);
             assert_eq!(over_with(&all, NOW_IS)[PICTURES..], [true, false, false], "{frame:?}");
         }
+    }
+
+    /// The card is full: the largest nobody wrote for long go beside it, no more at a time than a frame has room for, and one that came back stays longer.
+    #[test]
+    fn the_largest_old_ones_go_beside_the_card_a_few_at_a_time() {
+        const MIB: u64 = 1 << 20;
+        let idle = |mib: u64, ago: u32, back: u32| Idle { bytes: mib * MIB, last: NOW_IS - ago, back };
+        let all = [idle(8, OLD, 0), idle(60, OLD - 1, 0), idle(16, 2 * OLD, 0), idle(12, OLD, 0), idle(20, OLD, 1), idle(1, 9 * OLD, 0)];
+        assert_eq!(go_beside(&all, NOW_IS), [2, 3, 5], "32 MiB at a time, and what is written or came back lately stays");
+        assert_eq!(go_beside(&[idle(20, 2 * OLD, 1), idle(20, 2 * OLD, 2), idle(20, 4 * OLD, 2)], NOW_IS), [0]);
+        assert_eq!(go_beside(&[idle(127, OLD, 0), idle(1, OLD, 0)], NOW_IS), [0], "one goes however large it is");
+        assert_eq!(go_beside(&[idle(1, OLD, 0); 40], NOW_IS).len(), 16);
+        assert!(go_beside(&all[1..2], NOW_IS).is_empty());
     }
 
     #[test]

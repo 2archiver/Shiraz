@@ -302,8 +302,16 @@ unsafe fn sum(address: u64, size: u32) -> u64 {
 /// What a slot's view shows, alive as long as the slot says so.
 #[derive(Clone)]
 enum Keep {
-    Ours(Arc<Tex>),
+    Ours(Arc<Tex>, How),
     File(FileTexture),
+}
+
+/// How a slot shows a texture of ours: the view's words as the card takes them, and which plane they are of.
+#[derive(Clone, Copy)]
+struct How {
+    words: [u32; 10],
+    plane: u32,
+    unordered: bool,
 }
 
 /// How long work that is done only once waits for a texture whose bytes are on their way ([`Views::bring`]).
@@ -1046,7 +1054,7 @@ impl Views {
         let shard = self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
         let is = |r: &ID3D12Resource| r.as_raw() as usize == stands();
         !match shard.get(&slot) {
-            Some(Keep::Ours(t)) => is(&t.resource) || t.twins.iter().flatten().any(is),
+            Some(Keep::Ours(t, _)) => is(&t.resource) || t.twins.iter().flatten().any(is),
             Some(Keep::File(t)) => is(t.resource()),
             None => false,
         }
@@ -1111,7 +1119,7 @@ impl Views {
         // (Most show buffers, or a file's texture that is gone already.)
         match self.keeps[place as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner()).get(&place) {
             None => return,
-            Some(Keep::Ours(t)) if Arc::strong_count(t) == 1 => {
+            Some(Keep::Ours(t, _)) if Arc::strong_count(t) == 1 => {
                 self.counts.ended.fetch_add(1, Relaxed);
                 self.counts.ended_bytes.fetch_add(t.bytes, Relaxed);
             }
@@ -1130,7 +1138,7 @@ impl Views {
     pub(crate) fn let_go_of(&self, these: &HashSet<u32>) {
         // Copies of views that were made for a draw may show them too.
         self.went.fetch_add(1, Relaxed);
-        let is = |k: &Keep| matches!(k, Keep::Ours(t) if these.contains(&t.id));
+        let is = |k: &Keep| matches!(k, Keep::Ours(t, _) if these.contains(&t.id));
         let shard = |slot: u32| self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
         let slots: Vec<u32> = (0..SHARDS as u32).flat_map(|n| shard(n).iter().filter(|(_, k)| is(k)).map(|(&slot, _)| slot).collect::<Vec<_>>()).collect();
         for slot in slots {
@@ -1149,6 +1157,31 @@ impl Views {
         };
         // (Released outside the lock.)
         drop(gone);
+    }
+
+    /// These textures of ours (by their numbers) have others in their places, which are like them: what showed one shows the other from now on.
+    /// (Lists that still run may read the old one: it goes with the frames.)
+    pub(crate) fn took_places(&self, these: &HashMap<u32, Arc<Tex>>) {
+        if these.is_empty() {
+            return;
+        }
+        // Copies of views that were made for a draw show the old ones.
+        self.went.fetch_add(1, Relaxed);
+        let new = |k: &Keep| match k {
+            Keep::Ours(t, how) => these.get(&t.id).map(|new| (new.clone(), *how)),
+            Keep::File(_) => None,
+        };
+        let shard = |slot: u32| self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
+        let slots: Vec<u32> = (0..SHARDS as u32).flat_map(|n| shard(n).iter().filter(|(_, k)| new(k).is_some()).map(|(&slot, _)| slot).collect::<Vec<_>>()).collect();
+        for slot in slots {
+            let _making = self.places.making(slot);
+            // (Somebody may have written another view there meanwhile.)
+            let shows = shard(slot).get(&slot).and_then(new);
+            if let Some((tex, how)) = shows {
+                self.turn(slot, Some(Keep::Ours(tex.clone(), how)));
+                self.texture(slot, tex.viewed(how.unordered, how.plane), Some(&how.words), how.unordered);
+            }
+        }
     }
 
     /// Writes the view the record of `place` speaks of, at `record`, into the place's own slot.
@@ -1421,7 +1454,7 @@ impl Views {
         }
         let shard = self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
         shard.get(&slot).map(|k| match k {
-            Keep::Ours(t) => format!("tex{}", t.id),
+            Keep::Ours(t, _) => format!("tex{}", t.id),
             Keep::File(t) => super::listing::file(t),
         })
     }
@@ -1555,7 +1588,7 @@ impl Views {
         match tex.as_ref().and_then(|t| t.view(words, unordered)) {
             Some((words, part)) => {
                 let tex = tex.expect("it has a view");
-                self.turn(slot, Some(Keep::Ours(tex.clone())));
+                self.turn(slot, Some(Keep::Ours(tex.clone(), How { words, plane: part.plane, unordered })));
                 self.texture(slot, tex.viewed(unordered, part.plane), Some(&words), unordered);
             }
             None => {

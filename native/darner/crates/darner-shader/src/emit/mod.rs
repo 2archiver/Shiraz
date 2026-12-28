@@ -119,6 +119,7 @@ mod rect;
 mod sampler;
 mod shader;
 mod threading;
+mod tile_balance;
 pub mod validator;
 mod wave;
 
@@ -128,7 +129,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use postfx::{Strips, postfx_asked, postfx_key, postfx_strip_flags, postfx_strips_for, with_postfx_strips};
 pub use sampler::StaticSampler;
-pub use lower::{with_agreed_branches, with_first_bits_of_nothing, with_idle_lds_reads, with_own_turns, with_rooted, with_tables, with_typed_counts, with_unknown_rows,
+pub use lower::{with_agreed_branches, with_fenced_lds, with_first_bits_of_nothing, with_idle_lds_reads, with_own_turns, with_rooted, with_tables, with_typed_counts, with_unknown_rows,
     host_amd, host_float_bits, host_nvidia, host_ray_queries, host_uses_wave32, set_host_amd, set_host_max_wave,
     host_sparing_barycentrics, set_host_nvidia, set_host_ray_queries, set_host_sparing_barycentrics,
 };
@@ -347,7 +348,25 @@ pub fn set_lean(on: bool) {
 }
 
 pub fn lean() -> bool {
+    #[cfg(test)]
+    if let Some(asked) = TEST_LEAN.get() {
+        return asked && !PLAIN.get();
+    }
     LEAN.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_LEAN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// What `f` gives with [`lean`] as said, on this thread alone.
+#[cfg(test)]
+pub(crate) fn with_lean<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    let before = TEST_LEAN.replace(Some(on));
+    let given = f();
+    TEST_LEAN.set(before);
+    given
 }
 
 /// An AMD card programs are made for with the care its driver wants ([`set_radeon`]).
@@ -876,6 +895,7 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
     let mut native = translated_program(&c)?;
     // The PostFX effects F1 leaves out, as this thread is asked ([`with_postfx_strips`]).
     postfx::apply(&mut native);
+    tile_balance::apply(&c, &mut native);
     let p = crate::spill::build(&native)?;
     // Host ray queries in place of listed structure walks ([`sites`]); as before if that
     // form does not translate.

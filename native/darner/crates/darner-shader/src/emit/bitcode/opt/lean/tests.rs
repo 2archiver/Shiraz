@@ -327,18 +327,21 @@ fn a_pixel_program_that_kills_or_stores_does_more_than_its_outputs() {
         more(&mut s, b);
         s.op(b, "storeOutput.f32", Attr::NoUnwind, void, 5, &[z, z, col, x]);
         s.m.terminate(b, Term::Ret);
-        s.m.lean_writes_outputs_alone()
+        [false, true].map(|stops| s.m.lean_writes_outputs_alone(stops))
     };
-    assert!(make(&|_, _| ()));
-    assert!(!make(&|s, b| {
+    assert_eq!(make(&|_, _| ()), [true; 2]);
+    // (one at the loops' limit does not count)
+    let discards = make(&|s, b| {
         let (void, yes) = (s.t.void, s.m.bool(true));
         s.op(b, "discard", Attr::NoUnwind, void, 82, &[yes]);
-    }));
-    assert!(!make(&|s, b| {
+    });
+    assert_eq!(discards, [false, true]);
+    let stores = make(&|s, b| {
         let (uav, z, u, mask, align) = (s.root_uav_handle(0), s.m.i32(0), s.m.undef(s.t.i32), s.m.i8(1), s.m.i32(4));
         let void = s.t.void;
         s.op(b, "rawBufferStore.i32", Attr::NoUnwind, void, 140, &[uav, z, u, z, u, u, u, mask, align]);
-    }));
+    });
+    assert_eq!(stores, [false; 2]);
 }
 
 /// The pack's decode of normalized codes (`lower.rs`, `format_load`): the ends exact, all between at most one ulp from the nearest float,
@@ -360,6 +363,27 @@ fn normalized_codes_by_a_reciprocal_are_one_ulp_off_at_most() {
             8 => assert_eq!(lower, 0),
             16 => assert_eq!(lower, 512),
             _ => {}
+        }
+    }
+}
+
+/// A card may take a subnormal number for 0: one is no lower bound above 0, and "never 0" is not said of it.
+#[test]
+fn a_subnormal_constant_does_not_keep_a_sum_from_zero() {
+    let mut m = Module::default();
+    let b = m.new_block();
+    let u32t = m.int(32);
+    let f32t = m.float();
+    let g = m.global("n", u32t, 3);
+    let n = m.load(b, g);
+    let n = m.cast(b, Cast::UiToFp, n, f32t);
+    for (bits, above) in [(1, false), (0x007F_FFFF, false), (f32::MIN_POSITIVE.to_bits(), true), (1e-6f32.to_bits(), true)] {
+        let eps = m.f32(bits);
+        let below = m.f32(bits | 1 << 31);
+        let sum = m.bin(b, Bin::Add, n, eps);
+        assert_eq!(m.lean_min_positive_bound(sum, 8).is_some(), above, "{bits:#x}");
+        for v in [eps, below, sum] {
+            assert_eq!(m.lean_is_provably_nonzero_float(v, 8), above, "{bits:#x}");
         }
     }
 }
