@@ -114,6 +114,7 @@ impl Recorder {
             self.mark(clock::STRUCTURES, || "structures for rays".into());
             self.tracker.memory();
             self.tracker.emit(&list);
+            let mut empty = Vec::new();
             for (&from, &to) in from.iter().zip(to) {
                 let (Some((_, Some(source))), Some((room, _))) = (r.rays.at(from), r.rays.at(to)) else {
                     r.why("a structure to be made smaller that was never built, or has no memory of ours");
@@ -121,7 +122,7 @@ impl Recorder {
                 };
                 if source.flags & ALLOW_COMPACTION == 0 || source.small {
                     r.why("a structure to be made smaller that was not built for it");
-                    self.structures(&[Job { of: Inputs::of_nothing(), to, again: false, size_to: 0, of_file: false }]);
+                    empty.push(to);
                     continue;
                 }
                 debug_assert!(room != 0);
@@ -132,6 +133,10 @@ impl Recorder {
             rays::barrier(&list);
             self.tracker.memory();
             self.worked = true;
+            // (Behind all of the above: work of its own may end this list for the next, where long ones are cut.)
+            for to in empty {
+                self.structures(&[Job { of: Inputs::of_nothing(), to, again: false, size_to: 0, of_file: false }]);
+            }
         }
     }
 
