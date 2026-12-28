@@ -174,7 +174,8 @@ fn it_is_there_before_the_first_frame() {
     for (i, all) in [true, true, false].into_iter().enumerate() {
         assert!(overlay.pane(&numbers, all, [1920, 1080], now + EVERY * i as u32).is_some());
     }
-    assert_eq!(overlay.graphs[0].len(), 2);
+    // (Shiraz's F9 draws no graphs, so nothing is gathered for them.)
+    assert!(overlay.graphs[0].is_empty());
 }
 
 /// Both sizes over a picture, as files to look at: in the folder `pictures` of the folder that was built in.

@@ -1075,7 +1075,7 @@ mod tests {
             ("freeze pause", 1),
             ("player", 1),
             ("key", 1),
-            ("key f1", 1),
+            ("key f12", 1),
             ("key up 0", 1),
             ("key up 2 3", 1),
             ("set taa", 1),

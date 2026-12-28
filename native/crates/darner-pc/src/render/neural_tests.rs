@@ -94,9 +94,9 @@ fn the_reason_names_what_the_player_can_do() {
 }
 
 #[test]
-fn a_player_without_darner_s_file_is_told_what_to_do() {
-    assert!(missing(&[]).contains("nvngx_dlssnr.dll of 276162560 bytes belongs beside darner.exe"));
-    assert!(missing(&[(PathBuf::from("G").join(LIBRARY), 0)]).contains("has 0 bytes, Darner's DLSS 5 file has 276162560"));
+fn a_player_without_the_file_is_told_what_to_do() {
+    assert!(missing(&[]).contains("nvngx_dlssnr.dll of 276162560 bytes belongs in Shiraz's native folder"));
+    assert!(missing(&[(PathBuf::from("G").join(LIBRARY), 0)]).contains("has 0 bytes, the DLSS 5 file has 276162560"));
 }
 
 #[test]

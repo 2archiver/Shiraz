@@ -119,7 +119,9 @@ fn what_lies_behind_a_read_goes_with_it() {
     // Large ones are read by themselves, and a texture the console's way always is.
     assert_eq!(with(&(0..20).map(|i| (a, i * 40_000, 40_000, stream)).collect::<Vec<_>>()), 5);
     assert_eq!(with(&[(a, 0, 300_000, stream), (a, 300_000, 100, stream)]), 0);
-    assert_eq!(with(&[(a, 0, 100, stream), (a, 100, 100, Packing::Blocks(1)), (a, 200, 100, stream)]), 0);
+    // (What follows a small one goes along all the same: up to 4 KiB between two of them are read and left, Shiraz.)
+    assert_eq!(with(&[(a, 0, 100, stream), (a, 100, 100, Packing::Blocks(1)), (a, 200, 100, stream)]), 1);
+    assert_eq!(with(&[(a, 0, 100, stream), (a, 100, 5000, Packing::Blocks(1)), (a, 5100, 100, stream)]), 0);
     assert_eq!(with(&[(a, 0, 100, Packing::Blocks(1)), (a, 100, 100, stream)]), 0);
     // Where the engine's memory is read there is no drive to spare.
     let read = read_from(Source::Memory(1), 64, plain, &mut there);

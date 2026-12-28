@@ -182,6 +182,7 @@ fn the_mouse_reaches_the_lines_of_a_list(output: [u32; 2]) {
 
 /// (The menu and its settings are there once in a program, so all of it is one test.)
 #[test]
+#[ignore = "Darner's own pages, which Shiraz never paints: its F10 menu has its own tests (`shiraz_menu.rs`)"]
 fn the_menu_opens_changes_what_it_shows_and_closes() {
     let folder = std::env::temp_dir().join(format!("hustler-menu-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

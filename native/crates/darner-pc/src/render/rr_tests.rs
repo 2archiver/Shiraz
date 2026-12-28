@@ -64,7 +64,7 @@ fn it_says_what_it_does_and_why_it_does_nothing() {
         (Known { filters: 0, ..good() }, "Ray Reconstruction: on, complete from the next start: until then the game's own filters run too"),
         (Known { filters: STAY, ..good() }, "Ray Reconstruction: on, but the game's own filters could not be turned off"),
         (Known { dlss: false, ..good() }, "No Ray Reconstruction: DLSS is not the upscaler"),
-        (Known { there: answer(refused, false), last: None, ..good() }, "No Ray Reconstruction: nvngx_dlssd.dll is missing: `darner get-dlss` fetches it"),
+        (Known { there: answer(refused, false), last: None, ..good() }, "No Ray Reconstruction: nvngx_dlssd.dll is missing"),
         (Known { there: answer([Some(0), Some(1), None], false), last: None, ..good() }, "No Ray Reconstruction: it needs a newer driver"),
         (Known { there: answer(refused, true), last: None, ..good() }, "No Ray Reconstruction: another driver wanted: Some(0), the library's answer: Some(bad00004)"),
         (Known { last: not(gone), ..good() }, "No Ray Reconstruction: the engine's camera is not found"),

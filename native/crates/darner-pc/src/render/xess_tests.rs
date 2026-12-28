@@ -29,7 +29,7 @@ fn whoever_fetches_the_files_is_heard() {
     };
     let long = std::time::Duration::from_secs(60);
     assert!(fetched_by(&at.join("nobody.exe"), long).unwrap_err().contains("starting"));
-    assert!(fetched_by(&does("fails.cmd", "@exit /b 1\r\n"), long).unwrap_err().contains("get-xess"));
+    assert!(fetched_by(&does("fails.cmd", "@exit /b 1\r\n"), long).unwrap_err().contains("ended with"));
     assert!(fetched_by(&does("slow.cmd", "@ping -n 20 127.0.0.1 >nul\r\n"), std::time::Duration::from_millis(300)).unwrap_err().contains("within"));
     fetched_by(&does("asked.cmd", "@if \"%1\"==\"get-xess\" exit /b 0\r\n@exit /b 2\r\n"), long).unwrap();
     let _ = std::fs::remove_dir_all(&at);
