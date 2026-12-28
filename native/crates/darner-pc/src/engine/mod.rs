@@ -22,6 +22,7 @@ pub(crate) mod order;
 pub mod rain;
 mod rain_range;
 mod ranges;
+mod ray_scene;
 mod record_guard;
 mod record_room;
 mod reflection_tiles;
@@ -127,6 +128,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     cutscene_bars::install(base);
     // SAFETY: by contract.
     unsafe { finer::install(base) };
+    // (With ray tracing off nobody reads the engine's scene for the rays.)
+    // SAFETY: by contract.
+    unsafe { ray_scene::install(crate::title::BUILD, base) };
     // (Ends of the game players met, kept from happening.)
     record_guard::install(crate::title::BUILD, base);
     record_room::install(crate::title::BUILD, base);

@@ -324,10 +324,12 @@ impl Drop for Shared {
 
 /// Before the game begins: has everything compiled that is missing for this card, its driver and these programs. Whatever comes of it, the game can
 /// begin behind this; what is not kept is compiled when it is first drawn with.
-pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
-    if let Err(why) = everything_before(device, places, None) {
+/// Says whether everything is.
+pub(super) fn before_play(device: &ID3D12Device, places: &Places) -> bool {
+    everything_before(device, places, None).unwrap_or_else(|why| {
         tracing::warn!(why, "PC renderer: pipelines are not compiled before play");
-    }
+        false
+    })
 }
 
 /// Shiraz 3.7: the launcher's Prepare Shaders. The game's PC program does what it does before play, with no window and no game behind it, and writes
