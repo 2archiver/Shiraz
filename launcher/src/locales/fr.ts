@@ -1,6 +1,9 @@
 // Traduction française du lanceur VODKA.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "Renderer": "Moteur de rendu",
+  "Native (experimental)": "Native (expérimental)",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Par défaut est le moteur de rendu que Shiraz a toujours utilisé. Native est plus récent et expérimental : il a ses propres shaders, donc la préparation des shaders se relance pour lui. Jouer utilise celui choisi ici.",
   "Automatic controller layout": "Configuration automatique de la manette",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Adapte les touches du clavier à pied à la configuration de la manette dans le jeu. Désactivez cette option pour utiliser directement vos raccourcis.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Les commandes ont été modifiées sur le disque. Votre modification n’a pas été enregistrée. Rechargez les commandes et réessayez.",
@@ -464,6 +467,8 @@ export default {
   "Game files": "Fichiers du jeu",
   "Game folder": "Dossier du jeu",
   "Game running": "Jeu en cours",
+  "Starting Shiraz": "Démarrage de Shiraz",
+  "Preparing Shiraz's shaders for this card (once)": "Préparation des shaders de Shiraz pour cette carte (une fois)",
   "Game stopped": "Jeu arrêté",
   "Gamma": "Gamma",
   "Get the latest driver": "Obtenir le dernier pilote",
@@ -1400,8 +1405,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Dyn. FPS 1 bas/FPS 2 droite",
   "Dyn FPS 1 Right/FPS 2 Down": "Dyn. FPS 1 droite/FPS 2 bas",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Désactivé : le lanceur reste où il est au lancement du jeu. Activé : il se réduit et revient quand vous quittez le jeu.",
-  "Max FPS": "Max FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "Échange de la qualité d'image contre de la vitesse : les réglages plus bas du jeu lui-même pour la distance d'affichage, les passants et les voitures, la résolution de rendu, les ombres, le brouillard et les particules. Tant qu'il est activé, l'image paraît plus simple et plus douce, sauf dans les cinématiques, qui gardent la distance d'affichage du jeu. L'éclairage, la correction de mise au point et le téléphone restent tels quels. S'applique au prochain lancement.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "Pour une carte avec peu de mémoire vidéo : quand elle est presque pleine, les textures et les copies de la mémoire du jeu restent dans la mémoire du PC, pour que la carte reste sous sa limite. Laisse-le désactivé si ta carte a de la place.",
   "HUD placement": "Position du HUD",

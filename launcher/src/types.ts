@@ -58,7 +58,6 @@ export interface LaunchOptions {
   zeroDiscarded: boolean
   focusFix: boolean
   reverseRebar: boolean
-  maxFps: boolean
   askEarly: boolean
   hideNotResponding: boolean
   driverCompiles: string
@@ -68,6 +67,7 @@ export interface LaunchOptions {
   patchWaits: boolean
   thinThreads: string
   prepareMode: 'full' | 'balanced' | 'fast'
+  renderer: 'compatibility' | 'native'
   perfOverlay: boolean
   hidePipelineBanner: boolean
   minimizeWhilePlaying: boolean

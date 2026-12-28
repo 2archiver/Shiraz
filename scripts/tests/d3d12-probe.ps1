@@ -69,7 +69,12 @@ try {
         if ($r.Out -notmatch "using Windows' own runtime") { throw 'With no D3D12\ beside it, vodka.exe did not pick Windows'' own runtime.' }
         if ($r.Out -notmatch '(?i)runtime file .*\\System32\\D3D12Core\.dll') { throw 'With no D3D12\ beside it, the loaded D3D12Core.dll is not Windows'' own.' }
     } finally {
-        Remove-Item -LiteralPath $alone -Recurse -Force
+        # The probe's process can still hold vodka.exe for a moment after it exits: try for a few
+        # seconds, and a folder left in the temp folder doesn't fail the check.
+        for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $alone); $i++) {
+            try { Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
+        }
+        if (Test-Path -LiteralPath $alone) { Write-Warning "The probe's temp folder $alone could not be removed." }
     }
     Write-Host 'probe 1 passed: no D3D12\ beside it, device made on Windows'' own runtime.'
 

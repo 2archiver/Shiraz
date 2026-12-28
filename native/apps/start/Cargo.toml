@@ -1,0 +1,29 @@
+[package]
+name = "shiraz-native-start"
+description = "Shiraz's start of its native mode: the shader pack, the game's PC program, and the game (README.md)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "shiraz-native-start"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+darner-core.workspace = true
+darner-pack.workspace = true
+mimalloc.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
+[lints]
+workspace = true

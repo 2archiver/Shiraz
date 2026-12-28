@@ -1,5 +1,8 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
+  "Renderer": "渲染器",
+  "Native (experimental)": "Native（实验性）",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "默认是 Shiraz 一直使用的渲染器。Native 更新，仍属实验性：它有自己的着色器，因此会为它重新准备着色器。开始游戏使用此处选择的渲染器。",
   "Automatic controller layout": "自动匹配手柄布局",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "使步行时的键盘操作与游戏内的手柄布局一致。关闭后将直接使用你设置的按键绑定。",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "磁盘上的按键绑定已更改。你的修改未保存。请重新加载后再试。",
@@ -420,6 +423,8 @@ export default {
   "Game files": "游戏文件",
   "Game folder": "游戏文件夹",
   "Game running": "游戏运行中",
+  "Starting Shiraz": "正在启动 Shiraz",
+  "Preparing Shiraz's shaders for this card (once)": "正在为此显卡准备 Shiraz 着色器（仅一次）",
   "Game stopped": "游戏已停止",
   "Gamma": "伽马",
   "Get the latest driver": "获取最新驱动",
@@ -1353,8 +1358,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "动态 FPS 1 向下/FPS 2 向右",
   "Dyn FPS 1 Right/FPS 2 Down": "动态 FPS 1 向右/FPS 2 向下",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "关：游戏启动时启动器保持原位。开：启动器最小化，退出游戏后恢复。",
-  "Max FPS": "最高 FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "以画质换取速度：使用游戏自身较低的绘制距离、人群和车辆、渲染分辨率、阴影、雾和粒子设置。开启时画面会更简单、更柔和，但过场动画保留游戏自身的绘制距离。光照、对焦修复和手机保持不变。下次启动时生效。",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "适用于显存较少的显卡：快满时，纹理和游戏内存的副本改放在电脑内存中，让显卡保持在上限以下。显卡还有空间时请保持关闭。",
   "HUD placement": "HUD 位置",

@@ -297,6 +297,13 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'renderer',
+    label: 'Renderer',
+    description: 'Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.',
+    control: 'select',
+    choices: [['compatibility', 'Default'], ['native', 'Native (experimental)']],
+  },
+  {
     key: 'prepareMode',
     label: 'Shader preparation',
     description: 'Full prepares the most before play. Balanced uses your play history. Fast saves time but may cause more stutter in new areas.',
@@ -369,12 +376,6 @@ export const launchFields: LaunchFieldMeta[] = [
     key: 'zeroDiscarded',
     label: 'Clear discarded textures',
     description: 'Gives reused textures a clean start, as the console does. Turn off only to test lighting flicker.',
-    control: 'toggle',
-  },
-  {
-    key: 'maxFps',
-    label: 'Max FPS',
-    description: 'Trades picture for speed: the game\'s own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game\'s own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.',
     control: 'toggle',
   },
   {
@@ -687,7 +688,7 @@ export const upscalingTabFields: string[] = [
 ]
 
 /** Game & everyday paths tab (launch preference + core user directories). */
-export const gameTabLaunchFields: string[] = ['gameLanguage', 'minimizeWhilePlaying', 'skipIntro', 'weatherFix', 'rainFix']
+export const gameTabLaunchFields: string[] = ['renderer', 'gameLanguage', 'minimizeWhilePlaying', 'skipIntro', 'weatherFix', 'rainFix']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
 /** One group of the Advanced tab: its title and its rows, in order. */
@@ -710,7 +711,6 @@ export const advancedSections: AdvancedSection[] = [
   {
     title: 'Speed & picture',
     keys: [
-      'maxFps',
       'reverseRebar',
       'asyncCompute',
       'mipBias',

@@ -317,7 +317,7 @@ function requiredMessages() {
   for (const match of settings.matchAll(/(?:label: |untested\("[^"]+", )"([^"]+)"/g)) required.add(match[1])
   for (const match of read('../src-tauri/src/runtimes.rs').matchAll(/detail: "([^"]+)"/g)) required.add(match[1])
   // Native diagnostics and status messages that reach the UI without a frontend literal.
-  const nativeSources = ['main', 'process', 'runtimes', 'pcsetup', 'save_import']
+  const nativeSources = ['main', 'process', 'process/compat', 'process/native_run', 'runtimes', 'pcsetup', 'save_import']
     .map(name => read('../src-tauri/src/' + name + '.rs')).join('\n')
   for (const message of [
     "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).",
@@ -335,7 +335,7 @@ function requiredMessages() {
     assert.ok(nativeSources.includes(JSON.stringify(message)), 'Native message changed: ' + message)
     required.add(message)
   }
-  const processSource = read('../src-tauri/src/process.rs')
+  const processSource = read('../src-tauri/src/process/compat.rs') + read('../src-tauri/src/process.rs')
   for (const [, message] of processSource.matchAll(/output\.message\("([^"]+)"\)/g)) required.add(message)
   // Completion notices also arrive over IPC, assembled from the process kind.
   const completion = processSource.match(/let message = if active\.cancelled\b(.*?)output\.note\(&message\)/s)[1]
@@ -715,7 +715,7 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
 test('Play: repeated zero reads have a distinct localized archive hint', async () => {
   const hint = 'The game read only zeros from a compressed archive entry twice. Verify your game files and check the storage drive.'
   const packs = 'The game could not read packs.rpf. Verify your game files and try again.'
-  assert.ok(read('../src-tauri/src/process.rs').includes(JSON.stringify(hint)), 'Native archive hint changed')
+  assert.ok(read('../src-tauri/src/process/compat.rs').includes(JSON.stringify(hint)), 'Native archive hint changed')
   await setLanguage('en', null)
   assert.equal(backendText(hint), hint)
   for (const code of languages) {
@@ -741,7 +741,7 @@ test('Bindings: saving a stale edit explains how to recover in each language', a
 })
 
 test('Play: the missing shader-replace launch error is localized and keeps its path', async () => {
-  const literal = /"(Missing 'shader-replace' folder next to vodka\.exe \(\{\}\)\.[^"]*)"/.exec(read('../src-tauri/src/process.rs'))?.[1]
+  const literal = /"(Missing 'shader-replace' folder next to vodka\.exe \(\{\}\)\.[^"]*)"/.exec(read('../src-tauri/src/process/compat.rs'))?.[1]
   assert.ok(literal, 'process.rs no longer sends this message')
   const path = 'F:\\Games (SSD)\\VODKA\\shader-replace'
   const message = literal.replace('{}', path)

@@ -1,5 +1,8 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "Renderer": "Рендерер",
+  "Native (experimental)": "Native (экспериментальный)",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "По умолчанию — рендерер, который Shiraz использовал всегда. Native новее и экспериментальный: у него свои шейдеры, поэтому подготовка шейдеров запускается для него заново. «Играть» использует выбранный здесь.",
   "Automatic controller layout": "Автоматическая раскладка геймпада",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Подстраивает клавиши при передвижении пешком под раскладку геймпада в игре. Отключите, чтобы использовать свои назначения напрямую.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Назначения клавиш на диске изменились. Ваша правка не сохранена. Загрузите назначения заново и повторите попытку.",
@@ -443,6 +446,8 @@ export default {
   "Game files": "Файлы игры",
   "Game folder": "Папка игры",
   "Game running": "Игра запущена",
+  "Starting Shiraz": "Запуск Shiraz",
+  "Preparing Shiraz's shaders for this card (once)": "Подготовка шейдеров Shiraz для этой видеокарты (один раз)",
   "Game stopped": "Игра остановлена",
   "Gamma": "Гамма",
   "Get the latest driver": "Скачать свежий драйвер",
@@ -1412,8 +1417,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "Дин. FPS 1 вниз/FPS 2 вправо",
   "Dyn FPS 1 Right/FPS 2 Down": "Дин. FPS 1 вправо/FPS 2 вниз",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "Выкл.: лаунчер остаётся на месте при запуске игры. Вкл.: он сворачивается и возвращается, когда вы выходите из игры.",
-  "Max FPS": "Макс. FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "Меняет качество картинки на скорость: собственные более низкие настройки игры для дальности прорисовки, людей и машин, разрешения рендеринга, теней, тумана и частиц. Пока он включён, картинка выглядит проще и мягче, кроме катсцен, где остаётся дальность прорисовки самой игры. Освещение, исправление фокуса и телефон остаются как есть. Действует со следующего запуска.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "Для видеокарт с малым объёмом памяти: когда она почти заполнена, текстуры и копии памяти игры хранятся в памяти ПК, чтобы карта не выходила за свой предел. Не включайте, если места на карте хватает.",
   "HUD placement": "Расположение HUD",

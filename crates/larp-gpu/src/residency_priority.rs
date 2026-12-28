@@ -208,8 +208,47 @@ pub(crate) fn darner_ranks() -> bool {
 
 /// Shiraz 3.4: the tier of the heaps of the title's graphics memory (`Host::uav_buffer_in_heap`):
 /// 3.2's Elevated, or 3.3's Critical with `SHIRAZ_DARNER_RANKS=1`.
+///
+/// Shiraz 3.6, from Vodka Continued d4c75ba (ClemEsBot1, GPL-3.0; after Darner pull request
+/// 1180 by Baphomet, GPL-3.0-or-later): the card's copy of the title's graphics heap (the fed
+/// heap, `crate::shadow::Shadow::fed_copy`, the only user of these heaps) is at `HIGH`, flat,
+/// with none of 3.3's size steps, so it still ranks under every render target over 10 MB. At
+/// Elevated (`0x9800_0000`) Windows most likely counts it with normal memory, which on the GTX 1650 had 1.2
+/// to 1.8 GB moved to the PC's memory late in the long 3.4 log; Vodka Continued measured 47
+/// instead of 61 fps on an RTX 4070 SUPER with that heap moved off. Only this rank is taken, not
+/// the rest of 3.3's. `SHIRAZ_FED_HEAP_HIGH=0` keeps 3.5's Elevated.
 pub(crate) fn graphics_memory_heap() -> Priority {
-    if darner_ranks() { Priority::Critical } else { Priority::Elevated }
+    if darner_ranks() || fed_heap_high() { Priority::Critical } else { Priority::Elevated }
+}
+
+fn fed_heap_high() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| fed_heap_high_wanted(std::env::var("SHIRAZ_FED_HEAP_HIGH").ok().as_deref()))
+}
+
+fn fed_heap_high_wanted(value: Option<&str>) -> bool {
+    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+}
+
+/// Shiraz 3.6: says once what the fed heap was made with, so a log's card memory line
+/// (`crate::demoted::line`) can be read against it: at `HIGH` the heap counts in the "high and
+/// up" figure there, so that figure staying under its size means most of it stayed on the card.
+/// Windows tells a process nothing about one heap's place, so this is the closest a log can say.
+pub(crate) fn note_graphics_memory_heap(bytes: u64) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let tier = graphics_memory_heap();
+        tracing::info!(
+            mb = bytes >> 20,
+            tier = ?tier,
+            "residency priority: the fed graphics heap ({} MB) is at {} (SHIRAZ_FED_HEAP_HIGH=0: 3.5's Elevated, likely \
+             counted with normal memory); the card memory line's \"high and up\" moved figure staying under {} MB \
+             means most of it stayed on the card",
+            bytes >> 20,
+            if tier == Priority::Critical { "HIGH, counted with render targets" } else { "Elevated" },
+            bytes >> 20
+        );
+    });
 }
 
 /// The tier of a committed texture by its `D3D12_RESOURCE_FLAGS`, `None` to
@@ -418,4 +457,13 @@ mod tests {
         assert_eq!(for_texture_flags(0x2 | 0x4), Some(Priority::Critical));
         assert_eq!(for_texture_flags(0x4), Some(Priority::Elevated));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_fed_heap_is_high_unless_told_otherwise() {
+    assert!(fed_heap_high_wanted(None));
+    assert!(fed_heap_high_wanted(Some("1")));
+    assert!(!fed_heap_high_wanted(Some("0")));
+    assert!(!fed_heap_high_wanted(Some(" Off ")));
 }

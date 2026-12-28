@@ -1,7 +1,8 @@
 name: Shiraz zip
 
 # Shiraz: builds shiraz-win64.zip (vodka.exe, the Shiraz launcher, the
-# built-in frame generation shaders, FSR and XeSS) and the small
+# built-in frame generation shaders, FSR and XeSS, and from 3.6 the native
+# renderer in native\) and the small
 # shiraz-update-win64.zip (the same without FSR, XeSS and DittoSR) with
 # scripts/build-release.ps1, and keeps it as this run's artifact to
 # download from the Actions page. It publishes no GitHub release and makes
@@ -51,6 +52,9 @@ jobs:
           cargo test --locked -p larp-gpu --target x86_64-pc-windows-msvc flowfg
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      # Also builds the native renderer (native/, as native.yml does): the toolchain above
+      # (rust-toolchain.toml, which rustup finds from native/ too) and the Windows SDK's DXC
+      # that the script finds for vodka.exe's shaders serve darner-pack's build.rs as well.
       - name: Build and package
         shell: pwsh
         run: .\scripts\build-release.ps1 -SkipInstaller

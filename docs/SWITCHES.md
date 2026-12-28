@@ -27,7 +27,6 @@ The launcher sets these itself on every start and replaces any value of yours, s
 
 | Launcher setting | Variable | Default | What it does |
 | --- | --- | --- | --- |
-| Advanced → Max FPS | `SHIRAZ_MAX_FPS` | off | Uses the game's own lower settings for draw distance, people, cars, render size, shadows, fog and particles. The picture gets plainer. Cutscenes keep the game's own draw distance, and lighting, the focus fix and the phone stay the same. |
 | Advanced → Reverse ReBAR | `SHIRAZ_RRB` | off | When video memory is nearly full, puts textures, copies and then geometry in the PC's memory (from Darner). |
 | Advanced → Quick Start | `SHIRAZ_QUICK_START` | 30 seconds | How long the loading screen waits for shaders, from `5` to `3600` seconds. Without the launcher it is off, and the loading screen waits for all of them. |
 | Advanced → Hardware ray tracing | `SHIRAZ_FORCE_NO_RT` | off | `1` uses Shiraz's lighting without ray tracing even on a DXR 1.1 card. In the launcher, that is Hardware ray tracing turned off. |
@@ -107,6 +106,10 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | `LARP_ALLOCATOR_RESETS` | `1800` | After how many uses a block of the driver's command memory is let go and made again, so it shrinks back to what a frame needs. `0` keeps them for the whole run, as 3.4 did on Windows. |
 | `SHIRAZ_GEOMETRY_COMPACT` | off | `1` moves geometry out of half-empty blocks of video memory so they can be given back. On in 3.3, off again in 3.4. |
 | `SHIRAZ_DARNER_RANKS` | off | `1` uses 3.3's order for what Windows moves off the card first when it runs out (from Darner). 3.4 uses 3.2's again. |
+| `SHIRAZ_FED_HEAP_HIGH` | on (3.6) | Keeps the card's copy of the game's graphics heap (about 174 MB, read by every frame) at high priority, so Windows moves other memory off a full card before it (from Vodka Continued, after Darner). `0` leaves it one step lower, as 3.5 did. |
+| `SHIRAZ_RAY_SCENE_REST` | on (3.6) | On a card without ray queries (like the GTX 1650), where every ray misses, the game stops preparing its scene for the rays each frame, as it does in its menus, since nothing reads it (from Coroq). Only on game build 1.0.2.1 with its code exactly as expected. `0` has the game prepare it every frame, as 3.5 did. |
+| `SHIRAZ_UPSCALER_HEAPS` | off (3.6) | Older renderer only. `1`: XeSS and XeSS frame generation take their memory for a frame's own work from heaps Shiraz makes, one step above the normal priority. They go back to normal by themselves if Windows starts moving high priority memory or frames stay very slow. Off by default, as the raised heaps can go past a 4 GB card's budget. |
+| `SHIRAZ_BUFFER_HEAP_DRAIN` | on (3.6) | When the layer's card heaps for the frame's buffers hold more than two heaps' worth free for 20 seconds, the emptiest one takes no new buffers and is released once its last buffer goes. `0` keeps them as 3.5 did. |
 | `SHIRAZ_COMPACT_BACKOFF` | on | `0` moves textures between memory blocks as 1.8.1 did, even when it frees nothing. |
 | `SHIRAZ_UPLOAD_CHANGED` | on | Sends only the parts of a buffer that changed. `0` sends it whole. |
 | `SHIRAZ_ALIAS_SYNC` | on | A texture that takes over shared memory waits for the work before it, a likely cause of shadow flicker. |
@@ -122,7 +125,7 @@ New in 3.4, aimed at the slowdown late in long sessions and the start on top of 
 | --- | --- | --- |
 | `SHIRAZ_FAR_TEXTURES` | off | `1` puts the game's most distant texture detail in its own memory blocks, which Windows moves off the card first when it runs out. |
 | `SHIRAZ_LAZY_TWINS` | on (3.5) | Makes the spare copy of a depth texture only when the game first needs it, not straight away (from SHADDER 12, after AMER). `0` makes them straight away, as 3.4 did. |
-| `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up, at most twice, and never once you are in play (3.5). `0` turns it off. |
+| `SHIRAZ_FIRST_WORLD_WAIT` | on | On the first load after starting, holds the game for at most 15 seconds until the disk has nearly caught up: at the first world frames and where the first load's camera starts and hands you control, at most four times and 30 seconds in all, and never once you are in play (3.6). `0` turns it off. |
 | `SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES` | off | `1` turns down the game's asks for a whole 2 MB page for a texture under 64 KB (from OceanDrive). Off until a run shows the game copes; the log counts them either way. |
 | `SHIRAZ_BUFFER_AHEAD` | off | `1` copies buffers the game has just written in the background, so a draw finds its copy ready (Shiraz's own version, after Vertex). Off: it isn't aimed at the slowdown. |
 
@@ -155,9 +158,33 @@ These only change what the log says.
 | `SHIRAZ_DATA_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves settings and saves. In the launcher, use **Settings → Game & Paths**. |
 | `SHIRAZ_CACHE_DIR` | in `%LOCALAPPDATA%\Shiraz` | Moves the shader cache. In the launcher, use **Settings → Game & Paths**. |
 | `SHIRAZ_IMPORT_LARP_SAVES` | off | `1` copies larp or VODKA saves in once, if Shiraz has none yet. The originals aren't changed. |
+| `SHIRAZ_NATIVE_DATA_DIR` | `%LOCALAPPDATA%\Shiraz\native\data` | Moves the native renderer's saves and settings. (3.6) |
+| `SHIRAZ_NATIVE_CACHE_DIR` | `%LOCALAPPDATA%\Shiraz\native\cache` | Moves the native renderer's pipeline cache. (3.6) |
+| `SHIRAZ_NATIVE_STALE_AWAY` | on | Native renderer: textures surely no longer part of the picture get Windows' lowest priority to stay on the card. `0` leaves them. (3.6) |
+| `SHIRAZ_NATIVE_XESS_PATH` | Shiraz's `xess` folder | Native renderer: the folder with `libxess.dll` for XeSS upscaling. (3.6) |
+| `SHIRAZ_EXPOSURE_WAIT` | on | Native renderer: the exposure's sum waits for its emptied histogram, against a white flash when turning into the sun. (3.6, from Tequila) |
 
 ## No longer used
 
 | Variable | What happened |
 | --- | --- |
 | `SHIRAZ_RAIN_STRENGTH` | Does nothing since 2.6, when Rain strength was taken out of F10. It made no visible difference on a GTX 1650. |
+
+## Native renderer (experimental)
+
+The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK` itself on every start, from its own settings.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_PREPARE_ONLY` | unset | Set by Prepare Shaders to a progress file: the game compiles every pipeline, writes its progress there and ends, with no window. |
+| `SHIRAZ_IMPULSE` | from Accurate Xbox Vibration | `1` or `0`: 3.5's trigger rumble on or off. `SHIRAZ_IMPULSE_STRENGTH` (percent), `SHIRAZ_IMPULSE_CAR=0` (none in cars) and `SHIRAZ_IMPULSE_OFF` come from the launcher's other vibration settings. |
+| `SHIRAZ_BENCHMARK` | off | Benchmark mode: the receipt in the log, and a draw waits for its pipeline as long as it takes. See [Benchmark mode](BENCHMARK.md). |
+| `SHIRAZ_FRESH_AS_TITLE` | on | New memory on the card for a buffer begins with the game's own bytes there, not another buffer's. `0` turns it off. |
+| `SHIRAZ_TILES_FIRST` | off | `1`: a buffer's new card memory comes from the first heap with room, as Darner does, not the fullest. |
+| `SHIRAZ_IDLE_HEAPS_FIRST` | on | `0`: buffer heaps with nothing in them keep the usual place in what stays on the card. |
+| `DARNER_PC_CONTROLS` | Shiraz | `truekeys` uses TrueKeys (by FiveNine) for the keyboard and mouse, with its own pictures in the button prompts. Unset: Shiraz's own controls and 3.5's prompts. |
+| `SHIRAZ_NATIVE_DATA_DIR` | `%LOCALAPPDATA%\Shiraz\native\data` | Moves the native renderer's saves and settings. (3.6) |
+| `SHIRAZ_NATIVE_CACHE_DIR` | `%LOCALAPPDATA%\Shiraz\native\cache` | Moves the native renderer's pipeline cache. (3.6) |
+| `SHIRAZ_NATIVE_STALE_AWAY` | on | Textures surely no longer part of the picture get Windows' lowest priority to stay on the card. `0` leaves them. (3.6) |
+| `SHIRAZ_NATIVE_XESS_PATH` | Shiraz's `xess` folder | The folder with `libxess.dll` for XeSS upscaling. (3.6) |
+| `SHIRAZ_EXPOSURE_WAIT` | on | The exposure's sum waits for its emptied histogram, against a white flash when turning into the sun. (3.6, from Tequila) |

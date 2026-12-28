@@ -1,6 +1,9 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "Renderer": "渲染器",
+  "Native (experimental)": "Native（實驗性）",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "預設是 Shiraz 一直使用的渲染器。Native 較新，仍屬實驗性：它有自己的著色器，因此會為它重新準備著色器。開始遊戲使用此處選擇的渲染器。",
   "Automatic controller layout": "自動套用控制器配置",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "讓步行時的鍵盤操作符合遊戲中的控制器配置。關閉後將直接使用你設定的按鍵綁定。",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "磁碟上的按鍵綁定已變更。你的修改尚未儲存。請重新載入後再試。",
@@ -433,6 +436,8 @@ export default {
   "Game files": "遊戲檔案",
   "Game folder": "遊戲資料夾",
   "Game running": "遊戲執行中",
+  "Starting Shiraz": "正在啟動 Shiraz",
+  "Preparing Shiraz's shaders for this card (once)": "正在為此顯示卡準備 Shiraz 著色器（僅一次）",
   "Game stopped": "遊戲已停止",
   "Gamma": "伽馬",
   "Get the latest driver": "獲取最新驅動",
@@ -1397,8 +1402,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "動態 FPS 1 向下/FPS 2 向右",
   "Dyn FPS 1 Right/FPS 2 Down": "動態 FPS 1 向右/FPS 2 向下",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "關：遊戲啟動時啟動器保持原位。開：啟動器最小化，結束遊戲後恢復。",
-  "Max FPS": "最高 FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "以畫質換取速度：使用遊戲本身較低的繪製距離、人群與車輛、渲染解析度、陰影、霧氣和粒子設定。開啟時畫面會較簡單、較柔和，但過場動畫保留遊戲本身的繪製距離。光照、對焦修正和手機維持不變。下次啟動時生效。",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "適用於顯示記憶體較少的顯示卡：快滿時，材質與遊戲記憶體的副本改放在電腦的記憶體，讓顯示卡維持在上限以下。顯示卡還有空間時請保持關閉。",
   "HUD placement": "HUD 位置",

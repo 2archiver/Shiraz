@@ -1,6 +1,9 @@
 // Full Korean (ko) launcher translations for VODKA.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Renderer": "렌더러",
+  "Native (experimental)": "Native (실험적)",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "기본값은 Shiraz가 항상 사용해 온 렌더러입니다. Native는 더 새롭고 실험적입니다. 자체 셰이더가 있으므로 셰이더 준비를 다시 실행합니다. 플레이는 여기서 고른 렌더러를 사용합니다.",
   "Automatic controller layout": "컨트롤러 레이아웃 자동 적용",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "도보 이동 시 키보드 조작을 게임 내 컨트롤러 레이아웃에 맞춥니다. 끄면 지정한 키를 그대로 사용합니다.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "디스크의 키 설정이 변경되어 수정 사항을 저장하지 못했습니다. 키 설정을 다시 불러온 후 다시 시도하세요.",
@@ -425,6 +428,8 @@ export default {
   "Game files": "게임 파일",
   "Game folder": "게임 폴더",
   "Game running": "게임 실행 중",
+  "Starting Shiraz": "Shiraz 시작 중",
+  "Preparing Shiraz's shaders for this card (once)": "이 그래픽 카드용 Shiraz 셰이더 준비 중 (한 번만)",
   "Game stopped": "게임 중지됨",
   "Gamma": "감마",
   "Get the latest driver": "최신 드라이버 받기",
@@ -1368,8 +1373,6 @@ export default {
   "Dyn FPS 1 Down/FPS 2 Right": "동적 FPS 1 아래/FPS 2 오른쪽",
   "Dyn FPS 1 Right/FPS 2 Down": "동적 FPS 1 오른쪽/FPS 2 아래",
   "Off: the launcher stays where it is when the game starts. On: it minimizes and comes back when you quit.": "끄기: 게임이 시작돼도 런처가 그대로 있습니다. 켜기: 최소화되었다가 게임을 종료하면 돌아옵니다.",
-  "Max FPS": "최대 FPS",
-  "Trades picture for speed: the game's own lower settings for draw distance, people and cars, render size, shadows, fog and particles. Things look plainer and softer while it is on, except in cutscenes, which keep the game's own draw distance. Lighting, the focus fix and the phone stay as they are. Takes effect at the next start.": "화질 대신 속도를 택합니다: 그리기 거리, 사람과 차량, 렌더링 해상도, 그림자, 안개, 파티클에 게임 자체의 낮은 설정을 씁니다. 켜져 있는 동안 화면이 더 단순하고 부드러워 보이지만, 컷신은 게임 자체의 그리기 거리를 유지합니다. 조명, 포커스 수정, 휴대폰은 그대로입니다. 다음 실행부터 적용됩니다.",
   "Reverse ReBAR": "Reverse ReBAR",
   "For a card with little video memory: when it is nearly full, textures and copies of game memory are kept in the PC's memory instead, so the card stays under its limit. Leave it off if your card has room.": "비디오 메모리가 적은 그래픽카드용: 거의 가득 차면 텍스처와 게임 메모리 사본을 PC 메모리에 두어 그래픽카드가 한도를 넘지 않게 합니다. 그래픽카드에 여유가 있으면 끄세요.",
   "HUD placement": "HUD 위치",

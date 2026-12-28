@@ -26,6 +26,10 @@ pub const THEME_TOKENS: &[&str] = &[
     "danger",
 ];
 
+/// Shiraz 3.7: the renderers ([`LaunchOptions::renderer`]).
+pub const COMPATIBILITY: &str = "compatibility";
+pub const NATIVE: &str = "native";
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Paths {
@@ -121,11 +125,6 @@ pub struct LaunchOptions {
     /// targets or depth, copies of title memory and then geometry are made in
     /// the PC's memory. Off by default. Runtime only, no rebuild.
     pub reverse_rebar: bool,
-    /// Shiraz 3.0: Max FPS (`SHIRAZ_MAX_FPS=1`): the game's own lower
-    /// settings for draw distance, people, cars, render size, shadows, fog
-    /// and particles while it is on. Off by default: it changes the picture.
-    /// Lighting, the focus fix and the phone stay as they are. Runtime only.
-    pub max_fps: bool,
     /// The shaders the frame being drawn binds are built first, side by
     /// side, while the game waits for one (`SHIRAZ_ASK_EARLY`).
     pub ask_early: bool,
@@ -150,6 +149,9 @@ pub struct LaunchOptions {
     /// to the runtime (half the logical CPUs, 2 to 8).
     pub thin_threads: String,
     pub prepare_mode: String,
+    /// Shiraz 3.7: which renderer Play and Prepare Shaders run. "compatibility" (the default, 3.5's vodka.exe) or "native" (experimental,
+    /// `native\shiraz-native-start.exe`). There is no fallback: the one chosen is the one that runs, each with its own shaders and data.
+    pub renderer: String,
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
     /// Shiraz 1.9: the launcher minimizes while the game runs only when
@@ -228,7 +230,6 @@ impl Default for LaunchOptions {
             zero_discarded: true,
             focus_fix: true,
             reverse_rebar: false,
-            max_fps: false,
             ask_early: true,
             hide_not_responding: true,
             driver_compiles: "4".into(),
@@ -239,6 +240,7 @@ impl Default for LaunchOptions {
             patch_waits: true,
             thin_threads: "auto".into(),
             prepare_mode: "full".into(),
+            renderer: COMPATIBILITY.into(),
             perf_overlay: false,
             hide_pipeline_banner: false,
             minimize_while_playing: false,
@@ -557,6 +559,10 @@ impl Config {
         ensure!(
             matches!(options.prepare_mode.as_str(), "full" | "balanced" | "fast"),
             "Choose a supported shader preparation mode"
+        );
+        ensure!(
+            matches!(options.renderer.as_str(), COMPATIBILITY | NATIVE),
+            "Choose the compatibility or the native renderer"
         );
         ensure!(
             matches!(options.subrender_workers, 0 | 5..=8),
