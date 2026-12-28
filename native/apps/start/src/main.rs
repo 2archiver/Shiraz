@@ -9,6 +9,7 @@
 
 mod card;
 mod import;
+mod list;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -127,9 +128,17 @@ fn start(given: &Path, only_ready: bool) -> Result<i32> {
     // (And the converter's fixes Shiraz made since, by name: a pack without one has the programs it changes made again, and only those.)
     pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x} {LANES} {REPORTS}", darner_pack::ours_digest()), made_for)?;
     program(&game, &folder)?;
-    if only_ready {
-        let config = darner_core::Config::load().context("the native renderer's folders")?;
+    // Shiraz 3.8: what the game is known to create, for the preparation and for play without one. (Without the list everything still runs, only
+    // with what it compiles while playing: no reason not to start.)
+    match list::put(&folder) {
+        Ok(true) => say("pipelines: the list of what the game creates, which comes with Shiraz, is put beside the pack"),
+        Ok(false) => {}
+        Err(why) => say(format_args!("pipelines: the list that comes with Shiraz could not be written ({why})")),
+    }
+    if let Ok(config) = darner_core::Config::load() {
         list_of_3_5(&config.cache_dir);
+    }
+    if only_ready {
         return prepare_pipelines(&folder, &game_dir);
     }
     // Before the game program writes anything: the other renderer's saves and settings, once. Where that fails, the native renderer does not start,

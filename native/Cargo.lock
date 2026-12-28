@@ -536,6 +536,7 @@ dependencies = [
  "blake3",
  "darner-core",
  "darner-pack",
+ "flate2",
  "mimalloc",
  "windows",
 ]
