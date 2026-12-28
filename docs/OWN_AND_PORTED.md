@@ -4,7 +4,7 @@ Shiraz 3.7 plays with one renderer, a native one. Its base is Darner's native pr
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 478,000 lines of Rust under `native/`, about 5,100 (about 1.1%) are Shiraz's own, written since the import. Most of
+**Share of the code.** Of about 478,600 lines of Rust under `native/`, about 5,400 (about 1.1%) are Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
@@ -34,6 +34,7 @@ The older renderer, taken out in 3.7, was never part of this count.
 | Buffer memory packing | New card memory for buffers comes from the fullest heap that has room, so emptier heaps run empty and go back to the card; a heap with nothing in it is the first Windows puts away when the card is full. `SHIRAZ_TILES_FIRST=1` and `SHIRAZ_IDLE_HEAPS_FIRST=0` turn them off. (An earlier note here said a third of the buffer heaps in Darner 12.27's log held nothing: that figure counted heaps that are not dealt out in pieces, so it was wrong.) | `render/space.rs` |
 | `vodka.exe` | A small program that opens the launcher, since 3.7 took the older renderer out. It keeps the name because Shiraz 3.5's updater takes only a package with a `vodka.exe` in it. | `apps/vodka/` |
 | Loop report | Every program but the pixel ones says which of its loops the limit stopped, into a buffer of Shiraz's in the processor's memory at a view slot of its own; the log names each loop once, and Benchmark mode's G4 counts them. Darner's converter had the store, behind a switch and at a slot native uses for something else. | `render/loops.rs`, `darner-pack` `set_card`, `darner-shader` `set_loop_report` |
+| Max FPS | 3.5's launcher switch on native: crowd and traffic at 10% and the upscaler's smallest render size, where the player set no variable; draw distance left alone, since native can't keep cutscenes' own yet. | launcher `process/native.rs` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
 
 ## Ported and changed
@@ -51,6 +52,7 @@ The older renderer, taken out in 3.7, was never part of this count.
 | Texture residency | Darner | Textures that are surely done with go to the bottom of what stays on the card. |
 | Disk reads | Darner | Reads the engine stands still for go first. |
 | Upscaler and frame generator choices | Darner | 3.5's saved upscaler and generator kept; no DLSS choices on cards without it; the menu's choices match the settings'. |
+| Achievements | Darner (its list, file and notice) | Darner's achievements page and pause entries are out; when a save loads and the game says again how far every achievement is (54 at once in 3.6), they are kept with no notice, and one got in play still shows. |
 | Darner's own texts and folders | Darner | Every shown name, file and folder is Shiraz's, so an installed Darner is never read or written. |
 
 ## Ported as it was
