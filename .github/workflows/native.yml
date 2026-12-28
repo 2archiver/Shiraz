@@ -61,22 +61,31 @@ jobs:
           # Left out: two that compare with files made elsewhere. The sum of the texture unpacker's sources is another one with Windows' line
           # ends (as with darner-pack above), and quad_mask.dxil with another dxc than the runner's.
           $not = @('--skip', 'the_files_begin_as_they_always_did', '--skip', 'the_quad_masks_program_is_its_sources_signed')
-          # (Into a file and not through a pipe: the compiler leaves a helper running that would keep the pipe open.)
-          cmd /c "cargo test --locked -p darner-pc --lib -- $not > said.txt 2>&1"
-          $ran = $LASTEXITCODE
-          $said = Get-Content said.txt
-          $said | Write-Host
+          cargo test --locked -p darner-pc --lib --no-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = (Get-ChildItem target\debug\deps\darner_pc-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          # Runs the tests' program, its words into a file, for so many seconds at the most. (A lost software card can keep a test for good.)
+          function Run-Tests([string[]] $with, [int] $seconds) {
+            $p = Start-Process -FilePath $exe -ArgumentList $with -WorkingDirectory crates\darner-pc -NoNewWindow -PassThru -RedirectStandardOutput said.txt -RedirectStandardError errors.txt
+            $null = $p.Handle
+            $over = -not $p.WaitForExit($seconds * 1000)
+            if ($over) { taskkill /T /F /PID $p.Id | Out-Null; Start-Sleep 2 }
+            Get-Content said.txt, errors.txt | Write-Host
+            if ($over) { Write-Host "not done within $seconds s"; return 1 }
+            return $p.ExitCode
+          }
+          $ran = Run-Tests (@('--test-threads=1') + $not) 1500
           if ($ran -eq 0) { exit 0 }
-          # The tests share one software card: where one of them loses it, or takes the runner's memory, others fail with it. So each that
-          # failed runs again by itself, in a process of its own, and has to pass there.
-          $failed = @($said | Select-String '^test (\S+) \.\.\. FAILED' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-          if ($failed.Count -eq 0) { Write-Host 'The tests did not run to their end.'; exit 1 }
+          $said = Get-Content said.txt
+          if (-not ($said | Select-String '^test result:')) { Write-Host 'The tests did not run to their end.'; exit 1 }
+          # The names under the last "failures:". (With one thread a test's own words can stand between its name and its result.)
+          $at = ($said | Select-String '^failures:$' | Select-Object -Last 1).LineNumber
+          $failed = @($said | Select-Object -Skip $at | Where-Object { $_ -match '^    (\S+)$' } | ForEach-Object { $_.Trim() })
           $still = @()
           foreach ($test in $failed) {
-            cargo test --locked -p darner-pc --lib -- --exact $test --nocapture
-            if ($LASTEXITCODE -ne 0) { $still += $test }
+            if ((Run-Tests @('--exact', $test, '--nocapture') 180) -ne 0) { $still += $test }
           }
           Write-Host "$($failed.Count) failed beside the others, $($still.Count) of them by themselves too:"
           $still | ForEach-Object { Write-Host "  $_" }
-          if ($still.Count -gt 0) { exit 1 }
+          if ($still.Count -gt 0 -or $failed.Count -eq 0) { exit 1 }
           exit 0
