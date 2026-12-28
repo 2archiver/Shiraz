@@ -125,6 +125,10 @@ fn what_is_kept_beside_a_structure_follows_it() {
 #[test]
 fn a_structure_is_as_big_as_what_the_card_takes_for_it() {
     let Some((gpu, r)) = rays() else { return };
+    // (Where the software card builds none, it says nothing of their size.)
+    if !super::super::field::takes(&gpu.device, POOL) {
+        return;
+    }
     let size = |g: &[Geometry], flags| {
         let of = Inputs::new(BOTTOM, flags, g.len() as u32, g.as_ptr() as u64);
         // SAFETY: a description and geometries of the test's.

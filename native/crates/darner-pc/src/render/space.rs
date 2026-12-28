@@ -1107,8 +1107,14 @@ impl Space {
             let desc = buffer_desc(bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
             self.device.CreateReservedResource(&desc, D3D12_RESOURCE_STATE_COMMON, None, &mut resource)
         };
-        // (Shiraz: Windows' software card, which the tests run on, refuses 4 GiB on some PCs. What the tests look at lies in the first half.)
-        let made = make(2 * STEP).or_else(|why| if cfg!(test) { make(STEP) } else { Err(why) });
+        // (Shiraz: Windows' software card, which the tests run on, refuses 4 GiB on some PCs. What the tests look at lies in less.)
+        let mut made = make(2 * STEP);
+        for bytes in [2 * STEP - GRANULE, STEP / 2 * 3, STEP].into_iter().take(if cfg!(test) { 3 } else { 0 }) {
+            if made.is_err() {
+                println!("a window of {} MiB", bytes >> 20);
+                made = make(bytes);
+            }
+        }
         made.map_err(err("a window"))?;
         let resource = resource.ok_or("no window")?;
         // SAFETY: a name for reports; the text is copied.
