@@ -145,6 +145,10 @@ jobs:
             $env:SHIRAZ_UPDATE_FROM = Join-Path $env:RUNNER_TEMP "from-$old-full"
             $env:SHIRAZ_UPDATE_FROM_SMALL = Join-Path $env:RUNNER_TEMP "from-$old-small"
             Write-Host "Updating with $old's own updater to $env:TAG"
+            # (The launcher's tests compile its window, which wants the built page folder; an empty page is enough.)
+            $dist = Join-Path $tree 'launcher/dist'
+            New-Item -ItemType Directory -Force -Path $dist | Out-Null
+            Set-Content -LiteralPath (Join-Path $dist 'index.html') -Value '<!doctype html>'
             Push-Location (Join-Path $tree 'launcher/src-tauri')
             cargo test --locked update_from_the_last_release -- --ignored --nocapture
             $code = $LASTEXITCODE
