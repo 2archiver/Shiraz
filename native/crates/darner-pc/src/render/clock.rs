@@ -388,7 +388,7 @@ mod tests {
         }
         let line = clock.line();
         assert!(line.contains("over 2 frames") && line.contains("a large copy") && line.contains("a small one"), "{line}");
-        assert!(line.contains("between its lists") && line.contains("(1.0x) after a new call"), "{line}");
+        assert!(line.contains("between its lists") && line.contains("after a new call (1.0x)"), "{line}");
         assert!(clock.line().contains("over 0 frames") && lock(&clock.sums).kinds.is_empty());
         assert!(!lock(&clock.names).is_empty());
         clock.brief();
