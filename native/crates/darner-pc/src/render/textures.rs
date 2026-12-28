@@ -1171,10 +1171,10 @@ mod tests {
         [&old, &depth, &map].iter().for_each(|t| t.used.was(1));
         (0..8).for_each(|n| frame(0x400 + n, 28, TARGET).used.was(now));
         let line = all.line();
-        assert!(line.contains("; 3 with ") && line.contains("1x 1280x720x1 f28 ") && line.contains("; 2 with ") && line.contains(", 0 MiB go first"), "{line}");
+        assert!(line.contains("; 3 with ") && line.contains("1x 1280x720x1 f28 ") && line.contains(", 2 of them with ") && line.contains("; 0 with 0 MiB at the bottom"), "{line}");
         all.put_behind(now);
         assert_eq!([&old, &depth, &map].map(|t| t.used.is_least()), [true, true, false]);
-        assert!(!all.line().contains(", 0 MiB go first"));
+        assert!(all.line().contains("; 2 with ") && !all.line().contains("; 0 with 0 MiB at the bottom"), "{}", all.line());
         old.touch();
         old.used.was(now);
         all.put_behind(now + 1);
