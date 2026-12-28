@@ -115,16 +115,27 @@ impl Books {
     }
 }
 
+/// Whether the card gives so many addresses in one piece.
+pub(super) fn takes(device: &ID3D12Device, span: u64) -> bool {
+    let mut resource: Option<ID3D12Resource> = None;
+    // SAFETY: a plain creation.
+    unsafe { device.CreateReservedResource(&buffer_desc(span, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS), D3D12_RESOURCE_STATE_COMMON, None, &mut resource) }.is_ok()
+}
+
 impl Field {
     /// `span` bytes of addresses, of which the last tile is never dealt out. `structures`: rays are traced through what lies in it. Memory is
     /// put behind it through `mapper`, for which queues that run lists wait.
     pub(super) fn new(device: &ID3D12Device, mapper: &Arc<Mapper>, span: u64, structures: bool) -> Result<Field, String> {
-        let desc = buffer_desc(span, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         let state = if structures { D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE } else { D3D12_RESOURCE_STATE_COMMON };
         let mut resource: Option<ID3D12Resource> = None;
+        // SAFETY: a plain creation.
+        let mut make = |span: u64| unsafe {
+            device.CreateReservedResource(&buffer_desc(span, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS), state, None, &mut resource).map(|()| span)
+        };
+        // (Shiraz: Windows' software card, which the tests run on, refuses 4 GiB and more on some PCs. No test needs half as much.)
+        let span = make(span).or_else(|why| if cfg!(test) { make(1 << 30) } else { Err(why) }).map_err(err("a field's addresses"))?;
         // SAFETY: plain creations and a query.
         unsafe {
-            device.CreateReservedResource(&desc, state, None, &mut resource).map_err(err("a field's addresses"))?;
             let resource = resource.ok_or("no addresses for a field")?;
             // (For whoever looks at a capture.)
             let _ = resource.SetName(if structures { w!("structures for rays") } else { w!("beside the structures") });

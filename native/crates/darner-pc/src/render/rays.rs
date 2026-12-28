@@ -480,6 +480,8 @@ impl Rays {
 
     /// `tier`: how much of ray tracing the card has. Below 1.1 rays hit nothing, below 1.0 nothing is ever built.
     fn on_a_card(device: &ID3D12Device, mapper: &Arc<Mapper>, tier: i32, radeon: Option<Radeon>) -> Result<Rays, String> {
+        // (Shiraz: where Windows' software card refuses these addresses it also crashes when it builds a structure. The tests go on without rays there.)
+        let tier = if cfg!(test) && !super::field::takes(device, POOL) { 0 } else { tier };
         let builds = tier >= D3D12_RAYTRACING_TIER_1_0.0;
         let own: ID3D12Device5 = device.cast().map_err(err("the device's ray tracing"))?;
         // SAFETY: plain creations; programs of ours, whose root signature stands in each of them.
