@@ -153,6 +153,15 @@ six frames after the last one went (frames that count, see below). It is card me
   shown. In streamed memory lie the dents of cars: the engine makes a mesh's vertices anew, in memory both processors use, when something hits it. They get
   a copy when the engine has filled them, like any other vertices (`Buffers::filled`). And a view of streamed memory that no buffer was announced for yet
   shows the place on the card where that will be. (Until 12-23 each such page was opened by its address. In the log that was "did not go back".)
+  The part of the frames' data that the processor reads too, 100 MiB, has its like in the card's own memory (`mirror.rs`;
+  `DARNER_PC_RENDER_FRAMES_ON_CARD=0`: not). The copy beside the card stays: what the engine says it is done with goes there and is marked, in lines of
+  64 bytes, and the marked bytes go along with the next lists or the count of the frame, before either. All of it goes, not only what is another now:
+  the card writes into the frames' heaps too (some 1 MiB of them was never the same on the card as in the copy), and lines left out for the processor had
+  written the same before kept what the card had put there. (With them left out one run in nine lost the card.) A word that a queue waits for and nobody was seen to say is passed on behind such copies too.
+  So have the pages that contexts fill while they record (constants, tables; `filled.rs`; `DARNER_PC_RENDER_PAGES_ON_CARD=0`: not), 27 MiB. Nobody says of those
+  what is done, but a context takes room in its page from the end downwards, and the card reads none of it before the segment is submitted: what was
+  taken since the last segment's end goes along with this one's lists. Looked at as pages came back, 13.2 million pieces of 64 bytes in two runs: 1189 were another
+  on the card, each in one of the two places where the engine writes 24 bytes for itself (what to let go of once the page comes back).
   What still is says so in the log ("OpenExistingHeapFromAddress1"), with who asked and what came of it; memory that does not go back to
   Windows names those of them that lie over it.
 * **A buffer of the card's alone takes their place** (`Space::hold`) unless a buffer that both use, or something named beside its bytes, lies in the same
@@ -974,6 +983,8 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `DARNER_PC_RENDER_LEARN=0` | tells the driver every second that what it learnt about the programs is of no use any more, so that it compiles none again beside the game (`driver.rs`) |
 | `DARNER_PC_SCALE=<0.2 to 1>` | how much of the output's width and height the title draws itself under its own upscaler (`scale.rs`). Its own is two thirds: 1706x960 for 2560x1440. 1 draws every pixel |
 | `DARNER_PC_RENDER_GPU_UPLOAD=0` | Windows is taken not to have heaps of the card's that the processor writes, to try those of NVIDIA's driver (`DARNER_CVV=1`), or copies in their place |
+| `DARNER_PC_RENDER_FRAMES_ON_CARD=0` | by copies, the card reads the frames' data that the processor reads too over the bus, and not in its own memory (`mirror.rs`); the pages of the next line too |
+| `DARNER_PC_RENDER_PAGES_ON_CARD=0` | by copies, the card reads the pages that contexts fill while they record over the bus, and not in its own memory (`filled.rs`) |
 | `DARNER_VSYNC=1` | every present waits for the screen's refresh (as `sync_interval`) |
 | `DARNER_NO_TEARING=1` | presents are left to the desktop, which shows them with the refresh; pictures of Streamline's frame generation wait for the refresh, where it says that they can |
 | `DARNER_PERF_OVERLAY=simple`, `=full` | the figures (F3, F9) are there from the start |
