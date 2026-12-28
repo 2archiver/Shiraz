@@ -903,6 +903,8 @@ struct Lower<'a> {
     abort: Option<usize>,
     /// What is overridden for this one program ([`super::by_hash`]).
     rules: super::by_hash::Rules,
+    /// What the count's compare of `by_hash::UNCOUNTED` was, once emitted.
+    within_count: Option<V>,
     /// IR blocks in which the lowering put a group barrier.
     meets: Vec<usize>,
     /// The branches a stripped form left out ([`crate::ir::left`]): where the console's
@@ -2807,6 +2809,19 @@ pub fn host_amd() -> bool {
     HOST_AMD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// See [`set_host_sparing_barycentrics`].
+static HOST_SPARING_BARYCENTRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the host may have no barycentrics: a pixel program asks for them only if it reads them after the clean-up.
+pub fn set_host_sparing_barycentrics(sparing: bool) {
+    HOST_SPARING_BARYCENTRICS.store(sparing, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_host_sparing_barycentrics`].
+pub fn host_sparing_barycentrics() -> bool {
+    HOST_SPARING_BARYCENTRICS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the host has no inline ray queries; see [`set_host_ray_queries`].
 static HOST_WITHOUT_RAY_QUERIES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -2859,6 +2874,8 @@ thread_local! {
     static TYPED_COUNTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_agreed_branches`].
     static AGREED_BRANCHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// See [`with_first_bits_of_nothing`].
+    static FIRST_BITS_OF_NOTHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_idle_lds_reads`].
     static IDLE_LDS_READS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_local_waves_any`].
@@ -2957,6 +2974,17 @@ pub fn with_agreed_branches<R>(on: bool, f: impl FnOnce() -> R) -> R {
     AGREED_BRANCHES.set(on || was);
     let r = f();
     AGREED_BRANCHES.set(was);
+    r
+}
+
+/// Runs `f` with (`on`) the lowest set bit of a scalar that has none given as 0, where it is -1 otherwise,
+/// as on the console: for a program that goes that many rounds without a look at the number first. For the
+/// programs the caller names (the maker of the pack), so that every other program is lowered as before.
+pub fn with_first_bits_of_nothing<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let was = FIRST_BITS_OF_NOTHING.get();
+    FIRST_BITS_OF_NOTHING.set(on || was);
+    let r = f();
+    FIRST_BITS_OF_NOTHING.set(was);
     r
 }
 
@@ -3740,6 +3768,7 @@ impl<'a> Lower<'a> {
             counters: HashMap::new(),
             abort: None,
             rules: super::by_hash::current(),
+            within_count: None,
             meets: Vec::new(),
             every: &fixed.every,
             quad_live: HashMap::new(),
@@ -9262,10 +9291,17 @@ impl<'a> Lower<'a> {
             "s_ff1_i32_b32" | "s_bcnt1_i32_b32" => {
                 // First set bit (-1 for zero, as DXIL's), or the bit count.
                 let a = src32(self, 0)?;
-                let op = if name == "s_ff1_i32_b32" { 32 } else { 31 };
-                let r = self
+                let first = name == "s_ff1_i32_b32";
+                let mut r = self
                     .s
-                    .op(c, "unaryBits.i32", Attr::ReadNone, self.s.t.i32, op, &[a]);
+                    .op(c, "unaryBits.i32", Attr::ReadNone, self.s.t.i32, if first { 32 } else { 31 }, &[a]);
+                if first && FIRST_BITS_OF_NOTHING.get() {
+                    // (Of the answers, -1 and 0 to 31, the first alone has a sign: r & ~(r >> 31).)
+                    let (sign, ones) = (self.s.m.i32(31), self.s.m.i32(u32::MAX));
+                    let none = self.s.m.bin(c, Bin::AShr, r, sign);
+                    let some = self.s.m.bin(c, Bin::Xor, none, ones);
+                    r = self.s.m.bin(c, Bin::And, r, some);
+                }
                 (r, None)
             }
             "s_bfe_u32" | "s_bfe_i32" => {
@@ -14457,8 +14493,27 @@ impl<'a> Lower<'a> {
             r
         };
         let r = self.raw_kept(inst, r)?;
+        let r = self.uncounted_compare(inst, r)?;
         self.lane_bits_for(inst, r);
         Ok(())
+    }
+
+    /// The result `r` of a compare, as `by_hash::UNCOUNTED` has it.
+    fn uncounted_compare(&mut self, inst: &Inst, r: V) -> Result<V, Why> {
+        let Some(u) = super::by_hash::current_lowering().uncounted else {
+            return Ok(r);
+        };
+        let at = inst.machine.offset;
+        if at == u.count {
+            self.within_count = Some(r);
+            return Ok(self.s.m.bool(true));
+        }
+        let Some(&(_, is)) = u.past.iter().find(|e| e.0 == at) else {
+            return Ok(r);
+        };
+        let within = self.within_count.ok_or("a compare before its count")?;
+        let is = self.s.m.bool(is);
+        Ok(self.s.m.select(self.cur, within, r, is))
     }
 
     fn lane(&mut self, inst: &Inst, value: Option<bool>) {

@@ -694,7 +694,7 @@ fn structures(d: &mut Desk, base: usize, b: usize) {
     at_place!(GONE, fn(u32))(2);
     let full = "9000 materials (16384 fit), 256 new of files; 1 frames with as many new ones as may be; 60 of the engine's 200 MiB counted";
     let line = rays.line();
-    assert!(line.ends_with(full), "{line}");
+    assert!(line.contains(full), "{line}");
     put(base + 0x840_D8E8, 0u32);
     // SAFETY: as above.
     assert_eq!(unsafe { (get::<u64>(gone + 0x10), get::<u64>(gone + 0x40)) }, (0, 0x3333));
@@ -752,4 +752,29 @@ fn structures(d: &mut Desk, base: usize, b: usize) {
     assert_eq!(calls().len(), 0);
     assert_eq!(at_place!(SEGMENT_END, fn(usize) -> u64)(b), 0x101);
     calls();
+}
+
+#[test]
+fn the_logs_lines_are_spread_over_frames_and_none_is_left_out() {
+    const ALL: usize = hooks::Report::PARTS;
+    let run = |every: usize, frames: usize, spread: bool| {
+        let report = hooks::Report::default();
+        (1..=frames).map(|frame| report.parts(frame % every == 0, spread).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    let whole: Vec<_> = (0..ALL).collect();
+    // One part a frame, in their order, and then nothing until the next time.
+    let new = run(300, 900, true);
+    assert!(new.iter().all(|parts| parts.len() <= 1));
+    for began in [299, 599] {
+        assert_eq!(new[began..began + 300].concat(), whole);
+        assert!(new[began + ALL..began + 300].iter().all(Vec::is_empty));
+    }
+    // All of them in one frame, on demand.
+    let old = run(300, 900, false);
+    assert!(old.iter().enumerate().all(|(i, parts)| *parts == if i % 300 == 299 { whole.clone() } else { vec![] }));
+    // Due again before all of them were said (`DARNER_PC_RENDER_EVERY`): the rest comes first.
+    for every in [1, 2, ALL - 1, ALL] {
+        let all = run(every, every * 5, true).concat();
+        assert_eq!(all, [whole.repeat(4), vec![0]].concat(), "{every}");
+    }
 }

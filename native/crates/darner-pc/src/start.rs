@@ -238,6 +238,8 @@ fn set_up() -> Result<Option<usize>, String> {
     system::census::install(&programs)?;
     tracing::info!("everything is in place; the game begins");
     darner_core::logging::write_behind();
+    // (Only with `DARNER_STACKS`.)
+    darner_loader::dump_stacks_on_schedule();
     // SAFETY: all that the program and its libraries ask for is filled in.
     unsafe { image.enter(libraries, || {}) }.map(Some).map_err(said)
 }

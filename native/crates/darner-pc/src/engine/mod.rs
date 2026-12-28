@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicUsize;
 
 use darner_game::hooks::{Function, Hooks};
 
+pub(crate) mod bones;
 pub mod budget;
 pub mod car_detail;
 pub mod crowds;
@@ -17,8 +18,11 @@ pub mod first_person;
 mod instance_list;
 pub(crate) mod jobs;
 pub mod map_cursor;
+#[cfg(test)]
+mod mapped;
 pub(crate) mod object_room;
 pub(crate) mod order;
+mod phase_room;
 pub mod rain;
 mod rain_range;
 mod ranges;
@@ -41,6 +45,11 @@ pub mod wide_interface;
 
 pub use small::leave_out_levels;
 pub(crate) use small::levels_left_out;
+
+/// Whether one of the changes that are on by themselves is: unless its variable says otherwise.
+fn enabled(name: &str) -> bool {
+    std::env::var_os(name).is_none() || darner_core::switch::on(name)
+}
 
 /// Where the engine has its functions and data.
 pub fn places() -> Result<&'static Hooks, String> {
@@ -108,10 +117,12 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     unsafe {
         ranges::install(base, hooks)?;
         tables::install(base, hooks)?;
+        bones::install(base)?;
         textures::install(base)?;
         small::install(base, hooks)?;
         jobs::install(base)?;
         order::install(base, hooks)?;
+        phase_room::install(base)?;
         effects::install(base)?;
         first_person::install(base, hooks)?;
         view_angle::install(base)?;

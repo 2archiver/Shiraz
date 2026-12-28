@@ -432,6 +432,9 @@ views lie in the engine's order, so its ready tables need no copy at all. A tabl
 | 606,784 .. +3 | tables, shifts, null, strides: the table every root signature has |
 | behind | a ring for the views made for one draw |
 
+Where the engine has no object, a view shows nothing: programs read noughts, and what they write goes nowhere. It is of the kind that was asked for, a buffer
+or a texture, to read or to write (`Views::nothing`): what a program finds in a view of another kind Direct3D does not say.
+
 A raw view on the PC begins at a multiple of 16 bytes; the rest is a shift, which stands in the word of a table and in `t253`.
 
 ### Records
