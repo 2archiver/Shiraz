@@ -54,6 +54,14 @@ export const pathFields: PathFieldMeta[] = [
     ext: 'ini',
     help: 'Optional custom bindings.ini file',
   },
+  {
+    key: 'shaderReplace',
+    label: 'Shader Replacements Folder',
+    shortLabel: 'Shaders',
+    optional: true,
+    advanced: true,
+    help: 'Leave blank to use bundled shader-replace/',
+  },
 ]
 
 export type LaunchControlType = 'segmented' | 'select' | 'toggle' | 'integer' | 'decimal' | 'dll'
@@ -287,6 +295,13 @@ export const launchFields: LaunchFieldMeta[] = [
     label: 'Async Compute Queue',
     description: 'Can improve smoothness. Turn off if your graphics driver crashes.',
     control: 'toggle',
+  },
+  {
+    key: 'renderer',
+    label: 'Renderer',
+    description: 'Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.',
+    control: 'select',
+    choices: [['compatibility', 'Default'], ['native', 'Native (experimental)']],
   },
   {
     key: 'prepareMode',
@@ -673,7 +688,7 @@ export const upscalingTabFields: string[] = [
 ]
 
 /** Game & everyday paths tab (launch preference + core user directories). */
-export const gameTabLaunchFields: string[] = ['gameLanguage', 'minimizeWhilePlaying', 'skipIntro', 'weatherFix', 'rainFix']
+export const gameTabLaunchFields: string[] = ['renderer', 'gameLanguage', 'minimizeWhilePlaying', 'skipIntro', 'weatherFix', 'rainFix']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
 /** One group of the Advanced tab: its title and its rows, in order. */
@@ -682,17 +697,23 @@ export interface AdvancedSection {
   keys: string[]
   /** Shown folded, with this line under its title (open while filtering). */
   folded?: string
+  /** Also shows the shader replacements folder row. */
+  shaderFolder?: boolean
 }
 
 /**
- * Shiraz 3.7: the Advanced tab holds only what the native renderer reads. The rows of the older renderer (Quick Start, Reverse ReBAR, the
- * shader threads and waits, memory budgets and the shader replacements folder) are gone with it; their saved values stay in the config,
- * unread. The game's own settings (TAA, scaling, sync, motion blur) stay: native reads settings.ini.
+ * Shiraz 3.1: the Advanced tab by what each row is for (it was Performance, Shiraz and
+ * Overrides, 35 rows open at once). Every row of 3.0 is still here, with the same key,
+ * saved value and default; rows for testers and for finding faults are folded away.
+ * No DLSS preset, INT8, sharpener, Ray Reconstruction or MFG rows.
  */
 export const advancedSections: AdvancedSection[] = [
   {
     title: 'Speed & picture',
     keys: [
+      'reverseRebar',
+      'asyncCompute',
+      'mipBias',
       'taa',
       'scaling_mode',
       'sync_interval',
@@ -701,14 +722,36 @@ export const advancedSections: AdvancedSection[] = [
     ],
   },
   {
+    title: 'Startup & shaders',
+    keys: [
+      'quickStart',
+      'prepareMode',
+      'lazyPipelines',
+      'waitWorldShaders',
+      'driverCompiles',
+      'askEarly',
+      'adaptiveWorkers',
+      'hideNotResponding',
+    ],
+  },
+  {
     title: 'Memory & streaming',
-    keys: ['dstorageCacheGb'],
+    keys: ['useSpareRam', 'streamBudget', 'cardBudget', 'keptMipsMb', 'dstorageCacheGb'],
   },
   {
     title: 'Testing & troubleshooting',
     folded: 'For testers and for finding faults: most players never need these',
+    shaderFolder: true,
     keys: [
       'benchmark',
+      'gpuCrashDiagnostics',
+      'zeroDiscarded',
+      'submitAhead',
+      'fineTimer',
+      'patchWaits',
+      'thinThreads',
+      'subrenderWorkers',
+      'hardwareRt',
       'ultimateEdition',
       'viceCityPack',
     ],

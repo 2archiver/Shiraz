@@ -4,7 +4,7 @@
 .SYNOPSIS
 Runs the local runtime and launcher checks without packaging or launching the game.
 .PARAMETER Scope
-Runtime builds and tests vodka.exe (apps/vodka). Launcher builds the UI and tests
+Runtime runs the core library and CLI tests. Launcher builds the UI and tests
 the Tauri workspace. Full (the default) runs both.
 .EXAMPLE
 .\scripts\check.ps1 -Scope Runtime
@@ -37,8 +37,13 @@ $cargo = (Get-Command cargo -CommandType Application | Select-Object -First 1).S
 Push-Location -LiteralPath $repo
 try {
     if ($Scope -ne 'Launcher') {
-        # Shiraz 3.7: the older renderer is gone; vodka.exe only opens the launcher. The native renderer has its own checks (native.yml).
-        Invoke-Check $cargo @('test', '--locked', '-p', 'vodka')
+        Invoke-Check $cargo @(
+            'test', '--locked', '--lib',
+            '-p', 'larp-core', '-p', 'larp-loader', '-p', 'larp-pipeline', '-p', 'larp-formats',
+            '-p', 'larp-deflate', '-p', 'larp-opus',
+            '-p', 'larp-gpu', '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
+        )
+        Invoke-Check $cargo @('test', '--locked', '-p', 'larp')
     }
 
     if ($Scope -ne 'Runtime') {

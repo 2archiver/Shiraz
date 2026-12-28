@@ -1,5 +1,8 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "Renderer": "Рендерер",
+  "Native (experimental)": "Native (экспериментальный)",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "По умолчанию — рендерер, который Shiraz использовал всегда. Native новее и экспериментальный: у него свои шейдеры, поэтому подготовка шейдеров запускается для него заново. «Играть» использует выбранный здесь.",
   "Automatic controller layout": "Автоматическая раскладка геймпада",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Подстраивает клавиши при передвижении пешком под раскладку геймпада в игре. Отключите, чтобы использовать свои назначения напрямую.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Назначения клавиш на диске изменились. Ваша правка не сохранена. Загрузите назначения заново и повторите попытку.",

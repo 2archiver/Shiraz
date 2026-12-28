@@ -1,4 +1,7 @@
 export default {
+  "Renderer": "Renderer",
+  "Native (experimental)": "Native (eksperymentalny)",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Domyślny to renderer, którego Shiraz zawsze używał. Native jest nowszy i eksperymentalny: ma własne shadery, więc przygotowanie shaderów uruchamia się dla niego ponownie. Graj używa wybranego tutaj.",
   "Automatic controller layout": "Automatyczny układ kontrolera",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Dopasowuje sterowanie klawiaturą podczas chodzenia do układu kontrolera w grze. Wyłącz, aby używać przypisanych klawiszy bez zmian.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Przypisania klawiszy na dysku uległy zmianie. Nie zapisano Twojej zmiany. Wczytaj przypisania ponownie i spróbuj jeszcze raz.",

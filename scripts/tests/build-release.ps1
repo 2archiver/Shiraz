@@ -30,7 +30,9 @@ function Assert-PackageFailure([string]$Pattern) {
 try {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $packager))
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\build-release.ps1') -Destination $packager
-    foreach ($file in @('LICENSE', 'README.md')) {
+    foreach ($file in @('LICENSE', 'README.md', 'crates/larp-ultrawide/CREDITS.txt',
+        'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt',
+        'third-party/open-frame-gen/LICENSE.txt')) {
         Set-FixtureFile $file 'fixture'
     }
     # Shiraz bundles FSR and XeSS: stand in for get-runtimes.ps1 without the network.
@@ -46,6 +48,20 @@ try {
     Set-FixtureFile 'launcher/package.json' '{"version":"1.2.3"}'
     Set-FixtureFile 'launcher/src-tauri/tauri.conf.json' '{"version":"1.2.3"}'
     Set-FixtureFile 'CHANGELOG.md' "## Unreleased`n## 1.2.3 - Example"
+    $linux = @('linux/setup.sh', 'linux/run.sh', 'linux/common.sh', 'linux/README.md')
+    foreach ($file in $linux) { Set-FixtureFile $file 'fixture' }
+    Set-FixtureFile 'linux/build.sh' 'source only'
+    $rust = 'crates/larp-gpu/src/retired_shaders.rs'
+    $list = 'const RETIRED: &[&str] = &['
+    Set-FixtureFile $rust ($list + " // ignored`n" + '"aaaaaaaaaaaaaaaa.pixel",];')
+    $shadow = '191ecaed66eea3b1.compute'
+    $odName = "shader-replace/nvidia-od/$shadow.dxil"
+    foreach ($shader in 'aaaaaaaaaaaaaaaa.pixel', 'bbbbbbbbbbbbbbbb.compute', $shadow) {
+        Set-FixtureFile "shaders/replace/$shader.hlsl" 'fixture'
+        Set-FixtureFile "target/shader-replace/$shader.dxil" ('0' * 32)
+    }
+    Set-FixtureFile "target/$odName" ('2' * 32)
+    Set-FixtureFile 'target/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil' 'unrelated'
     $id = 'VODKA-BUILD-ID:aaaaaaaaaaaa-20260101000000;'
     Set-FixtureFile 'target/x86_64-pc-windows-msvc/release/vodka.exe' $id
     Set-FixtureFile 'target/launcher/release/larp-launcher.exe' $id
@@ -137,17 +153,36 @@ try {
     }
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
+        $scripts = @($archive.Entries.FullName -like 'linux/*')
+        if (Compare-Object $linux $scripts) { throw "Unexpected Linux files: $scripts" }
         $nativeEntries = @($archive.Entries.FullName -like 'native/*')
         if (Compare-Object $native $nativeEntries) { throw "Unexpected native files: $nativeEntries" }
-        # Shiraz 3.7: no older renderer's shaders and no Linux scripts; vodka.exe is still there (3.5's updater needs it).
-        $gone = @($archive.Entries.FullName | Where-Object { $_ -like 'shader-replace/*' -or $_ -like 'linux/*' -or $_ -like 'licenses/*' })
-        if ($gone) { throw "Files of the older renderer in the zip: $gone" }
-        if (-not $archive.GetEntry('vodka.exe')) { throw 'vodka.exe is missing from the zip.' }
+        $shaders = @($archive.Entries.FullName -like 'shader-replace/*')
+        $expected = @('shader-replace/bbbbbbbbbbbbbbbb.compute.dxil', "shader-replace/$shadow.dxil", $odName)
+        if (Compare-Object $expected $shaders) {
+            throw "Unexpected packaged shaders: $shaders"
+        }
+        $reader = [IO.StreamReader]::new($archive.GetEntry($odName).Open())
+        try {
+            if ($reader.ReadToEnd() -ne ('2' * 32)) { throw 'Wrong Blackwell shader in ZIP.' }
+        } finally { $reader.Dispose() }
     } finally { $archive.Dispose() }
 
-    Set-FixtureFile 'dist/shiraz-win64/shader-replace/aaaaaaaaaaaaaaaa.pixel.dxil' 'left over'
-    Assert-PackageFailure 'Move .*shader-replace'
-    Remove-Item -LiteralPath (Join-Path $fixture 'dist/shiraz-win64/shader-replace') -Recurse
+    $odPath = Join-Path $fixture "target/$odName"
+    Remove-Item -LiteralPath $odPath
+    Assert-PackageFailure 'Missing shader output .*nvidia-od'
+    Set-FixtureFile "target/$odName" 'short'
+    Assert-PackageFailure 'nvidia-od.*incomplete or stale'
+    Set-FixtureFile "target/$odName" ('0' * 32)
+    Assert-PackageFailure 'identical to the optimized shader'
+    Set-FixtureFile "target/$odName" ('2' * 32)
+    [IO.File]::SetLastWriteTimeUtc($odPath, [DateTime]::UtcNow.AddDays(-1))
+    Assert-PackageFailure 'nvidia-od.*incomplete or stale'
+    Set-FixtureFile "target/$odName" ('2' * 32)
+    $extra = 'dist/shiraz-win64/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil'
+    Set-FixtureFile $extra 'user file'
+    Assert-PackageFailure 'Move .*nvidia-od.*bbbbbbbbbbbbbbbb'
+    Remove-Item -LiteralPath (Join-Path $fixture $extra)
     $nativeDll = 'target/native/release/shiraz_native.dll'
     Remove-Item -LiteralPath (Join-Path $fixture $nativeDll)
     Assert-PackageFailure 'Release executable missing at .*shiraz_native\.dll'
@@ -182,11 +217,19 @@ try {
     Set-FixtureFile 'launcher/package.json' '{"version":"1.2.3"}'
     Set-FixtureFile 'launcher/src-tauri/tauri.conf.json' '{"version":"1.2.3"}'
     Set-FixtureFile 'CHANGELOG.md' "## Unreleased`n## 1.2.3 - Example"
+    foreach ($bad in 'missing', "$list];", ($list + '"aaaaaaaaaaaaaaaa.pixel", UNKNOWN];')) {
+        Set-FixtureFile $rust $bad
+        Assert-PackageFailure 'RETIRED'
+    }
+    Set-FixtureFile $rust ($list + '"aaaaaaaaaaaaaaaa.pixel"];')
     Set-FixtureFile 'launcher/src-tauri/icons/icon-8.png' 'unexpected'
     Assert-PackageFailure '\?\? launcher/src-tauri/icons/icon-8\.png'
     Remove-Item -LiteralPath (Join-Path $fixture 'launcher/src-tauri/icons/icon-8.png')
-    Set-FixtureFile 'docs/local.md' 'untracked'
-    Assert-PackageFailure '\?\? docs/local\.md'
+    Set-FixtureFile 'shaders/replace/local.hlsli' 'untracked'
+    Assert-PackageFailure '\?\? shaders/replace/local\.hlsli'
+    Set-FixtureFile 'target/shader-replace/bbbbbbbbbbbbbbbb.compute.dxil' ('1' * 32)
+    Set-FixtureFile "target/shader-replace/$shadow.dxil" ('0' * 32)
+    Set-FixtureFile "target/$odName" ('2' * 32)
     & $packager -TargetDir $target -SkipBuild -SkipInstaller -AllowDirty
     Write-Host 'Release packaging checks passed.'
 } finally {

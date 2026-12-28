@@ -26,6 +26,10 @@ pub const THEME_TOKENS: &[&str] = &[
     "danger",
 ];
 
+/// Shiraz 3.7: the renderers ([`LaunchOptions::renderer`]).
+pub const COMPATIBILITY: &str = "compatibility";
+pub const NATIVE: &str = "native";
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Paths {
@@ -145,6 +149,9 @@ pub struct LaunchOptions {
     /// to the runtime (half the logical CPUs, 2 to 8).
     pub thin_threads: String,
     pub prepare_mode: String,
+    /// Shiraz 3.7: which renderer Play and Prepare Shaders run. "compatibility" (the default, 3.5's vodka.exe) or "native" (experimental,
+    /// `native\shiraz-native-start.exe`). There is no fallback: the one chosen is the one that runs, each with its own shaders and data.
+    pub renderer: String,
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
     /// Shiraz 1.9: the launcher minimizes while the game runs only when
@@ -233,6 +240,7 @@ impl Default for LaunchOptions {
             patch_waits: true,
             thin_threads: "auto".into(),
             prepare_mode: "full".into(),
+            renderer: COMPATIBILITY.into(),
             perf_overlay: false,
             hide_pipeline_banner: false,
             minimize_while_playing: false,
@@ -551,6 +559,10 @@ impl Config {
         ensure!(
             matches!(options.prepare_mode.as_str(), "full" | "balanced" | "fast"),
             "Choose a supported shader preparation mode"
+        );
+        ensure!(
+            matches!(options.renderer.as_str(), COMPATIBILITY | NATIVE),
+            "Choose the compatibility or the native renderer"
         );
         ensure!(
             matches!(options.subrender_workers, 0 | 5..=8),

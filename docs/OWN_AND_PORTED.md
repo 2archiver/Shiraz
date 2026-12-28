@@ -4,7 +4,7 @@ Shiraz 3.7 plays with one renderer, a native one. Its base is Darner's native pr
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 478,600 lines of Rust under `native/`, about 5,400 (about 1.1%) are Shiraz's own, written since the import. Most of
+**Share of the code.** Of about 476,600 lines of Rust under `native/`, about 5,400 (about 1.1%) are Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
@@ -13,6 +13,10 @@ Darner 12.27's ports (`4f113aedd`, `85f6e9f59`, `4617faeb1`) and Tequila's XeSS 
 lines of Shiraz's own fitting in those commits, so the share is a little low rather than high. The total is every line of Rust under `native/`.
 Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted Darner's later imports as Shiraz's by mistake.)
 The older renderer, taken out in 3.7, was never part of this count.
+
+## The Default renderer
+
+Shiraz 3.7's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. The rest of this page is about the Native renderer.
 
 ## Shiraz's own
 
@@ -32,7 +36,7 @@ The older renderer, taken out in 3.7, was never part of this count.
 | Vice City and Ultimate Edition | Loaded by Shiraz's launcher switches only, as in 3.5. | `f3369a541` |
 | Fresh card memory | A buffer's new memory on the card begins with the game's own bytes at its addresses, as the console's chip would read there, not with what the tile held for another buffer. Aimed at shader loops that read a count before it is copied (the cause behind native's loop cut). `SHIRAZ_FRESH_AS_TITLE=0` turns it off. | `render/space.rs` |
 | Buffer memory packing | New card memory for buffers comes from the fullest heap that has room, so emptier heaps run empty and go back to the card; a heap with nothing in it is the first Windows puts away when the card is full. `SHIRAZ_TILES_FIRST=1` and `SHIRAZ_IDLE_HEAPS_FIRST=0` turn them off. (An earlier note here said a third of the buffer heaps in Darner 12.27's log held nothing: that figure counted heaps that are not dealt out in pieces, so it was wrong.) | `render/space.rs` |
-| `vodka.exe` | A small program that opens the launcher, since 3.7 took the older renderer out. It keeps the name because Shiraz 3.5's updater takes only a package with a `vodka.exe` in it. | `apps/vodka/` |
+| Renderer choice | The launcher's Renderer row picks Default or Native (experimental); Play and Prepare Shaders run only the one picked, with no fallback, and each keeps its own shaders and data. | launcher `process.rs`, `process/compat.rs`, `process/native_run.rs` |
 | Loop report | Every program but the pixel ones says which of its loops the limit stopped, into a buffer of Shiraz's in the processor's memory at a view slot of its own; the log names each loop once, and Benchmark mode's G4 counts them. Darner's converter had the store, behind a switch and at a slot native uses for something else. | `render/loops.rs`, `darner-pack` `set_card`, `darner-shader` `set_loop_report` |
 | Launcher only | Prepare Shaders, then Play: how far the shaders and pipelines are shows in the launcher, in play too; no window, start-up advice or other notice of Darner's before or during the game, and no achievements of Darner's (its list, file, notices, page and words are out). | `render/prepare.rs`, `start.rs`, `panels/mod.rs` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |

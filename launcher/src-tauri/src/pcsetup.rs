@@ -24,7 +24,7 @@ use serde::Serialize;
 
 use crate::{config::Config, process::command};
 
-include!("shipped_shaders.rs");
+include!(concat!(env!("OUT_DIR"), "/shipped_shaders.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +96,8 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 
 /// How long reg.exe, tasklist.exe or PowerShell may take for one check.
 const SMALL_TOOL_LIMIT: Duration = Duration::from_secs(15);
+/// How long `vodka.exe nvprofile` may wait on the NVIDIA driver.
+const NVPROFILE_LIMIT: Duration = Duration::from_secs(30);
 
 /// Shiraz 3.6: the launcher's hold on its PC checks. An update asks them to stop ([`Stop::stop`]):
 /// checks then start no program and skip their remaining steps, and a program a check started is
@@ -583,6 +585,27 @@ fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
     })
 }
 
+fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
+    if facts.vendor != 0x10de {
+        return None;
+    }
+    let title = "NVIDIA shader cache profile";
+    let mut cmd = command(exe);
+    cmd.current_dir(root).arg("nvprofile");
+    let code = match limited(cmd, NVPROFILE_LIMIT, false) {
+        Ok((status, _)) => status.code(),
+        // Past its time limit the driver did not answer: said as any other check that could not be made.
+        Err(Limited::TooLong) => None,
+        Err(_) => return None,
+    };
+    Some(match code {
+        Some(0) => Check::new("nvprofile", title, Status::Ok, "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets)."),
+        Some(2) => Check::new("nvprofile", title, Status::Warn, "The driver's shader heap is at its default 512 MB: 8 GB cards can hit 0x887A0005 device resets.")
+            .fix("Apply NVIDIA profile", true, false),
+        _ => Check::new("nvprofile", title, Status::Info, "Could not be checked."),
+    })
+}
+
 // Registry value names are full executable paths. Let Windows match them
 // case-insensitively without a round trip through the console code page.
 #[cfg(windows)]
@@ -683,7 +706,7 @@ fn check_gpu_preference(facts: &Facts, exe: &Path) -> Option<Check> {
 }
 
 fn gpu_pref_check(value: Option<&str>) -> Check {
-    let title = "GPU used by the game";
+    let title = "GPU used by vodka.exe";
     let Some(value) = value else {
         return Check::new("gpupref", title, Status::Info, "Could not be checked.");
     };
@@ -776,7 +799,30 @@ fn check_game_files(game_dir: &Path) -> Check {
     }
 }
 
-/// Match the shader filenames the older renderer's packages held (3.5 and before); the updater retires them.
+/// Summary of files inside `shader-replace/` compared against VODKA's own shipped list.
+#[derive(Debug, Default)]
+pub struct ShaderPackAudit {
+    pub vodka_files: usize,
+    release_files: usize,
+    /// Shader files and pack markers that are not VODKA's (see [`release_shader_name`]).
+    pub foreign_files: Vec<PathBuf>,
+    pub foreign_dxil: usize,
+    pub has_victory_marker: bool,
+    pub is_source_tree: bool,
+}
+
+/// Resolves the active `shader-replace` directory the same way `process.rs` does.
+pub fn resolve_shader_replace_dir(config: &Config, root: &Path) -> Option<PathBuf> {
+    if !config.paths.shader_replace.as_os_str().is_empty() {
+        return config.paths.shader_replace.is_dir().then(|| config.paths.shader_replace.clone());
+    }
+    let source_shaders = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
+    [root.join("shader-replace"), source_shaders]
+        .into_iter()
+        .find(|p| p.is_dir())
+}
+
+/// Match the shader filenames packaged by scripts/build-release.ps1.
 pub(crate) fn release_shader_name(name: &str) -> bool {
     let mut parts = name.split('.');
     let hash = parts.next().unwrap_or_default();
@@ -787,6 +833,108 @@ pub(crate) fn release_shader_name(name: &str) -> bool {
         && parts.next().is_none()
 }
 
+/// Audits `dir` for foreign shader-pack files (e.g. Victory/ReVictory or LarpCity packs
+/// mixed into VODKA's `shader-replace/`).
+pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
+    let mut audit = ShaderPackAudit::default();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return audit;
+    };
+    let files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    // Dev checkouts pointing directly at `shaders/replace` contain `.hlsl` sources.
+    if files.iter().any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("hlsl"))) {
+        audit.is_source_tree = true;
+        audit.vodka_files = files.len();
+        return audit;
+    }
+    for path in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if SHIPPED_SHADERS.binary_search(&lower.as_str()).is_ok() {
+            audit.vodka_files += 1;
+            if RELEASE_SHADERS.binary_search(&name).is_ok() {
+                audit.release_files += 1;
+            }
+        } else if lower == ".shader-pack-version" || release_shader_name(&lower) {
+            if lower == ".shader-pack-version" {
+                audit.has_victory_marker = true;
+            }
+            if lower.ends_with(".dxil") {
+                audit.foreign_dxil += 1;
+            }
+            audit.foreign_files.push(path);
+        }
+    }
+    audit.foreign_files.sort();
+    audit
+}
+
+fn check_shader_replace(config: &Config, root: &Path) -> Check {
+    let title = "Shader replacements";
+    let Some(dir) = resolve_shader_replace_dir(config, root) else {
+        return Check::new(
+            "shaders",
+            title,
+            Status::Bad,
+            "Missing shader-replace folder next to vodka.exe. Extract the full shiraz-win64.zip archive (including shader-replace) into one folder.",
+        );
+    };
+    let audit = audit_shader_replace(&dir);
+    if !audit.foreign_files.is_empty() {
+        let n = audit.foreign_files.len();
+        let detail = if audit.has_victory_marker {
+            format!(
+                "Found {n} foreign file(s) in shader-replace (Victory / ReVictory shader pack detected via .shader-pack-version). Foreign shader packs use a different layout and cause missing pipelines / a black 3D world."
+            )
+        } else if audit.foreign_dxil > 0 {
+            format!(
+                "Found {n} unrecognized file(s) in shader-replace ({} foreign .dxil). Mixing shader packs from other forks (Victory, LarpCity, etc.) causes missing pipelines and a black 3D world.",
+                audit.foreign_dxil
+            )
+        } else {
+            format!(
+                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only Shiraz's shipped shaders remain."
+            )
+        };
+        let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
+            Status::Bad
+        } else {
+            Status::Warn
+        };
+        return Check::new("shaders", title, status, detail).fix("Remove foreign shaders", false, false);
+    }
+    if audit.vodka_files == 0 && !audit.is_source_tree {
+        return Check::new(
+            "shaders",
+            title,
+            Status::Bad,
+            "The shader-replace folder has no Shiraz shader files. Re-extract shader-replace from shiraz-win64.zip.",
+        );
+    }
+    if config.paths.shader_replace.as_os_str().is_empty() && !audit.is_source_tree
+        && audit.release_files < RELEASE_SHADERS.len()
+    {
+        let missing = RELEASE_SHADERS.len() - audit.release_files;
+        return Check::new(
+            "shaders",
+            title,
+            Status::Warn,
+            format!("Incomplete bundled shader pack ({missing} missing). Restore shader-replace from the matching Shiraz release."),
+        );
+    }
+    Check::new(
+        "shaders",
+        title,
+        Status::Ok,
+        format!("Clean ({} Shiraz shader files, no foreign shader packs).", audit.vodka_files),
+    )
+}
 
 /// Programs that remap controllers (and can swap or double buttons) and
 /// overlays that hook the game's presentation.
@@ -877,6 +1025,13 @@ fn check_memory(facts: &Facts, cache_dir: &Path) -> Check {
     Check::new("memory", title, status, notes.join(" "))
 }
 
+// Setup can fall back to the launcher directory for unrelated checks. Having
+// a root directory therefore says nothing about whether the runner is valid.
+fn setup_runner(exe: &Path) -> Result<&Path> {
+    crate::config::validate_path("larpExe", exe)?;
+    Ok(exe)
+}
+
 /// Every check, for the launcher's config and the settings it read.
 ///
 /// Shiraz 3.6: each step's time goes to the launcher's log, and [`Stop::stop`] (an update) ends
@@ -903,42 +1058,62 @@ fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, tex
     checks.extend(check_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
     checks.extend(steps.run("pagefile", || check_pagefile(&facts)));
-    // Shiraz 3.7: the game runs as the native renderer's program, `native\shiraz-game.exe`; the driver's own profile for it is the native
-    // renderer's to set (its log says when it needs an administrator).
-    let game = native_game(root);
-    checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, &game)).flatten());
+    if config.launch.renderer == crate::config::NATIVE {
+        // Shiraz 3.7: the native renderer (experimental) runs as `native\shiraz-game.exe`; the driver's profile for it is its own to set,
+        // and the compatibility renderer's shader-replace folder is not read.
+        let game = native_game(root);
+        checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, &game)).flatten());
+    } else if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
+        if let Some(reason) = crate::cpu::incompatibility(exe) {
+            checks.push(Check::new("cpu", "CPU", Status::Bad, reason));
+        } else {
+            checks.extend(steps.run("NVIDIA profile", || check_nvprofile(&facts, exe, root)).flatten());
+        }
+        checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, exe)).flatten());
+    }
     checks.extend(steps.run("GPU scheduling", || check_hags(&facts)).flatten());
     checks.extend(steps.run("game files", || check_game_files(&config.paths.game_dir)));
+    if config.launch.renderer != crate::config::NATIVE {
+        checks.extend(steps.run("shader-replace", || check_shader_replace(config, root)));
+    }
     checks.push(check_controllers(&procs));
     checks.extend(check_overlays(&procs));
     checks.extend(steps.run("memory and disk", || check_memory(&facts, &config.paths.cache_dir)));
     checks
 }
 
-/// The game's program as the native renderer makes it, which Windows is told of by its path.
+/// The native renderer's game program, which Windows is told of by its path (Shiraz 3.7).
 fn native_game(root: &Path) -> PathBuf {
     root.join("native").join("shiraz-game.exe")
 }
 
-enum SetupFix {
+enum SetupFix<'a> {
     Pagefile,
     Hags,
-    GpuPref(PathBuf),
+    NvProfile(&'a Path),
+    GpuPref(&'a Path),
+    Shaders,
 }
 
 // An explicit fix can arrive independently of the last automatic check.
-fn setup_fix(id: &str, root: &Path) -> Result<SetupFix> {
+fn setup_fix<'a>(id: &str, exe: &'a Path) -> Result<SetupFix<'a>> {
     match id {
         "pagefile" => Ok(SetupFix::Pagefile),
         "hags" => Ok(SetupFix::Hags),
-        "gpupref" => Ok(SetupFix::GpuPref(native_game(root))),
+        "nvprofile" => Ok(SetupFix::NvProfile(setup_runner(exe)?)),
+        "gpupref" => Ok(SetupFix::GpuPref(setup_runner(exe)?)),
+        "shaders" => Ok(SetupFix::Shaders),
         other => bail!("Nothing to apply for {other}"),
     }
 }
 
 /// Applies the system fix of check `id` (the preset is the frontend's).
-pub fn apply(id: &str, _config: &Config, root: &Path) -> Result<String> {
-    match setup_fix(id, root)? {
+pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
+    if id == "gpupref" && config.launch.renderer == crate::config::NATIVE {
+        set_gpu_pref_high(&native_game(root)).context("Windows refused the GPU preference.")?;
+        return Ok("Shiraz's native game program now runs on the High performance GPU.".into());
+    }
+    match setup_fix(id, &config.paths.larp_exe)? {
         SetupFix::Pagefile => {
             let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
             elevated_powershell(&format!(
@@ -952,9 +1127,37 @@ pub fn apply(id: &str, _config: &Config, root: &Path) -> Result<String> {
             )?;
             Ok("Hardware-accelerated GPU scheduling turned on. Restart Windows to apply it.".into())
         }
+        SetupFix::NvProfile(exe) => {
+            if let Some(reason) = crate::cpu::incompatibility(exe) {
+                bail!(reason);
+            }
+            if crate::process::run_nvprofile_elevated(exe, root) {
+                Ok("NVIDIA shader cache profile applied.".into())
+            } else {
+                bail!("The NVIDIA profile was not applied (administrator approval canceled or failed).")
+            }
+        }
         SetupFix::GpuPref(exe) => {
-            set_gpu_pref_high(&exe).context("Windows refused the GPU preference.")?;
-            Ok("Shiraz's game program now runs on the High performance GPU.".into())
+            set_gpu_pref_high(exe).context("Windows refused the GPU preference.")?;
+            Ok("vodka.exe now runs on the High performance GPU.".into())
+        }
+        SetupFix::Shaders => {
+            let dir = resolve_shader_replace_dir(config, root)
+                .context("Could not find the shader-replace folder to clean.")?;
+            let audit = audit_shader_replace(&dir);
+            let mut removed = 0usize;
+            for file in &audit.foreign_files {
+                fs::remove_file(file)
+                    .with_context(|| format!("Removing foreign shader file {}", file.display()))?;
+                removed += 1;
+            }
+            if removed == 0 {
+                Ok("shader-replace is already clean.".into())
+            } else {
+                Ok(format!(
+                    "Removed {removed} foreign file(s) from shader-replace. Run Prepare Shaders once if needed."
+                ))
+            }
         }
     }
 }
@@ -1072,14 +1275,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fixes_are_for_the_native_game_program() {
-        let root = tempfile::tempdir().unwrap();
-        assert!(matches!(setup_fix("pagefile", root.path()), Ok(SetupFix::Pagefile)));
-        assert!(matches!(setup_fix("hags", root.path()), Ok(SetupFix::Hags)));
-        assert!(matches!(setup_fix("gpupref", root.path()), Ok(SetupFix::GpuPref(p)) if p == root.path().join("native").join("shiraz-game.exe")));
-        for gone in ["nvprofile", "shaders", "other"] {
-            assert!(setup_fix(gone, root.path()).is_err(), "{gone}");
+    fn setup_runner_rejects_invalid_checks_and_fixes() {
+        let temp = tempfile::tempdir().unwrap();
+        let title = temp.path().join(crate::config::GAME_EXE);
+        let launcher = temp.path().join("VODKA-Launcher.exe");
+        let missing = temp.path().join("missing.exe");
+        fs::write(&title, b"fixture").unwrap();
+        fs::write(&launcher, b"fixture").unwrap();
+
+        for exe in [title.as_path(), launcher.as_path(), missing.as_path(), Path::new("relative.exe")] {
+            assert!(setup_runner(exe).is_err(), "{}", exe.display());
+            for id in ["nvprofile", "gpupref"] {
+                assert!(setup_fix(id, exe).is_err(), "{id}: {}", exe.display());
+            }
         }
+        assert!(matches!(setup_fix("pagefile", &title), Ok(SetupFix::Pagefile)));
+        assert!(matches!(setup_fix("hags", &title), Ok(SetupFix::Hags)));
+        assert!(matches!(setup_fix("shaders", &title), Ok(SetupFix::Shaders)));
+    }
+
+    #[test]
+    fn setup_runner_allows_a_renamed_runner_beside_the_title() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join(crate::config::GAME_EXE), b"fixture").unwrap();
+        let runner = temp.path().join("portable.EXE");
+        fs::write(&runner, b"fixture").unwrap();
+        let exe = runner.as_path();
+        assert_eq!(setup_runner(exe).unwrap(), exe);
+        assert!(matches!(setup_fix("nvprofile", exe), Ok(SetupFix::NvProfile(p)) if p == exe));
+        assert!(matches!(setup_fix("gpupref", exe), Ok(SetupFix::GpuPref(p)) if p == exe));
     }
 
     #[test]
@@ -1391,6 +1615,78 @@ mod tests {
         assert!(vodka.join(TITLE).join("saves").join("0009000000000001").is_dir());
         let backups = fs::read_dir(vodka.join(TITLE)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("saves-backup-")).count();
         assert_eq!(backups, 1);
+    }
+
+    #[test]
+    fn partial_bundled_shaders_are_reported_without_a_cleanup_action() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("shader-replace");
+        fs::create_dir(&dir).unwrap();
+        let mut config = Config::default();
+        config.paths.shader_replace.clear();
+        assert!(!RELEASE_SHADERS.is_empty());
+        assert!(!RELEASE_SHADERS.contains(&"64ea0f3428db6a24.pixel.dxil"));
+        assert!(SHIPPED_SHADERS.contains(&"6697dff15287e544.compute.dxil"));
+        assert!(!RELEASE_SHADERS.contains(&"6697dff15287e544.compute.dxil"));
+        for name in RELEASE_SHADERS {
+            fs::write(dir.join(name), b"fixture").unwrap();
+        }
+        assert_eq!(check_shader_replace(&config, temp.path()).status, Status::Ok);
+        for name in SHIPPED_SHADERS {
+            fs::write(dir.join(name), b"fixture").unwrap();
+        }
+        assert_eq!(check_shader_replace(&config, temp.path()).status, Status::Ok);
+
+        fs::remove_file(dir.join(RELEASE_SHADERS[0])).unwrap();
+        let check = check_shader_replace(&config, temp.path());
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains("1 missing"));
+        assert!(check.fix.is_none());
+
+        fs::write(dir.join(RELEASE_SHADERS[0].to_ascii_uppercase()), b"fixture").unwrap();
+        let check = check_shader_replace(&config, temp.path());
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains("1 missing"));
+        assert!(check.fix.is_none());
+    }
+
+    #[test]
+    fn shader_replace_audit_flags_and_removes_foreign_packs() {
+        assert!(!SHIPPED_SHADERS.is_empty(), "build.rs should populate SHIPPED_SHADERS");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("shader-replace");
+        fs::create_dir_all(&dir).unwrap();
+        let shipped = SHIPPED_SHADERS[0];
+        fs::write(dir.join(shipped), b"vodka").unwrap();
+        let unrelated = ["vodka.exe", "launcher-config.json", "readme.txt", "custom.dxil", "user.views", "my.interface", "a53a7977fe762268.compute.dxil.bak"];
+        for other in unrelated {
+            fs::write(dir.join(other), b"keep").unwrap();
+        }
+
+        let mut cfg = Config::default();
+        cfg.paths.shader_replace = dir.clone();
+        let clean = check_shader_replace(&cfg, temp.path());
+        assert_eq!(clean.status, Status::Ok);
+        assert!(clean.fix.is_none());
+
+        fs::write(dir.join(".shader-pack-version"), b"1").unwrap();
+        fs::write(dir.join("a53a7977fe762268.compute.dxil"), b"foreign").unwrap();
+        let dirty = check_shader_replace(&cfg, temp.path());
+        assert_eq!(dirty.status, Status::Bad);
+        assert_eq!(dirty.fix, Some("Remove foreign shaders"));
+        assert!(dirty.detail.contains("Victory"), "{}", dirty.detail);
+
+        let msg = apply("shaders", &cfg, temp.path()).unwrap();
+        assert!(msg.contains("Removed 2"), "{msg}");
+        assert!(dir.join(shipped).is_file(), "Shiraz's shipped file must remain");
+        assert!(!dir.join(".shader-pack-version").exists());
+        assert!(!dir.join("a53a7977fe762268.compute.dxil").exists());
+        for other in unrelated {
+            assert!(dir.join(other).is_file(), "{other} must remain");
+        }
+
+        let after = check_shader_replace(&cfg, temp.path());
+        assert_eq!(after.status, Status::Ok);
     }
 
     #[test]

@@ -1,4 +1,7 @@
 export default {
+  "Renderer": "Renderizador",
+  "Native (experimental)": "Native (experimental)",
+  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Predeterminado es el renderizador que Shiraz ha usado siempre. Native es más nuevo y experimental: tiene sus propios shaders, así que la preparación de shaders se vuelve a ejecutar para él. Jugar usa el que elijas aquí.",
   "Automatic controller layout": "Distribución automática del mando",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Adapta los controles del teclado a pie a la distribución del mando en el juego. Desactiva esta opción para usar directamente tus asignaciones.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Las asignaciones de teclas han cambiado en el disco. No se ha guardado tu cambio. Vuelve a cargarlas e inténtalo de nuevo.",

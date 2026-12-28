@@ -2421,7 +2421,7 @@ function drawSettingsTabContent(): void {
               </button>
             </div>
           </div>
-          ${isNvidiaGpu() ? `<div class="setting-row">
+          ${isNvidiaGpu() && config.launch.renderer !== 'native' ? `<div class="setting-row">
             <div class="setting-info">
               <div class="setting-label-row">
                 <span class="setting-label">${tx('NVIDIA Driver Shader Profile')}</span>
@@ -2482,7 +2482,11 @@ function drawSettingsTabContent(): void {
 
   let sections = ''
   for (const section of advancedSections) {
-    const rows = filterKeys(section.keys, section.title, section.keys.join(' '))
+    const rows =
+      filterKeys(section.keys, section.title, section.keys.join(' ')) +
+      (section.shaderFolder && matches(section.title, 'shader replacements folder override', 'shaderReplace', t('Shader Replacements Folder'))
+        ? renderPathSettingRow('shaderReplace')
+        : '')
     if (!rows) continue
     if (section.folded) {
       const id = 'advanced-folded-' + section.keys[0]
@@ -3119,7 +3123,7 @@ function wireConsoleScroll(): void {
  * ============================================================================ */
 
 async function refreshReady(): Promise<void> {
-  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
+  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings', 'shaderReplace']
   const snapshot = allKeys.map(k => config.paths[k])
 
   const results = await Promise.allSettled(
@@ -3135,7 +3139,7 @@ async function refreshReady(): Promise<void> {
     const res = results[i]
     if (res.status === 'fulfilled') {
       if (field.optional && !raw) {
-        pathStates[key] = { state: 'optional', detail: 'Optional' }
+        pathStates[key] = { state: 'optional', detail: key === 'shaderReplace' ? 'Auto' : 'Optional' }
       } else {
         pathStates[key] = { state: 'ok', detail: field.optional ? 'Active' : 'Ready' }
       }

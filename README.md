@@ -10,7 +10,7 @@
 
 - Windows 10 or 11, 64-bit.
 - A processor with AVX2 (x86-64-v3).
-- A Direct3D 12 graphics card with Shader Model 6.6, Resource Binding Tier 3, Tiled Resources Tier 2, mesh shaders and enhanced barriers, for the native renderer. The GTX 1650 has all of them. On a card without them the launcher says why and starts nothing; Shiraz 3.5 is the last version with the older renderer.
+- A Direct3D 12 graphics card. The experimental Native renderer also needs Shader Model 6.6, Resource Binding Tier 3, Tiled Resources Tier 2, mesh shaders and enhanced barriers; the GTX 1650 has all of them.
 - Microsoft Edge WebView2, for the launcher. Most Windows PCs already have it.
 
 Shiraz is tested on one PC: a GTX 1650 4 GB laptop with an i7-10750H and 32 GB of RAM. AMD, Intel and RTX cards may work but are untested.
@@ -23,11 +23,9 @@ Shiraz is tested on one PC: a GTX 1650 4 GB laptop with an i7-10750H and 32 GB o
 4. Choose your game folder.
 5. Open **Runtimes** and install the Direct3D 12 Agility SDK and SDL3.
 6. Open **PC Setup** once and follow what it suggests.
-7. Press **Play**.
+7. Press **Prepare Shaders**, then **Play**.
 
-The first start takes the longest. Shiraz makes every shader of your game into programs for your card once, with its progress in the launcher, and then the game prepares its pipelines before play in a window of its own. Closing it partway is safe: the next start goes on where it stopped.
-
-Shiraz copies your saves and in-game settings from 3.5 into the native renderer's folder on that first start. The originals stay as they are.
+**Settings → Game & Paths → Renderer** picks how Shiraz draws. **Default** is the renderer Shiraz has always used. **Native (experimental)** makes the game's own program into a Windows program on your PC; it has its own shaders, saves folder and Prepare Shaders, and on its first start it copies your saves and in-game settings from the Default renderer. Play runs the one picked and nothing else.
 
 To check your download, run `Get-FileHash -Algorithm SHA256 .\shiraz-win64.zip` in PowerShell and compare the result with `SHA256SUMS.txt` from the release.
 
@@ -42,12 +40,12 @@ Press **F10** or **F1** in the game to change picture and controller settings.
 
 ## What Shiraz does
 
-- **Draws natively.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12, with Shiraz's own build of Darner's native renderer.
+- **Two renderers.** Default, Shiraz's own compatibility renderer, and Native (experimental), Shiraz's build of Darner's native renderer.
 - **Is set up for 4 GB of video memory** and a game kept on a hard disk.
 - **Generates frames without an RTX card.**
 - **Keeps to itself.** Settings, saves and caches live in `%LOCALAPPDATA%\Shiraz`, and updates come only from this page.
 
-[What is Shiraz's own and what came from where](https://github.com/2archiver/Shiraz/blob/main/docs/OWN_AND_PORTED.md) has the details.
+[How each part works](https://github.com/2archiver/Shiraz/blob/main/docs/FEATURES.md) has the details, along with the command line.
 
 ## Help and feedback
 
@@ -88,6 +86,6 @@ You need Rust, the Visual Studio Build Tools, the DirectX Shader Compiler, Node.
 
 ## Credits and licence
 
-Shiraz's native renderer is built on **Darner**'s (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. Its launcher, and its older renderer up to 3.5, are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
+Shiraz draws with **Darner**'s native renderer (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. Its launcher and older renderer are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
 
 Shiraz is free software under **GPL-3.0-or-later**, like VODKA. See [LICENSE](LICENSE). The complete source of every release is in this repository, as [section 6 of the GPL](https://www.gnu.org/licenses/gpl-3.0.html#section6) asks. Third-party code keeps its own licence and notices.

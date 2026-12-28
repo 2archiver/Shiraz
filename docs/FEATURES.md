@@ -1,10 +1,8 @@
 # How Shiraz works
 
-**Most of this page is about Shiraz 3.5's older renderer**, which 3.7 no longer has. 3.7 plays only with the native renderer; [OWN_AND_PORTED.md](OWN_AND_PORTED.md) lists what it does that is Shiraz's own and what came from where, and [SWITCHES.md](SWITCHES.md) its switches. Each part below that the native renderer has again will move into a page of its own.
-
 This page explains what Shiraz does differently and why. You don't need it to play. The [README](../README.md) covers setup, and [SWITCHES.md](SWITCHES.md) lists every setting named here.
 
-**On this page:** [Lighting](#lighting-without-ray-tracing) · [Phone](#the-phone-screen) · [Hard disk and 4 GB cards](#hard-disks-and-4-gb-cards) · [Picture fixes](#picture-fixes) · [Controller](#controller) · [Frame generation](#frame-generation-without-an-rtx-card) · [Folders and updates](#folders-and-updates)
+**On this page:** [Lighting](#lighting-without-ray-tracing) · [Phone](#the-phone-screen) · [Hard disk and 4 GB cards](#hard-disks-and-4-gb-cards) · [Picture fixes](#picture-fixes) · [Controller](#controller) · [Frame generation](#frame-generation-without-an-rtx-card) · [Folders and updates](#folders-and-updates) · [Command line](#command-line)
 
 The [changelog](../CHANGELOG.md) says, for each change, whether it has been seen working in the game or only built and tested on GitHub.
 
@@ -75,3 +73,15 @@ A guard from Veshiru's frame pacer leaves generated frames out during hitches. O
 - **Its version in every log**, at the top, so a log can be matched to its build.
 
 The rest works as it did in VODKA: `settings.ini`, the F9 counter, the F10 menu, keyboard and mouse controls, mods, ultrawide and 16:10, and the screen effect settings.
+
+## Command line
+
+`vodka.exe` also works without the launcher, and without WebView2:
+
+```powershell
+.\scripts\get-runtimes.ps1 -Components D3D12,SDL3
+.\vodka.exe run 'F:\Games\Xbox Series Title\game_scarlett_master.exe' --execute --console series-s
+```
+
+- `.\vodka.exe config` shows the data and cache folders. `SHIRAZ_DATA_DIR` and `SHIRAZ_CACHE_DIR` move them.
+- `.\vodka.exe prepare-shaders 'F:\Games\Xbox Series Title' --pipelines` prepares shaders before the first start. **Settings → Advanced → Shader preparation** sets how much the launcher prepares.
