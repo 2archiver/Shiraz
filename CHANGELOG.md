@@ -28,6 +28,8 @@ Credits: VODKA (skuza), Darner (TrustNo1 and contributors) and its first form Hu
 
 3.7 hasn't been run on a real PC yet. The Native renderer is new and unproven; if it gives you trouble, pick Default again. Going back to 3.5 is in **Settings → Game & Paths → Previous versions**.
 
+Updating from 3.5 in the launcher works as usual. If you changed 3.5's FSR, XeSS or DittoSR files, 3.5's updater can't take the full download (it is too big for it, as 3.6's was): download `shiraz-win64.zip` from this page once and extract it over your Shiraz folder.
+
 ## 3.6 — Shiraz 3.6: a native renderer
 
 **Shiraz now draws with a native renderer.** The game's own program is made into a Windows program on your PC and draws straight through Direct3D 12. It is Darner's native renderer, whose first form is Hustler by CoinTosser, brought into Shiraz with its credits and under Shiraz's own names and folders. There is no setting for it: it is simply how Shiraz runs now. The native renderer is new in Shiraz.
