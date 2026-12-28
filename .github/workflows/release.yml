@@ -125,6 +125,7 @@ jobs:
           # Shiraz 3.7: a player on 3.5 or 3.6 updates with that version's launcher, not this
           # one, so its own updater code (the same ignored tests, at its tag) installs the new
           # zips over the last release. 3.5 takes at most 256 MB unpacked and needs a vodka.exe.
+          # Each has its tests run and must pass, or nothing is published.
           # (The step before updated its copies in place: the last release is unpacked again.)
           $zip = Join-Path $env:RUNNER_TEMP 'previous-zip/shiraz-win64.zip'
           if (-not (Test-Path -LiteralPath $zip)) { Write-Host 'No earlier release to update from.'; exit 0 }
@@ -150,7 +151,11 @@ jobs:
             New-Item -ItemType Directory -Force -Path $dist | Out-Null
             Set-Content -LiteralPath (Join-Path $dist 'index.html') -Value '<!doctype html>'
             Push-Location (Join-Path $tree 'launcher/src-tauri')
-            cargo test --locked update_from_the_last_release -- --ignored --nocapture
+            # 3.5 takes the small update (what an install with 3.5's own FSR, XeSS and DittoSR
+            # files downloads); its 256 MB unpacked limit refuses the full zip of two renderers,
+            # as it did 3.6's. 3.6's updater (512 MB) must take both.
+            $tests = if ($old -eq 'v3.5') { 'small_update_from_the_last_release' } else { 'update_from_the_last_release' }
+            cargo test --locked $tests -- --ignored --nocapture
             $code = $LASTEXITCODE
             Pop-Location
             if ($code) { throw "$old's updater did not take this release." }
