@@ -756,3 +756,53 @@ pub(crate) fn after_present() {
         SHOWN_EACH.store(status.frames_presented, Relaxed);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With Intel's files at hand (`LARP_XESS_PATH`, `LARP_XESS_FG=2`, `SHIRAZ_TEST_XESS=1`: CI's own step): generation's
+    /// swap chain is made in memory of Shiraz's and takes other memory with another size. On Windows' software card.
+    #[test]
+    fn intels_frame_generation_works_in_our_memory() {
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_SAMPLE_DESC};
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW};
+        if std::env::var("SHIRAZ_TEST_XESS").as_deref() != Ok("1") {
+            return;
+        }
+        let Some((device, queue)) = crate::zeroheap::tests::warp() else { return };
+        let desc = DXGI_SWAP_CHAIN_DESC1 {
+            Width: 1280,
+            Height: 720,
+            Format: DXGI_FORMAT_R10G10B10A2_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 3,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+            ..Default::default()
+        };
+        // SAFETY: a window of a class of Windows' own, and a plain factory.
+        let (window, factory) = unsafe {
+            let style = (WINDOW_EX_STYLE(0), WS_OVERLAPPEDWINDOW);
+            let class = windows::core::w!("STATIC");
+            (
+                CreateWindowExW(style.0, class, class, style.1, 0, 0, 1280, 720, None, None, None, None).expect("a window"),
+                CreateDXGIFactory1::<IDXGIFactory2>().expect("a factory"),
+            )
+        };
+        let Some(chain) = swap_chain(&factory, &device, &queue, window, &desc) else {
+            println!("xefg: no swap chain of Intel's on this card");
+            return;
+        };
+        assert!(held().as_ref().is_some_and(|r| r.room.is_some()), "made, and in our memory");
+        let before = before_resize(&device, 1920, 1080, desc.Format.0);
+        // SAFETY: nobody has a buffer of it.
+        unsafe { chain.ResizeBuffers(3, 1920, 1080, desc.Format, DXGI_SWAP_CHAIN_FLAG(0)) }.expect("another size");
+        drop(before);
+        assert!(held().as_ref().is_some_and(|r| r.room.is_some()), "in our memory still");
+        println!("xefg: made in our memory, and in another size");
+    }
+}

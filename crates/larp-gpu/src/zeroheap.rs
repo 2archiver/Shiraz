@@ -69,13 +69,13 @@ pub(crate) fn fill(device: &ID3D12Device, queue: &ID3D12CommandQueue, heap: &ID3
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
 
     /// Windows' software card; `None` where the PC has none.
-    fn warp() -> Option<(ID3D12Device, ID3D12CommandQueue)> {
+    pub(crate) fn warp() -> Option<(ID3D12Device, ID3D12CommandQueue)> {
         // SAFETY: plain creations.
         unsafe {
             let adapter: IDXGIAdapter = CreateDXGIFactory1::<IDXGIFactory4>().ok()?.EnumWarpAdapter().ok()?;
@@ -88,7 +88,7 @@ mod tests {
         }
     }
 
-    fn run(device: &ID3D12Device, queue: &ID3D12CommandQueue, record: impl FnOnce(&ID3D12GraphicsCommandList)) {
+    pub(crate) fn run(device: &ID3D12Device, queue: &ID3D12CommandQueue, record: impl FnOnce(&ID3D12GraphicsCommandList)) {
         // SAFETY: plain creations and a list that has run before anything of it goes.
         unsafe {
             let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();

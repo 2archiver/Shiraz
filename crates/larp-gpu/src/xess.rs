@@ -741,6 +741,114 @@ pub(crate) fn report(frames: f64) -> String {
 mod tests {
     use super::*;
 
+    /// With Intel's file at hand (`LARP_XESS_PATH`, `SHIRAZ_TEST_XESS=1`: CI's own step): a context begins in memory of
+    /// Shiraz's, and the next one, of another mode, in the same. On Windows' software card.
+    #[test]
+    fn intels_upscaler_works_in_our_memory() {
+        use windows::Win32::Graphics::Direct3D12::*;
+        use windows_sys::Win32::System::LibraryLoader::{LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW};
+        if std::env::var("SHIRAZ_TEST_XESS").as_deref() != Ok("1") {
+            return;
+        }
+        let Some((device, queue)) = crate::zeroheap::tests::warp() else { return };
+        let path = wide(&library_path().expect("Intel's file"));
+        // SAFETY: a terminated path, and the library's exports of these signatures (`xess.h`, `xess_d3d12.h`).
+        let (create, asks, begin, execute, destroy) = unsafe {
+            let module = LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) as usize;
+            assert_ne!(module, 0);
+            (
+                std::mem::transmute::<usize, CreateContext>(export(module, c"xessD3D12CreateContext").unwrap()),
+                std::mem::transmute::<usize, GetProperties>(export(module, c"xessGetProperties").unwrap()),
+                std::mem::transmute::<usize, Init>(export(module, c"xessD3D12Init").unwrap()),
+                std::mem::transmute::<usize, Execute>(export(module, c"xessD3D12Execute").unwrap()),
+                std::mem::transmute::<usize, DestroyContext>(export(module, c"xessDestroyContext").unwrap()),
+            )
+        };
+        let texture = |[width, height]: [u32; 2], format: i32, flags| {
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: width.into(),
+                Height: height,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(format),
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Flags: flags,
+                ..Default::default()
+            };
+            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let mut made: Option<ID3D12Resource> = None;
+            // SAFETY: a plain creation.
+            unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut made) }.unwrap();
+            made.unwrap()
+        };
+        let mut last = None;
+        for (render, ratio) in [([1120, 624], 1.7308), ([960, 540], 2.0)] {
+            let output = [1920, 1080];
+            let mut handle: Handle = std::ptr::null_mut();
+            // SAFETY: the calls as the runtime's headers have them; everything named lives until the list has run.
+            unsafe {
+                let said = create(device.as_raw(), &mut handle);
+                if said < SUCCESS {
+                    println!("xess: not on this card ({})", result_name(said));
+                    return;
+                }
+                let mut needs = Properties::default();
+                assert_eq!(asks(handle, &output, &mut needs), SUCCESS);
+                let needs = [needs.temp_buffer_heap_size, needs.temp_texture_heap_size];
+                println!("xess: asks for {} KiB of buffers and {} KiB of textures", needs[0] >> 10, needs[1] >> 10);
+                let room = crate::intelmem::Room::of(&device, "a test", needs).expect("memory");
+                let heaps = room.raw();
+                assert!(last.is_none_or(|last| last == heaps), "the next one's memory is the last one's");
+                last = Some(heaps);
+                let params = InitParams {
+                    output,
+                    quality: preset(ratio).0,
+                    flags: init_flags(0x29, false),
+                    creation_node_mask: 1,
+                    visible_node_mask: 1,
+                    temp_buffer_heap: heaps[0],
+                    buffer_heap_offset: 0,
+                    temp_texture_heap: heaps[1],
+                    texture_heap_offset: 0,
+                    pipeline_library: std::ptr::null_mut(),
+                };
+                let said = begin(handle, &params);
+                assert!(said >= SUCCESS, "it begins in our memory: {}", result_name(said));
+                let (color, depth) = (texture(render, 10, D3D12_RESOURCE_FLAG_NONE), texture(render, 41, D3D12_RESOURCE_FLAG_NONE));
+                let (vectors, out) = (texture(render, 34, D3D12_RESOURCE_FLAG_NONE), texture(output, 10, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
+                let picture = ExecuteParams {
+                    color: color.as_raw(),
+                    velocity: vectors.as_raw(),
+                    depth: depth.as_raw(),
+                    exposure_scale: std::ptr::null_mut(),
+                    responsive_mask: std::ptr::null_mut(),
+                    output: out.as_raw(),
+                    jitter: [0.0; 2],
+                    exposure: 1.0,
+                    reset_history: 1,
+                    input: render,
+                    color_base: [0; 2],
+                    velocity_base: [0; 2],
+                    depth_base: [0; 2],
+                    responsive_mask_base: [0; 2],
+                    reserved0: [0; 2],
+                    output_base: [0; 2],
+                    descriptor_heap: std::ptr::null_mut(),
+                    descriptor_heap_offset: 0,
+                };
+                crate::zeroheap::tests::run(&device, &queue, |list| {
+                    let said = execute(handle, list.as_raw(), &picture);
+                    assert!(said >= SUCCESS, "it makes a picture there: {}", result_name(said));
+                });
+                assert!(device.GetDeviceRemovedReason().is_ok(), "the card runs it");
+                destroy(handle);
+                crate::intelmem::give_back(&device, room);
+            }
+        }
+        println!("xess: two contexts worked in the same memory of ours");
+    }
+
     #[test]
     fn presets_hold_the_title_ratios() {
         assert_eq!(preset(1.0).0, 106);
