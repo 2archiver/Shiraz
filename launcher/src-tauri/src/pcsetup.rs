@@ -2,10 +2,8 @@
 //! (pagefile, NVIDIA shader heap profile, GPU choice, hardware scheduling,
 //! driver, game files, remappers and overlays, RAM and disk), each with its
 //! fix where one can be applied from here, and the import of saves from a
-//! LarpCity install.
-//!
-//! The graphics preset by VRAM is decided here ([`recommended_preset`]) but
-//! applied by the frontend, which owns the launcher config and settings.ini.
+//! LarpCity install. No check sets or suggests game settings by the card's
+//! memory (Shiraz 3.9): they are the player's to choose.
 
 use std::{
     fs,
@@ -61,21 +59,6 @@ impl Check {
             self.reboot = reboot;
         }
         self
-    }
-}
-
-/// Recommended console profile and texture detail for a card with
-/// `vram_gb` GB: Series S up to 10 GB, textures two levels down up to 6 GB
-/// (suggested, never forced: the Setup tab applies it on request).
-pub fn recommended_preset(vram_gb: f64) -> Option<(&'static str, &'static str)> {
-    if vram_gb <= 0.0 {
-        None
-    } else if vram_gb < 7.0 {
-        Some(("series-s", "2 levels down"))
-    } else if vram_gb < 11.0 {
-        Some(("series-s", "default"))
-    } else {
-        None
     }
 }
 
@@ -569,23 +552,6 @@ fn check_driver(facts: &Facts) -> Option<Check> {
     })
 }
 
-fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
-    let (want_console, want_texture) = recommended_preset(facts.vram_gb)?;
-    let title = "Settings for your VRAM";
-    let ok = console == want_console && (want_texture == "default" || texture == want_texture);
-    let wanted = if want_texture == "default" {
-        "Series S".to_owned()
-    } else {
-        "Series S and Texture Detail −2 levels (fixes textures staying black or blurry on 6 GB cards)".to_owned()
-    };
-    Some(if ok {
-        Check::new("preset", title, Status::Ok, format!("Matches the recommendation for {:.0} GB: {wanted}.", facts.vram_gb))
-    } else {
-        Check::new("preset", title, Status::Warn, format!("Recommended for {:.0} GB: {wanted}.", facts.vram_gb))
-            .fix("Apply recommended", false, false)
-    })
-}
-
 fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
     if facts.vendor != 0x10de {
         return None;
@@ -1037,7 +1003,7 @@ fn setup_runner(exe: &Path) -> Result<&Path> {
 ///
 /// Shiraz 3.6: each step's time goes to the launcher's log, and [`Stop::stop`] (an update) ends
 /// the step running and skips the rest.
-pub fn run_checks(config: &Config, root: &Path, base: &Path, console: &str, texture: &str, stop: &Arc<Stop>) -> Vec<Check> {
+pub fn run_checks(config: &Config, root: &Path, base: &Path, stop: &Arc<Stop>) -> Vec<Check> {
     CURRENT.with(|c| *c.borrow_mut() = Some(stop.clone()));
     struct Done;
     impl Drop for Done {
@@ -1047,17 +1013,16 @@ pub fn run_checks(config: &Config, root: &Path, base: &Path, console: &str, text
     }
     let _done = Done;
     let mut steps = Steps::default();
-    let checks = run_steps(&mut steps, config, root, console, texture);
+    let checks = run_steps(&mut steps, config, root);
     note_in_log(base, &steps.line());
     checks
 }
 
-fn run_steps(steps: &mut Steps, config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+fn run_steps(steps: &mut Steps, config: &Config, root: &Path) -> Vec<Check> {
     let facts = steps.run("graphics card", facts).unwrap_or_default();
     let procs = steps.run("running programs", processes).unwrap_or_default();
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
-    checks.extend(check_preset(&facts, console, texture));
     checks.extend(steps.run("pagefile", || check_pagefile(&facts)));
     if config.launch.renderer == crate::config::NATIVE {
         // Shiraz 3.7: the native renderer (experimental) runs as `native\shiraz-game.exe`; the driver's profile for it is its own to set,
@@ -1305,15 +1270,6 @@ mod tests {
         assert_eq!(setup_runner(exe).unwrap(), exe);
         assert!(matches!(setup_fix("nvprofile", exe), Ok(SetupFix::NvProfile(p)) if p == exe));
         assert!(matches!(setup_fix("gpupref", exe), Ok(SetupFix::GpuPref(p)) if p == exe));
-    }
-
-    #[test]
-    fn presets_follow_vram() {
-        assert_eq!(recommended_preset(5.9), Some(("series-s", "2 levels down")));
-        assert_eq!(recommended_preset(8.0), Some(("series-s", "default")));
-        assert_eq!(recommended_preset(10.0), Some(("series-s", "default")));
-        assert_eq!(recommended_preset(12.0), None);
-        assert_eq!(recommended_preset(0.0), None);
     }
 
     #[test]

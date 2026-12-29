@@ -555,12 +555,12 @@ fn guarded_pc_checks<T>(state: &Launcher, check: impl FnOnce() -> T) -> Reply<T>
 }
 
 #[tauri::command]
-async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, texture: String) -> Reply<Vec<pcsetup::Check>> {
+async fn pc_checks(state: State<'_, Launcher>, config: Config) -> Reply<Vec<pcsetup::Check>> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         guarded_pc_checks(&state, || {
             let root = runtime_root(&config);
-            pcsetup::run_checks(&config, &root, &state.base, &console, &texture, &state.checks_stop)
+            pcsetup::run_checks(&config, &root, &state.base, &state.checks_stop)
         })
     })
     .await

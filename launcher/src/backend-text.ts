@@ -10,8 +10,6 @@ const formattedMessages: readonly [RegExp, string][] = [
   [/^Custom and small \(up to (\d+) GB\)\. Shader preparation and the game can crash with 0xC0000005 \/ 0xC0000409 when it runs out\.$/, 'Custom and small (up to {0} GB). Shader preparation and the game can crash with 0xC0000005 / 0xC0000409 when it runs out.'],
   [/^Version ([\d.]+)\. Older than ([\d.]+): update for Frame Generation and fewer driver resets\.$/, 'Version {0}. Older than {1}: update for Frame Generation and fewer driver resets.'],
   [/^Version ([\d.]+)\.$/, 'Version {0}.'],
-  [/^Matches the recommendation for (\d+) GB: (.+)\.$/, 'Matches the recommendation for {0} GB: {1}.'],
-  [/^Recommended for (\d+) GB: (.+)\.$/, 'Recommended for {0} GB: {1}.'],
   [/^Missing: (.+)\. Re-copy your game dump\.$/, 'Missing: {0}. Re-copy your game dump.'],
   [/^(.+) running: it can swap triggers and bumpers or send each button twice\. Close it while playing \(Shiraz reads Xbox, PlayStation and most pads directly\)\.$/, '{0} running: it can swap triggers and bumpers or send each button twice. Close it while playing (Shiraz reads Xbox, PlayStation and most pads directly).'],
   [/^(.+) running: its overlay can crash Frame Generation or cost frames\. Close it if you have problems\.$/, '{0} running: its overlay can crash Frame Generation or cost frames. Close it if you have problems.'],
@@ -74,9 +72,6 @@ export function backendText(source: string): string {
   for (const [pattern, template] of formattedMessages) {
     text = text.replace(pattern, (_full, ...args: unknown[]) => {
       const values = args.slice(0, -2).map(String)
-      if (template.startsWith('Recommended for ') || template.startsWith('Matches the recommendation ')) {
-        values[1] = t(values[1])
-      }
       return t(template, ...values)
     })
   }

@@ -1746,21 +1746,6 @@ function renderFieldByKey(key: string): string {
   return ''
 }
 
-// Shiraz has no DLSS, so every card gets the same FSR suggestion and no
-// DLSS, Streamline or MFG install offer (user's rule: no DLSS pop-ups).
-function renderUpscalingCallout(): string {
-  return `
-    <div class="callout" role="note">
-      <div class="callout-body">
-        <span class="callout-icon">${icons.info}</span>
-        <p class="callout-text">${tx('Try FSR Quality with 2× frame generation.')}</p>
-      </div>
-      <div class="callout-actions">
-        <button type="button" class="btn sm primary" data-action="apply-best-preset">${tx('Apply FSR 2× Setup')}</button>
-      </div>
-    </div>`
-}
-
 function renderDlssRuntimeCallouts(): string {
   if (!runtimesChecked) return ''
   const fg = settingValue('frame_generation')
@@ -2398,7 +2383,6 @@ function drawSettingsTabContent(): void {
 
   if (settingsTab === 'upscaling') {
     replaceContent(host, `
-      ${renderUpscalingCallout()}
       ${renderDlssRuntimeCallouts()}
       <div class="flat-rows">${upscalingTabFields.map(renderFieldByKey).join('')}</div>`)
     return
@@ -3220,8 +3204,6 @@ async function refreshSettings(report = false): Promise<void> {
     const changed = JSON.stringify(snapshot) !== JSON.stringify(values)
     values = snapshot
     if (changed) {
-      // The VRAM check compares Texture Detail: check again if it changed.
-      if (checkedTexture !== null && settingValue('texture_detail') !== checkedTexture) void refreshPcChecks()
       if (tab === 'Play') updateQuickGraphics()
       else if (tab === 'Settings' && settingsTab !== 'keybinds' && settingsTab !== 'game') refreshSettingsViewPreservingFocus()
     }
@@ -3598,25 +3580,6 @@ function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: ke
   setLaunchOptionValue(key, value)
 }
 
-// Shiraz: one preset for every card. There is no DLSS, Streamline or
-// MFG-Unlocker, so NVIDIA cards (the GTX 1650 among them) get FSR too.
-function applyBestPreset(): void {
-  if (config.launch.useMfgUnlocker) {
-    config.launch.useMfgUnlocker = false
-    void saveConfig().catch(() => undefined)
-  }
-  pendingSettingWrites.upscaler = 'fsr'
-  pendingSettingWrites.upscaler_mode = 'quality'
-  pendingSettingWrites.frame_generation = '2x'
-  pendingSettingWrites.frame_generator = 'fsr'
-  values.upscaler = 'fsr'
-  values.upscaler_mode = 'quality'
-  values.frame_generation = '2x'
-  values.frame_generator = 'fsr'
-  void flushSettingWrites(t('FSR Quality + FSR FG 2×'))
-  refreshSettingsViewPreservingFocus()
-}
-
 async function resetActiveSettingsTab(): Promise<void> {
   if (settingsTab === 'keybinds') {
     capturingBind = null
@@ -3672,25 +3635,12 @@ async function resetActiveSettingsTab(): Promise<void> {
 
 let setupChecks: SetupCheck[] = []
 let setupLoading = false
-/** The Texture Detail the PC checks last compared. */
-let checkedTexture: string | null = null
-/** Asked again while a check ran (settings.ini read meanwhile). */
-let pcRecheck = false
 let setupBusy: string | null = null
 let setupResults: Record<string, string> = {}
 let saveSources: SaveSource[] | null = null
 let savesExtra: string | null = null
 let saveSourcesRequest = 0
 let saveSourcesNotice: typeof notice
-
-/** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by VRAM. */
-function recommendedPreset(): { console: string; texture: string } | null {
-  const gb = (hardware?.vramBytes ?? 0) / 2 ** 30
-  if (gb <= 0) return null
-  if (gb < 7) return { console: 'series-s', texture: '2 levels down' }
-  if (gb < 11) return { console: 'series-s', texture: 'default' }
-  return null
-}
 
 async function refreshSetup(): Promise<void> {
   await Promise.all([refreshPcChecks(), refreshSaveSources()])
@@ -3724,34 +3674,18 @@ async function refreshSaveSources(): Promise<void> {
 async function refreshPcChecks(): Promise<void> {
   // Shiraz 3.6: no check starts while an update is on its way.
   if (updateInstalling) return
-  if (setupLoading) {
-    // Check again only when what is checked changed meanwhile (Texture Detail read from
-    // settings.ini), not for every caller that asks while the first check runs.
-    if (settingValue('texture_detail') !== checkedTexture) pcRecheck = true
-    return
-  }
+  if (setupLoading) return
   setupLoading = true
   if (tab === 'Setup') renderPane()
   try {
-    // Shiraz 1.6.2: at start the checks ran before settings.ini was read, so
-    // "Settings for your VRAM" saw Texture Detail as Full on every launch.
-    // Reading it checks again (refreshSettings), even mid-check (pcRecheck).
-    checkedTexture = settingValue('texture_detail')
-    setupChecks = await invoke<SetupCheck[]>('pc_checks', {
-      config,
-      console: config.launch.console,
-      texture: checkedTexture,
-    })
+    // Shiraz 3.9: no check goes by the card's memory any more; every setting is the player's.
+    setupChecks = await invoke<SetupCheck[]>('pc_checks', { config })
   } catch (error) {
     setNotice(error, true)
   } finally {
     setupLoading = false
     if (tab === 'Setup') renderPane()
     updateSetupBadge()
-    if (pcRecheck) {
-      pcRecheck = false
-      if (!updateInstalling) void refreshPcChecks()
-    }
   }
 }
 
@@ -3767,20 +3701,7 @@ async function applySetupFix(id: string): Promise<boolean> {
   setupBusy = id
   if (tab === 'Setup') renderPane()
   try {
-    if (id === 'preset') {
-      const preset = recommendedPreset()
-      if (preset) {
-        if (config.launch.console !== preset.console) {
-          config.launch.console = preset.console
-          await saveConfig(t('Console: Series S'))
-        }
-        if (preset.texture !== 'default' && settingValue('texture_detail') !== preset.texture) {
-          saveTitleSetting('texture_detail', preset.texture, t('Texture Detail'))
-          await flushSettingWrites(t('Recommended settings'))
-        }
-      }
-      setupResults[id] = t('Recommended settings applied.')
-    } else if (id === 'gpu') {
+    if (id === 'gpu') {
       await invoke<void>('open_link', { name: 'larpcity-releases' })
     } else if (id === 'driver') {
       await invoke<void>('open_link', { name: 'nvidia-driver' })
@@ -4059,16 +3980,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       drawSettingsTabContent()
       break
     }
-    case 'apply-best-preset':
-      applyBestPreset()
-      break
     case 'install-dlss-fg': {
       const stack = dlssFgStackState()
       const toInstall = stack.missingIds.length ? stack.missingIds : ['streamline', 'mfg']
       await installRuntimeIds(toInstall)
-      if (isNvidiaGpu()) {
-        applyBestPreset()
-      }
       break
     }
     case 'reload-settings':
