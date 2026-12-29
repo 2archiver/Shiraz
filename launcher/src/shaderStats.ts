@@ -1,3 +1,9 @@
+/** How far it is in whole percent: as it was said, or by the count. */
+export function shadersPercent(done: number | null, total: number | null, said: number | null | undefined): number | null {
+  if (said != null) return said
+  return done != null && total != null && total > 0 ? Math.round((Math.min(done, total) / total) * 100) : null
+}
+
 // "PROGRESS" counts all containers. "prepared" counts successful containers
 // in its numerator and lists skipped containers separately.
 export class ShaderStats {
@@ -19,6 +25,16 @@ export class ShaderStats {
     const limit = text.match(/^COMPILE_LIMIT (commit|ram) ([12])$/)
     if (limit) {
       this.compileLimit = { reason: limit[1] === 'commit' ? 'commit' : 'ram', workers: Number(limit[2]) }
+      return true
+    }
+
+    // Native's pipelines: done and all of the work in the driver's milliseconds, then how many are made of how many, and seconds left.
+    // Only the count is one.
+    const native = text.match(/^shiraz-native pipelines \d+ \d+ (\d+) (\d+) -?\d+$/)
+    if (native) {
+      this.done = Number(native[1])
+      this.total = Number(native[2])
+      this.pipelines = this.done
       return true
     }
 

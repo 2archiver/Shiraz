@@ -594,6 +594,14 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
     of the two always sees the other. A draw that finds none asks for it behind the same lock the state is taken away under.
   * A list does not hold on to the states set in it. One that was taken away goes when the card is through with all lists begun before that
     (`Submission::through`).
+* **`used.rs`: what play uses** (Shiraz 3.9). Of the 115,000 pipelines a player's runs drew with some 6,300 in more than ten hours, and all of them took an
+  i7-10750H over an hour (12-29: 18 % of the work in 9.5 minutes, 36 % in 22). So the step before play makes those alone that are known to be used: by
+  this renderer on this PC (`drawn.bin`), by Shiraz's Default renderer on this PC (its `drawn-pipelines.txt`, `quad-pipelines.txt` and, from 3.9 on,
+  `compute-pipelines.txt`, copied beside our lists by `shiraz-native-start`), and by two first runs up to the first mission (1,970 names, 1,587 of them
+  in the shipped list, 989 of these compute). The Default renderer's names are sums over its own words for a pipeline; the same words are written here.
+  With fewer than 1,000 known from this PC the step goes on with the others until ten minutes after it began. The rest is made beside the loading game by a process on a quarter of
+  the processor's threads at idle priority, compute first, into files of its own (`pc\beside`), and it ends with the first picture of the world; the next start
+  takes them in (`compiled::join`). `SHIRAZ_PREPARE_ALL=1`: all before play. `SHIRAZ_PREPARE_REST=0`: nothing beside the game.
 * **`prepare.rs`: the step before play.** What is kept is of use to one driver only, so a first start and every new driver leave nothing. The start then has
   everything compiled that the engine is known to create, and shows a window (`panels/waiting.rs`): how far it is, how long that takes, and "Play now" for
   whoever does not want to wait. What is done by then stays, and the next start goes on there.

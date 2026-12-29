@@ -63,6 +63,9 @@ const QUADS_FILE: &str = "quad-pipelines.txt";
 /// The keys of the pipelines actually drawn in earlier runs, a line each, so
 /// the next launch preloads them into RAM during startup (`make::listed`).
 const DRAWN_FILE: &str = "drawn-pipelines.txt";
+/// Shiraz 3.9: the keys of the compute pipelines dispatched, a line each. Nothing here reads them: the native renderer does, so that its first
+/// preparation makes what play uses and not all the title has (`native/crates/darner-pc/src/render/used.rs`).
+const COMPUTES_FILE: &str = "compute-pipelines.txt";
 
 /// The stages a record names, by their number in it.
 const STAGES: [&str; 8] = ["vertex", "pixel", "domain", "hull", "geometry", "compute", "amplification", "mesh"];
@@ -209,8 +212,46 @@ pub(crate) fn note_drawn(key: &str) {
     }
 }
 
+/// Those dispatched: all this run has seen, and which of them no save has looked at yet.
+#[derive(Default)]
+struct Computes {
+    seen: HashSet<String>,
+    fresh: Vec<String>,
+}
+
+static COMPUTES: Mutex<Option<Computes>> = Mutex::new(None);
+
+/// A dispatch used the compute pipeline with `key` ([`COMPUTES_FILE`]).
+pub(crate) fn note_computes(key: &str) {
+    if super::blobs::dir().is_none() {
+        return;
+    }
+    let mut noted = COMPUTES.lock().unwrap_or_else(|e| e.into_inner());
+    let noted = noted.get_or_insert_with(Computes::default);
+    if noted.seen.insert(key.to_owned()) {
+        noted.fresh.push(key.to_owned());
+    }
+}
+
+/// Appends those the file lacks. What cannot be written is tried again at the next save.
+fn save_computes(dir: &Path) -> io::Result<()> {
+    let mut noted = COMPUTES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(noted) = noted.as_mut().filter(|n| !n.fresh.is_empty()) else { return Ok(()) };
+    let file = dir.join(COMPUTES_FILE);
+    let there = read_keys(&file);
+    let new: Vec<String> = noted.fresh.iter().filter(|key| !there.contains(*key)).cloned().collect();
+    if !new.is_empty() {
+        append_keys(&file, &new)?;
+    }
+    noted.fresh.clear();
+    Ok(())
+}
+
 /// Whether anything waits for a save.
 pub(crate) fn waiting() -> bool {
+    if COMPUTES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|n| !n.fresh.is_empty()) {
+        return true;
+    }
     NOTED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -428,6 +469,9 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
             Err(e) => return Some(Err(e)),
         },
     };
+    if let Err(e) = save_computes(dir) {
+        return Some(Err(e));
+    }
     let (fresh, fresh_shaders, fresh_quads, fresh_drawn) = {
         let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
         let noted = noted.as_mut()?;
@@ -1237,6 +1281,29 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(keys, HashSet::from([records[0].key()]));
         assert_eq!(saved, whole);
+    }
+
+    #[test]
+    fn the_compute_pipelines_used_are_written_once_each() -> io::Result<()> {
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("shiraz-computes-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let key = |c: char| c.to_string().repeat(32);
+        let used = |keys: &[char]| {
+            let mut noted = COMPUTES.lock().unwrap_or_else(|e| e.into_inner());
+            noted.get_or_insert_with(Computes::default).fresh.extend(keys.iter().map(|c| key(*c)));
+        };
+        let have = || std::fs::read_to_string(dir.join(COMPUTES_FILE)).unwrap_or_default();
+        save_computes(&dir)?;
+        assert!(!dir.join(COMPUTES_FILE).exists());
+        used(&['a', 'b']);
+        assert!(waiting());
+        save_computes(&dir)?;
+        // Another run: one it has and one it lacks.
+        used(&['b', 'c']);
+        save_computes(&dir)?;
+        assert_eq!(have(), format!("{}\n{}\n{}\n", key('a'), key('b'), key('c')));
+        std::fs::remove_dir_all(&dir)
     }
 
     #[test]

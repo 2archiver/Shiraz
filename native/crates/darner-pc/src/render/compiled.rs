@@ -296,6 +296,45 @@ impl Compiled {
     }
 }
 
+/// The names of what is kept in `folder` for `head`, without a hold on the files: whoever writes them now goes on.
+pub(super) fn names(folder: &Path, head: &[u8; HEAD]) -> HashSet<Name> {
+    const SHARE_ALL: u32 = 7;
+    let mut have = Vec::new();
+    let read = OpenOptions::new().read(true).share_mode(SHARE_ALL).open(folder.join(LIST)).and_then(|mut file| std::io::Read::read_to_end(&mut file, &mut have));
+    let entries = read.ok().and_then(|_| have.strip_prefix(&head[..])).unwrap_or_default();
+    entries.as_chunks::<ENTRY>().0.iter().map_while(read_entry).map(|(name, _)| name).collect()
+}
+
+/// Shiraz: takes what the files in `from` have into those in `folder` ([`super::prepare`]: what was made beside a game that had these open), and
+/// deletes them once all of it is written. How many were new. Without a `from` nothing is done.
+pub(super) fn join(folder: &Path, from: &Path, head: [u8; HEAD]) -> Result<usize, String> {
+    if !from.join(LIST).is_file() {
+        return Ok(0);
+    }
+    let theirs = Compiled::open(from, head)?;
+    let ours = Compiled::open(folder, head)?;
+    let names: Vec<Name> = lock(&theirs.known).keys().copied().filter(|name| !ours.has(*name)).collect();
+    let mut n = 0;
+    for name in names {
+        if let Some(blob) = theirs.get(name) {
+            ours.put(name, blob);
+            n += 1;
+        }
+    }
+    let counts = ours.counts.clone();
+    // (It writes what waits first.)
+    drop(ours);
+    if counts.not_written.load(Relaxed) > 0 {
+        return Err(format!("{} of {n} pipelines could not be written; they stay in {}", counts.not_written.load(Relaxed), from.display()));
+    }
+    super::finished::join(folder, from, &head).map_err(|e| format!("what is finished of them: {e}"))?;
+    drop(theirs);
+    for file in [LIST, CODE] {
+        std::fs::remove_file(from.join(file)).map_err(|e| format!("{}: {e}", from.join(file).display()))?;
+    }
+    Ok(n)
+}
+
 impl Drop for Compiled {
     fn drop(&mut self) {
         drop(self.to_write.take());
@@ -373,6 +412,36 @@ pub(super) mod tests {
         // Another driver: nothing of it is of use.
         assert_eq!(open(2).len(), 0);
         assert_eq!((size(CODE), size(LIST)), (HEAD as u64, HEAD as u64));
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn what_was_made_beside_the_game_is_taken_in_and_gone() {
+        let (at, head) = (folder("joined"), [5; HEAD]);
+        let beside = at.join("beside");
+        assert_eq!(join(&at, &beside, head), Ok(0));
+        assert!(!at.exists(), "nothing is made for nothing");
+        let put = |folder: &Path, all: &[u8]| {
+            let kept = Compiled::open(folder, head).unwrap();
+            all.iter().for_each(|&n| kept.put(n.into(), blob(n, 900)));
+        };
+        put(&at, &[1, 2]);
+        put(&beside, &[2, 3, 4]);
+        std::fs::write(beside.join("finished-5b2c.bin"), "of another version").unwrap();
+        // The game has its files open, and others may read the names all the same.
+        let open = Compiled::open(&at, head).unwrap();
+        assert_eq!(names(&at, &head), HashSet::from([1, 2]));
+        assert!(names(&at, &[6; HEAD]).is_empty() && names(&at.join("nowhere"), &head).is_empty());
+        assert!(join(&at, &beside, head).is_err(), "not while somebody writes them");
+        drop(open);
+        assert_eq!(join(&at, &beside, head), Ok(2));
+        let kept = Compiled::open(&at, head).unwrap();
+        assert_eq!((kept.len(), kept.get(3), kept.get(4)), (4, Some(blob(3, 900)), Some(blob(4, 900))));
+        drop(kept);
+        assert_eq!((join(&at, &beside, head), names(&at, &head).len()), (Ok(0), 4));
+        // What was made for another driver is of no use.
+        put(&beside, &[9]);
+        assert_eq!(join(&at, &beside, [7; HEAD]), Ok(0));
         let _ = std::fs::remove_dir_all(&at);
     }
 

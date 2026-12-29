@@ -139,6 +139,7 @@ fn start(given: &Path, only_ready: bool) -> Result<i32> {
     }
     if let Ok(config) = darner_core::Config::load() {
         list_of_3_5(&config.cache_dir);
+        what_default_drew_with(&config.cache_dir);
     }
     if only_ready {
         return prepare_pipelines(&folder, &game_dir);
@@ -357,6 +358,45 @@ fn program(game: &Path, folder: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Where the Default renderer keeps its pipelines and its lists of them.
+fn default_pipelines() -> Option<PathBuf> {
+    let cache = std::env::var_os("SHIRAZ_CACHE_DIR").map(PathBuf::from);
+    let cache = cache.or_else(|| std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Shiraz").join("cache")));
+    Some(cache?.join("pipelines"))
+}
+
+/// The Default renderer's lists, and what they are called beside this renderer's (`render/used.rs` there).
+const DEFAULTS: [(&str, &str); 3] =
+    [("drawn-pipelines.txt", "default-drawn.txt"), ("quad-pipelines.txt", "default-quads.txt"), ("compute-pipelines.txt", "default-computes.txt")];
+
+/// Shiraz 3.9: what the Default renderer drew with on this PC, for the native one: play waits for those pipelines and not for all the engine has. They
+/// grow with every run of it, so each start looks; one that says the same stays, for with a new one the renderer looks through what it has. The
+/// originals are only read.
+fn what_default_drew_with(native_cache: &Path) {
+    let Some(from) = default_pipelines() else { return };
+    let n = copied_lists(&from, &native_cache.join("pipelines"));
+    if n > 0 {
+        say(format_args!("pipelines: what the Default renderer drew with on this PC is known here, too ({n} pipelines)"));
+    }
+}
+
+/// Copies those of [`DEFAULTS`] that say something else than their copies: so many lines are in the first of them, if any was copied.
+fn copied_lists(from: &Path, to: &Path) -> usize {
+    let mut n = 0;
+    for (theirs, ours) in DEFAULTS {
+        let Some(have) = std::fs::read(from.join(theirs)).ok().filter(|have| !have.is_empty()) else { continue };
+        let ours = to.join(ours);
+        if std::fs::read(&ours).is_ok_and(|was| was == have) {
+            continue;
+        }
+        match std::fs::create_dir_all(to).and_then(|()| put(&ours, &have)) {
+            Ok(()) => n = n.max(have.iter().filter(|b| **b == b'\n').count()),
+            Err(why) => say(format_args!("pipelines: {} could not be written ({why})", ours.display())),
+        }
+    }
+    n
+}
+
 /// The list of the pipelines the engine created in Shiraz 3.5's runs on this PC (its other renderer, the same file format as the native renderer's,
 /// `VICPSOS1`), copied once to where the native renderer reads it: so the first preparation knows what the game creates without a game start. The
 /// original is only read.
@@ -366,10 +406,7 @@ fn list_of_3_5(native_cache: &Path) {
     if to.is_file() {
         return;
     }
-    let shiraz = std::env::var_os("SHIRAZ_CACHE_DIR").map(PathBuf::from).or_else(|| {
-        std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Shiraz").join("cache"))
-    });
-    let Some(from) = shiraz.map(|cache| cache.join("pipelines").join(FILE)).filter(|from| from.is_file()) else {
+    let Some(from) = default_pipelines().map(|folder| folder.join(FILE)).filter(|from| from.is_file()) else {
         return;
     };
     let part = to.with_extension("part");
@@ -454,4 +491,29 @@ fn play(folder: &Path, game: &Path) -> Result<i32> {
         began.elapsed().as_secs_f64()
     ));
     Ok(ended.code().unwrap_or(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_default_renderer_drew_with_is_copied_when_it_says_something_new() {
+        let at = std::env::temp_dir().join(format!("shiraz-default-lists-{}", std::process::id()));
+        let (from, to) = (at.join("default"), at.join("native"));
+        std::fs::create_dir_all(&from).unwrap();
+        assert_eq!(copied_lists(&from, &to), 0);
+        assert!(!to.exists(), "nothing is made for nothing");
+        std::fs::write(from.join("drawn-pipelines.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(from.join("quad-pipelines.txt"), "").unwrap();
+        assert_eq!(copied_lists(&from, &to), 2);
+        assert_eq!(std::fs::read_to_string(to.join("default-drawn.txt")).unwrap(), "one\ntwo\n");
+        assert!(!to.join("default-quads.txt").exists());
+        // The same again is not touched: its date is what the renderer goes by.
+        assert_eq!(copied_lists(&from, &to), 0);
+        std::fs::write(from.join("compute-pipelines.txt"), "three\n").unwrap();
+        assert_eq!(copied_lists(&from, &to), 1);
+        assert_eq!(std::fs::read_to_string(to.join("default-computes.txt")).unwrap(), "three\n");
+        std::fs::remove_dir_all(&at).unwrap();
+    }
 }

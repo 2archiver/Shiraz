@@ -22,7 +22,7 @@ fn nothing_is_missing_only_for_what_was_looked_at() {
     let from = |program: &str, head: &[u8]| Ready::new(&folder, Path::new(program), head, &[pack.clone(), list.clone(), folder.join("not there")]);
     let ready = |head: &[u8]| from(r"D:\Games\VI\larp.exe", head);
     assert!(!ready(b"a card").is(), "nobody looked yet");
-    ready(b"a card").say(None).unwrap();
+    ready(b"a card").say(None, Made::All).unwrap();
     assert!(ready(b"a card").is() && !ready(b"another driver").is());
     // Windows keeps its half for one path, however that is written.
     assert!(from(r"d:\games\vi\LARP.exe", b"a card").is() && !from(r"D:\Games\Other\larp.exe", b"a card").is());
@@ -38,16 +38,19 @@ fn nothing_is_missing_only_for_what_was_looked_at() {
     // Another list, or the same one as another file.
     file("render.pipelines", 51);
     assert!(!ready(b"a card").is());
-    ready(b"a card").say(None).unwrap();
+    ready(b"a card").say(None, Made::All).unwrap();
     let other = std::time::SystemTime::now() + Duration::from_secs(100);
     std::fs::File::options().write(true).open(&list).unwrap().set_modified(other).unwrap();
     assert!(!ready(b"a card").is());
-    ready(b"a card").say(None).unwrap();
+    ready(b"a card").say(None, Made::All).unwrap();
     assert!(ready(b"a card").is());
+    assert_eq!(ready(b"a card").place().unwrap().1, Made::All);
+    ready(b"a card").say(None, Made::Used).unwrap();
+    assert_eq!(ready(b"a card").place().unwrap().1, Made::Used);
     ready(b"a card").no_longer();
     assert!(!ready(b"a card").is());
     // Where Windows keeps its half there is nothing any more.
-    ready(b"a card").say(Some(&Place { name: "0".into(), made: 5, bytes: 7 })).unwrap();
+    ready(b"a card").say(Some(&Place { name: "0".into(), made: 5, bytes: 7 }), Made::Used).unwrap();
     assert!(!ready(b"a card").is());
     // Cut short, or something else.
     let name = ready(b"a card").file.file_name().unwrap().to_string_lossy().into_owned();
@@ -72,7 +75,7 @@ fn both_see_the_same_sheet() {
     }
     let other = Shared::of(Owned(same)).unwrap();
     assert_eq!((other.far(), other.names()), (Far::default(), Vec::new()));
-    let far = Far { looked: 20, missing: 9, made: 3, work: 700, done: 500 };
+    let far = Far { looked: 20, missing: 9, made: 3, work: 700, done: 500, most: 30 };
     other.is(far);
     let names = [r"NVIDIA\DXCache\0002a91ab3aa6b95.nvph", r"D3DSCache\c20a976f3ebf293a\A.dxcache-shm"].map(str::to_owned);
     other.write(&names);
@@ -88,7 +91,7 @@ fn both_see_the_same_sheet() {
 #[test]
 fn how_long_it_takes_follows_the_last_half_minute() {
     let (mut speed, began) = (Speed::default(), Instant::now());
-    let far = |done, work| Far { looked: 7, missing: 5, made: 1, work, done };
+    let far = |done, work| Far { looked: 7, missing: 5, made: 1, work, done, most: 0 };
     let mut at = |s: u64, done| speed.left(began + Duration::from_secs(s), far(done, 10_000)).map(|l| l.as_secs());
     assert_eq!((at(0, 0), at(3, 300)), (None, None), "too early to say");
     assert_eq!(at(10, 1000), Some(90));
@@ -167,20 +170,86 @@ fn without_a_list_the_compute_programs_are_compiled() {
     let pipelines = Pipelines::with(&gpu.device, pack.clone(), 0, Some(kept)).unwrap();
     let run = |lists: &[PathBuf]| {
         let last = std::cell::Cell::new(Far::default());
-        let (_, whole) = all(&pipelines, &pack, lists, Vec::new(), 2, None, &HashMap::new(), &|far| (last.set(far), true).1).unwrap();
+        let (_, whole) = all(&pipelines, &pack, lists, Vec::new(), &Used::default(), &How::All, 2, None, &HashMap::new(), &|far| (last.set(far), true).1).unwrap();
         (last.get().missing, last.get().made, whole)
     };
     let no_list = [folder.join("not there")];
-    assert_eq!(run(&no_list), (2, 2, false));
-    assert_eq!(run(&no_list), (0, 0, false), "the next start has nothing left to do and still no list");
+    assert_eq!(run(&no_list), (2, 2, Made::Some));
+    assert_eq!(run(&no_list), (0, 0, Made::Some), "the next start has nothing left to do and still no list");
     // The engine's own words for one of them: that is the same pipeline, and with a list everything can be there.
     let mut words = vec![1, 5];
     words.extend(7u64.to_le_bytes());
     words.push(0);
     let list = folder.join("some.pipelines");
     std::fs::write(&list, [&created::TAG[..], &(words.len() as u32).to_le_bytes(), &words].concat()).unwrap();
-    assert_eq!(run(&[list]), (0, 0, true));
+    assert_eq!(run(&[list]), (0, 0, Made::All));
     drop(pipelines);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_step_with_an_end_says_how_much_there_is_until_then() {
+    let far = |done, work| Far { looked: 9, missing: 9, made: 3, work, done, most: 0 };
+    let s = Duration::from_secs;
+    assert_eq!(by_then(far(50, 1000), 10, s(3), s(600)), 1000, "too early to say");
+    // Ten a second, sixty seconds more; never less than what play uses, nor more than there is.
+    assert_eq!(by_then(far(100, 10_000), 10, s(10), s(60)), 700);
+    assert_eq!(by_then(far(100, 10_000), 5000, s(10), s(60)), 5000);
+    assert_eq!(by_then(far(100, 300), 10, s(10), s(60)), 300);
+    assert_eq!(by_then(far(100, 10_000), 10, s(10), s(0)), 100, "over: all of it is done");
+    let most = |most, left: Option<u64>| Far { most, ..far(1, 2) }.at_most(left.map(s)).map(|l| l.as_secs());
+    assert_eq!([most(0, None), most(0, Some(9)), most(5, Some(9)), most(5, Some(2)), most(5, None)], [None, Some(9), Some(5), Some(2), Some(5)]);
+}
+
+/// Play waits for what is known to be used and no more; where hardly anything is known, for more, but not for long; and beside the game goes what is
+/// left, compute first, into files of its own.
+#[test]
+fn play_waits_only_for_what_it_uses() {
+    use crate::render::ahead::tests::{compute, of};
+    let Some(gpu) = Gpu::get() else { return };
+    let source = |n: u64| format!("[numthreads({n}, 1, 1)] void main() {{}}");
+    let mut programs = Vec::new();
+    for hash in 1..=8 {
+        let Some(code) = program("cs_6_0", &source(hash)) else { return };
+        programs.push((hash, 3, 0, Data::of(COMPUTE).written(), code));
+    }
+    let pack = Arc::new(pack_of("uses", &programs));
+    let folder = test_folder("uses");
+    std::fs::create_dir_all(&folder).unwrap();
+    let list = folder.join("some.pipelines");
+    let records = (1..=8).flat_map(|hash| [&(compute(hash).len() as u32).to_le_bytes()[..], &compute(hash)].concat());
+    std::fs::write(&list, created::TAG.iter().copied().chain(records).collect::<Vec<u8>>()).unwrap();
+    let head = compiled::card(&gpu.device).unwrap();
+    let run = |into: &Path, drawn: &[u64], by_default: usize, how: How| {
+        let pipelines = Pipelines::with(&gpu.device, pack.clone(), 0, Some(Compiled::open(into, head).unwrap())).unwrap();
+        let last = std::cell::Cell::new(Far::default());
+        let drawn = drawn.iter().map(|&hash| (of(&compute(hash)), false)).collect();
+        let mut used = Used::default();
+        used.by_default = by_default;
+        let no_time = matches!(how, How::First(Duration::ZERO));
+        let (_, came) = all(&pipelines, &pack, &[list.clone()], drawn, &used, &how, 2, None, &HashMap::new(), &|far| (last.set(far), true).1).unwrap();
+        assert!(no_time || last.get().done == last.get().work);
+        (last.get().looked, last.get().made, came)
+    };
+    let main = folder.join("pc");
+    // The Default renderer has run here: what was drawn with is made, and only that is looked at.
+    assert_eq!(run(&main, &[2, 5], ENOUGH, How::First(FIRST)), (2, 2, Made::Used));
+    assert_eq!(run(&main, &[2, 5, 6], ENOUGH, How::First(FIRST)), (3, 1, Made::Used));
+    // Hardly anything is known, and there is no time for more than that; and with time everything is made.
+    let (_, made, came) = run(&folder.join("short"), &[2], 0, How::First(Duration::ZERO));
+    // (Eight as small as these may all be made before anybody looks at the clock.)
+    assert_eq!(came, if made == 8 { Made::All } else { Made::Used });
+    assert_eq!(run(&folder.join("long"), &[2], 0, How::First(FIRST)), (8, 8, Made::All));
+    // Beside the game: its files are open, and what they have is not made again.
+    let beside = main.join(BESIDE_FOLDER);
+    {
+        let _game = Compiled::open(&main, head).unwrap();
+        let there = compiled::names(&main, &head);
+        assert_eq!(there.len(), 3);
+        assert_eq!(run(&beside, &[2, 5, 6], 0, How::Beside(there)), (8, 5, Made::All));
+    }
+    assert_eq!(compiled::join(&main, &beside, head), Ok(5));
+    assert_eq!(run(&main, &[], 0, How::All), (8, 0, Made::All));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -215,7 +284,7 @@ fn another_process_compiles_what_is_missing() {
         let pack = Arc::new(Pack::open(&pack).unwrap());
         let pipelines = Pipelines::with(&gpu.device, pack.clone(), 0, Some(open(&kept).unwrap())).unwrap();
         let pipelines = pipelines.finishing(finished(&gpu.device, Some(&kept)));
-        let ended = work(pipelines, &pack, &[list], Vec::new(), 4, ByGame::handed());
+        let ended = work(pipelines, &pack, &[list], Vec::new(), &Used::default(), &How::All, 4, ByGame::handed());
         gone(if ended.is_ok() { 0 } else { 5 });
     }
     if !pack.is_file() || !engine.is_file() {
@@ -233,7 +302,7 @@ fn another_process_compiles_what_is_missing() {
         other
     };
     // Nobody wants to wait at all.
-    assert_eq!(by_another(other(), &mut |_| false).unwrap().0, false);
+    assert_eq!(by_another(other(), false, &mut |_| false).unwrap().0, Made::Some);
     let first = open(&kept).unwrap().len() as u32;
     assert!(first <= half);
     // The next one has the rest to do, one with a longer list what is new in it; and then there is nothing left.
@@ -243,8 +312,8 @@ fn another_process_compiles_what_is_missing() {
             last = far;
             true
         };
-        let (came, names) = by_another(other(), look).unwrap();
-        assert!(came);
+        let (came, names) = by_another(other(), false, look).unwrap();
+        assert_eq!(came, Made::All);
         assert_eq!(last.done, last.work);
         assert!(last.work >= last.missing * AGAIN.div_ceil(REST));
         (last, names)
@@ -270,11 +339,11 @@ fn another_process_compiles_what_is_missing() {
     }
     // One that cannot do it says so: here somebody else writes the files.
     let held = open(&kept).unwrap();
-    let why = by_another(other(), &mut |_| true).unwrap_err();
+    let why = by_another(other(), false, &mut |_| true).unwrap_err();
     assert!(why.contains("ended with"), "{why}");
     drop(held);
     // And one that is not there.
-    assert!(by_another(Command::new(folder.join("nobody.exe")), &mut |_| true).is_err());
+    assert!(by_another(Command::new(folder.join("nobody.exe")), false, &mut |_| true).is_err());
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -299,7 +368,7 @@ fn a_pipeline_the_driver_crashes_on_does_not_stop_the_others() {
         let pack = Arc::new(Pack::open(&pack).unwrap());
         let pipelines = Pipelines::with(&gpu.device, pack.clone(), 0, Some(open(&kept))).unwrap();
         let pipelines = pipelines.finishing(finished(&gpu.device, Some(&kept))).without(known_broken(&gpu.device, Some(&kept)));
-        let ended = work(pipelines, &pack, &[list], Vec::new(), 4, ByGame::handed());
+        let ended = work(pipelines, &pack, &[list], Vec::new(), &Used::default(), &How::All, 4, ByGame::handed());
         gone(if ended.is_ok() { 0 } else { 5 });
     }
     let folder = test_folder("crashing");
@@ -323,7 +392,7 @@ fn a_pipeline_the_driver_crashes_on_does_not_stop_the_others() {
         other.env(OF, &folder).env(CRASHES, crashes).env(ONCE, folder.join("crashed")).stdout(std::process::Stdio::null());
         let _ = std::fs::remove_file(&starts);
         let mut all = Vec::new();
-        let came = by_another(other, &mut |far| (all.push(far), true).1).map(|(whole, _)| whole);
+        let came = by_another(other, false, &mut |far| (all.push(far), true).1).map(|(whole, _)| whole);
         (came, *all.last().unwrap(), std::fs::read(&starts).unwrap().len(), all.is_sorted_by_key(|far| far.done))
     };
     let named = || {
@@ -335,7 +404,7 @@ fn a_pipeline_the_driver_crashes_on_does_not_stop_the_others() {
     const CRASHING: &str = "0000000000000003,0000000000000008!,0000000000000005?";
     let (came, far, count, forward) = start(CRASHING);
     println!("{came:?}, {far:?}, {count} starts");
-    assert_eq!(came, Ok(true));
+    assert_eq!(came, Ok(Made::All));
     assert!(forward && far.made == far.missing && far.done == far.work, "{far:?}");
     assert_eq!(named(), ["compute 0000000000000003", "compute 0000000000000008"]);
     assert_eq!(open(&kept).len() as u64, ALL - 2);
@@ -343,7 +412,7 @@ fn a_pipeline_the_driver_crashes_on_does_not_stop_the_others() {
     assert!((4..=6).contains(&count), "{count} starts");
     // The next start leaves them alone and has nothing left to do.
     let (came, far, count, _) = start(CRASHING);
-    assert_eq!((came, far.looked as u64, far.missing, count), (Ok(true), ALL, 0, 1));
+    assert_eq!((came, far.looked as u64, far.missing, count), (Ok(Made::All), ALL, 0, 1));
     // In play their draws have nothing to wait for, and the reason has the name; the others come from disk.
     {
         let pack = Arc::new(Pack::open(&pack).unwrap());

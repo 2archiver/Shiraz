@@ -127,9 +127,15 @@ impl Programs {
 
     /// Makes what runs usually draw with ([`super::usual`]), as far as the room of [`Self::ahead`] goes, behind the `before` of this PC's own runs.
     /// Those.
-    pub(crate) fn usual(&self, lists: &[std::path::PathBuf], before: &[Wanted]) -> Vec<Wanted> {
+    /// (Shiraz: and what the Default renderer drew with on this PC, whose lists are in `folder`: [`super::used`].)
+    pub(crate) fn usual(&self, lists: &[std::path::PathBuf], folder: &std::path::Path, before: &[Wanted]) -> Vec<Wanted> {
         let room = at_start(self.pipelines.most()).saturating_sub(before.len());
         let mut all = super::usual::wanted(lists, before);
+        if room > all.len() {
+            let listed: Vec<Pipeline> = lists.iter().flat_map(|list| created::pipelines(list).unwrap_or_default()).collect();
+            let more = super::used::Used::read(folder).among(&listed, &[before, &all].concat());
+            all.extend(more);
+        }
         // (One that is not on disk would be compiled beside the game. That is for the step before play.)
         all.retain(|(of, quad)| self.pipelines.missing(of, *quad).is_ok_and(|(what, _)| what == super::pipelines::Missing::Nothing));
         all.truncate(room);

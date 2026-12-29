@@ -18,16 +18,17 @@ pub fn making(done: u64, total: u64) -> String {
     format!("{MAKING}: {done} of {total} ({percent}%). Stopping is safe: the next start goes on from here.")
 }
 
-/// The message while the pipelines are compiled: `done` of `work` (by what they cost the driver), `left` seconds to go if known.
-pub fn compiling(done: u64, work: u64, left: Option<u64>) -> String {
-    let percent = if work == 0 { 0 } else { done * 100 / work };
+/// The message while the pipelines are compiled: how far that is.
+pub fn compiling(far: &Compiling) -> String {
+    let Compiling { made, of, percent, left } = *far;
     let left = match left {
-        Some(0) => String::new(),
+        _ if percent == 100 => String::new(),
         Some(s) if s < 90 => ", under 2 minutes left".to_owned(),
         Some(s) => format!(", about {} minutes left", (s + 59) / 60),
         None => String::new(),
     };
-    format!("Preparing Shiraz's pipelines for this card (once): {percent}%{left}. Stopping is safe: Prepare Shaders goes on from here next time.")
+    let count = if of == 0 { String::new() } else { format!(": {made} of {of} ({percent}%){left}") };
+    format!("Preparing the shaders play uses{count}. Stopping is safe: the next start goes on from here.")
 }
 
 /// The folder Shiraz is installed in, whose `native` folder holds the native renderer: the launcher's own (`launcher`), or, where the native
@@ -213,13 +214,23 @@ fn start_with(root: &Path, game: &Path, prepare: bool) -> Option<Command> {
     Some(start)
 }
 
+/// How far the pipelines are: so many made of so many; how much of the work that is, by what each costs the driver (one takes three thousandths of a
+/// second, another ten seconds); and seconds left if known.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Compiling {
+    pub made: u64,
+    pub of: u64,
+    pub percent: u8,
+    pub left: Option<u64>,
+}
+
 /// What a line of the start means for the launcher's status.
 #[derive(Debug, PartialEq)]
 pub enum News {
     /// The shader pack: so many of so many.
     Pack(u64, u64),
-    /// The pipelines: so much of so much work done, and seconds left if known.
-    Pipelines(u64, u64, Option<u64>),
+    /// The pipelines.
+    Pipelines(Compiling),
     /// The game program runs.
     Started,
     /// Something to show as it is.
@@ -254,13 +265,15 @@ impl Said {
             }
         }
         if rest.starts_with("pipelines: compiling") {
-            return Some(News::Said(compiling(0, 1, None)));
+            return Some(News::Said(compiling(&Compiling::default())));
         }
         if let Some(far) = rest.strip_prefix("pipelines ") {
             let numbers: Vec<i64> = far.split_whitespace().filter_map(|n| n.parse().ok()).collect();
-            if let [done, work, _made, _missing, left] = numbers[..] {
-                let work = work.max(0) as u64;
-                return (work > 0).then(|| News::Pipelines((done.max(0) as u64).min(work), work, u64::try_from(left).ok()));
+            if let [done, work, made, of, left] = numbers.iter().map(|n| u64::try_from(*n).ok()).collect::<Vec<_>>()[..] {
+                let (done, work) = (done.unwrap_or(0), work.unwrap_or(0));
+                let (made, of) = (made.unwrap_or(0), of.unwrap_or(0));
+                let percent = (work > 0).then(|| (done.min(work) * 100 / work) as u8)?;
+                return Some(News::Pipelines(Compiling { made: made.min(of), of, percent, left }));
             }
             return None;
         }
@@ -317,8 +330,12 @@ mod tests {
             Some(News::Pack(120, 26422))
         );
         assert_eq!(said.observe("shiraz-native pack 0 0"), None);
-        assert_eq!(said.observe("shiraz-native pipelines 300 1200 90 9000 600"), Some(News::Pipelines(300, 1200, Some(600))));
-        assert_eq!(said.observe("shiraz-native pipelines 300 1200 90 9000 -1"), Some(News::Pipelines(300, 1200, None)));
+        assert_eq!(said.observe("shiraz-native pipelines 300 1200 90 9000 600"), Some(News::Pipelines(Compiling { made: 90, of: 9000, percent: 25, left: Some(600) })));
+        assert_eq!(said.observe("shiraz-native pipelines 300 1200 90 9000 -1"), Some(News::Pipelines(Compiling { made: 90, of: 9000, percent: 25, left: None })));
+        assert_eq!(said.observe("shiraz-native pipelines 0 0 0 0 -1"), None);
+        let far = |percent, left| compiling(&Compiling { made: 90, of: 9000, percent, left });
+        assert_eq!(far(25, Some(600)), "Preparing the shaders play uses: 90 of 9000 (25%), about 10 minutes left. Stopping is safe: the next start goes on from here.");
+        assert!(far(25, None).contains("(25%). ") && far(99, Some(5)).contains("under 2 minutes") && far(100, Some(0)).contains("(100%). "));
         assert!(matches!(said.observe("shiraz-native pipelines: compiling what play needs"), Some(News::Said(_))));
         assert_eq!(said.observe("shiraz-native pipelines: the step ended after 4 s (0)"), None);
         assert_eq!(said.observe("something else"), None);

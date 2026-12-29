@@ -200,6 +200,13 @@ fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&beside, path)
 }
 
+/// Shiraz: what stands in the list of a folder, without a hold on it: for a process beside the game that writes it.
+pub(super) fn read(folder: &Path) -> Vec<Wanted> {
+    let have = std::fs::read(folder.join(FILE)).unwrap_or_default();
+    let said = Said::of(&have);
+    said.by_use().into_iter().map(|i| said.met[i].0.clone()).collect()
+}
+
 impl Drawn {
     /// The list of a folder, and what stands in it: first what this run is likely to draw with.
     pub(crate) fn open(folder: &Path) -> Result<(Drawn, Vec<Wanted>), String> {

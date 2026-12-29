@@ -1071,7 +1071,9 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         if p.asked.load(Ordering::Relaxed) == u64::MAX {
             let frame = crate::frame::current();
             if p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-                if !p.computes() {
+                if p.computes() {
+                    super::created::note_computes(&p.key);
+                } else {
                     super::created::note_drawn(&p.key);
                 }
                 if let Some(base) = &p.base {
@@ -1088,7 +1090,9 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     {
         #[cfg(feature = "diagnostics")]
         let _ = p.evidence.requested_at.set(Instant::now());
-        if !p.computes() {
+        if p.computes() {
+            super::created::note_computes(&p.key);
+        } else {
             super::created::note_drawn(&p.key);
         }
         if let Some(base) = &p.base {

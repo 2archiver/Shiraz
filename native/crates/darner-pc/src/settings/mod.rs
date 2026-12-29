@@ -1294,6 +1294,7 @@ mod tests {
         let mut all = opts("lod_scale = 2\ndraw_scale = 50%\n");
         assert_eq!((opt(&mut all, "object_detail_distance").value(), opt(&mut all, "draw_distance").value()), (Some(2.0), Some(0.5)));
         assert!(!anothers_key("who") && anothers_key("language"));
+        assert!(anothers_key("rain_fix") && anothers_value("hud_placement", "dynamic screen edges down") && !anothers_value("hud_placement", "screen edges"));
     }
 
     #[test]

@@ -116,7 +116,8 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let card::Card { device, graphics, .. } = card::get().ok_or("PC renderer: there is no device")?;
     let device = device.clone();
     let folder = folder(places);
-    let prepared = prepare::before_play(&device, places);
+    let compiled_before = prepare::before_play(&device, places);
+    let prepared = compiled_before == prepare::Made::All;
     let (compiled, drawn, before) = kept(&device, graphics, folder.as_deref());
     super::rr::made::if_wanted(&places.programs.with_file_name("render.raw.pack"));
     let pack = Arc::new(Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into)).with_raw(&places.programs.with_file_name("render.raw.pack")).with_more(&places.more()));
@@ -239,10 +240,11 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     }
     {
         let (r, own, lists) = (r.clone(), prepare::own_list(places), known(places));
+        let places = Places { programs: places.programs.clone(), pipelines: places.pipelines.clone() };
         let ahead = move || {
             r.programs.ahead(&before);
             let began = Instant::now();
-            let others = r.programs.usual(&lists, &before);
+            let others = r.programs.usual(&lists, &places.pipelines, &before);
             let usual = others.len();
             let took = began.elapsed().as_secs_f64() * 1000.0;
             tracing::info!("PC renderer: made ahead: of {} pipelines this PC drew with, and {usual} more that runs usually draw with ({took:.0} ms)", before.len());
@@ -260,6 +262,13 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 let all = lists.iter().flat_map(|list| created::pipelines(list).unwrap_or_default());
                 let more = preload::likely(all.collect(), [before, others].concat(), room);
                 preload::fill(&r.programs, &more);
+            }
+            // (Shiraz: what play waits for is made, and the rest is not: it is made now, as long as nobody plays.)
+            if compiled_before == prepare::Made::Used {
+                while r.programs.waiting() > 0 && !super::frames::world_drawn() {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                prepare::beside_the_game(&device, &places);
             }
         };
         thread("pc-ahead".into(), Box::new(ahead))?;

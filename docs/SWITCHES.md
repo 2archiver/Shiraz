@@ -205,7 +205,7 @@ The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK`
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `SHIRAZ_PREPARE_ONLY` | unset | Set by Prepare Shaders to a progress file: the game compiles every pipeline, writes its progress there and ends, with no window. |
+| `SHIRAZ_PREPARE_ONLY` | unset | Set by Prepare Shaders to a progress file: the game compiles the pipelines play waits for, writes its progress there and ends, with no window. |
 | `SHIRAZ_IMPULSE` | from Accurate Xbox Vibration | `1` or `0`: 3.5's trigger rumble on or off. `SHIRAZ_IMPULSE_STRENGTH` (percent), `SHIRAZ_IMPULSE_CAR=0` (none in cars) and `SHIRAZ_IMPULSE_OFF` come from the launcher's other vibration settings. |
 | `SHIRAZ_BENCHMARK` | off | Benchmark mode: the receipt in the log, and a draw waits for its pipeline as long as it takes. See [Benchmark mode](BENCHMARK.md). |
 | `SHIRAZ_FRESH_AS_TITLE` | on | New memory on the card for a buffer begins with the game's own bytes there, not another buffer's. `0` turns it off. |
@@ -246,5 +246,7 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_NATIVE_SUN_PROGRAM` | on | `0`: the sun's shadow where casters let coloured light through is worked out by the game's own program, not the faster one for NVIDIA cards. |
 | `DARNER_FETCH_BACK` | off | `1`: textures move into new memory by themselves after Windows took some of the card's, as in 3.7 and 3.8. |
 | `DARNER_MAKE_ROOM` | on | `0`: textures nobody shows don't leave more of the card free while Windows has some of it outside. |
+| `SHIRAZ_PREPARE_ALL` | off | Native: `1` has Prepare Shaders and Play wait for every pipeline the game has (115,000), as 3.8 did, and not only for those play uses. |
+| `SHIRAZ_PREPARE_REST` | on | Native: the pipelines play has not used yet are made by a process of its own while the game loads and shows its menus, and never in play. `0` turns that off. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

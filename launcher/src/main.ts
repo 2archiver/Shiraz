@@ -1,7 +1,7 @@
 import { runtimePlan, vendor } from './runtimePlan'
 import { updateFrameMetrics } from './frameMetrics'
 import { renderMods, type ModChange, type ModList } from './mods'
-import { ShaderStats } from './shaderStats'
+import { ShaderStats, shadersPercent } from './shaderStats'
 import './mods.css'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -844,10 +844,8 @@ function updateTopbarLiveChip(): void {
         const fpsPart = telemetry.fps != null ? ` · ${telemetry.fps.toFixed(0)} FPS` : ''
         label.textContent = t('Running {0}{1}', elapsed, fpsPart)
       } else if (process.kind === 'shaders') {
-        const pct =
-          process.done != null && process.total != null && process.total > 0
-            ? ` ${Math.round((Math.min(process.done, process.total) / process.total) * 100)}%`
-            : ''
+        const far = shadersPercent(process.done, process.total, process.percent)
+        const pct = far != null ? ` ${far}%` : ''
         label.textContent = t('Shaders{0}', pct)
       } else {
         label.textContent = t('NV Profile…')
@@ -914,10 +912,8 @@ function updateChrome(): void {
         const elapsed = telemetry.startedAt ? formatDuration(Date.now() - telemetry.startedAt) : '00:00'
         statusText.textContent = t('Running · {0}', elapsed)
       } else if (process.kind === 'shaders') {
-        const pct =
-          process.done != null && process.total != null && process.total > 0
-            ? ` · ${Math.round((Math.min(process.done, process.total) / process.total) * 100)}%`
-            : ''
+        const far = shadersPercent(process.done, process.total, process.percent)
+        const pct = far != null ? ` · ${far}%` : ''
         statusText.textContent = t('Shaders{0}', pct)
       } else {
         statusText.textContent = t('NV Profile…')
@@ -1185,11 +1181,14 @@ function updateShaderDrawer(): void {
   if (label) label.textContent = t(shaderStats.label)
   const done = process.done ?? shaderStats.done
   const total = process.total ?? shaderStats.total
-  const hasDeterminate = done != null && total != null && total > 0
-  const pct = hasDeterminate ? Math.min(100, Math.round((Math.min(done, total) / total) * 100)) : null
+  const pct = shadersPercent(done, total, process.percent)
+  const hasDeterminate = done != null && total != null && pct != null
 
   if (msgEl) {
-    if (hasDeterminate) {
+    if (process.percent != null && process.message) {
+      // (Native says the count and the time left itself.)
+      msgEl.textContent = backendText(process.message)
+    } else if (hasDeterminate) {
       msgEl.textContent = t('Translating shaders · {0} / {1}', done.toLocaleString(getLanguage()), total.toLocaleString(getLanguage()))
     } else if (!process.message || /^preparing shaders$/i.test(process.message.trim()) || /^starting/i.test(process.message.trim())) {
       msgEl.textContent = t('Scanning game shader archives (~1–2 min on first pass)…')

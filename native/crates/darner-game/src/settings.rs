@@ -667,6 +667,8 @@ pub fn renamed_key(key: &str) -> Option<&'static str> {
 pub fn anothers_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     ["language", "pipeline_cache_dir", "keep_graphics_pipelines"].contains(&key.as_str())
+        // (Shiraz: the Default renderer's own, whose saves and settings a first start takes over.)
+        || ["rain_fix", "rain_strength", "bounce_light"].contains(&key.as_str())
         || key.starts_with("bind_")
         || key.starts_with("macro_")
 }
@@ -677,6 +679,8 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
     let of: &[&str] = match key {
         "upscaler" => &["dittosr"],
         "frame_generator" => &["mvfg"],
+        // (Shiraz: the Default renderer moves the game's numbers clear of its F9 panel with these. Here the option is about the radar on wide screens.)
+        "hud_placement" => &["off", "dynamic screen edges down", "dynamic screen edges right", "Dyn FPS 1 Down/FPS 2 Right", "Dyn FPS 1 Right/FPS 2 Down"],
         _ => &[],
     };
     of.iter().any(|v| v.eq_ignore_ascii_case(value))

@@ -183,6 +183,8 @@ export interface ProcessStatus {
   message: string
   done: number | null
   total: number | null
+  /** How far it is where the count alone does not say. */
+  percent: number | null
   failed: boolean
   cancelled: boolean
   startupError: 'agility' | 'gameBuild' | 'enhancedBarriers' | { d3d12: number } | null

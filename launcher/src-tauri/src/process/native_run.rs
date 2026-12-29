@@ -27,6 +27,8 @@ struct Status {
     message: String,
     done: Option<u64>,
     total: Option<u64>,
+    /// How far it is where the count alone does not say: one pipeline takes ten seconds, another none.
+    percent: Option<u8>,
     failed: bool,
     cancelled: bool,
 }
@@ -133,7 +135,7 @@ fn ended(kind: Kind, report: &RunReport) -> Option<String> {
         .map_or_else(|| "unknown".to_owned(), |code| format!("{code:#x}"));
     Some(match kind {
         Kind::Shaders if report.exit.code() == Some(3) => {
-            "Prepare Shaders stopped before every pipeline was compiled. Press it again to go on from there.".to_owned()
+            "Prepare Shaders stopped before it was through. Press it again to go on from there.".to_owned()
         }
         Kind::Play if report.native.started => format!(
             "The game ended with code {code}. Its log is native\\logs\\native.log in Shiraz's folder."
@@ -197,6 +199,7 @@ impl Runner {
                 message: String::new(),
                 done: None,
                 total: None,
+                percent: None,
                 failed: false,
                 cancelled: false,
             },
@@ -295,18 +298,21 @@ impl Runner {
             for line in &lines {
                 match said.observe(&line.text) {
                     Some(native::News::Pack(done, total)) => {
+                        output.status.percent = None;
                         output.status.done = Some(done);
                         output.status.total = Some(total);
                         update = Some(native::making(done, total));
                     }
-                    Some(native::News::Pipelines(done, work, left)) => {
-                        output.status.done = Some(done);
-                        output.status.total = Some(work);
-                        update = Some(native::compiling(done, work, left));
+                    Some(native::News::Pipelines(far)) => {
+                        output.status.done = Some(far.made);
+                        output.status.total = Some(far.of);
+                        output.status.percent = Some(far.percent);
+                        update = Some(native::compiling(&far));
                     }
                     Some(native::News::Started) => {
                         output.status.done = None;
                         output.status.total = None;
+                        output.status.percent = None;
                         update = Some("Game running".to_owned());
                         if minimize_window && let Some(window) = output.app.get_webview_window("main") {
                             let _ = window.minimize();

@@ -226,6 +226,7 @@ dependencies = [
  "darner-mp",
  "darner-pe",
  "darner-sound",
+ "flate2",
  "memchr",
  "shiraz-fixes",
  "tracing",

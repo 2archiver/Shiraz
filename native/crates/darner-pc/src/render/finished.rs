@@ -70,6 +70,27 @@ impl Finished {
     }
 }
 
+/// Shiraz: the names in the files of `from` go into those of the same name in `folder` that are for the same card, driver and folder of Windows'
+/// ([`super::compiled::join`]), and the files of `from` are deleted.
+pub(super) fn join(folder: &Path, from: &Path, head: &[u8; HEAD]) -> std::io::Result<()> {
+    const BEGINS: usize = TAG.len() + HEAD + 8;
+    let ours = |name: &str| name.starts_with("finished-") && name.ends_with(".bin");
+    for file in std::fs::read_dir(from)?.flatten().filter(|file| file.file_name().to_str().is_some_and(ours)) {
+        let (have, to) = (std::fs::read(file.path())?, folder.join(file.file_name()));
+        if let Some((begins, names)) = have.split_at_checked(BEGINS).filter(|(begins, _)| begins.starts_with(&[&TAG[..], head].concat())) {
+            let there = std::fs::read(&to).unwrap_or_default();
+            let known: HashSet<&[u8; EACH]> = there.strip_prefix(begins).map_or_else(HashSet::new, |n| n.as_chunks::<EACH>().0.iter().collect());
+            let new: Vec<u8> = names.as_chunks::<EACH>().0.iter().filter(|name| !known.contains(name)).flatten().copied().collect();
+            // (Another one there is for another file of Windows': the later of the two counts, and that is the one that was written now.)
+            let mut whole = if there.starts_with(begins) { there[..BEGINS + (there.len() - BEGINS) / EACH * EACH].to_vec() } else { begins.to_vec() };
+            whole.extend(new);
+            std::fs::write(&to, whole)?;
+        }
+        std::fs::remove_file(file.path())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +118,28 @@ mod tests {
         assert!(!open(2 * LEAST - 1).has(7));
         open(0).add(8);
         assert!(open(0).has(8) && !open(0).has(7));
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn what_was_finished_beside_the_game_counts_the_next_time() {
+        let at = folder("finished-joined");
+        let beside = at.join("beside");
+        std::fs::create_dir_all(&beside).unwrap();
+        let open = |folder: &Path, name: &str, made| Finished::open(folder, &[3; HEAD], &Place { name: name.into(), made, bytes: 0 }).unwrap();
+        [7, 8].into_iter().for_each(|n| open(&at, "5b2c", 100).add(n));
+        [8, 9].into_iter().for_each(|n| open(&beside, "5b2c", 100).add(n));
+        open(&beside, "77", 100).add(5);
+        join(&at, &beside, &[3; HEAD]).unwrap();
+        let all = open(&at, "5b2c", 100);
+        assert!([7, 8, 9].into_iter().all(|n| all.has(n)) && open(&at, "77", 100).has(5));
+        assert_eq!(std::fs::metadata(at.join("finished-5b2c.bin")).unwrap().len() as usize, 8 + HEAD + 8 + 3 * EACH, "each once");
+        assert_eq!(std::fs::read_dir(&beside).unwrap().count(), 0);
+        // Another driver's are of no use.
+        drop(all);
+        open(&beside, "5b2c", 100).add(11);
+        join(&at, &beside, &[4; HEAD]).unwrap();
+        assert!(!open(&at, "5b2c", 100).has(11));
         let _ = std::fs::remove_dir_all(&at);
     }
 

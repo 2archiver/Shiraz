@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ShaderStats } from '../src/shaderStats.ts'
+import { ShaderStats, shadersPercent } from '../src/shaderStats.ts'
 
 test('compile limits change and recover without replacing preparation progress', () => {
   const stats = new ShaderStats()
@@ -77,4 +77,14 @@ test('a final prepared report supersedes compatibility progress and can be relab
     '[Shader preparation finished] · [Processed] 5 / 5 · [Cached] 1 · [Newly translated] 3 · [Pipelines] 4 · [Skipped] 1')
   assert.equal(stats.label, 'Processed')
   assert.ok(stats.summary(false).includes('Processed 5 / 5'))
+})
+
+test('the native renderer says its work and its count, and only the count is shown as one', () => {
+  const stats = new ShaderStats()
+  assert.ok(stats.ingest('shiraz-native pipelines 1825672 10282195 8168 115307 3313'))
+  assert.deepEqual([stats.done, stats.total, stats.pipelines], [8168, 115307, 8168])
+  assert.equal(shadersPercent(8168, 115307, 17), 17)
+  assert.equal(shadersPercent(2, 8, null), 25)
+  assert.equal(shadersPercent(2, 0, undefined), null)
+  assert.equal(shadersPercent(null, 8, null), null)
 })
