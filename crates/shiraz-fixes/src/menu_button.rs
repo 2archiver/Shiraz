@@ -6,6 +6,8 @@
 //!
 //! - From the press on until the page is there, what the game asks its files for goes before what it had asked for already ([`opening`]): at that
 //!   moment there can be 2,000 reads of the city's in line.
+//! - A second press on that way sends the game back to the world, and whoever sees nothing happen presses again: of nine openings that failed in one
+//!   log, five came one after the other within 25 seconds, some of them a second long. So Menu does nothing then; B goes back as ever.
 //! - If the game goes on by itself, without the player having pressed anything more, the button is pressed for him once more, twice at the most. What
 //!   the menu needs is in the PC's memory by then.
 //! - The log has a line for each press: when the game paused, when the page came, and what ended it.
@@ -14,7 +16,7 @@
 //! MIT). The rest is Shiraz's.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -33,6 +35,12 @@ const PAUSES: [usize; 3] = [0xABB_E2E0, 0xABB_E2E1, 0x744_6278];
 const START_MENU: usize = 0x984_8C01;
 const PLAYER: usize = 0xAB5_6E38;
 
+/// A press more counts for nothing within this, or until the menu is up; before the game has paused, within the second.
+const DEAF: Duration = Duration::from_secs(8);
+const TWICE: Duration = Duration::from_millis(700);
+/// The menu has less than this share of the world's draws, where the world has so many (in one log, 3,000 to 4,700, and 50 to 1,100).
+const SHARE: f32 = 0.5;
+const WORLD: u32 = 1200;
 /// The game takes the button within this, or does not (on the phone, in some scenes).
 const TAKES: Duration = Duration::from_secs(3);
 /// It is given up on after so long: whatever ends it then is not what this is about.
@@ -78,9 +86,20 @@ struct Told {
     again: bool,
 }
 
+/// What [`frame`] says of the Menu button.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Does {
+    /// It is held for the player.
+    pub press: bool,
+    /// The player's own press is kept from the game.
+    pub keep: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Press {
     at: Instant,
+    /// The world's draws a frame at the press.
+    draws: u32,
     on_a_pad: bool,
     paused: Option<Instant>,
     page: Option<Instant>,
@@ -96,13 +115,40 @@ struct Button {
     press: Option<Press>,
     /// To press again, from when on; so many times with it.
     again: Option<(Instant, u32)>,
+    /// A press that the game does not hear of is still held.
+    kept: bool,
+}
+
+/// What the game does.
+#[derive(Clone, Copy, Debug, Default)]
+struct Game {
+    paused: bool,
+    /// The menu's page is there.
+    page: bool,
+    /// There is a player, and no start menu.
+    plays: bool,
+    /// The draws of the last frame.
+    draws: u32,
 }
 
 impl Button {
-    /// `paused`, `page`: whether the game is, and whether the menu's page is there; `plays`: there is a player and no start menu. Whether the button is
-    /// to be held for him, and a press that is over.
-    fn look(&mut self, frame: Frame, paused: bool, page: bool, plays: bool, now: Instant) -> (bool, Option<Told>) {
-        let pressed = frame.menu && !self.was.menu;
+    /// What becomes of the button, and a press that is over.
+    fn look(&mut self, frame: Frame, game: Game, now: Instant) -> (Does, Option<Told>) {
+        let up = |press: &Press| game.page && (press.draws < WORLD || (game.draws as f32) < press.draws as f32 * SHARE);
+        let mut pressed = frame.menu && !self.was.menu;
+        self.kept &= frame.menu;
+        if pressed && let Some(press) = &self.press {
+            let since = now.saturating_duration_since(press.at);
+            if since < if game.paused { DEAF } else { TWICE } && !up(press) && press.page.is_none() {
+                (self.kept, pressed) = (true, false);
+            }
+        }
+        let (press, told) = self.follow(frame, pressed, Game { page: self.press.as_ref().is_some_and(up), ..game }, now);
+        (Does { press, keep: self.kept }, told)
+    }
+
+    fn follow(&mut self, frame: Frame, pressed: bool, game: Game, now: Instant) -> (bool, Option<Told>) {
+        let Game { paused, page, plays, draws } = game;
         let other = frame.others & !self.was.others != 0;
         self.was = frame;
         let mut hold = false;
@@ -112,7 +158,7 @@ impl Button {
                 self.again = None;
             } else if now >= from {
                 self.again = None;
-                self.press = Some(Press { at: now, on_a_pad: true, paused: None, page: None, more: false, times });
+                self.press = Some(Press { at: now, draws, on_a_pad: true, paused: None, page: None, more: false, times });
                 return (true, None);
             }
         }
@@ -146,7 +192,7 @@ impl Button {
             return (false, Some(Told { paused: press.paused.map(ms), page: press.page.map(ms), ended: ms(now), end, again }));
         }
         if pressed && !paused && plays {
-            self.press = Some(Press { at: now, on_a_pad: frame.on_a_pad, paused: None, page: None, more: false, times: 0 });
+            self.press = Some(Press { at: now, draws, on_a_pad: frame.on_a_pad, paused: None, page: None, more: false, times: 0 });
         }
         (hold, None)
     }
@@ -161,7 +207,9 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 static ORIGINALS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 /// Whether the page is there.
 static THERE: AtomicBool = AtomicBool::new(false);
-static BUTTON: Mutex<Button> = Mutex::new(Button { was: Frame { menu: false, on_a_pad: false, others: 0 }, press: None, again: None });
+static BUTTON: Mutex<Button> = Mutex::new(Button { was: Frame { menu: false, on_a_pad: false, others: 0 }, press: None, again: None, kept: false });
+/// The draws of the last frame.
+static DRAWS: AtomicU32 = AtomicU32::new(0);
 /// Since when the menu is on its way, in milliseconds from [`since`] and one more; 0: it is not.
 static OPENING: AtomicU64 = AtomicU64::new(0);
 
@@ -175,6 +223,11 @@ pub fn opening() -> Option<Instant> {
     let ms = OPENING.load(Relaxed).checked_sub(1)?;
     let at = since() + Duration::from_millis(ms);
     (at.elapsed() < Duration::from_secs(10)).then_some(at)
+}
+
+/// A frame of so many draws is over.
+pub fn drawn(draws: u32) {
+    DRAWS.store(draws, Relaxed);
 }
 
 type Page = unsafe extern "system" fn(*mut c_void, usize, usize, usize) -> usize;
@@ -208,11 +261,11 @@ unsafe extern "system" fn goes(page: *mut c_void, a: usize, b: usize, c: usize) 
     unsafe { original(1, page, a, b, c) }
 }
 
-/// Once for each time the game reads the pads, on the thread it does. Whether Menu is to be held for the player in this frame.
-pub fn frame(frame: Frame) -> bool {
+/// Once for each time the game reads the pads, on the thread it does.
+pub fn frame(frame: Frame) -> Does {
     let base = BASE.load(Relaxed);
     if base == 0 {
-        return false;
+        return Does::default();
     }
     // SAFETY: bytes of the game's image, of the build they are known in (`install`).
     let (paused, plays) = unsafe {
@@ -221,10 +274,11 @@ pub fn frame(frame: Frame) -> bool {
         (PAUSES.into_iter().any(|at| byte(at) != 0), byte(START_MENU) == 0 && player != 0)
     };
     let reads = super::reads::waiting();
-    let (hold, told, opening) = {
+    let game = Game { paused, page: THERE.load(Relaxed), plays, draws: DRAWS.load(Relaxed) };
+    let (does, told, opening) = {
         let mut button = BUTTON.lock().unwrap_or_else(PoisonError::into_inner);
-        let (hold, told) = button.look(frame, paused, THERE.load(Relaxed), plays, Instant::now());
-        (hold, told, button.opening())
+        let (does, told) = button.look(frame, game, Instant::now());
+        (does, told, button.opening())
     };
     OPENING.store(opening.map_or(0, |at| u64::try_from(at.saturating_duration_since(since()).as_millis()).unwrap_or(0) + 1), Relaxed);
     if let Some(Told { paused, page, ended, end, again }) = told {
@@ -236,7 +290,7 @@ pub fn frame(frame: Frame) -> bool {
         };
         tracing::info!(paused_ms = paused, menu_ms = page, ended_ms = ended, end, pressed_again = again, reads_waiting = reads, "menu button: pressed");
     }
-    hold
+    does
 }
 
 /// Before the game runs.
@@ -288,11 +342,12 @@ mod tests {
         let (mut held, mut presses, mut told) = (false, Vec::new(), Vec::new());
         for &(frame, paused, page, ms) in parts {
             for _ in 0..ms / 50 {
-                let (hold, said) = button.look(frame, paused, page, true, began + Duration::from_millis(at));
-                if hold && !held {
+                let game = Game { paused, page, plays: true, draws: if page { 60 } else { 3000 } };
+                let (does, said) = button.look(frame, game, began + Duration::from_millis(at));
+                if does.press && !held {
                     presses.push(at);
                 }
-                held = hold;
+                held = does.press;
                 told.extend(said);
                 at += 50;
             }
@@ -329,11 +384,10 @@ mod tests {
 
     #[test]
     fn who_goes_back_himself_is_not_sent_into_the_menu() {
-        // He presses B, or Menu once more, while it is on its way.
-        for frame in [Frame { others: 2, ..NONE }, MENU] {
-            let (presses, told) = through(&[(MENU, false, false, 100), (NONE, true, false, 2000), (frame, true, false, 100), (NONE, false, false, 5000)]);
-            assert!(presses.is_empty() && told[0].end == End::Player);
-        }
+        // He presses B while it is on its way.
+        let back = Frame { others: 2, ..NONE };
+        let (presses, told) = through(&[(MENU, false, false, 100), (NONE, true, false, 2000), (back, true, false, 100), (NONE, false, false, 5000)]);
+        assert!(presses.is_empty() && told[0].end == End::Player);
         // A key's press, and "resume" with the mouse.
         let key = Frame { on_a_pad: false, ..MENU };
         let (presses, told) = through(&[(key, false, false, 100), (NONE, true, true, 3000), (NONE, false, false, 5000)]);
@@ -351,15 +405,36 @@ mod tests {
         assert!(through(&[(NONE, true, false, 500), (MENU, true, true, 100), (NONE, false, false, 5000)]).1.is_empty(), "that closes one");
     }
 
+    const WORLDS: Game = Game { paused: false, page: false, plays: true, draws: 3000 };
+
     #[test]
-    fn it_is_on_its_way_until_the_page_is_there() {
+    fn it_is_on_its_way_until_the_page_is_there_and_drawn() {
         let (mut button, now) = (Button::default(), Instant::now());
         assert_eq!(button.opening(), None);
-        button.look(MENU, false, false, true, now);
+        button.look(MENU, WORLDS, now);
         assert_eq!(button.opening(), Some(now));
-        button.look(NONE, true, false, true, now + BACK);
-        assert_eq!(button.opening(), Some(now));
-        button.look(NONE, true, true, true, now + TAKES);
+        button.look(NONE, Game { paused: true, ..WORLDS }, now + BACK);
+        button.look(NONE, Game { paused: true, page: true, ..WORLDS }, now + BACK * 2);
+        assert_eq!(button.opening(), Some(now), "it says it is there, and the world is still drawn");
+        button.look(NONE, Game { paused: true, page: true, draws: 900, ..WORLDS }, now + TAKES);
         assert_eq!(button.opening(), None);
+    }
+
+    #[test]
+    fn a_second_press_does_not_send_him_back() {
+        let (mut button, now) = (Button::default(), Instant::now());
+        let mut at = |ms: u64, frame: Frame, game: Game| button.look(frame, game, now + Duration::from_millis(ms)).0.keep;
+        let (paused, up) = (Game { paused: true, ..WORLDS }, Game { paused: true, page: true, draws: 60, ..WORLDS });
+        assert!(!at(0, MENU, WORLDS) && !at(100, MENU, WORLDS), "the first is the game's for as long as it is held");
+        assert!(!at(200, NONE, WORLDS) && at(300, MENU, WORLDS) && !at(400, NONE, paused));
+        assert!(at(2000, MENU, paused) && at(2100, MENU, up), "until he lets go of it");
+        assert!(!at(2200, NONE, up) && !at(3000, MENU, up), "that closes the menu");
+        // A menu that never comes does not keep the button for ever; nor does a game that does not pause.
+        let mut button = Button::default();
+        let mut at = |ms: u64, frame: Frame, game: Game| button.look(frame, game, now + Duration::from_millis(ms)).0.keep;
+        assert!(!at(0, MENU, WORLDS) && !at(100, NONE, paused) && !at(8100, MENU, paused));
+        let mut button = Button::default();
+        let mut at = |ms: u64, frame: Frame, game: Game| button.look(frame, game, now + Duration::from_millis(ms)).0.keep;
+        assert!(!at(0, MENU, WORLDS) && !at(100, NONE, WORLDS) && !at(900, MENU, WORLDS));
     }
 }

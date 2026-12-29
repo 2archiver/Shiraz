@@ -116,7 +116,9 @@ static DRAWN: AtomicU64 = AtomicU64::new(0);
 
 /// A frame is over; `draws`: all since the start.
 pub(super) fn ends(draws: u64) {
-    if draws.saturating_sub(DRAWN.swap(draws, Relaxed)) >= WORLD {
+    let its = draws.saturating_sub(DRAWN.swap(draws, Relaxed));
+    shiraz_fixes::menu_button::drawn(u32::try_from(its).unwrap_or(u32::MAX));
+    if its >= WORLD {
         IN_THE_WORLD.store(true, Relaxed);
     }
 }

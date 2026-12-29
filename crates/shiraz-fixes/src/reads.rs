@@ -208,12 +208,12 @@ mod tests {
             (seed >> 33) % to
         };
         let mut streams: Vec<u64> = (0..8).map(|_| random(DRIVE as u64)).collect();
-        // (Asked for at 500 a second, which is more than the drive gives for as long as it goes on.)
+        // (Asked for within three seconds, as at a turn into another street: many times what the drive gives.)
         let asked: Vec<(f64, u64)> = (0..6000)
             .map(|n| {
                 let stream = random(8) as usize;
                 streams[stream] = if random(12) == 0 { random(DRIVE as u64) } else { streams[stream] + 40_000 + random(400_000) };
-                (n as f64 * 2.0, streams[stream])
+                (n as f64 * 0.5, streams[stream])
             })
             .collect();
         let (mut now, mut arm, mut worst, mut next) = (0.0f64, 0u64, 0.0f64, 0);

@@ -291,6 +291,7 @@ dependencies = [
  "larp-pipeline",
  "larp-shader",
  "larp-tracy",
+ "shiraz-fixes",
  "smallvec",
  "tracing",
  "windows",

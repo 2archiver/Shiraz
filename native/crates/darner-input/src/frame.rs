@@ -349,7 +349,12 @@ pub(crate) fn next() -> Keys {
         on_a_pad: pad.buttons & MENU != 0 && !typed.buttons & MENU != 0,
         others: shiraz_fixes::menu_button::others(pad.buttons & !MENU, held.iter()),
     };
-    if shiraz_fixes::menu_button::frame(watched) {
+    let does = shiraz_fixes::menu_button::frame(watched);
+    if does.keep {
+        pad.buttons &= !MENU;
+        keyboard.remove(0x1B);
+    }
+    if does.press {
         ours |= MENU;
         pad.buttons |= MENU;
     }

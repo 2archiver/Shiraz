@@ -16782,6 +16782,7 @@ impl Meter {
         let fence_waits = crate::fence::waits::drain();
         let drawn_now = crate::draw::drawn();
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
+        shiraz_fixes::menu_button::drawn(u32::try_from(frame_draws).unwrap_or(u32::MAX));
         let thresh = hitch_threshold_us();
         let [copies, back] = if thresh != 0 {
             [
