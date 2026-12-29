@@ -100,6 +100,7 @@ impl Card {
             })
         }
         .unwrap();
+        eprintln!("the software card and the ray's program are made");
         Some(Card { host, ready, root, program, kept: RefCell::default() })
     }
 
@@ -227,6 +228,30 @@ impl Card {
     }
 }
 
+/// A fault inside Windows' own card ends the process with its number alone: this says where it was.
+fn say_where_it_stops() {
+    #[repr(C)]
+    struct Told {
+        record: *const u32,
+        context: *const std::ffi::c_void,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AddVectoredExceptionHandler(first: u32, handler: unsafe extern "system" fn(*const Told) -> i32) -> *mut std::ffi::c_void;
+    }
+    unsafe extern "system" fn told(told: *const Told) -> i32 {
+        // SAFETY: what Windows gives a handler; the code is the record's first word.
+        let code = unsafe { *(*told).record };
+        // (a division by nothing; reads of memory that isn't there are the layer's own business)
+        if code == 0xC000_0094 {
+            eprintln!("stopped by {code:#x} at:\n{}", std::backtrace::Backtrace::force_capture());
+        }
+        0
+    }
+    // SAFETY: a handler that lives as long as the process.
+    unsafe { AddVectoredExceptionHandler(1, told) };
+}
+
 #[test]
 fn rays_meet_what_the_card_built_ahead_of_them() {
     const CHILD: &str = "SHIRAZ_TEST_RAY_ORDER";
@@ -242,10 +267,12 @@ fn rays_meet_what_the_card_built_ahead_of_them() {
         assert!(status.success(), "{status}");
         return;
     }
+    say_where_it_stops();
     let Some(card) = Card::new() else { return };
     // Where the title's own bottom level lies, in streamed memory.
     let scene = 0x7A5E_F000_0000u64;
     card.runs(&[&card.builds(card.bottom(scene))]);
+    eprintln!("the scene's bottom level is built");
 
     // Translated ahead of the list that builds what it traces, sent behind it.
     let title = card.title();
@@ -253,6 +280,7 @@ fn rays_meet_what_the_card_built_ahead_of_them() {
     let built = card.builds(card.top(title, scene));
     card.runs(&[&built, &traced.list]);
     assert_eq!(traced.found(), FIRST_INSTANCE, "the build is ahead in the card's order");
+    eprintln!("a ray met what was built ahead of it, though its list was made first");
 
     // The title itself sends rays ahead of its first build: they meet nothing, and those behind it what it built.
     let title = card.title();
