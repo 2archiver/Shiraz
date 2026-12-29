@@ -985,12 +985,54 @@ fn record_at_priority<T>(
     record()
 }
 
+/// Lifts the title's threads that ask for Windows' "idle" or "lowest" priority to just below normal
+/// (`SHIRAZ_LOW_THREADS=0` leaves them where they ask to be).
+///
+/// On the console such a thread has what the rest of the game leaves of its own seven cores. On a PC it competes with
+/// everything else that runs: with all processors busy Windows lets it in once in some seconds. Among them are the
+/// threads that find the way for people and cars, the one that loads the streamed world, and the only worker of one of
+/// the title's job teams, so roads, traffic and what waits for a job all come late together. Just below normal is still
+/// under every thread that works on a frame.
+///
+/// Native has done this since it is in Shiraz (`darner-pc` `system/threads.rs`, `at_least`); the rule is Darner's
+/// (`title_priority`), and Bedrock 0.9.1 (`off_the_floor`) names which threads ask (both GPL-3.0-or-later). The code
+/// here is Shiraz's own.
+fn above_the_floor(priority: i32) -> i32 {
+    static ON: OnceLock<bool> = OnceLock::new();
+    static ASKED: AtomicU64 = AtomicU64::new(0);
+    let lifted = lifted(priority);
+    if lifted == priority {
+        return priority;
+    }
+    let on = *ON.get_or_init(|| !std::env::var("SHIRAZ_LOW_THREADS").is_ok_and(|v| matches!(v.trim(), "0" | "off")));
+    let asked = ASKED.fetch_add(1, Relaxed) + 1;
+    if asked.is_power_of_two() {
+        tracing::info!(
+            asked,
+            on,
+            "threads: the game's idle and lowest ones run just below normal, so a busy processor doesn't hold back its \
+             traffic and its loading (SHIRAZ_LOW_THREADS=0: as it asks)"
+        );
+    }
+    if on { lifted } else { priority }
+}
+
+/// [`above_the_floor`]'s rule. A mode (`THREAD_MODE_BACKGROUND_BEGIN`) is no priority, and lies above them all.
+fn lifted(priority: i32) -> i32 {
+    use windows_sys::Win32::System::Threading::{THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_IDLE, THREAD_PRIORITY_LOWEST};
+    if (THREAD_PRIORITY_IDLE..=THREAD_PRIORITY_LOWEST).contains(&priority) {
+        THREAD_PRIORITY_BELOW_NORMAL
+    } else {
+        priority
+    }
+}
+
 /// Clamps non-realtime title `SetThreadPriority` requests to [`title_priority_max`]
 /// so high-priority Xbox worker threads cannot starve D3D12/submit threads on 6C/12T,
 /// while ALWAYS preserving `THREAD_PRIORITY_TIME_CRITICAL` (`>= 15`) so the title's
 /// real-time audio mixer never drops below audio priority (fixes v0.5.0 audio crackle).
 pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32 {
-    set_thread_priority(thread, priority, audio_mmcss(), register_pro_audio)
+    set_thread_priority(thread, above_the_floor(priority), audio_mmcss(), register_pro_audio)
 }
 
 fn set_thread_priority(
@@ -1090,6 +1132,14 @@ pub(crate) mod tests {
         let fast = fastest_mask(&cores).unwrap();
         let selected = select_cores(&cores, allowed, fast, fast, Mode::Fast);
         (selected.bound.unwrap_or(allowed as usize).count_ones() as usize, selected.physical)
+    }
+
+    #[test]
+    fn the_games_lowest_threads_stand_just_below_normal_and_no_other_is_moved() {
+        assert_eq!([-15, -10, -2].map(super::lifted), [-1; 3]);
+        for kept in [-1, 0, 1, 2, 15, 0x1_0000, 0x2_0000] {
+            assert_eq!(super::lifted(kept), kept);
+        }
     }
 
     #[test]

@@ -15,10 +15,16 @@
 - **Textures right in front of you stay sharp with Texture detail turned down.** One or two levels down took the finest levels off everything, the road under you and your own car included. Now a texture is asked for as if it stood farther away, so what's closest keeps all its detail and nothing gets blurrier than it was. The rule is Mandy's.
 - **The loading screen doesn't hold up the load.** The thread that loads the game stood still for most of a frame at every picture of the loading screen. From Mandy. How much time it saves on a hard drive hasn't been measured.
 - **A freeze and two crashes of the game's own.** With more than 255 doors and windows in sight the picture stood still for good, asking about a model that isn't one ended the game, and a sound effect could be freed while still in use. From Mandy.
+- **Another freeze and two more crashes of the game's own.** A character's movement dropped halfway could keep a lock for good, and the picture stood still until the game ended itself. A task could be deleted while another thread worked on it, and a search that found nothing ended the game on its title screen. From Bedrock (after Tequila, PengVIn, Suspect and QFV).
 - **The log has its slow motion and road loading lines again.** They hung on the car fix and were silent with it.
 
 **Default**
 
+- **Traffic and loading aren't held back by a busy processor.** The game gives the threads that find the way for people and cars, and the one that loads the world around you, the lowest priority there is. On a PC with all processors busy they could stand ready for seconds and not run. They now run just below the rest. Native has always done this and Default never did. How much it does for cars and roads hasn't been measured. The rule is Darner's.
+- **Saves are written before the game ends by itself.** When the game stopped itself or the graphics card failed, a save it had just handed over was lost. It's written first now, as Native does it.
+- **No small squares under bullet holes, blood and paint** where they touch two objects, and none on burning ones (NVIDIA and other cards that work in groups of 32). From Yotikz, by way of Bedrock. Two shaders are prepared again for it.
+- **Ray tracing cards: rays see what the game has built.** Rays sent while Shiraz didn't know yet that their scene was built found nothing at all for that frame. They now look where the game told them to, as on the console. From Bedrock. It changes nothing on a GTX card. In testing for activity.wtf this is gate G2.
+- **The log counts what was forced.** Once a minute it says how many pictures went out by forcing work that still waited, and what rays went without. All of it should be 0. For testers: that's gate G3.
 - **Less video memory lost over a long session.** Pieces of the city sit in blocks of video memory, and a block can only go back once it's empty. After half an hour a GTX 1650 held 314 MB of them in 718 MB of blocks, on a card already 1 GB over. Shiraz now moves them together while you have the pause menu open, where a late frame doesn't matter. How much fps that brings back in long sessions is for the next log to show.
 
 **Native**

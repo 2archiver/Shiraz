@@ -335,6 +335,7 @@ fn only_the_launcher_s_stop_event_names_are_used() {
 /// The CRT's `abort` (also reached from `terminate`): logged like [`exit`].
 pub extern "C" fn abort() -> ! {
     tracing::error!(from = %host::callers(), "title: aborts");
+    super::lifecycle::drain_saves_before_a_failure();
     host::abort()
 }
 
@@ -342,12 +343,14 @@ pub extern "C" fn abort() -> ! {
 /// the host's `abort`.
 pub extern "C" fn terminate() -> ! {
     tracing::error!(from = %host::callers(), "title: calls terminate");
+    super::lifecycle::drain_saves_before_a_failure();
     host::abort()
 }
 
 /// See [`terminate`].
 pub extern "C" fn _invalid_parameter_noinfo_noreturn() -> ! {
     tracing::error!(from = %host::callers(), "title: passed an invalid parameter");
+    super::lifecycle::drain_saves_before_a_failure();
     host::abort()
 }
 
@@ -396,6 +399,11 @@ pub extern "system" fn SetUnhandledExceptionFilter(filter: usize) -> usize {
 
 extern "system" fn report_unhandled(info: *const c_void) -> i32 {
     host::report_unhandled(info);
+    // At an `int3` the title stops itself, in its own code. After any other fault nothing says that its memory, or the
+    // layer's heap, is still whole, and what is on disk is better than what it would write.
+    if host::is_breakpoint(info) {
+        super::lifecycle::drain_saves_before_a_failure();
+    }
     match TITLE_FILTER.load(std::sync::atomic::Ordering::Acquire) {
         0 => 0, // EXCEPTION_CONTINUE_SEARCH
         filter => {
@@ -769,6 +777,14 @@ mod host {
     pub(super) fn report_unhandled(info: *const c_void) {
         // SAFETY: the system's exception pointers, passed to the filter.
         unsafe { larp_loader::report_unhandled(info.cast()) };
+    }
+
+    /// Whether the exception is an `int3`.
+    pub(super) fn is_breakpoint(info: *const c_void) -> bool {
+        use windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS;
+        // SAFETY: the system's exception pointers, passed to the filter.
+        let code = unsafe { (*(*info.cast::<EXCEPTION_POINTERS>()).ExceptionRecord).ExceptionCode };
+        code == windows_sys::Win32::Foundation::EXCEPTION_BREAKPOINT
     }
 
     pub(super) fn note_title_output(line: &str) {

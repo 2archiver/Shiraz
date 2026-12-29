@@ -1854,5 +1854,29 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
             0x9304_0D0C, // 798 s_mul_i32 s4, s12, s13 (the list stride)
         ],
     },
+    // Small squares under decals (bullet holes, blood, paint) that touch two objects, and the same test for burning
+    // objects. CS_ProjDecalClassify (0e90505eff274aa4) and CS_EntityFireClassify (41aa4d3d51094531) sort tiles of 8x8
+    // pixels, a console wave of 64 lanes each, into those with one record for all their pixels and those with several,
+    // by the record of the wave's first marked lane. A wave of 32 lanes is half a tile, and each half asked its own first
+    // lane: a tile with one record in its first half and another in the second passed for a tile of one, and one half was
+    // drawn with the decals of the other's object. The answer is always "several" here, whose programs read the record
+    // of each pixel and are right for a tile of one record too. The words are Yotikz's (yotikz_0, by_hash/code.rs), by
+    // way of Bedrock 0.9.1 (both GPL-3.0-or-later). Native has its own program for the decals (`renewed.rs`).
+    Code {
+        len: 2688,
+        fnv: 0x35ae_c75c_453d_118b,
+        from: 0x93c,
+        to: 0x940,
+        every_host: false,
+        words: &[0xBE88_0380], // s_mov_b32 s8, 0 (s_cselect_b32 s8, 1, 0 in the title's code)
+    },
+    Code {
+        len: 768,
+        fnv: 0xe912_9e71_94fa_7de5,
+        from: 0x1ac,
+        to: 0x1b0,
+        every_host: false,
+        words: &[0xBE84_0380], // s_mov_b32 s4, 0 (s_cselect_b32 s4, 1, 0 in the title's code)
+    },
 ]
 }

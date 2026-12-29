@@ -9635,6 +9635,36 @@ impl Host {
         true
     }
 
+    /// Ahead of submission `number`'s lists, the first that can build or
+    /// trace there: an empty top level at the start of each new block of the
+    /// title's structure memory (`crate::rt::first_level`). On the graphics
+    /// queue; what goes to the compute queue from here on goes behind it
+    /// ([`Host::sends_signal`]). No flight in the air names a block this new.
+    fn first_levels_send(&self, number: u64, these: Vec<std::sync::Arc<crate::rt::first_level::FirstLevel>>) {
+        self.sends_made.store(true, Ordering::Relaxed);
+        let Some((lease, list)) = self.small_list() else {
+            fail(format_args!("no host list for the empty top levels of new structure blocks"));
+        };
+        crate::cardzones::layer(&list, true, "layer: empty top levels of new structure blocks");
+        let sent = crate::rt::first_level::record(&list, &these).and_then(|()| {
+            crate::cardzones::layer_close(&list);
+            crate::submitzones::host(|| -> windows::core::Result<()> {
+                // SAFETY: an open list of ours; what it names is held until this submission has finished.
+                unsafe {
+                    list.Close()?;
+                    crate::residency::execute(&self.queues[crate::queues::GRAPHICS], &[Some(list.cast()?)]);
+                }
+                Ok(())
+            })
+        });
+        if let Err(e) = sent {
+            fail(format_args!("the empty top levels of new structure blocks could not be sent ({e})"));
+        }
+        self.card_sent(crate::queues::GRAPHICS);
+        keep_small(number, (lease, list), Vec::new());
+        retire(these);
+    }
+
     /// A list of the copy queue's for [`Host::copy_send`], open on one of
     /// this thread's copy allocators: one whose submission has finished, or
     /// a new one. [`keep_copy`] keeps it once it is closed and sent.
@@ -12773,6 +12803,9 @@ impl Host {
         // Signal after the copy uploads so the fence can complete during
         // tile mapping and the rest of submission preparation.
         self.signal_copies();
+        // The title's structure blocks made since the last submission: taken
+        // before the memory of their first bytes is mapped with the rest.
+        let first_levels = crate::rt::first_level::take();
         // Tile mappings of reserved buffers (`crate::sparse`): the memory of
         // what the lists of this submission and later ones use, on the
         // graphics queue ahead of them.
@@ -12780,6 +12813,9 @@ impl Host {
         // Tile mappings of the alias pool's reserved copies (`crate::poolheap`),
         // likewise ahead of the lists (larpcity/larp#5693).
         crate::poolheap::send(self);
+        if !first_levels.is_empty() {
+            self.first_levels_send(this_submission, first_levels);
+        }
         crate::submitzones::to(crate::submitzones::Place::CardBefore);
         let back = declared_writes(runs, &copies.writes);
         copies.reset();

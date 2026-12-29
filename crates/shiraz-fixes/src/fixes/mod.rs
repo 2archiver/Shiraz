@@ -6,7 +6,7 @@
 //! something else in Shiraz changed first. Each has a switch in the environment to leave it out (docs/SWITCHES.md), and none is a setting.
 //!
 //! From Mandy classic (`apps/leonida`, 2026-12-27, GPL-3.0-or-later; docs/CREDITS.md): the finds, the places and most of the code are its authors'.
-//! Shiraz put them into one crate, made the order one place ([`install`]) and left out what changes the look.
+//! Shiraz put them into one crate, made the order one place ([`install`]) and left out what changes the look. Those of [`guard`] are from Bedrock.
 
 mod broken_halves;
 pub mod cars_in_view;
@@ -15,6 +15,7 @@ mod code;
 mod constant_room;
 mod detail_points;
 mod draw_records;
+mod guard;
 mod jobpool;
 mod late_mark;
 mod late_pass;
@@ -26,6 +27,7 @@ mod many_doors;
 pub(crate) mod mem;
 mod missing_part;
 mod no_model;
+mod no_type;
 pub(crate) mod place;
 mod pool_take;
 mod record_sets;
@@ -34,8 +36,10 @@ mod script_end;
 mod slot_pools;
 mod sound_effects;
 mod spare_jobs;
+mod step_locks;
 pub(crate) mod switch;
 mod tables;
+mod task_end;
 mod texture_room;
 mod world_clear;
 
@@ -78,6 +82,9 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("script_end", script_end::install),
         ("many_doors", many_doors::install),
         ("no_model", no_model::install),
+        ("no_type", no_type::install),
+        ("task_end", task_end::install),
+        ("step_locks", step_locks::install),
         ("sound_effects", sound_effects::install),
         ("loading", loading::install),
         ("cars_in_view", cars_in_view::install),

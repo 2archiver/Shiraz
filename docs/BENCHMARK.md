@@ -17,13 +17,15 @@ From reading the code against rubric v3, for Benchmark mode as the entry point. 
 | G0 provenance | HOLD: someone has to compare the hashes | HOLD: the same |
 | G1a pipeline waits | PASS-C: no limit on any wait | PASS-C since 3.8: no limit on any wait |
 | G1b replacement shaders | **FAIL**: up to 123 rewrites (fewer on cards that can't use some) | **FAIL**: 99 rewrites |
-| G2 ray tracing | HOLD: rays over a structure not built yet find nothing, and are counted, so a run has to show 0. N/A-CARD below DXR 1.1 | HOLD: the same. N/A-CARD below DXR 1.1 |
+| G2 ray tracing | HOLD: rays look at the game's own address for a structure not known to be built yet, so the card's order decides as on the console; anything that still gets an empty one is counted, and a run has to show 0. N/A-CARD below DXR 1.1 | HOLD: rays over a structure not built yet find nothing, and are counted. N/A-CARD below DXR 1.1 |
 | G3 present sync | PASS-C | HOLD: its receipt can't show every wait |
 | G4 loops and mesh | PASS-C: no loop limit; HOLD if a dispatch passes Direct3D's own limit | **FAIL**: its loops have a limit |
 | G5 frame counts | PASS-C. With XeSS frame generation on, which Benchmark mode never has, frames Intel's library drops by itself aren't reported | PASS-C, with the same note for XeSS and DLSS frame generation |
 | G6 preset | PASS-C | PASS-C, with the game's own display options not locked |
 
 Why G1b can't simply be switched off: 64 of the rewrites are the game's ray-traced programs. Their translation walks the console's own ray tracing structures, which nothing builds on a PC, so without the rewrites those rays find nothing and G2 would fail instead. Passing G1b needs the translator itself to turn those walks into Direct3D ray queries for each of these programs.
+
+In normal play the Default renderer doesn't write a receipt, but its log has one line a minute that begins with `waits kept:`. It counts the pictures that went out by forcing work that still waited (G3) and what rays went without (G2), from the start of the run.
 
 ## The two presets
 

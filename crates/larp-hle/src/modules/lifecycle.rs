@@ -221,6 +221,14 @@ pub fn drain_saves() {
     super::xgamesave::shutdown();
 }
 
+/// [`drain_saves`] where the title stops itself or the card has failed: a save it handed over before that is whole, and
+/// was lost with the run until 3.9. Not after any other crash. (Native has always done it, `darner-pc`
+/// `system/ending.rs`; which ends call it here is after Bedrock 0.9.1, GPL-3.0-or-later.)
+pub(super) fn drain_saves_before_a_failure() {
+    tracing::info!("game save: the game ends without being asked; what it handed over to be saved is written first");
+    drain_saves();
+}
+
 /// Suspends the title as the console does when it ends it, runs `then`
 /// (once), then ends the process. Returns at once; later calls do nothing.
 pub(crate) fn end_title(why: &'static str, then: Box<dyn FnOnce() + Send>) {

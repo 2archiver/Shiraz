@@ -264,5 +264,10 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_MANY_DOORS` | on | Both renderers: more than 255 doors and windows in sight are counted right, where the game's loop had no end. `0`: the game's code. |
 | `SHIRAZ_NO_MODEL` | on | Both renderers: asked whether no model is loaded, the game answers no and doesn't end. `0`: the game's code. |
 | `SHIRAZ_SOUND_EFFECTS` | on | Both renderers: an effect a sound bus keeps isn't freed, and a freed one isn't put back. `0`: the game's code. |
+| `SHIRAZ_STEP_LOCKS` | on | Both renderers: a step of a character's movement that is dropped halfway gives its lock back, and a lock nobody gives back for 15 seconds is given on. `0`: the game's code, which can freeze there. (Bedrock, after Tequila) |
+| `SHIRAZ_TASK_END` | on | Both renderers: no task is deleted while another thread works on tasks. `0`: the game's code. (Bedrock, after PengVIn) |
+| `SHIRAZ_NO_TYPE` | on | Both renderers: something no table of the game's knows has no type, and doesn't end the game. `0`: the game's code. (Bedrock, after Suspect and QFV) |
+| `SHIRAZ_LOW_THREADS` | on | Default: the game's threads of the two lowest priorities (finding the way for people and cars, loading the world) run just below normal. `0`: as low as the game asks. Native's is `DARNER_TITLE_PRIORITIES`. |
+| `SHIRAZ_RAYS_IN_ORDER` | on | Default, on ray tracing cards: rays look at the game's own address for a scene Shiraz doesn't know to be built yet. `0`: they find nothing for that frame, as up to 3.9. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

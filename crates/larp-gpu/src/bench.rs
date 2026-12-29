@@ -81,6 +81,9 @@ pub(crate) static STAND_INS: Count = Count::new();
 pub(crate) static RT_SKIPPED: Count = Count::new();
 /// Top levels the title had not built yet, traced as the empty one.
 pub(crate) static RT_UNBUILT_EMPTY: Count = Count::new();
+/// Top levels traced at the title's own address before their build was known here: the card's order says what the rays
+/// meet, as on the console (`crate::rt::first_level`; not a failure).
+pub(crate) static RT_AHEAD: Count = Count::new();
 /// Structure builds and copies refused for what the title asked.
 pub(crate) static RT_REFUSED_BUILDS: Count = Count::new();
 /// Builds and copies that left the title's structure without one of the host's, whatever the
@@ -253,6 +256,7 @@ const RECEIPT_EVERY: Duration = Duration::from_secs(15);
 pub(crate) fn presented() {
     PRESENTS.fetch_add(1, Relaxed);
     if !on() {
+        say_what_was_forced();
         return;
     }
     static START: OnceLock<Instant> = OnceLock::new();
@@ -272,6 +276,40 @@ pub(crate) fn presented() {
     if due {
         tracing::info!("{}", text(&seen(), start.elapsed()));
     }
+}
+
+/// How often [`say_what_was_forced`] writes its line.
+const FORCED_EVERY: Duration = Duration::from_secs(60);
+
+/// In normal play, once a minute: what the card was made to do before its time, and what its rays went without. All of
+/// it is counted from the start and is expected to be 0, but for the structures traced ahead of their build, which the
+/// card's order settles. (Benchmark mode says more, in its receipt.)
+fn say_what_was_forced() {
+    static NEXT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    {
+        let mut next = NEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let due = *next.get_or_insert(now + FORCED_EVERY);
+        if now < due {
+            return;
+        }
+        *next = Some(now + FORCED_EVERY);
+    }
+    tracing::info!(
+        "waits kept: of {} pictures, {} went out by forcing work that still waited ({} pieces of work, {} waits passed); \
+         rays: {} blocks began with an empty structure, {} looks at one before its build was known, {} given an empty \
+         one instead, {} left out, {} builds refused, {} structures lost",
+        PRESENTS.load(Relaxed),
+        PRESENTS_FORCED.get(),
+        FORCED_RUNS.get(),
+        UNMET_WAITS.get(),
+        crate::rt::first_level::built(),
+        RT_AHEAD.get(),
+        RT_UNBUILT_EMPTY.get(),
+        RT_SKIPPED.get(),
+        RT_REFUSED_BUILDS.get(),
+        RT_LOST.get(),
+    );
 }
 
 /// A gate's state, in the rubric's words.
