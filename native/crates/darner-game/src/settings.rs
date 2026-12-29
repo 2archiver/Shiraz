@@ -172,7 +172,7 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler => Some("DLSS where the card has it, else FSR"),
+            Target::Upscaler => Some("the game's own"),
             Target::UpscalerScale => Some("quality"),
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("0.0 EV"),
@@ -985,7 +985,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one to five to each (2x to 6x with DLSS where the card can; FSR is 2x). Needs DLSS or FSR as the upscaler.",
+        about: "Pictures generated between the title's frames: one to five to each (2x to 6x with DLSS where the card can; FSR is 2x). Needs DLSS, FSR or XeSS as the upscaler: with the game's own there are none.",
         target: Target::FrameGeneration,
         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
         when: When::Now,

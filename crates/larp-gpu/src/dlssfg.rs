@@ -385,6 +385,25 @@ fn unavailable_status(why: &str) -> String {
     format!("Not there: {why}.")
 }
 
+/// Shiraz 3.9: with the title's own upscaler nobody says what is needed of a frame (its depth, its motion and its camera come with FSR's or XeSS's
+/// call), so there are no generated frames, whatever is picked. Said in the menu and once in the log.
+fn no_upscaler(generator: &str) -> String {
+    format!("No generated frames: {generator} needs FSR or XeSS as the upscaler, and the game's own is on. Optical flow works with it.")
+}
+
+/// A line of the generated frames since the last one, for the frame line's figures every 15 s: who makes them, how many there were to how many of the
+/// title's, or why there were none. Nothing while none are asked for.
+pub(crate) fn tally(title_frames: u64) {
+    static BEFORE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+    let since = |at: usize, all: u64| all.saturating_sub(BEFORE[at].swap(all, Relaxed));
+    let (made, dropped) = (since(0, generated_total()), since(1, dropped_total()));
+    if asked() == 0 && !crate::xefg::generating_asked() || crate::bench::on() {
+        return;
+    }
+    let shown = made.saturating_sub(dropped);
+    tracing::info!(generated_shown = shown, real_frames = title_frames, dropped, "frame generation: {}", status());
+}
+
 /// For the settings menu: how frame generation stands against what was
 /// asked for, and which generator generates; empty while none is asked for.
 pub fn status() -> String {
@@ -397,6 +416,7 @@ pub fn status() -> String {
             Some((version, shown)) => {
                 format!("Intel XeSS {version} {shown}x generates (generator chosen at startup){cap_note}; these entries count in a run without it.")
             }
+            None if !crate::dlss::on() => no_upscaler("XeSS"),
             None => format!("Intel XeSS frame generation is on (generator chosen at startup){cap_note}, waiting for the upscaler's frames; these entries count in a run without it."),
         };
     }
@@ -405,6 +425,9 @@ pub fn status() -> String {
         return String::new();
     }
     if ASKED_GENERATOR.load(Relaxed) == 3 {
+        if !crate::dlss::on() {
+            return no_upscaler("XeSS");
+        }
         return "XeSS frame generation is unavailable. Enable it at startup with libxess_fg.dll and libxell.dll installed.".to_owned();
     }
     let (generator, most) = match offered() {
@@ -414,7 +437,7 @@ pub fn status() -> String {
     // The layer's upscaler, whose dispatch gives the inputs: as the title
     // was last told, without fixing what it is told first.
     if !generator.built_in() && !crate::dlss::on() {
-        return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
+        return no_upscaler(generator.name());
     }
     let count = asked.min(most);
     let active = (running(), generated_each()) == (Some(generator), count);
@@ -1812,6 +1835,9 @@ fn switch(
         generator.name(),
         wanted + 1
     );
+    if !generator.built_in() && !crate::dlss::on() {
+        tracing::warn!("frame generation: {}", no_upscaler(generator.name()));
+    }
     wanted
 }
 

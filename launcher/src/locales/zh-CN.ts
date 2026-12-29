@@ -1376,4 +1376,7 @@ export default {
   "Memory & streaming": "内存与流式加载",
   "Testing & troubleshooting": "测试与故障排查",
   "For testers and for finding faults: most players never need these": "供测试人员和排查故障使用：大多数玩家用不到",
+  "Only with the Default renderer.": "仅适用于默认渲染器。",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "使用游戏默认（TAAU）时不会生成帧。请选择 FSR 或 XeSS 作为超分辨率。",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "使用游戏默认（TAAU）时不会生成帧。请选择 FSR 或 XeSS 作为超分辨率，或选择光流。",
 } satisfies Record<string, string>

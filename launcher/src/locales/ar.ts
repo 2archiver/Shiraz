@@ -1177,4 +1177,7 @@ export default {
   "Memory & streaming": "الذاكرة والتحميل",
   "Testing & troubleshooting": "الاختبار واستكشاف الأخطاء",
   "For testers and for finding faults: most players never need these": "للمختبرين ولتتبّع الأعطال: لا يحتاجها معظم اللاعبين",
+  "Only with the Default renderer.": "مع العارض الافتراضي فقط.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "لا توجد إطارات مولّدة مع إعداد اللعبة الافتراضي (TAAU). اختر FSR أو XeSS لرفع الدقة.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "لا توجد إطارات مولّدة مع إعداد اللعبة الافتراضي (TAAU). اختر FSR أو XeSS لرفع الدقة، أو التدفق البصري.",
 } satisfies Record<string, string>

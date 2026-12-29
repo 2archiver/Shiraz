@@ -1020,7 +1020,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "maximální výkon",
         "menu.choice.ultra_quality": "maximální kvalita",
-        "menu.default.dlss_or_fsr": "DLSS na podporovaných kartách, jinak FSR",
+        "menu.default.games_own": "vlastní ze hry",
         "menu.effect.env": "Hodnotu určuje proměnná prostředí {0}={1}. Hodnota ze souboru se nepoužije.",
         "menu.effect.now": "Projeví se okamžitě.",
         "menu.effect.reset": "Projeví se okamžitě. Hra znovu vytvoří vykreslovací prostředky.",

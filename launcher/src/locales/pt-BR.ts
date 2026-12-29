@@ -1177,4 +1177,7 @@ export default {
   "Memory & streaming": "Memória e streaming",
   "Testing & troubleshooting": "Testes e solução de problemas",
   "For testers and for finding faults: most players never need these": "Para testadores e para encontrar falhas: a maioria dos jogadores nunca precisa",
+  "Only with the Default renderer.": "Somente com o renderizador padrão.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "Sem quadros gerados com o padrão do jogo (TAAU). Escolha FSR ou XeSS como upscaler.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "Sem quadros gerados com o padrão do jogo (TAAU). Escolha FSR ou XeSS como upscaler, ou o fluxo óptico.",
 } satisfies Record<string, string>

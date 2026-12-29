@@ -9,6 +9,7 @@ pub mod menu_button;
 pub mod menus;
 pub mod playing;
 pub mod reads;
+pub mod slow_motion;
 
 pub use fixes::*;
 use fixes::{mem, place, switch};

@@ -293,9 +293,12 @@ fn when_sentence(when: When) -> String {
     }
 }
 
-/// An option's value as the menu shows it. The upscaler's default names what it picks on this card, and DLSS only on a card that has it.
+/// An option's value as the menu shows it. The generator's default names what it picks on this card, and DLSS only on a card that has it.
 fn value_text(opt: &Opt, pick: Pick) -> String {
-    if pick.is_none() && matches!(opt.def.target, Target::Upscaler | Target::FrameGenerator) {
+    if pick.is_none() && opt.def.target == Target::Upscaler {
+        return "default (the game's own)".to_owned();
+    }
+    if pick.is_none() && opt.def.target == Target::FrameGenerator {
         return if crate::render::dlss::offered() { "default (DLSS)".to_owned() } else { "default (FSR)".to_owned() };
     }
     opt.text(pick)
@@ -350,9 +353,9 @@ fn about(opt: &Opt) -> String {
         "upscaler_mode" => "Render size while the upscaler works, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333.",
         "upscaler_sharpening" => "Sharpening of the upscaled picture, FSR's own under FSR. The game's own sharpening never runs with an upscaler.",
         "frame_generation" if dlss => "Pictures made between the game's frames: FSR, XeSS and DittoSR make one to each (2x); DLSS up to five (6x) on the cards that have it. Needs an upscaler (not Off).",
-        "frame_generation" => "Pictures made between the game's frames: FSR, XeSS and DittoSR make one to each (2x). Needs an upscaler (not Off).",
+        "frame_generation" => "Pictures made between the game's frames: FSR, XeSS and DittoSR make one to each (2x). Needs FSR or XeSS as the upscaler: with the game's own there are none.",
         "frame_generator" if dlss => "What makes the pictures between the game's frames: AMD's FSR, Intel's XeSS, DittoSR (from Shiraz's dittosr folder) or NVIDIA's DLSS (RTX 40 and 50).",
-        "frame_generator" => "What makes the pictures between the game's frames: AMD's FSR, Intel's XeSS or DittoSR (from Shiraz's dittosr folder), each 2x on any card.",
+        "frame_generator" => "What makes the pictures between the game's frames: AMD's FSR, Intel's XeSS or DittoSR (from Shiraz's dittosr folder), each 2x on any card. Needs FSR or XeSS as the upscaler.",
         "scaling_mode" => "The game's own render size as a part of the output size; while an upscaler works, the upscaler mode sets the size instead.",
         "taa" => "The game's temporal anti-aliasing: 0 turns it off, but only while the upscaler is Off; with an upscaler the game's own value stays, because leaves would flicker without it.",
         "stay_under_screen" => "Holds the game back so the finished frames, generated ones included, stay just under your screen's rate a second: for a picture that tears with frame generation on. Never below 30 real frames.",

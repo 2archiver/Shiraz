@@ -1021,7 +1021,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "ultra performans",
         "menu.choice.ultra_quality": "ultra kalite",
-        "menu.default.dlss_or_fsr": "Destekleniyorsa DLSS, yoksa FSR",
+        "menu.default.games_own": "oyunun kendisi",
         "menu.effect.env": "Ortamda {0}={1} ile sabitlendi; dosyadaki değer kullanılmaz.",
         "menu.effect.now": "Hemen etkili olur.",
         "menu.effect.reset": "Hemen etkili olur: oyun işleyici kaynaklarını yeniden oluşturur.",

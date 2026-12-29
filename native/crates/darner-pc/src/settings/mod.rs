@@ -63,9 +63,9 @@ impl Opt {
 /// The row of the engine's own temporal anti-aliasing ([`Opt::for_engine`]).
 const TAA: &str = "taa";
 
-/// Whether DLSS or FSR upscales, as far as the player's choice goes (nothing chosen: one of them does).
+/// Whether one of ours upscales, as far as the player's choice goes (nothing chosen: the engine's own does).
 fn upscaled(opts: &[Opt]) -> bool {
-    opts.iter().find(|o| o.def.target == Target::Upscaler).and_then(Opt::value) != Some(0.0)
+    opts.iter().find(|o| o.def.target == Target::Upscaler).and_then(Opt::value).is_some_and(|which| which != 0.0)
 }
 
 struct State {

@@ -1020,7 +1020,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "ultra desempenho",
         "menu.choice.ultra_quality": "ultra qualidade",
-        "menu.default.dlss_or_fsr": "DLSS quando a placa é compatível; caso contrário, FSR",
+        "menu.default.games_own": "o do próprio jogo",
         "menu.effect.env": "Definido por {0}={1} no ambiente; o valor do arquivo não é usado.",
         "menu.effect.now": "Passa a valer imediatamente.",
         "menu.effect.reset": "Passa a valer imediatamente: o jogo recria os recursos do renderizador.",

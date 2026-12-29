@@ -176,7 +176,7 @@ const _: () = {
 pub(super) const OUT: usize = 6;
 
 /// The library's functions. A context is for one thread at a time.
-struct Library {
+pub(super) struct Library {
     create: unsafe extern "C" fn(*mut *mut c_void, *mut Header, *const c_void) -> u32,
     destroy: unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> u32,
     query: unsafe extern "C" fn(*mut *mut c_void, *mut Header) -> u32,

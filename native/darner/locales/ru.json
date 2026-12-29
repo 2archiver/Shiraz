@@ -1024,7 +1024,7 @@
     "menu.choice.ultra": "ультра",
     "menu.choice.ultra_performance": "ультра произв.",
     "menu.choice.ultra_quality": "ультра кач.",
-    "menu.default.dlss_or_fsr": "DLSS на NVIDIA, иначе FSR",
+    "menu.default.games_own": "из самой игры",
     "menu.effect.env": "Задано переменной {0}={1}; значение из файла не используется.",
     "menu.effect.now": "Применяется сразу.",
     "menu.effect.reset": "Применяется сразу: игра пересоздаёт ресурсы рендера.",

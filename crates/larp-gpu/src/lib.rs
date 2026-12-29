@@ -170,6 +170,17 @@ pub mod wcdemand;
 #[cfg(feature = "diagnostics")]
 mod writers;
 
+/// Shiraz 3.9: what makes the picture now, for the log's slow motion lines (`shiraz_fixes::slow_motion`).
+pub fn picture_line() -> String {
+    let or = |said: String, else_: &str| if said.is_empty() { else_.to_owned() } else { said };
+    format!(
+        "upscaler: {} frame generation: {} shared textures: {}",
+        or(dlss::status(), "the game's own."),
+        or(dlssfg::status(), "off."),
+        poolheap::laid_out()
+    )
+}
+
 pub use host::{
     keep_window_through_waits,
     alt_enter, ask_display_mode, closes_game_window, display_mode_status, mesh_shader_support, on_background_thread,

@@ -10,8 +10,12 @@ mod fixes;
 pub mod drive;
 #[path = "../../../../crates/shiraz-fixes/src/menu_button.rs"]
 pub mod menu_button;
+#[path = "../../../../crates/shiraz-fixes/src/playing.rs"]
+pub mod playing;
 #[path = "../../../../crates/shiraz-fixes/src/reads.rs"]
 pub mod reads;
+#[path = "../../../../crates/shiraz-fixes/src/slow_motion.rs"]
+pub mod slow_motion;
 #[path = "../../../../crates/shiraz-fixes/src/menus.rs"]
 pub mod menus;
 

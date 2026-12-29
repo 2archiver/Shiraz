@@ -324,6 +324,7 @@ fn tick(base: usize) {
     let (Some(pool), Some(camera)) = (Pool::read(base), camera(base)) else { return };
     let players = pointer(base + PLAYERS).and_then(|p| p.checked_sub(pool.begins)).filter(|o| o % pool.each == 0).map(|o| (o / pool.each) as u32);
     let now = Instant::now();
+    crate::slow_motion::frame(base, now);
     crate::reads::frame(camera.at, value::<8>(base + PLAYERS).is_some_and(|p| p != [0; 8]), now);
     if CARS_OFF.load(Relaxed) {
         return;

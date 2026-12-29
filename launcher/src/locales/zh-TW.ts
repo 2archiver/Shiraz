@@ -1418,4 +1418,7 @@ export default {
   "Memory & streaming": "記憶體與串流載入",
   "Testing & troubleshooting": "測試與疑難排解",
   "For testers and for finding faults: most players never need these": "供測試人員與排查故障使用：多數玩家用不到",
+  "Only with the Default renderer.": "僅適用於預設算繪器。",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "使用遊戲預設（TAAU）時不會產生畫格。請選擇 FSR 或 XeSS 作為升頻器。",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "使用遊戲預設（TAAU）時不會產生畫格。請選擇 FSR 或 XeSS 作為升頻器，或選擇光流。",
 } satisfies Record<string, string>

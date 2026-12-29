@@ -1391,4 +1391,7 @@ export default {
   "Memory & streaming": "메모리 및 스트리밍",
   "Testing & troubleshooting": "테스트 및 문제 해결",
   "For testers and for finding faults: most players never need these": "테스터와 문제 확인용: 대부분의 플레이어에게는 필요 없습니다",
+  "Only with the Default renderer.": "기본 렌더러에서만 사용할 수 있습니다.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "게임 기본값(TAAU)에서는 프레임이 생성되지 않습니다. 업스케일러로 FSR 또는 XeSS를 선택하세요.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "게임 기본값(TAAU)에서는 프레임이 생성되지 않습니다. 업스케일러로 FSR 또는 XeSS를 선택하거나 광학 흐름을 선택하세요.",
 } satisfies Record<string, string>

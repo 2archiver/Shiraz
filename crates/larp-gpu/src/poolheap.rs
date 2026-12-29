@@ -919,6 +919,19 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
     }
 }
 
+/// How the pool was laid out last: 1 and the mode's place; 0: not yet.
+static POOL_IS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// For the log (`picture_line`).
+pub(crate) fn laid_out() -> &'static str {
+    match POOL_IS.load(Relaxed) {
+        0 => "not laid out yet",
+        n if n == 1 + Mode::Strict as u32 => "strict tiles",
+        n if n == 1 + Mode::Placed as u32 => "placed heaps",
+        _ => "tiles",
+    }
+}
+
 /// Shiraz 2.8: the layout to make. `LARP_ALIAS_TILED=1` (the launcher's
 /// "Sharper focus slow-motion" off) is VODKA's tiles. Otherwise the strict
 /// tiles ([`Mode::Strict`]) and the placed heaps of 1.8.1 are both worked
@@ -935,6 +948,12 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
 /// there that the tiles lose is not known, so it has the layout that was
 /// good: 1217 MB on that card for the tiles' 956.
 fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), pages: &[(usize, [usize; 2])], placement: u64, policy: &AliasPolicy) -> (Mode, Option<u64>) {
+    let chosen = weigh_modes(members, range, pages, placement, policy);
+    POOL_IS.store(1 + chosen.0 as u32, Relaxed);
+    chosen
+}
+
+fn weigh_modes(members: &BTreeMap<usize, Member>, range: (usize, usize), pages: &[(usize, [usize; 2])], placement: u64, policy: &AliasPolicy) -> (Mode, Option<u64>) {
     if alias_tiled() {
         return (Mode::Tiled, None);
     }

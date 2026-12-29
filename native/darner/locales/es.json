@@ -1022,7 +1022,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "rendimiento ultra",
         "menu.choice.ultra_quality": "ultra calidad",
-        "menu.default.dlss_or_fsr": "DLSS si hay",
+        "menu.default.games_own": "el del juego",
         "menu.effect.env": "Fijado por {0}={1} en el entorno; no se usa el valor del archivo.",
         "menu.effect.now": "Se aplica al momento.",
         "menu.effect.reset": "Se aplica al momento: el juego vuelve a crear los recursos de su renderizador.",

@@ -205,6 +205,8 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
         // (The window is Streamline's until the game ends.)
         Ok(1..) if streamline && who != Generator::Dlss => Err(format!("{who}'s counts from the next start on")),
         Ok(1..) if super::upscaler::is_own() => Err(OWN.into()),
+        // (Shiraz 3.9: whoever chose DittoSR gets DittoSR, or is told why there are none; AMD's no longer makes them quietly in its place.)
+        Ok(1..) if number == DITTO && let Err(why) = super::fsr::ditto() => Err(why.clone()),
         Ok(1..) if NOT_IN_CUTSCENES.load(Relaxed) && crate::trainer::cutscene_plays() => Ok(0),
         wanted => wanted,
     };
@@ -212,7 +214,7 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
 }
 
 /// Why there is none while the engine makes its picture as large as the screen itself.
-const OWN: &str = "it needs DLSS or FSR as the upscaler: the game's own does not say what is needed of a frame";
+const OWN: &str = "it needs FSR or XeSS as the upscaler; with the game's own upscaler there are none";
 
 /// How many the player asks for to each frame (0: none), whether or not any are made (Benchmark mode's receipt).
 pub(super) fn asked() -> u32 {

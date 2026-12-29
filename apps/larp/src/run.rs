@@ -389,6 +389,7 @@ pub fn run(
     crate::rage_opt::install(&hash, image.base(), image.info());
     // Shiraz 3.8: where the game stops itself or stands still, the same fixes as Native's (from Mandy). After every other change.
     shiraz_fixes::install(&hash, image.base(), shiraz_fixes::Has::None);
+    shiraz_fixes::slow_motion::told_by(larp_gpu::picture_line);
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),

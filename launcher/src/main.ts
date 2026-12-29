@@ -437,6 +437,22 @@ const onlyDefault: ReadonlySet<string> = new Set([
 ])
 
 /** Contextual dimming rules inspired by Downhill Revived (`when` + `offHint`). */
+/** Frame generation is on, and what is picked makes no frames: FSR's, XeSS's and DittoSR's are told of a frame's depth and motion by FSR's or
+ *  XeSS's upscaler, and the game's own says nothing. (Auto is the game's own on Native; Optical flow is the Default renderer's.) */
+function generatorIdle(): boolean {
+  const fg = settingValue('frame_generation')
+  if (fg === 'default' || fg === 'off') return false
+  const up = settingValue('upscaler')
+  if (config.launch.renderer === 'native') return up === 'off' || up === 'default'
+  return up === 'off' && !['flow', 'neural'].includes(settingValue('frame_generator'))
+}
+
+function generatorIdleText(): string {
+  return config.launch.renderer === 'native'
+    ? t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.')
+    : t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.')
+}
+
 function getFieldDimState(key: string): { disabled: boolean; offHint?: string } {
   if (config.launch.renderer === 'native' && onlyDefault.has(key)) {
     return { disabled: true, offHint: t('Only with the Default renderer.') }
@@ -780,6 +796,10 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     }, debounceMs)
   } else {
     void flushSettingWrites(flashMsg)
+  }
+  if (['upscaler', 'frame_generation', 'frame_generator'].includes(key)) {
+    if (generatorIdle()) setNotice(generatorIdleText(), true)
+    else if (notice?.text === generatorIdleText()) setNotice()
   }
 }
 
@@ -1368,7 +1388,9 @@ function renderQuickGraphicsInner(): string {
       )}
       ${row(
         t('Frame generation'),
-        !generatorDisabled && gen === 'xess' && !isIntelGpu()
+        generatorIdle()
+          ? generatorIdleText()
+          : !generatorDisabled && gen === 'xess' && !isIntelGpu()
           ? t('Intel XeSS runs at 2× on NVIDIA/AMD (3×/4× require Intel Arc).')
           : !generatorDisabled && gen === 'fsr'
             ? t('AMD FSR inserts 1 generated frame (2×) on any GPU.')
@@ -1411,6 +1433,10 @@ function renderFactsBarInner(): string {
       <span class="dot ok"></span>
       <span>${esc(gpuLine)}</span>
     </span>
+    <button type="button" class="fact-item clickable" id="fact-renderer" data-jump-settings="game">
+      <span class="dot ok"></span>
+      <span>${esc(`${t('Renderer')}: ${config.launch.renderer === 'native' ? t('Native (experimental)') : t('Default')}`)}</span>
+    </button>
     <button type="button" class="fact-item clickable" id="fact-game" data-jump-settings="game" data-focus-path="gameDir" title="${esc(config.paths.gameDir)}">
       ${icons.folder}
       <span>${esc(gameName)}</span>

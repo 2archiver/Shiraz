@@ -1177,4 +1177,7 @@ export default {
   "Memory & streaming": "Bellek ve akış",
   "Testing & troubleshooting": "Test ve sorun giderme",
   "For testers and for finding faults: most players never need these": "Test edenler ve arıza arama için: çoğu oyuncunun ihtiyacı olmaz",
+  "Only with the Default renderer.": "Yalnızca Varsayılan işleyiciyle.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "Oyun varsayılanıyla (TAAU) kare üretilmez. Yükseltici olarak FSR veya XeSS seçin.",
+  "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "Oyun varsayılanıyla (TAAU) kare üretilmez. Yükseltici olarak FSR veya XeSS ya da Optik akış seçin.",
 } satisfies Record<string, string>

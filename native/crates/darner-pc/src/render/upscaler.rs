@@ -34,7 +34,7 @@ impl Who {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Who::Own => "the engine's own",
             Who::Dlss => "DLSS",
@@ -73,7 +73,8 @@ static ASKED_PART: AtomicU32 = AtomicU32::new(PART.to_bits());
 /// What the engine was told; nothing before it asks.
 static TAKEN: Mutex<Option<Choice>> = Mutex::new(None);
 
-/// An upscaler by its number in the settings (none: the best there is).
+/// An upscaler by its number in the settings. None: nobody ever chose one, and the engine's own does it, as on the console. (Shiraz 3.9, the player's
+/// word; it was DLSS where there is one, else FSR.)
 pub(crate) fn ask(which: Option<u32>) {
     ASKED.store(which.unwrap_or(NOTHING), Relaxed);
 }
@@ -84,13 +85,12 @@ pub(crate) fn ask_part(part: Option<f64>) {
 
 /// Whether the player wants one of ours, as far as is known before there is a card: whether it is to be had shows later.
 pub(super) fn may_be_ours() -> bool {
-    matches!(ASKED.load(Relaxed), NOTHING | 1 | 2 | 3)
+    matches!(ASKED.load(Relaxed), 1 | 2 | 3)
 }
 
 /// Who that number means: one that is not to be had leaves the engine's own.
 fn meant(which: u32, there: impl Fn(Who) -> bool) -> Who {
     let one = match which {
-        NOTHING => OURS.into_iter().find(|&w| there(w)),
         1 => Some(Who::Dlss),
         2 => Some(Who::Fsr),
         3 => Some(Who::Xess),
@@ -322,8 +322,8 @@ mod tests {
     #[test]
     fn one_that_is_not_to_be_had_leaves_the_engine_s_own() {
         let all = [NOTHING, 0, 1, 2, 3, 4];
-        assert_eq!(all.map(|n| meant(n, |_| true)), [Who::Dlss, Who::Own, Who::Dlss, Who::Fsr, Who::Xess, Who::Own]);
-        assert_eq!(all.map(|n| meant(n, |w| w == Who::Fsr)), [Who::Fsr, Who::Own, Who::Own, Who::Fsr, Who::Own, Who::Own]);
+        assert_eq!(all.map(|n| meant(n, |_| true)), [Who::Own, Who::Own, Who::Dlss, Who::Fsr, Who::Xess, Who::Own]);
+        assert_eq!(all.map(|n| meant(n, |w| w == Who::Fsr)), [Who::Own, Who::Own, Who::Own, Who::Fsr, Who::Own, Who::Own]);
         assert_eq!(all.map(|n| meant(n, |_| false)), [Who::Own; 6]);
     }
 

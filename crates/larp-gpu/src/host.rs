@@ -17078,6 +17078,7 @@ impl Meter {
                 w.draws / w.frames.max(1.0),
             );
             let (slowest_fps, slowest_ms) = w.slowest.unwrap_or((fps, ms));
+            crate::dlssfg::tally(self.intervals.len() as u64);
             self.intervals_line();
             crate::submitahead::line(frames);
             crate::reflex::line();
