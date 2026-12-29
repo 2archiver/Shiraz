@@ -29,7 +29,7 @@ The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.
 - **Mothercore** (ERROR890): shader and memory fixes in 3.1.
 - **Bandaid** (dasidk) and **LarpCeption**: two speed-ups to the game's render code.
 - **vodka-rdna** (VGLALALA) and jaxe: the first version of the memory priorities.
-- **DarlingLucia** (Praisser): the command translation thread setting.
+- **DarlingLucia** (Praisser): the command translation thread setting, and the search for the nearest car past one whose model is gone (the place is Darner's find).
 - **VODKA PR #3337** (QuickWick1): HUD placement.
 - **AURA** and **Larp-Fall**: the ideas behind the lighting without ray tracing.
 - **Veshiru** (2archiver): the optical flow frame generator and frame pacer.

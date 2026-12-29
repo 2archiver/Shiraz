@@ -262,6 +262,7 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_SETTINGS_PAGES` | on | Both renderers: while the game is paused, stands still and draws the city behind its settings or save pages all the same, only what its pause menu's frames have is drawn. Everything as soon as the camera moves or the pause ends. If a run ends while something is left out, the next one draws everything. Off in Benchmark mode. `0`: off. |
 | `SHIRAZ_LOADING` | on | Both renderers: the thread that loads the game doesn't wait for the loading screen's next picture. `0`: it does, as the game has it. |
 | `SHIRAZ_MANY_DOORS` | on | Both renderers: more than 255 doors and windows in sight are counted right, where the game's loop had no end. `0`: the game's code. |
+| `SHIRAZ_NEAREST_VEHICLE` | on | Both renderers: a vehicle whose model is just gone is left out of the search for the nearest one, where the game ended. `0`: the game's code. (After Darner and DarlingLucia) |
 | `SHIRAZ_NO_MODEL` | on | Both renderers: asked whether no model is loaded, the game answers no and doesn't end. `0`: the game's code. |
 | `SHIRAZ_SOUND_EFFECTS` | on | Both renderers: an effect a sound bus keeps isn't freed, and a freed one isn't put back. `0`: the game's code. |
 | `SHIRAZ_STEP_LOCKS` | on | Both renderers: a step of a character's movement that is dropped halfway gives its lock back, and a lock nobody gives back for 15 seconds is given on. `0`: the game's code, which can freeze there. (Bedrock, after Tequila) |

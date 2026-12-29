@@ -26,6 +26,7 @@ mod loading;
 mod many_doors;
 pub(crate) mod mem;
 mod missing_part;
+mod nearest_vehicle;
 mod no_model;
 mod no_type;
 pub(crate) mod place;
@@ -81,6 +82,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("missing_part", missing_part::install),
         ("script_end", script_end::install),
         ("many_doors", many_doors::install),
+        ("nearest_vehicle", nearest_vehicle::install),
         ("no_model", no_model::install),
         ("no_type", no_type::install),
         ("task_end", task_end::install),
