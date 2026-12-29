@@ -13,6 +13,7 @@ The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.
 - **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard.
 - **Beer** (Beer-XOF, GPL-3.0-or-later): the shared picture memory taken over after a change of the upscaler, and which discarded textures are cleared.
 - **Visix** (six6336, GPL-3.0-or-later): views that shaders write ending where they should, and the same find about discarded textures.
+- **darner-coop** (joeplenty, Menyoo DX12's co-op part, MIT; its licence is in `native/darner/crates/darner-coop/LICENSE-MIT`): where the game keeps its vehicles, camera and clock, for the cars that stay in view and the line about slow motion.
 - **Mandy** (OreoFR, MoonEyes, Baphomet and contributors): 3.8's fixes in the game's code for both renderers, and most of 3.8's memory, speed, crash and picture work in Native, with the list of the game's pipelines. 3.9: the world cleared after people are placed in it, the light cache cleared after a change of settings, and the menus' large pictures off a full card.
 - **Vodka Continued** (akswfwq, awwab12): pipelines compiled before the game makes them, heaps emptied only where their textures fit, the graphics heap's priority.
 - **qfv** (Aspect12, Lewis Wood): root signatures Windows 10 accepts, and the find that the game's streaming thread needs a processor in short bursts when it is late.

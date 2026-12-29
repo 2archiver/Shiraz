@@ -4,9 +4,10 @@ Shiraz has two renderers: Default, built on VODKA, and Native, experimental. Thi
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 488,700 lines of Rust under `native/`, about 7,100 (about 1.5%) are Shiraz's own, written since the import. Most of
+**Share of the code.** Of about 490,100 lines of Rust under `native/`, about 7,300 (1.49%) are Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's.
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. The fixes both
+renderers share (`crates/shiraz-fixes`) are not under `native/` either: about 2,100 lines of 3.9's there are Shiraz's own, and are not in the share.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
 Shiraz commit after it. Commits that brought in other projects' code as it was are left out: the import of Darner's outside files (`3a868f114`),
@@ -21,6 +22,8 @@ The Default renderer is not part of this count.
 Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. 3.8 adds 17 fixes in the game's own code from Mandy (`crates/shiraz-fixes`, 14 of them in Native too), LarpCity's wait for copies (#1501), qfv's Windows 10 root signatures, and Shiraz's own work on waits, mesh draws and the defaults of bigger cards. The rest of this page is about the Native renderer.
 
 3.9 (not released yet): memory for Intel's XeSS and its frame generation that stays on the card and is used again after a change of mode (`crates/larp-gpu/src/intelmem.rs`, `native/crates/darner-pc/src/render/intels.rs`) is Shiraz's own, for both renderers. The shared picture memory taken over after such a change is after Beer 0.15.6, with a wait for the card and the memory emptied first; which discarded textures are emptied is after Beer 0.15.0 and Visix; written views that end earlier are after Visix and Darner.
+
+More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for F9, cars that stay while they are in view (after places in the game's memory that Menyoo DX12's co-op part names, `darner-coop`, joeplenty, MIT), the order of reads from a hard disk, near textures that keep their detail on a full card (Default), the menu button, menus' frame rate, one shared set of saves, settings that go both ways between the launcher and Native, the line about slow motion in the log, and late streaming passes helped along (that a late pass is what holds the world up was found by qfv; the code is Shiraz's). Ported: the world cleared after a frame's people are placed and not meanwhile, and the light cache cleared after a change of settings (Mandy `55f211f5`, `567dce2e`), pictures larger than the frame (Mandy `d8a2f3bd`, `72a4db75`), a stop in slow frames stepped over (Mandy `e46191b8`, Native), and a pad's short presses, sound handed back and calmer card memory (LarpCity `e6e33d99`, `3d150012`, `3f16b50a`, Default).
 
 ## Shiraz's own
 
@@ -46,6 +49,12 @@ Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with 
 | Stop | The launcher's Stop asks the game to close, waits for its saves, then ends everything the run started and says "Game stopped" only when no process of it is left. | launcher `process/closing.rs`, `system/ending.rs` |
 | Logs that stay small | No log file passes 24 MB: older runs go first, then the middle of the run. Lines that repeat come less often. | `crates/larp-core/src/small_log.rs` |
 | Shaders loaded in play | Windows' shader file is kept in the PC's memory, the driver's own compiling keeps to two threads while somebody plays, and what fades is drawn whole until its own pipeline is there. | `render/driver.rs`, `render/programs.rs` |
+| Cars in view | A car of the traffic that the player can see is marked as one to stay, by the game's own function, and goes back to the game's own rule as soon as it is out of view. | `fixes/cars_in_view.rs` |
+| Hard disk reads | Reads start in the order they lie on the drive, one that has waited too long first and then those near it, so that all get through sooner; the log says how long they wait. What a read is for cannot be told from it. | `crates/shiraz-fixes/src/reads.rs` |
+| Menu button | One press opens the menu and it stays open; a failed opening is tried again and noted in the log. | `crates/shiraz-fixes/src/menu_button.rs` |
+| Short presses | A pad's press that is over before the next frame still reaches the game. | `darner-input/src/short_press.rs` |
+| Saves and settings of both renderers | One set of saves with backups, and the launcher's settings in Native's file and back. | launcher `shared_saves.rs`, `shared_settings.rs` |
+| Slow motion in the log | A line when it begins and ends, with the upscaler, the frame generator and how textures that share memory are laid out. | `crates/shiraz-fixes/src/slow_motion.rs` |
 | Launcher only | Prepare Shaders, then Play: how far the shaders and pipelines are shows in the launcher, in play too; no window, start-up advice or other notice of Darner's before or during the game, and no achievements of Darner's (its list, file, notices, page and words are out). | `render/prepare.rs`, `start.rs`, `panels/mod.rs` |
 | Logging | Each thread's processor time, what lies between the card's lists, how long kept pipelines took to read, disk reads counted. | `render/busy.rs`, `render/clock.rs`, `system/reads.rs`, `system/ahead.rs` |
 
