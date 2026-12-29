@@ -70,7 +70,9 @@ fn the_frame_generator_by_itself_is_named() {
     let opt = |key| Opt { def: SETTINGS.iter().find(|def| def.key == key).unwrap(), wanted: None, running: None, title: None, env: None, ready: true };
     let text = opt("frame_generator").display_text(None).to_lowercase();
     assert!(text.contains("dlss") && !text.contains("fsr"), "{text}");
-    assert!(opt("upscaler").display_text(None).to_lowercase().contains("fsr"));
+    // (The game's own, for whoever chose none.)
+    let upscaler = opt("upscaler").display_text(None).to_lowercase();
+    assert!(upscaler.contains("game") && !upscaler.contains("fsr"), "{upscaler}");
     assert_eq!(opt("frame_generation").def.target.layer_default(), Some("off"));
 }
 

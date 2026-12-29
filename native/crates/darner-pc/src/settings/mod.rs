@@ -1438,7 +1438,8 @@ mod tests {
         let mut bytes = vec![0u8; BLOCK_SIZE];
         let b = Block(bytes.as_mut_ptr());
         for (text, has) in [
-            ("taa = 0\n", 2.0),
+            // (Nobody chose one: it is the engine's own.)
+            ("taa = 0\n", 0.0),
             ("taa = 0\nupscaler = dlss\n", 2.0),
             ("taa = 0\nupscaler = fsr\n", 2.0),
             ("taa = 0\nupscaler = off\n", 0.0),
