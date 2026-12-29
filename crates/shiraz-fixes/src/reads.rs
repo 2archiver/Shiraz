@@ -89,8 +89,22 @@ static LATER: AtomicU64 = AtomicU64::new(0);
 static WAITED: AtomicU64 = AtomicU64::new(0);
 static LONGEST: AtomicU64 = AtomicU64::new(0);
 
+/// When the last one started, in milliseconds from [`since`].
+static LAST: AtomicU64 = AtomicU64::new(0);
+
+fn since() -> Instant {
+    static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *BEGAN.get_or_init(Instant::now)
+}
+
+/// For how long the game has wanted nothing of its files.
+pub fn quiet() -> Duration {
+    if waiting() > 0 { Duration::ZERO } else { since().elapsed().saturating_sub(Duration::from_millis(LAST.load(Relaxed))) }
+}
+
 /// `reads` of them start now, the first of which was asked for `waited` ago.
 pub fn started(reads: u64, waited: Duration) {
+    LAST.store(u64::try_from(since().elapsed().as_millis()).unwrap_or(0), Relaxed);
     if ON_THE_ROAD.load(Relaxed) == 0 {
         return;
     }
@@ -110,13 +124,13 @@ struct Drive {
 }
 
 impl Drive {
-    /// The camera is there now, and the player in a car of his: whether he drives.
-    fn look(&mut self, camera: [f32; 3], in_a_car: bool, now: Instant) -> bool {
-        let Some((was, then)) = self.at.replace((camera, now)) else { return false };
+    /// The player is there now: whether he drives (nobody runs that fast).
+    fn look(&mut self, place: [f32; 3], now: Instant) -> bool {
+        let Some((was, then)) = self.at.replace((place, now)) else { return false };
         let time = now.saturating_duration_since(then);
-        let way = (0..3).map(|i| (camera[i] - was[i]).powi(2)).sum::<f32>().sqrt();
-        // (A cut of the camera, or a pause, is no drive.)
-        if !in_a_car || time.is_zero() || time > Duration::from_secs(1) || way > 120.0 * time.as_secs_f32().max(0.05) {
+        let way = (0..3).map(|i| (place[i] - was[i]).powi(2)).sum::<f32>().sqrt();
+        // (To be put somewhere else, or a pause, is no drive.)
+        if time.is_zero() || time > Duration::from_secs(1) || way > 400.0 * time.as_secs_f32().max(0.05) {
             self.speed = 0.0;
             return false;
         }
@@ -132,10 +146,10 @@ impl Drive {
 
 static DRIVE: Mutex<Drive> = Mutex::new(Drive { at: None, speed: 0.0, metres: 0.0, time: Duration::ZERO });
 
-/// Once a frame of the game's.
-pub fn frame(camera: [f32; 3], in_a_car: bool, now: Instant) {
+/// Some 20 times a second, with the player's place.
+pub fn frame(place: [f32; 3], now: Instant) {
     let mut drive = DRIVE.lock().unwrap_or_else(PoisonError::into_inner);
-    ON_THE_ROAD.store(drive.look(camera, in_a_car, now).into(), Relaxed);
+    ON_THE_ROAD.store(drive.look(place, now).into(), Relaxed);
     if drive.time < EVERY {
         return;
     }
@@ -255,14 +269,14 @@ mod tests {
     #[test]
     fn driving_is_told_from_walking_waiting_and_cuts() {
         let (mut drive, start) = (Drive::default(), Instant::now());
-        let mut go = |drive: &mut Drive, from: u64, frames: u64, speed: f32, car: bool| {
-            (0..frames).map(|n| drive.look([(from + n) as f32 * speed / 10.0, 0.0, 0.0], car, start + Duration::from_millis((from + n) * 100))).last().unwrap()
+        let go = |drive: &mut Drive, from: u64, frames: u64, speed: f32| {
+            (0..frames).map(|n| drive.look([(from + n) as f32 * speed / 10.0, 0.0, 0.0], start + Duration::from_millis((from + n) * 100))).last().unwrap()
         };
-        assert!(go(&mut drive, 0, 40, 20.0, true));
+        assert!(go(&mut drive, 0, 40, 20.0));
         let metres = drive.metres;
         assert!((20.0..80.0).contains(&metres), "{metres}");
-        assert!(!go(&mut drive, 40, 40, 2.0, true), "in a queue of cars");
-        assert!(!go(&mut drive, 80, 20, 20.0, false), "a train, say");
-        assert!(!drive.look([9000.0, 0.0, 0.0], true, start + Duration::from_millis(10_050)), "a cut");
+        assert!(!go(&mut drive, 40, 40, 2.0), "in a queue of cars");
+        assert!(!go(&mut drive, 80, 20, 6.0), "who runs does not drive");
+        assert!(!drive.look([9000.0, 0.0, 0.0], start + Duration::from_millis(10_050)), "a cut");
     }
 }

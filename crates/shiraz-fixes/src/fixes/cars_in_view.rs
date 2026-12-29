@@ -26,6 +26,8 @@ const FRAME_NUMBER: usize = 0xa94_37ac;
 /// The vehicles' pool (a pointer to it), and the player's vehicle (a pointer, 0 on foot).
 const POOL: usize = 0xabb_e8c8;
 const PLAYERS: usize = 0xab7_60c8;
+/// The player, whose place is where a car's is.
+const PLAYER: usize = 0xab5_6e38;
 /// The camera the frame is drawn with: right, ahead, up and where it is; its angle from top to bottom in degrees.
 const CAMERA: usize = 0xa02_cf40;
 const ANGLE: usize = 0xa02_cf90;
@@ -75,6 +77,11 @@ impl Camera {
         // From top to bottom, to from side to side of 16:9, half of it; and a car's own size.
         let half = (degrees.clamp(20.0, 100.0).to_radians() / 2.0).tan() * 16.0 / 9.0;
         Camera { at, ahead, within: (half.atan() + 0.17).min(1.4).cos() }
+    }
+
+    /// Where nobody can say how it stands: the player's place, and all round it is in view.
+    fn all_round(at: Place) -> Camera {
+        Camera { at, ahead: [0.0; 3], within: -1.0 }
     }
 
     fn distance(&self, at: Place) -> f32 {
@@ -214,8 +221,18 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LAST_FRAME: AtomicU32 = AtomicU32::new(0);
 static OFF: AtomicBool = AtomicBool::new(false);
-/// Only the cars are left to the game; how the roads load is told all the same.
+/// The cars are left to the game.
 static CARS_OFF: AtomicBool = AtomicBool::new(false);
+/// For the one line ([`told`]): the calls that came, those of a script that ran already, and the looks at the cars that could be.
+static CALLS: AtomicU32 = AtomicU32::new(0);
+static NESTED: AtomicU32 = AtomicU32::new(0);
+static LOOKED: AtomicU32 = AtomicU32::new(0);
+/// Why the last look could not be; and what the camera's place was taken from.
+static WHY: Mutex<&str> = Mutex::new("");
+static ROUND: AtomicBool = AtomicBool::new(false);
+/// Calls of a script that runs already, one after the other: after so many it is one of those that serves.
+static IN_A_ROW: AtomicU32 = AtomicU32::new(0);
+const SERVES: u32 = 20_000;
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 struct State {
@@ -229,12 +246,12 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { keeper: Keeper { kept: Vec::new(), seen: Vec::new() }, said: None, lines: 0, most: 0, went: 0 });
 
-fn value<const N: usize>(address: usize) -> Option<[u8; N]> {
+pub(crate) fn value<const N: usize>(address: usize) -> Option<[u8; N]> {
     let mut bytes = [0; N];
     super::mem::read(address, &mut bytes).then_some(bytes)
 }
 
-fn pointer(address: usize) -> Option<usize> {
+pub(crate) fn pointer(address: usize) -> Option<usize> {
     value(address).map(usize::from_le_bytes).filter(|p| *p > 0x1_0000)
 }
 
@@ -243,13 +260,13 @@ fn word(address: usize) -> Option<u32> {
 }
 
 /// A place as the game keeps it: within a square of 32 metres, and which square.
-fn place([x, y, z, square]: [u32; 4]) -> Option<Place> {
+pub(crate) fn place([x, y, z, square]: [u32; 4]) -> Option<Place> {
     let [x, y, z] = [x, y, z].map(f32::from_bits);
     let at = [x + f32::from(square as i16) * 32.0, y + f32::from((square >> 16) as i16) * 32.0, z];
     at.iter().all(|v| v.is_finite() && v.abs() < 80_000.0).then_some(at)
 }
 
-fn words<const N: usize>(bytes: &[u8]) -> [u32; N] {
+pub(crate) fn words<const N: usize>(bytes: &[u8]) -> [u32; N] {
     std::array::from_fn(|i| u32::from_le_bytes([0, 1, 2, 3].map(|b| bytes[4 * i + b])))
 }
 
@@ -262,22 +279,23 @@ struct Pool {
 
 impl Pool {
     /// The pool at `base + POOL`; none before the game has one, or if it is not laid out as it should be.
-    fn read(base: usize) -> Option<Pool> {
-        let pool = pointer(base + POOL)?;
-        let (begins, flags) = (pointer(pool)?, pointer(pool + 0x28)?);
-        let [each, places] = words(&value::<8>(pool + 8)?);
-        let mask = word(pool + 0x30)?;
-        if !(0x320..=0x8000).contains(&each) || !(1..=2048).contains(&places) {
-            return None;
+    fn read(base: usize) -> Result<Pool, &'static str> {
+        let pool = pointer(base + POOL).ok_or("there is no pool of vehicles")?;
+        let (Some(begins), Some(flags), Some(sizes), Some(mask)) = (pointer(pool), pointer(pool + 0x28), value::<8>(pool + 8), word(pool + 0x30)) else {
+            return Err("the pool of vehicles cannot be read");
+        };
+        let [each, places] = words(&sizes);
+        if !(0x320..=0x8000).contains(&each) || !(1..=32_768).contains(&places) {
+            return Err("the pool of vehicles is not laid out as it should be");
         }
         let mut used = vec![0; 4 * places as usize];
         if !super::mem::read(flags, &mut used) {
-            return None;
+            return Err("which places of the pool are taken cannot be read");
         }
         let used = used.chunks_exact(4).map(|f| u32::from_le_bytes([f[0], f[1], f[2], f[3]]));
         let cars = (0..).zip(used).filter(|(_, flag)| if mask == 0 { *flag != 0 } else { flag & mask == mask });
         let cars = cars.filter_map(|(slot, _)| Pool::car(slot, begins + slot as usize * each as usize)).collect();
-        Some(Pool { cars, places: places as usize, begins, each: each as usize })
+        Ok(Pool { cars, places: places as usize, begins, each: each as usize })
     }
 
     fn car(slot: u32, at: usize) -> Option<Car> {
@@ -304,6 +322,10 @@ fn camera(base: usize) -> Option<Camera> {
     ((0.9..1.1).contains(&length) && degrees.is_finite()).then(|| Camera::new(at, ahead.map(|v| v / length), degrees))
 }
 
+fn players_place(base: usize) -> Option<Place> {
+    pointer(base + PLAYER).and_then(|player| value::<16>(player + PLACE)).and_then(|bytes| place(words(&bytes)))
+}
+
 /// Gives the car at `car` another kind, by the function its class has for it. An error: it is not that function, or it did something else.
 ///
 /// # Safety
@@ -319,16 +341,47 @@ unsafe fn set_kind(base: usize, car: usize, kind: u8) -> Result<(), String> {
     if now == Some(kind) { Ok(()) } else { Err(format!("a car's kind is {now:?} and not {kind}")) }
 }
 
+/// How the looks at the cars went, for one line in the log.
+pub(crate) fn told() -> String {
+    let looked = LOOKED.load(Relaxed);
+    let how = match (OFF.load(Relaxed), CARS_OFF.load(Relaxed), looked) {
+        (true, ..) | (_, true, _) => "the cars are left to the game".into(),
+        (.., 0) => {
+            let why = *WHY.lock().unwrap_or_else(PoisonError::into_inner);
+            format!("the cars could not be looked at: {}", if why.is_empty() { "the scripts never came by" } else { why })
+        }
+        _ => format!("the cars were looked at {looked} times{}", if ROUND.load(Relaxed) { ", those all round the player, for the camera cannot be read" } else { "" }),
+    };
+    format!("{how} ({} calls of scripts, {} of them within another)", CALLS.load(Relaxed), NESTED.load(Relaxed))
+}
+
 /// Once a frame, on the script thread.
 fn tick(base: usize) {
-    let (Some(pool), Some(camera)) = (Pool::read(base), camera(base)) else { return };
-    let players = pointer(base + PLAYERS).and_then(|p| p.checked_sub(pool.begins)).filter(|o| o % pool.each == 0).map(|o| (o / pool.each) as u32);
-    let now = Instant::now();
-    crate::slow_motion::frame(base, now);
-    crate::reads::frame(camera.at, value::<8>(base + PLAYERS).is_some_and(|p| p != [0; 8]), now);
     if CARS_OFF.load(Relaxed) {
         return;
     }
+    let pool = match Pool::read(base) {
+        Ok(pool) => pool,
+        Err(why) => {
+            *WHY.lock().unwrap_or_else(PoisonError::into_inner) = why;
+            return;
+        }
+    };
+    // (A camera that makes no sense is none.)
+    let camera = match (camera(base), players_place(base)) {
+        (Some(camera), _) => camera,
+        (None, Some(player)) => {
+            ROUND.store(true, Relaxed);
+            Camera::all_round(player)
+        }
+        (None, None) => {
+            *WHY.lock().unwrap_or_else(PoisonError::into_inner) = "neither the camera nor the player can be read";
+            return;
+        }
+    };
+    LOOKED.fetch_add(1, Relaxed);
+    let players = pointer(base + PLAYERS).and_then(|p| p.checked_sub(pool.begins)).filter(|o| o % pool.each == 0).map(|o| (o / pool.each) as u32);
+    let now = Instant::now();
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let look = state.keeper.look(&pool.cars, pool.places, players, &camera, now);
     for &(slot, number, kind) in &look.changes {
@@ -369,7 +422,20 @@ extern "C" fn called(thread: usize) {
     }
     // SAFETY: the game's frame number, in its image; a script thread it is about to run.
     let (frame, nested) = unsafe { (((base + FRAME_NUMBER) as *const u32).read_volatile(), ((thread + THREAD_CALLS) as *const u32).read_volatile()) };
-    if nested != 0 || frame == LAST_FRAME.load(Relaxed) || BUSY.swap(true, std::sync::atomic::Ordering::Acquire) {
+    CALLS.fetch_add(1, Relaxed);
+    if nested == 0 {
+        IN_A_ROW.store(0, Relaxed);
+    } else {
+        NESTED.fetch_add(1, Relaxed);
+        // (The game's scripts call its own functions for cars from there, too; an outermost call is only the calmer place.)
+        if IN_A_ROW.load(Relaxed) < SERVES {
+            IN_A_ROW.fetch_add(1, Relaxed);
+            return;
+        }
+    }
+    // (Counted by the frames shown as well: whichever goes on.)
+    let frame = frame.wrapping_add(crate::menu_button::frames());
+    if frame == LAST_FRAME.load(Relaxed) || BUSY.swap(true, std::sync::atomic::Ordering::Acquire) {
         return;
     }
     LAST_FRAME.store(frame, Relaxed);
@@ -429,6 +495,7 @@ pub fn install(blake3_hex: &str, base: usize) {
     if !super::switch::on_by_default("SHIRAZ_CARS_IN_VIEW") {
         tracing::info!("cars in view: off (SHIRAZ_CARS_IN_VIEW)");
         CARS_OFF.store(true, Relaxed);
+        return;
     }
     BASE.store(base, Relaxed);
     // SAFETY: the function of this exact image, its first instructions compared; the stub keeps every register and the stack of its callers.
@@ -457,6 +524,14 @@ mod tests {
     fn done(cars: &mut [Car], look: &Look) {
         for &(slot, number, kind) in &look.changes {
             cars.iter_mut().find(|c| (c.slot, c.number) == (slot, number)).unwrap().kind = kind;
+        }
+    }
+
+    #[test]
+    fn without_a_camera_all_that_is_near_is_in_view() {
+        let camera = Camera::all_round([5.0, 5.0, 0.0]);
+        for at in [[100.0, 5.0, 0.0], [-100.0, 5.0, 0.0], [5.0, -60.0, 9.0], [5.0, 5.0, 0.0]] {
+            assert!(camera.sees(at), "{at:?}");
         }
     }
 

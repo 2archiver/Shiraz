@@ -5,8 +5,21 @@
 //! its own again as soon as the menu goes. It is the number the F10 menu's frame limit writes, by the game's own way of changing it: the length
 //! of a frame and the least step of its clock both follow it, so nothing in a menu runs faster than it should. In play nothing changes.
 //!
-//! Not where the player chose a limit himself, and not while the game loads: then the drive and the processor are wanted elsewhere.
+//! Not where the player chose a limit himself, and not while the game loads: then the drive and the processor are wanted elsewhere. And not while nobody
+//! touches anything ([`IDLE`]): behind the menu the whole picture is made as ever, and at 60 a paused laptop was as hot as in play (12-30: the card 70 %
+//! busy, 92 degrees after seven minutes). The first touch brings them back.
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
+
+/// The name for the screen on which the game holds the world for its files, and nothing else.
+pub const WAITS_FOR_DRIVE: &str = "waits_for_drive";
+
+/// The game's byte with the reasons for a pause says that it waits for its files, and has no other reason. (Which bit that is: DarlingLucia's and Beer's
+/// find, GPL-3.0-or-later.)
+pub fn waits_for_drive(reasons: u8) -> bool {
+    const FILES: u8 = 1 << 1;
+    reasons == FILES
+}
 
 /// Frames a second while a menu is up.
 pub const RATE: u32 = 60;
@@ -36,8 +49,48 @@ pub const LOOK: Duration = Duration::from_millis(50);
 const COMES: Duration = Duration::from_millis(200);
 /// The start menu is told from loading by the reads that wait: hardly any for so long.
 const QUIET: Duration = Duration::from_secs(1);
+/// So long after the last touch a menu has the game's own limit again.
+const IDLE: Duration = Duration::from_secs(20);
 /// So many reads and more are loading.
 pub const LOADS: usize = 32;
+
+/// When a pad was last touched, in milliseconds from [`since`].
+static TOUCHED: AtomicU64 = AtomicU64::new(0);
+
+fn since() -> Instant {
+    static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *BEGAN.get_or_init(Instant::now)
+}
+
+/// Somebody holds a pad's button or stick now.
+pub fn touched() {
+    TOUCHED.store(u64::try_from(since().elapsed().as_millis()).unwrap_or(0), Relaxed);
+}
+
+/// How long ago the player last touched a pad ([`touched`]), a key or the mouse (as Windows has it).
+pub fn untouched() -> Duration {
+    #[repr(C)]
+    struct LastInput {
+        size: u32,
+        time: u32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetLastInputInfo(out: *mut LastInput) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    let pad = since().elapsed().saturating_sub(Duration::from_millis(TOUCHED.load(Relaxed)));
+    let mut last = LastInput { size: size_of::<LastInput>() as u32, time: 0 };
+    // SAFETY: a structure of the size it says.
+    let keys = unsafe { GetLastInputInfo(&mut last) != 0 }.then(|| {
+        // SAFETY: nothing is asked for.
+        Duration::from_millis(unsafe { GetTickCount() }.wrapping_sub(last.time).into())
+    });
+    keys.map_or(pad, |keys| keys.min(pad))
+}
 
 /// Follows which screen is up.
 #[derive(Default)]
@@ -59,19 +112,19 @@ fn menu(screen: &str) -> Option<bool> {
 }
 
 impl Watch {
-    /// A look: the name of the game's screen that stands in the world's place, if any ([`menu`] knows them), and how many reads of its files wait.
-    /// `Some`: from now on the menus' limit counts, or the game's own again.
-    pub fn look(&mut self, screen: Option<&str>, reads: usize, now: Instant) -> Option<bool> {
+    /// A look: the name of the game's screen that stands in the world's place, if any ([`menu`] knows them), how many reads of its files wait,
+    /// and how long ago the player touched something. `Some`: from now on the menus' limit counts, or the game's own again.
+    pub fn look(&mut self, screen: Option<&str>, reads: usize, untouched: Duration, now: Instant) -> Option<bool> {
         self.quiet = if reads < LOADS { self.quiet.or(Some(now)) } else { None };
         let quiet = self.quiet.is_some_and(|since| now.saturating_duration_since(since) >= QUIET);
         let up = match screen.map(menu) {
             // (While the game loads a save it pauses too, and the reads pile up.)
-            Some(Some(true)) => self.on || reads < LOADS,
+            Some(Some(true)) => self.up.is_some() || reads < LOADS,
             Some(None) => quiet,
             Some(Some(false)) | None => false,
         };
         self.up = if up { self.up.or(Some(now)) } else { None };
-        let on = self.up.is_some_and(|since| now.saturating_duration_since(since) >= COMES);
+        let on = untouched < IDLE && self.up.is_some_and(|since| now.saturating_duration_since(since) >= COMES);
         (std::mem::replace(&mut self.on, on) != on).then_some(on)
     }
 }
@@ -86,7 +139,7 @@ mod tests {
         let mut changes = Vec::new();
         for &(screen, time, reads) in screens {
             for _ in 0..time / 50 {
-                changes.extend(watch.look(screen, reads, began + Duration::from_millis(at)).map(|on| (at, on)));
+                changes.extend(watch.look(screen, reads, Duration::ZERO, began + Duration::from_millis(at)).map(|on| (at, on)));
                 at += 50;
             }
         }
@@ -110,7 +163,7 @@ mod tests {
     #[test]
     fn a_moment_s_pause_and_what_goes_on_in_the_world_change_nothing() {
         assert!(through(&[(None, 500, 0), (Some("sys_pause"), 150, 0), (None, 500, 0)]).is_empty());
-        for screen in ["shop_menu", "extra_pause", "modal"] {
+        for screen in ["shop_menu", "extra_pause", "modal", WAITS_FOR_DRIVE] {
             assert!(through(&[(Some(screen), 5000, 0)]).is_empty(), "{screen}");
         }
     }
@@ -123,5 +176,18 @@ mod tests {
         // A pause while a save loads is no menu; one the player makes while the world still loads is, and stays one.
         assert!(through(&[(None, 1000, 1500), (Some("sys_pause"), 30_000, 1400), (None, 1000, 100)]).is_empty());
         assert_eq!(through(&[(Some("sys_pause"), 1000, 0), (Some("sys_pause"), 5000, 700), (None, 50, 0)]), [(200, true), (6000, false)]);
+    }
+
+    #[test]
+    fn a_menu_nobody_touches_has_the_game_s_own_limit_until_somebody_does() {
+        let (mut watch, began) = (Watch::default(), Instant::now());
+        let mut at = |s: u64, untouched: u64| watch.look(Some("sys_pause"), 0, Duration::from_secs(untouched), began + Duration::from_secs(s));
+        assert_eq!((at(0, 0), at(1, 1), at(15, 15), at(20, 19)), (None, Some(true), None, None));
+        assert_eq!((at(21, 20), at(400, 399), at(401, 0), at(402, 1)), (Some(false), None, Some(true), None));
+    }
+
+    #[test]
+    fn a_wait_for_the_drive_has_one_reason() {
+        assert_eq!([0, 1, 2, 3, 6].map(waits_for_drive), [false, false, true, false, false]);
     }
 }

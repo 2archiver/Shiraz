@@ -195,9 +195,11 @@ fn set_up() -> Result<Option<usize>, String> {
     // (One game at a time with them, whichever renderer it is.)
     if let Some(title) = at.shared_saves().as_deref().and_then(Path::parent)
         && title.is_dir()
-        && !system::alone(title)?
     {
-        return Ok(None);
+        if !system::alone(title)? {
+            return Ok(None);
+        }
+        shiraz_fixes::warm::install(title);
     }
     render::begins_again(&places);
     render::streamline::remembers_in(&places.pipelines);

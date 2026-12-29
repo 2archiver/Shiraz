@@ -82,6 +82,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
             ("record_sets", record_sets::install),
         ]);
     }
+    crate::look::install(blake3_hex, base);
     for (_, install) in &fixes {
         install(blake3_hex, base);
     }

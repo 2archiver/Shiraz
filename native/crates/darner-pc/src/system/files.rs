@@ -6,7 +6,7 @@
 
 use std::ffi::{CStr, c_char};
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt as _};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -101,6 +101,8 @@ pub(super) struct File {
     pub(super) bytes: u64,
     /// When it was last written.
     pub(super) time: u64,
+    /// Shiraz: what is read of it is kept for the next session.
+    warm: Option<&'static shiraz_fixes::warm::Opened>,
 }
 
 /// A handle of our own.
@@ -125,7 +127,12 @@ impl File {
             return Err(io::Error::last_os_error());
         }
         let long = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+        // (What has no name of the engine's is a file of ours.)
+        let warm = (!name.is_empty())
+            .then(|| shiraz_fixes::warm::opened(Path::new(&std::ffi::OsString::from_wide(&path[..path.len() - 1])), long(about.nFileSizeHigh, about.nFileSizeLow)))
+            .flatten();
         Ok(File {
+            warm,
             free: Mutex::new(vec![handle]),
             path: path.into(),
             name: name.to_lowercase().into(),
@@ -164,6 +171,9 @@ impl File {
 
     /// All of `out`, from the file's byte `at` on. What cannot be read now is tried again for some seconds ([`PAUSES`]).
     pub(super) fn read(&self, mut at: u64, mut out: &mut [u8]) -> io::Result<()> {
+        if let Some(warm) = self.warm {
+            warm.wanted(at, out.len() as u64);
+        }
         let mut pauses = PAUSES.into_iter();
         while !out.is_empty() {
             match self.some(at, out) {

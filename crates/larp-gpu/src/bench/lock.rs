@@ -90,6 +90,7 @@ pub const COMMON: &[(&str, &str)] = &[
     ("LARP_NO_MODS", "1"),
     ("LARP_ULTRAWIDE", "0"),
     ("SHIRAZ_QUICK_START", "0"),
+    ("SHIRAZ_WARM_FILES", "0"),
 ];
 
 /// The variables that stay as they were set: where files are, what is logged, the pad, keyboard

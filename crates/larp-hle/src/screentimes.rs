@@ -91,6 +91,8 @@ enum Screen {
     PauseMenu,
     Map,
     SystemPause,
+    /// Shiraz: the game holds the world for its files, and for nothing else.
+    WaitsForDrive,
     Frontend,
     Loading,
 }
@@ -103,6 +105,7 @@ impl Screen {
             Screen::PauseMenu => Some("menu_pause"),
             Screen::Map => Some("map"),
             Screen::SystemPause => Some("sys_pause"),
+            Screen::WaitsForDrive => Some(shiraz_fixes::menus::WAITS_FOR_DRIVE),
             Screen::Frontend => Some("frontend"),
             Screen::Loading => Some("no_local_player"),
         }
@@ -115,6 +118,7 @@ impl Screen {
             Screen::PauseMenu => "pause_menu",
             Screen::Map => "map",
             Screen::SystemPause => "system_pause",
+            Screen::WaitsForDrive => shiraz_fixes::menus::WAITS_FOR_DRIVE,
             Screen::Frontend => "frontend",
             Screen::Loading => "loading",
         }
@@ -127,7 +131,8 @@ struct Globals {
     frontend: bool,
     player: bool,
     map: bool,
-    sys_pause: bool,
+    /// The reasons for the system pause, a bit each.
+    sys_pause: u8,
     pause: bool,
     dominant: u64,
     gameplay: u64,
@@ -144,7 +149,9 @@ fn screen_of(g: Globals) -> Screen {
         // Shiraz 2.7: before the system pause, which the game also sets with its pause menu
         // (the 2.6 log had 46 system pauses and no pause menu).
         Screen::PauseMenu
-    } else if g.sys_pause {
+    } else if shiraz_fixes::menus::waits_for_drive(g.sys_pause) {
+        Screen::WaitsForDrive
+    } else if g.sys_pause != 0 {
         Screen::SystemPause
     } else if ptr_ok(g.dominant) && ptr_ok(g.gameplay) && g.dominant != g.gameplay {
         Screen::ScriptedCamera
@@ -164,7 +171,7 @@ unsafe fn read(base: usize) -> Globals {
             frontend: byte(UI_FRONTEND_ACTIVE) != 0,
             player: qword(LOCAL_PLAYER) != 0,
             map: crate::mouselook::map_active(),
-            sys_pause: byte(SYS_PAUSE) != 0,
+            sys_pause: byte(SYS_PAUSE),
             pause: byte(USER_PAUSE) != 0 || byte(MENU_PAUSE) != 0,
             dominant: qword(CAM_DOMINANT_DIRECTOR),
             gameplay: qword(CAM_GAMEPLAY_DIRECTOR),
@@ -286,7 +293,7 @@ fn the_first_load_is_over_once_the_world_has_been_up_or_a_cutscene_came() {
 /// Whether a change from `was` to `now`, `since_start` into the run, is an entry into the world
 /// on the first load: from loading or the system pause (the game's own loading of a save).
 fn first_world_entry(was: Screen, now: Screen, since_start: Duration) -> bool {
-    now == Screen::World && matches!(was, Screen::Loading | Screen::SystemPause) && since_start < FIRST_LOAD_WITHIN
+    now == Screen::World && matches!(was, Screen::Loading | Screen::SystemPause | Screen::WaitsForDrive) && since_start < FIRST_LOAD_WITHIN
 }
 
 #[test]
@@ -315,9 +322,13 @@ fn watch(base: usize, lines: bool) {
     loop {
         std::thread::sleep(EVERY);
         // SAFETY: `base` is the mapped image of build 1.0.2.1 (`install_for`).
-        let screen = screen_of(unsafe { read(base) });
+        let globals = unsafe { read(base) };
+        let screen = screen_of(globals);
         let at = Instant::now();
-        if let Some(on) = menus.as_mut().filter(|_| crate::settings::applied()).and_then(|m| m.look(screen.menu_name(), larp_gpu::screentimes::reads_waiting().0, at)) {
+        let waiting = larp_gpu::screentimes::reads_waiting().0;
+        shiraz_fixes::reads::wait(waiting);
+        shiraz_fixes::look::look(screen.menu_name(), at);
+        if let Some(on) = menus.as_mut().filter(|_| crate::settings::applied()).and_then(|m| m.look(screen.menu_name(), waiting, shiraz_fixes::menus::untouched(), at)) {
             crate::settings::menu(on);
         }
         if screen == Screen::World {
@@ -384,6 +395,7 @@ fn watch(base: usize, lines: bool) {
                     Said::Change => tracing::info!(
                         now = screen.name(),
                         was = was.name(),
+                        pause_reasons = globals.sys_pause,
                         was_ms = for_ms,
                         frames,
                         longest_frame_ms,
@@ -464,9 +476,11 @@ mod tests {
         assert_eq!(screen_of(Globals { dominant: B, ..world() }), Screen::ScriptedCamera);
         assert_eq!(screen_of(Globals { pause: true, dominant: B, ..world() }), Screen::PauseMenu);
         assert_eq!(screen_of(Globals { map: true, pause: true, ..world() }), Screen::Map);
-        assert_eq!(screen_of(Globals { sys_pause: true, ..world() }), Screen::SystemPause);
+        assert_eq!(screen_of(Globals { sys_pause: 1, ..world() }), Screen::SystemPause);
+        assert_eq!(screen_of(Globals { sys_pause: 2, ..world() }), Screen::WaitsForDrive);
+        assert_eq!(screen_of(Globals { sys_pause: 3, ..world() }), Screen::SystemPause, "the player's own as well");
         // The game's pause menu sets its system pause too (the 2.6 log).
-        assert_eq!(screen_of(Globals { pause: true, sys_pause: true, ..world() }), Screen::PauseMenu);
+        assert_eq!(screen_of(Globals { pause: true, sys_pause: 1, ..world() }), Screen::PauseMenu);
         assert_eq!(screen_of(Globals { player: false, ..world() }), Screen::Loading);
         assert_eq!(screen_of(Globals { frontend: true, ..world() }), Screen::Frontend);
         // No director yet: the world, not a scripted camera.

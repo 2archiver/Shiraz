@@ -87,6 +87,7 @@ pub fn run(
     import_larp_saves(&cfg, title.id, &storage.with_file_name("saves"));
     if let Some(title) = storage.parent() {
         shiraz_fixes::playing::hold(title);
+        shiraz_fixes::warm::install(title);
     }
     println!(
         "title          {:08X}, storage {} ({} MB)",

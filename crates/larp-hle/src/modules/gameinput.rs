@@ -635,6 +635,9 @@ fn menu_input(
 ) -> (PadState, Vec<KeyState>) {
     let held = menu_held(&pad, &keys, back.held, chord);
     let anything = !keys.is_empty() || pad.pressed();
+    if pad.pressed() {
+        shiraz_fixes::menus::touched();
+    }
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
     let (taken, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
     filter_menu_input(&mut pad, &mut keys, back.held, closing);

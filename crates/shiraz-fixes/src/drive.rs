@@ -17,14 +17,26 @@ pub fn of_folder(folder: &std::path::Path) -> Option<bool> {
     seek_penalty(&folder)
 }
 
+/// Where an open file is, as Windows has it.
+pub fn path(file: &std::fs::File) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use std::os::windows::io::AsRawHandle as _;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFinalPathNameByHandleW(file: *mut std::ffi::c_void, path: *mut u16, len: u32, flags: u32) -> u32;
+    }
+    let mut path = [0u16; 1024];
+    // SAFETY: an open handle and a buffer of the length given (flags 0: normalized, with a drive letter).
+    let len = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), path.as_mut_ptr(), path.len() as u32, 0) } as usize;
+    (1..path.len()).contains(&len).then(|| std::ffi::OsString::from_wide(&path[..len]).into())
+}
+
 /// Whether the drive that `file` is on has an arm to move: Windows says so. None: it does not say.
 pub fn seek_penalty(file: &std::fs::File) -> Option<bool> {
     use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle;
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetFinalPathNameByHandleW(file: *mut c_void, path: *mut u16, len: u32, flags: u32) -> u32;
         fn CreateFileW(
             name: *const u16,
             access: u32,
@@ -68,14 +80,7 @@ pub fn seek_penalty(file: &std::fs::File) -> Option<bool> {
         incurs_seek_penalty: u8,
     }
 
-    let mut path = [0u16; 1024];
-    // SAFETY: an open handle and a buffer of the length given (flags 0:
-    // normalized, with a drive letter).
-    let len = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), path.as_mut_ptr(), path.len() as u32, 0) };
-    if len == 0 || len as usize >= path.len() {
-        return None;
-    }
-    let letter = drive_letter(&String::from_utf16_lossy(&path[..len as usize]))?;
+    let letter = drive_letter(&path(file)?.to_string_lossy())?;
     let device: Vec<u16> = format!(r"\\.\{letter}:").encode_utf16().chain([0]).collect();
     // SAFETY: a NUL-terminated name; no access is asked, only the query.
     let handle = unsafe {

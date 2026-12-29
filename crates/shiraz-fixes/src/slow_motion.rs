@@ -17,12 +17,12 @@ pub fn told_by(picture: fn() -> String) {
 #[derive(Debug, PartialEq)]
 enum Told {
     Began(f32),
-    Ended { lasted: Duration, frames: u32, slowest: f32 },
+    Ended { lasted: Duration, slowest: f32 },
 }
 
 #[derive(Default)]
 struct Watch {
-    /// Since when, for how many frames, and the lowest rate.
+    /// Since when, for how many looks, and the lowest rate.
     slow: Option<(Instant, u32, f32)>,
 }
 
@@ -32,14 +32,14 @@ impl Watch {
         let slow = (0.01..0.9).contains(&rate);
         match &mut self.slow {
             None if slow => self.slow = Some((now, 1, rate)),
-            Some((_, frames, slowest)) if slow => {
-                (*frames, *slowest) = (*frames + 1, slowest.min(rate));
-                // (One such frame is none yet.)
-                return (*frames == 2).then_some(Told::Began(rate));
+            Some((_, looks, slowest)) if slow => {
+                (*looks, *slowest) = (*looks + 1, slowest.min(rate));
+                // (One such look is none yet.)
+                return (*looks == 2).then_some(Told::Began(rate));
             }
-            Some((since, frames, slowest)) if rate > 0.95 => {
-                let told = Told::Ended { lasted: now.saturating_duration_since(*since), frames: *frames, slowest: *slowest };
-                let long = *frames > 1;
+            Some((since, looks, slowest)) if rate > 0.95 => {
+                let told = Told::Ended { lasted: now.saturating_duration_since(*since), slowest: *slowest };
+                let long = *looks > 1;
                 self.slow = None;
                 return long.then_some(told);
             }
@@ -49,21 +49,20 @@ impl Watch {
     }
 }
 
-/// Once a frame of the world, on the thread that asks for it.
-pub(crate) fn frame(base: usize, now: Instant) {
+/// Some 20 times a second ([`crate::look`]). The rate, if it can be read.
+pub(crate) fn look(base: usize, now: Instant) -> Option<f32> {
     static WATCH: Mutex<Watch> = Mutex::new(Watch { slow: None });
     let mut bytes = [0; 4];
-    if !crate::fixes::mem::read(base + RATE, &mut bytes) {
-        return;
-    }
+    let rate = crate::fixes::mem::read(base + RATE, &mut bytes).then(|| f32::from_le_bytes(bytes))?;
     let picture = || PICTURE.get().map_or_else(String::new, |says| says());
-    match WATCH.lock().unwrap_or_else(|e| e.into_inner()).look(f32::from_le_bytes(bytes), now) {
+    match WATCH.lock().unwrap_or_else(|e| e.into_inner()).look(rate, now) {
         Some(Told::Began(rate)) => tracing::info!("slow motion (focus or a wheel) begins, time at {:.0} %: {}", rate * 100.0, picture()),
-        Some(Told::Ended { lasted, frames, slowest }) => {
-            tracing::info!("slow motion ends after {:.1} s and {frames} frames, time at {:.0} % at the slowest: {}", lasted.as_secs_f32(), slowest * 100.0, picture());
+        Some(Told::Ended { lasted, slowest }) => {
+            tracing::info!("slow motion ends after {:.1} s, time at {:.0} % at the slowest: {}", lasted.as_secs_f32(), slowest * 100.0, picture());
         }
         None => {}
     }
+    Some(rate)
 }
 
 #[cfg(test)]
@@ -78,6 +77,6 @@ mod tests {
         for (n, rate) in [1.0, 0.0, 0.0, 1.0, 0.92, 0.6, 0.3, 0.3, 0.93, 1.0, 1.0, 0.5, 1.0, f32::NAN, 7.0].into_iter().enumerate() {
             told.extend(watch.look(rate, now + Duration::from_millis(100 * n as u64)));
         }
-        assert_eq!(told, [Told::Began(0.3), Told::Ended { lasted: Duration::from_millis(400), frames: 3, slowest: 0.3 }]);
+        assert_eq!(told, [Told::Began(0.3), Told::Ended { lasted: Duration::from_millis(400), slowest: 0.3 }]);
     }
 }

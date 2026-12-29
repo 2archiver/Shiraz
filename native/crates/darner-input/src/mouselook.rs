@@ -1148,8 +1148,11 @@ pub(crate) unsafe fn screen_shown(base: usize) -> Option<&'static str> {
         if byte(MENU_PAUSE) != 0 {
             return Some("menu_pause");
         }
-        if byte(SYS_PAUSE) != 0 {
-            return Some("sys_pause");
+        match byte(SYS_PAUSE) {
+            0 => {}
+            // (Shiraz: no menu; the game holds the world for its files.)
+            reasons if shiraz_fixes::menus::waits_for_drive(reasons) => return Some(shiraz_fixes::menus::WAITS_FOR_DRIVE),
+            _ => return Some("sys_pause"),
         }
         if ((base + LOCAL_PLAYER) as *const u64).read_unaligned() == 0 {
             return Some("no_local_player");

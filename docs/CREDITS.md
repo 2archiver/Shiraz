@@ -11,6 +11,7 @@ Shiraz's experimental Native renderer (since 3.6; the Default renderer is the on
 The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.md](../UPSTREAMS.md) keeps the full record.
 
 - **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard.
+- **DarlingLucia** (Praisser) and **Beer** (Beer-XOF, GPL-3.0-or-later): which bit of the game's pause byte says that it waits for its files.
 - **Beer** (Beer-XOF, GPL-3.0-or-later): the shared picture memory taken over after a change of the upscaler, and which discarded textures are cleared.
 - **Visix** (six6336, GPL-3.0-or-later): views that shaders write ending where they should, and the same find about discarded textures.
 - **darner-coop** (joeplenty, Menyoo DX12's co-op part, MIT; its licence is in `native/darner/crates/darner-coop/LICENSE-MIT`): where the game keeps its vehicles, camera and clock, for the cars that stay in view and the line about slow motion.

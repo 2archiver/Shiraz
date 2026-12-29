@@ -977,19 +977,21 @@ fn in_a_menu(key: &str, own: f64) -> Option<f64> {
 /// Once a frame: whether a menu came or went, and with it the limit.
 fn menus() {
     static WATCH: Mutex<(Option<shiraz_fixes::menus::Watch>, Option<Instant>)> = Mutex::new((None, None));
-    if shiraz_fixes::menus::rate().is_none() {
-        return;
-    }
     let (mut watch, now) = (WATCH.lock().unwrap_or_else(PoisonError::into_inner), Instant::now());
     if watch.1.is_some_and(|last| now.saturating_duration_since(last) < shiraz_fixes::menus::LOOK) {
         return;
     }
     watch.1 = Some(now);
+    let screen = darner_input::screen();
+    shiraz_fixes::look::look(screen, now);
+    if shiraz_fixes::menus::rate().is_none() {
+        return;
+    }
     // (Before the engine's first settings nobody knows what limit it has by itself.)
     if !state().as_ref().is_some_and(|s| s.output.is_some()) {
         return;
     }
-    let Some(on) = watch.0.get_or_insert_default().look(darner_input::screen(), crate::system::reads_waiting(), now) else { return };
+    let Some(on) = watch.0.get_or_insert_default().look(screen, crate::system::reads_waiting(), darner_input::untouched_for().unwrap_or(Duration::MAX), now) else { return };
     MENU.store(on, Relaxed);
     if let Some(s) = state().as_mut()
         && s.opts.iter().any(|o| o.def.key == "frame_rate" && o.value().is_none())

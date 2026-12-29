@@ -256,6 +256,7 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_WORLD_CLEAR`, `SHIRAZ_LIGHT_CACHE_CLEAR` | on | Both renderers: the two fixes in the game's code from Mandy. `0` leaves one out. |
 | `SHIRAZ_ALIAS_STRICT_TILES` | off | Default: `1` lays the shared picture memory out in the smaller way of 2.8 to 3.8 with the game's own upscaler too. Saves about 260 MB, and focus can look blocky. |
 | `SHIRAZ_SAVES_DIR` | set by the launcher | Native: the folder both renderers keep their saves in. Without it Native has its own. |
-| `SHIRAZ_MENU_RATE` | `60` | Both renderers: the most frames a second while the start menu, the pause menu, its map, saves or settings are up, where you chose no frame rate. 30 to 120; `0`: the game's own, as before. |
+| `SHIRAZ_MENU_RATE` | `60` | Both renderers: the most frames a second while the start menu, the pause menu, its map, saves or settings are up, where you chose no frame rate. 30 to 120; After 20 s without a touch the game's own is back until the next one. `0`: the game's own, as before. |
+| `SHIRAZ_WARM_FILES` | on | Both renderers, on a hard disk: the parts of the game's files your last sessions read come back into Windows' file cache while the game wants nothing of the drive. It needs about 9 GB of free memory to begin. Off in Benchmark mode. `0`: off. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

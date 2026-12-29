@@ -169,7 +169,9 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     let file = unsafe { std::fs::File::from_raw_handle(handle) };
     disk::note(&file);
     let id = store::FileId::of(&name, &file);
-    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(file, id));
+    let mut file = File::new(file, id);
+    file.warm = shiraz_fixes::drive::path(&file.file).zip(file.length).and_then(|(path, bytes)| shiraz_fixes::warm::opened(&path, bytes));
+    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), file);
     put(out, file)
 }
 
@@ -318,6 +320,8 @@ struct File {
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
+    /// Shiraz: what is read of it is kept for the next session.
+    warm: Option<&'static shiraz_fixes::warm::Opened>,
 }
 
 impl File {
@@ -332,6 +336,7 @@ impl File {
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
             id,
+            warm: None,
         }
     }
 
@@ -2232,6 +2237,9 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     }
     // SAFETY: a file object we created; the title keeps it open.
     let entry = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
+    if let Some(warm) = entry.warm {
+        warm.wanted(request.offset, out.len() as u64);
+    }
     let result = read_exact_at(entry.reader(), out, request.offset);
     result.map_err(|(done, hr)| fail_with_read(request, hr, "reading the source", Some(done)))
 }

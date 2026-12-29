@@ -8,6 +8,10 @@ pub(crate) use darner_loader as loader;
 mod fixes;
 #[path = "../../../../crates/shiraz-fixes/src/drive.rs"]
 pub mod drive;
+#[path = "../../../../crates/shiraz-fixes/src/look.rs"]
+pub mod look;
+#[path = "../../../../crates/shiraz-fixes/src/warm.rs"]
+pub mod warm;
 #[path = "../../../../crates/shiraz-fixes/src/menu_button.rs"]
 pub mod menu_button;
 #[path = "../../../../crates/shiraz-fixes/src/playing.rs"]
@@ -20,4 +24,4 @@ pub mod slow_motion;
 pub mod menus;
 
 pub use fixes::*;
-use fixes::{mem, place, switch};
+use fixes::switch;
