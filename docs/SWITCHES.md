@@ -257,6 +257,13 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_ALIAS_STRICT_TILES` | off | Default: `1` lays the shared picture memory out in the smaller way of 2.8 to 3.8 with the game's own upscaler too. Saves about 260 MB, and focus can look blocky. |
 | `SHIRAZ_SAVES_DIR` | set by the launcher | Native: the folder both renderers keep their saves in. Without it Native has its own. |
 | `SHIRAZ_MENU_RATE` | `60` | Both renderers: the most frames a second while the start menu, the pause menu, its map, saves or settings are up, where you chose no frame rate. 30 to 120; After 20 s without a touch the game's own is back until the next one. `0`: the game's own, as before. |
+
+`SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.
+
+### New in 4.0
+
+| Variable | Default | What it does |
+| --- | --- | --- |
 | `SHIRAZ_WARM_FILES` | on | Both renderers, on a hard disk: the parts of the game's files your last sessions read come back into Windows' file cache while the game wants nothing of the drive. It needs about 9 GB of free memory to begin. Off in Benchmark mode. `0`: off. |
 | `SHIRAZ_HELD_READS` | on | Both renderers: a read of the game's files that Windows hasn't answered for 5 seconds is named in the log, and asked for again after 12 and 30 seconds. After 10 seconds Native says on the screen that it waits for the drive. `0`: off. |
 | `SHIRAZ_SETTINGS_PAGES` | on | Both renderers: while the game is paused, stands still and draws the city behind its settings or save pages all the same, only what its pause menu's frames have is drawn. Everything as soon as the camera moves or the pause ends. If a run ends while something is left out, the next one draws everything. Off in Benchmark mode. `0`: off. |
@@ -271,5 +278,3 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_LOW_THREADS` | on | Default: the game's threads of the two lowest priorities (finding the way for people and cars, loading the world) run just below normal. `0`: as low as the game asks. Native's is `DARNER_TITLE_PRIORITIES`. |
 | `SHIRAZ_RAYS_IN_ORDER` | on | Default, on ray tracing cards: rays look at the game's own address for a scene Shiraz doesn't know to be built yet. `0`: they find nothing for that frame, as up to 3.9. |
 | `SHIRAZ_MESH_ROOM` | on | Both renderers, NVIDIA cards: a mesh program hands on only what its pixel program reads. `0`: every program stays as it is. `all`: also pairs where little is saved. |
-
-`SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

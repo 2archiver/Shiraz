@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 4.0 — Shiraz 4.0: less work for the card, menus without the city behind them, fewer freezes
+
+**Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.
 
 **Both renderers**
 
@@ -9,7 +11,7 @@
 - **Those waits aren't taken for the pause menu any more.** Some of the "menus that never open" in our logs were the game waiting for the drive. They now have a line of their own in the log.
 - **A menu that doesn't come costs you one try, not half a minute.** With the drive busy, the game can sit blurred for ten seconds and give up on its menu. 3.9 then pressed Menu for you twice more and ignored your own presses, so one press could cost 30 seconds. It's tried once more now, and after 3 seconds your own press or B takes you back. In Native what the menu needs is also read in the drive's order, so it gets there sooner. Why the game gives up on it isn't found yet. The log says more about it now.
 - **Menu closes the menu at once.** In 3.9 a second press soon after the menu opened did nothing.
-- **The settings and save pages without the city behind them.** The pause menu draws about 100 things a frame. The settings pages and the page where you save drew the whole city again behind them: 2,600 to 13,000 things a frame, and 7 to 10 fps on a GTX 1650 in both renderers. The world stands still there, so Shiraz now leaves it as it is and draws only what a menu needs. If the camera moves while the game is paused, as in photo mode, everything is drawn as before. It hasn't run in the game yet, so if something looks wrong behind one of those pages, that's this change (`SHIRAZ_SETTINGS_PAGES=0` turns it off). The log says how many milliseconds a frame takes with and without.
+- **The settings and save pages without the city behind them.** The pause menu draws about 100 things a frame. The settings pages and the page where you save drew the whole city again behind them: 2,600 to 13,000 things a frame, and 7 to 10 fps on a GTX 1650 in both renderers. The world stands still there, so Shiraz now leaves it as it is and draws only what a menu needs. If the camera moves while the game is paused, as in photo mode, everything is drawn as before. If something looks wrong behind one of those pages, it's this change (`SHIRAZ_SETTINGS_PAGES=0` turns it off). The log says how many milliseconds a frame takes with and without.
 - **A menu nobody touches cools down.** After 20 seconds without a press a menu goes back to 30 fps. The first touch brings 60 back.
 - **Cars that vanish in front of you: the fix has moved, and isn't proven yet.** 3.9's fix waited at a place in the game that never gave it a turn, so it never looked at a single car. It now runs where the pad's triggers already read your car, once a frame, in both renderers. The log has a line when it starts, each time it keeps a car and each time one goes anyway. Whether it's enough is for the next log to show.
 - **Textures right in front of you stay sharp with Texture detail turned down.** One or two levels down took the finest levels off everything, the road under you and your own car included. Now a texture is asked for as if it stood farther away, so what's closest keeps all its detail and nothing gets blurrier than it was. The rule is Mandy's.
@@ -45,6 +47,12 @@
 - **Opens on the monitor you picked.** The launcher's Monitor setting never reached Native, so it always came up on the main one. The game's window and the loading window before it both use it now.
 - **The pause menu keeps its fps however long it's open.** On a full card Native moves pictures nobody has drawn into for a while out of the card's memory. It counted the time in a menu too, so after one or two minutes the pictures behind the menu went, while the menu still read them every frame: 60 fps became 38 on a GTX 1650, until you went back to the game. Time in a menu doesn't count now.
 - **More room for cars and near roads on 4 GB cards.** Native gave the game a third of such a card for everything it loads, and Default gives it half since 1.6.3, because cars went missing at a third. Native has half now too, and the map, the phone and menus keep all of theirs. Not measured yet.
+
+The first start after the update can take longer. On NVIDIA cards both renderers make their pipelines for shapes again, and a few dozen shaders with them, once.
+
+**Still open:** 4.0 passes the checks on Windows, but nobody has played it on a real PC yet. What the lighter clouds, fog and shapes give in real fps isn't measured. The cars and the pages without the city behind them need a look in the game. One of Native's 1,184 renderer tests fails on the test PC's software graphics, as it did for 3.8 and 3.9.
+
+Thanks to Mandy, Tequila, Bedrock, clancy-larp, Vodka Continued, DarlingLucia and Darner, whose fixes are in here. docs/CREDITS.md and UPSTREAMS.md name them, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
 
 ## 3.9 — Shiraz 3.9: focus without blocks, sharper roads, one set of saves
 

@@ -15,7 +15,7 @@ this file. Shiraz's own changes come after it, each in its own commit.
   Shiraz adds six from its other renderer: LarpCity v1.4-rc.4's five exact compute programs (68029c67,
   8bbcbda6, c7feccae, df11dcd0, e535cfd7, with its `fast_math.hlsli`, the precise math; GPL-3.0-or-later) and VODKA's
   a25ed0e3 (GPL-3.0). df11dcd0 and e535cfd7 are left to the translation on a card with 64-lane compute.
-  After 3.9 8bbcbda6 and c7feccae are Shiraz's own form of them, with 776d835d beside them and `air_march.hlsli` (written on LarpCity's); fd465200 is
+  Since 4.0 8bbcbda6 and c7feccae are Shiraz's own form of them, with 776d835d beside them and `air_march.hlsli` (written on LarpCity's); fd465200 is
   Tequila's (recompdev, b2c6155, GPL-3.0-or-later) with its views opened by the title's tables.
 - `native/darner/apps/darner/src/`: the part of `darner.exe` that makes and starts the native
   program, kept as the source Shiraz's own starter is written from; it is not built as it is.
