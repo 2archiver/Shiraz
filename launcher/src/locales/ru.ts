@@ -1438,4 +1438,5 @@ export default {
   "Only with the Default renderer.": "Только со стандартным рендерером.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "С настройкой игры (TAAU) кадры не генерируются. Выберите FSR или XeSS в качестве апскейлера.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "С настройкой игры (TAAU) кадры не генерируются. Выберите FSR или XeSS в качестве апскейлера либо оптический поток.",
+  "Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.": "Оптический поток работает только со стандартным рендерером. Выберите здесь FSR, XeSS или DittoSR.",
 } satisfies Record<string, string>

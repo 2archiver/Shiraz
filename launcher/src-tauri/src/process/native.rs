@@ -155,6 +155,9 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
     if config.launch.benchmark {
         all.extend(benchmark(&config.launch.console));
     }
+    if config.flow_picked && !config.launch.benchmark {
+        all.push(("DARNER_FRAME_GENERATION", "off".to_owned()));
+    }
     all
 }
 
@@ -451,6 +454,8 @@ mod tests {
         ] {
             assert_eq!(get(&all, key), None, "{key}");
         }
+        config.flow_picked = true;
+        assert_eq!(get(&carried(&config), "DARNER_FRAME_GENERATION").as_deref(), Some("off"));
         config.launch.benchmark = true;
         let all = carried(&config);
         assert_eq!(get(&all, "SHIRAZ_BENCHMARK").as_deref(), Some("1"));

@@ -1394,4 +1394,5 @@ export default {
   "Only with the Default renderer.": "기본 렌더러에서만 사용할 수 있습니다.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "게임 기본값(TAAU)에서는 프레임이 생성되지 않습니다. 업스케일러로 FSR 또는 XeSS를 선택하세요.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "게임 기본값(TAAU)에서는 프레임이 생성되지 않습니다. 업스케일러로 FSR 또는 XeSS를 선택하거나 광학 흐름을 선택하세요.",
+  "Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.": "광학 흐름은 기본 렌더러에서만 작동합니다. 여기서는 FSR, XeSS 또는 DittoSR을 선택하세요.",
 } satisfies Record<string, string>

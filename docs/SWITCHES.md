@@ -89,7 +89,7 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `LARP_HARD_DISK_READS` | on | Uses extra read workers when the game is on a hard disk. |
-| `SHIRAZ_DISK_ORDER` | on | On a hard disk, takes reads in the order they sit on the disk. The oldest never waits past 1.5 seconds. |
+| `SHIRAZ_DISK_ORDER` | on | On a hard disk, takes reads in the order they sit on the disk (since 3.9 in Native too). One that waited 1.5 seconds goes first, with those that lie near it. |
 | `SHIRAZ_READ_MERGE` | on | On a hard disk, reads waiting parts of a file that sit close together in one go. `0` reads each alone. |
 | `SHIRAZ_QUICK_READS` | on | Reads that need no disk skip the queue. `0` queues them, as before 2.0. |
 | `LARP_DSTORAGE_BARRIER_PRIO` | on | Streaming reads go oldest first, and a read the game is waiting on goes ahead (VODKA 0.9.1). |
@@ -235,7 +235,7 @@ Most are from Mandy, so they keep their `DARNER_` names. All of this is on by it
 
 ### After 3.8 (not released yet)
 
-The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both, and so is `SHIRAZ_MENU_RATE`), the others for Native, from Darner v2026.12.28.01 but for those that begin with `SHIRAZ_`.
+The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both), the others for Native unless the row says so, from Darner v2026.12.28.01 but for those that begin with `SHIRAZ_`.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -249,6 +249,13 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both, 
 | `SHIRAZ_PREPARE_ALL` | off | Native: `1` has Prepare Shaders and Play wait for every pipeline the game has (115,000), as 3.8 did, and not only for those play uses. |
 | `SHIRAZ_PREPARE_REST` | on | Native: the pipelines play has not used yet are made by a process of its own while the game loads and shows its menus, and never in play. `0` turns that off. |
 | `SHIRAZ_NATIVE_DRIVER_THREADS` | on | Native: while you play, the graphics driver's own compiling keeps to two processor threads, and gets all of them when a draw waits for it. `0`: it may use all of them always, as before. |
+| `SHIRAZ_CARS_IN_VIEW` | on | Both renderers: a car the game wants to clear stays while you can see it. `0`: the game's own rule. |
+| `SHIRAZ_MENU_BUTTON` | on | Both renderers: a press of the menu button counts once, also while the menu is still on its way. `0`: every press goes to the game. |
+| `SHIRAZ_PAD_TAPS` | on | Both renderers: a pad's button pressed and let go within one frame is there in the next (Default: from LarpCity). `0`: only what is down when the game looks. |
+| `SHIRAZ_LATE_PASS` | on | Both renderers: the thread that asks for sharper textures gets a processor in short bursts when it is late (the find is qfv's). `0`: never. |
+| `SHIRAZ_WORLD_CLEAR`, `SHIRAZ_LIGHT_CACHE_CLEAR` | on | Both renderers: the two fixes in the game's code from Mandy. `0` leaves one out. |
+| `SHIRAZ_ALIAS_STRICT_TILES` | off | Default: `1` lays the shared picture memory out in the smaller way of 2.8 to 3.8 with the game's own upscaler too. Saves about 260 MB, and focus can look blocky. |
+| `SHIRAZ_SAVES_DIR` | set by the launcher | Native: the folder both renderers keep their saves in. Without it Native has its own. |
 | `SHIRAZ_MENU_RATE` | `60` | Both renderers: the most frames a second while the start menu, the pause menu, its map, saves or settings are up, where you chose no frame rate. 30 to 120; `0`: the game's own, as before. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

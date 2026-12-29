@@ -1379,4 +1379,5 @@ export default {
   "Only with the Default renderer.": "仅适用于默认渲染器。",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "使用游戏默认（TAAU）时不会生成帧。请选择 FSR 或 XeSS 作为超分辨率。",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "使用游戏默认（TAAU）时不会生成帧。请选择 FSR 或 XeSS 作为超分辨率，或选择光流。",
+  "Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.": "光流仅适用于默认渲染器。请在此选择 FSR、XeSS 或 DittoSR。",
 } satisfies Record<string, string>

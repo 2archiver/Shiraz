@@ -443,13 +443,27 @@ function generatorIdle(): boolean {
   const fg = settingValue('frame_generation')
   if (fg === 'default' || fg === 'off') return false
   const up = settingValue('upscaler')
-  if (config.launch.renderer === 'native') return up === 'off' || up === 'default'
-  return up === 'off' && !['flow', 'neural'].includes(settingValue('frame_generator'))
+  if (config.launch.renderer === 'native') return up === 'off' || up === 'default' || flowPicked()
+  return up === 'off' && !flowPicked()
+}
+
+function flowPicked(): boolean {
+  return ['flow', 'neural'].includes(settingValue('frame_generator'))
+}
+
+function generatorNotices(): string[] {
+  return [
+    t('Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.'),
+    t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.'),
+    t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.'),
+  ]
 }
 
 function generatorIdleText(): string {
   return config.launch.renderer === 'native'
-    ? t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.')
+    ? flowPicked()
+      ? t('Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.')
+      : t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.')
     : t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.')
 }
 
@@ -799,7 +813,7 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   }
   if (['upscaler', 'frame_generation', 'frame_generator'].includes(key)) {
     if (generatorIdle()) setNotice(generatorIdleText(), true)
-    else if (notice?.text === generatorIdleText()) setNotice()
+    else if (notice && generatorNotices().includes(notice.text)) setNotice()
   }
 }
 

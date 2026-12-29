@@ -1180,4 +1180,5 @@ export default {
   "Only with the Default renderer.": "مع العارض الافتراضي فقط.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "لا توجد إطارات مولّدة مع إعداد اللعبة الافتراضي (TAAU). اختر FSR أو XeSS لرفع الدقة.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "لا توجد إطارات مولّدة مع إعداد اللعبة الافتراضي (TAAU). اختر FSR أو XeSS لرفع الدقة، أو التدفق البصري.",
+  "Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.": "التدفق البصري يعمل مع العارض الافتراضي فقط. اختر FSR أو XeSS أو DittoSR هنا.",
 } satisfies Record<string, string>

@@ -13,10 +13,10 @@ The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.
 - **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard.
 - **Beer** (Beer-XOF, GPL-3.0-or-later): the shared picture memory taken over after a change of the upscaler, and which discarded textures are cleared.
 - **Visix** (six6336, GPL-3.0-or-later): views that shaders write ending where they should, and the same find about discarded textures.
-- **Mandy** (OreoFR, MoonEyes, Baphomet and contributors): 3.8's fixes in the game's code for both renderers, and most of 3.8's memory, speed, crash and picture work in Native, with the list of the game's pipelines.
+- **Mandy** (OreoFR, MoonEyes, Baphomet and contributors): 3.8's fixes in the game's code for both renderers, and most of 3.8's memory, speed, crash and picture work in Native, with the list of the game's pipelines. 3.9: the world cleared after people are placed in it, the light cache cleared after a change of settings, and the menus' large pictures off a full card.
 - **Vodka Continued** (akswfwq, awwab12): pipelines compiled before the game makes them, heaps emptied only where their textures fit, the graphics heap's priority.
-- **qfv** (Aspect12): root signatures Windows 10 accepts.
-- **LarpCity larp**: work that waits for its copies and landings that end at the first signal (gamingwithhomie), the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4).
+- **qfv** (Aspect12, Lewis Wood): root signatures Windows 10 accepts, and the find that the game's streaming thread needs a processor in short bursts when it is late.
+- **LarpCity larp**: work that waits for its copies and landings that end at the first signal (gamingwithhomie), the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4), a pad's short presses, texture detail that comes back by time (after otormund's Vodka Rebirth) and audio inputs in their order.
 - **Coroq** (the Coroq contributors, a fork of Kelvaroq): the faster sky shader, the rest for the game's ray scene with ray tracing off. Code only: Coroq's NOTICE keeps its name, logo and look to itself.
 - **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix.
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.

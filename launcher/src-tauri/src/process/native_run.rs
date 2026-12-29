@@ -247,6 +247,7 @@ impl Runner {
         };
         drop(active);
         let saves_line = config.saves_line.clone();
+        let flow_picked = config.flow_picked && kind == Kind::Play && !config.launch.benchmark;
         let runner = self.clone();
         output.message(format!("Starting {}", kind.label()));
         let minimize = kind == Kind::Play && config.launch.minimize_while_playing;
@@ -259,6 +260,9 @@ impl Runner {
             ));
             if let Some(line) = saves_line {
                 output.note(line);
+            }
+            if flow_picked {
+                output.note("frame generation: none in this run. Optical flow is picked, which only the Default renderer has.".to_owned());
             }
             let result = runner.execute(command, &mut output, minimize);
             if minimize && let Some(window) = output.app.get_webview_window("main") {

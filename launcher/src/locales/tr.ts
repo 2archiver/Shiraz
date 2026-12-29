@@ -1180,4 +1180,5 @@ export default {
   "Only with the Default renderer.": "Yalnızca Varsayılan işleyiciyle.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "Oyun varsayılanıyla (TAAU) kare üretilmez. Yükseltici olarak FSR veya XeSS seçin.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "Oyun varsayılanıyla (TAAU) kare üretilmez. Yükseltici olarak FSR veya XeSS ya da Optik akış seçin.",
+  "Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.": "Optik akış yalnızca Varsayılan işleyiciyle çalışır. Burada FSR, XeSS veya DittoSR seçin.",
 } satisfies Record<string, string>

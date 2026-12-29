@@ -182,6 +182,10 @@ pub fn bring_together(config: &mut Config, base: &Path, data: &Path, theirs: &Pa
     let mut mine: BTreeMap<String, String> = settings::load(data)?;
     mine.extend(launch_values(&config.launch).map(|(key, value)| (key.to_owned(), value)));
     let native = native_values(&before);
+    // Optical flow is the Default renderer's alone. Its line in the native file is FSR's, the nearest there, but no generator takes the place of the
+    // one that was picked: the native renderer starts without generated frames and the log says why (`process/native.rs`).
+    let is = |key: &str| mine.get(key).map_or(DEFAULT, String::as_str);
+    config.flow_picked = matches!(is("frame_generator"), "flow" | "neural") && !matches!(is("frame_generation"), "off" | DEFAULT);
 
     let kept_at = native_file.with_file_name(KEPT);
     let kept: Option<Kept> = std::fs::read(&kept_at).ok().filter(|_| !is_new).and_then(|bytes| serde_json::from_slice(&bytes).ok());
@@ -404,7 +408,11 @@ mod tests {
         for _ in 0..2 {
             pc.together(false);
             assert_eq!([pc.native("frame_generator"), pc.launcher("frame_generator")], ["fsr", "flow"]);
+            assert!(pc.config.flow_picked, "and Native is told to make none");
         }
+        pc.pick("frame_generator", "ditto");
+        pc.together(false);
+        assert!(!pc.config.flow_picked);
     }
 
     #[test]

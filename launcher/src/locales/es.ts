@@ -1180,4 +1180,5 @@ export default {
   "Only with the Default renderer.": "Solo con el renderizador predeterminado.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler.": "Con el predeterminado del juego (TAAU) no se generan fotogramas. Elige FSR o XeSS como escalador.",
   "No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.": "Con el predeterminado del juego (TAAU) no se generan fotogramas. Elige FSR o XeSS como escalador, o el flujo óptico.",
+  "Optical flow runs only with the Default renderer. Choose FSR, XeSS or DittoSR here.": "El flujo óptico solo funciona con el renderizador predeterminado. Elige aquí FSR, XeSS o DittoSR.",
 } satisfies Record<string, string>

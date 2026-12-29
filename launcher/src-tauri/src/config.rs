@@ -336,6 +336,9 @@ pub struct Config {
     pub saves: Option<PathBuf>,
     #[serde(skip)]
     pub saves_line: Option<String>,
+    /// For one start only: the frame generator picked is Optical flow, which the native renderer has not ([`crate::shared_settings`]).
+    #[serde(skip)]
+    pub flow_picked: bool,
 }
 
 /// Shiraz: bumped when an improvement is turned on by default, so a config
@@ -367,6 +370,7 @@ impl Default for Config {
             shiraz_defaults: SHIRAZ_DEFAULTS,
             saves: None,
             saves_line: None,
+            flow_picked: false,
         }
     }
 }
