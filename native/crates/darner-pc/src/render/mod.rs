@@ -121,6 +121,8 @@ pub(crate) mod records;
 mod receipt;
 pub(crate) mod renewed;
 pub(crate) mod resources;
+mod rings;
+mod rows_asked;
 mod runaway;
 mod sampler_places;
 pub(crate) mod samplers;

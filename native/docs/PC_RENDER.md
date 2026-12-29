@@ -282,6 +282,14 @@ there before and back behind. The engine's formats 118, 119 and 120 are depth fo
 (The light classes depend on it: a program writes each block's class into a depth texture, and the lighting's draws test for "equal". Without the
 twin whole blocks of 128 pixels stayed dark.)
 
+**A twin is there only when shaders write it.** The engine says of nearly every depth texture that shaders may write it, of its maps of shadows above all, and
+writes few: in three frames of a street at 2560x1440 14 to 16 of 165 to 232. Twins made with their textures took as much again as those: 395 MiB there, of which
+those written needed 30 to 50. (The interface's depth is 3840x2160 with a stencil, 40 MiB and as much for its twins, and no shader writes it.) So they are made when the engine's
+barrier says that shaders write the texture next (`Textures::to_be_written`). Nothing is in them before that, for the texels are copied there first; views for
+shaders to write through show nothing until then, and whoever records waits until they do. With at most 10 GiB twins no shader wrote for 1,200 frames go again: nothing is in them
+either, between the copy back and the next one there. The log's line of the textures says how many have twins, and how much those without save.
+`DARNER_TWINS_WHEN_WRITTEN=0`: all from the beginning, for good.
+
 ### What the processor reads
 
 The game's code reads a few textures the card draws (the exposure, what lies under the crosshair, a map's tiles). It lays exactly those out in plain rows

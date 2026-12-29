@@ -130,6 +130,10 @@ pub(super) fn space() -> Option<&'static super::space::Space> {
     STATE.get().map(|s| s.r.space.as_ref())
 }
 
+pub(super) fn textures() -> Option<&'static super::textures::Textures> {
+    STATE.get().map(|s| &*s.r.textures)
+}
+
 pub(super) fn pipelines_waiting() -> u64 {
     STATE.get().map_or(0, |s| s.r.programs.waiting())
 }
@@ -231,6 +235,14 @@ pub(super) fn recording(token: usize, f: impl FnOnce(&mut Recorder)) {
     };
     if let Some((ctx, compute)) = found {
         with(ctx, compute, "the upscaler", f);
+    }
+}
+
+/// The card's work on a buffer that the engine's processor reads later is recorded, all of it ([`super::rings`]).
+pub(super) fn ring_written(ctx: usize, object: usize) {
+    if let Some((address, len)) = STATE.get().and_then(|s| s.buffers.on_card(object)) {
+        // SAFETY: a call of the engine's: its context, which this thread has.
+        with(ctx, false, "ring_written", |r| unsafe { r.bytes_back(object, address, len) });
     }
 }
 
@@ -1362,6 +1374,8 @@ pub(super) unsafe fn install(base: usize, r: Arc<Renderer>, lists: Arc<Submissio
             .map_err(|e| format!("the description of a draw: {e}"))?;
         rays::install(base)?;
         on256::install(base)?;
+        super::rings::install(base);
+        super::rows_asked::install(base);
     }
     tracing::info!("PC renderer: {} functions of the engine's are replaced or watched", table.len());
     Ok(())

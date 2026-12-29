@@ -30,6 +30,7 @@ pub(super) trait Gone: 'static {}
 impl Gone for ID3D12Heap {}
 impl Gone for ID3D12Resource {}
 impl Gone for std::sync::Arc<Tex> {}
+impl Gone for std::sync::Arc<super::textures::Twins> {}
 
 /// One that waits. (Only ever dropped.)
 struct Waits(#[allow(dead_code)] Box<dyn Any>);
