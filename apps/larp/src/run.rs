@@ -312,10 +312,9 @@ pub fn run(
     larp_hle::screentimes::install_for(&hash, image.base());
     // Xbox impulse triggers (from Darner): the title's trigger levels, and the
     // vehicle feedback read on the title's script update (build 1.0.2.1).
-    if larp_hle::impulse::car_feedback() {
-        // SAFETY: the mapped title image; no title thread runs yet.
-        unsafe { larp_hle::scripthook::install(&hash, image.base()) };
-    }
+    // (Shiraz: hooked in any case, for the cars in view.)
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { larp_hle::scripthook::install(&hash, image.base()) };
     // SAFETY: as above.
     unsafe { larp_hle::impulse::install(&hash, image.base()) };
     crate::hooks::render_phases(&hash, image.base());

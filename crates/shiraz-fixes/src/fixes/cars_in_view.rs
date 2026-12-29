@@ -12,16 +12,15 @@
 //! The places in the game's memory are those of Menyoo DX12's co-op part as Darner ships it (`darner-coop`, MIT, joeplenty): the vehicles' pool, the
 //! kinds and that function, the camera. The idea, the rule and the code are Shiraz's. All of it is compared before it is used: the program by its
 //! file, the function by the table of each car's own class, and its effect by reading the kind back. One surprise, and it is off for the run.
+//!
+//! In 3.9 it hung on another of the game's functions, the one that runs a single script, and waited for a call of it that is within no other. In
+//! the logs of players it never looked at a car, in neither renderer, and nothing said why. Now it has its turn when the update of all scripts is through
+//! ([`scripts_ran`]): both renderers hook that one anyway, and the pad's triggers have read the player's car there all along.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// `script_call(thread, ...)`, which the game runs its scripts through, and its first instructions (seven pushes and the frame).
-const SCRIPT_CALL: usize = 0x3de_1f10;
-const SCRIPT_CALL_HEAD: [u8; 14] = [0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30];
-/// A script thread's calls under way: 0 at an outermost one.
-const THREAD_CALLS: usize = 0x60;
 const FRAME_NUMBER: usize = 0xa94_37ac;
 /// The vehicles' pool (a pointer to it), and the player's vehicle (a pointer, 0 on foot).
 const POOL: usize = 0xabb_e8c8;
@@ -218,14 +217,12 @@ fn give(others: usize, kept: usize) {
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
-static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LAST_FRAME: AtomicU32 = AtomicU32::new(0);
 static OFF: AtomicBool = AtomicBool::new(false);
 /// The cars are left to the game.
 static CARS_OFF: AtomicBool = AtomicBool::new(false);
-/// For the one line ([`told`]): the calls that came, those of a script that ran already, and the looks at the cars that could be.
-static CALLS: AtomicU32 = AtomicU32::new(0);
-static NESTED: AtomicU32 = AtomicU32::new(0);
+/// For the one line ([`told`]): the updates of the scripts that were through, and the looks at the cars that could be.
+static UPDATES: AtomicU32 = AtomicU32::new(0);
 static LOOKED: AtomicU32 = AtomicU32::new(0);
 /// The line that says it runs is out.
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -235,9 +232,6 @@ const LINES: u32 = 20;
 /// Why the last look could not be; and what the camera's place was taken from.
 static WHY: Mutex<&str> = Mutex::new("");
 static ROUND: AtomicBool = AtomicBool::new(false);
-/// Calls of a script that runs already, one after the other: after so many it is one of those that serves.
-static IN_A_ROW: AtomicU32 = AtomicU32::new(0);
-const SERVES: u32 = 20_000;
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 struct State {
@@ -356,14 +350,14 @@ pub(crate) fn told() -> String {
         (true, ..) | (_, true, _) => "the cars are left to the game".into(),
         (.., 0) => {
             let why = *WHY.lock().unwrap_or_else(PoisonError::into_inner);
-            format!("the cars could not be looked at: {}", if why.is_empty() { "the scripts never came by" } else { why })
+            format!("the cars could not be looked at: {}", if why.is_empty() { "no update of the scripts was through" } else { why })
         }
         _ => format!("the cars were looked at {looked} times{}", if ROUND.load(Relaxed) { ", those all round the player, for the camera cannot be read" } else { "" }),
     };
-    format!("{how} ({} calls of scripts, {} of them within another)", CALLS.load(Relaxed), NESTED.load(Relaxed))
+    format!("{how} ({} updates of the scripts)", UPDATES.load(Relaxed))
 }
 
-/// Once a frame, on the script thread.
+/// Once a frame, after the scripts.
 fn tick(base: usize) {
     if CARS_OFF.load(Relaxed) {
         return;
@@ -444,27 +438,16 @@ fn tick(base: usize) {
     }
 }
 
-/// With every call of `script_call`, whose first argument is `thread`.
-extern "C" fn called(thread: usize) {
+/// After each update of the game's scripts, on the thread that ran it, where the game's functions for scripts may be called. The renderer calls it:
+/// it has the hook. (There are several updates a frame, on whichever of the game's threads takes them.)
+pub fn scripts_ran() {
     let base = BASE.load(Relaxed);
-    if OFF.load(Relaxed) || thread == 0 {
+    if base == 0 || OFF.load(Relaxed) {
         return;
     }
-    // SAFETY: the game's frame number, in its image; a script thread it is about to run.
-    let (frame, nested) = unsafe { (((base + FRAME_NUMBER) as *const u32).read_volatile(), ((thread + THREAD_CALLS) as *const u32).read_volatile()) };
-    CALLS.fetch_add(1, Relaxed);
-    if nested == 0 {
-        IN_A_ROW.store(0, Relaxed);
-    } else {
-        NESTED.fetch_add(1, Relaxed);
-        // (The game's scripts call its own functions for cars from there, too; an outermost call is only the calmer place.)
-        if IN_A_ROW.load(Relaxed) < SERVES {
-            IN_A_ROW.fetch_add(1, Relaxed);
-            return;
-        }
-    }
+    UPDATES.fetch_add(1, Relaxed);
     // (Counted by the frames shown as well: whichever goes on.)
-    let frame = frame.wrapping_add(crate::menu_button::frames());
+    let Some(frame) = word(base + FRAME_NUMBER).map(|frame| frame.wrapping_add(crate::menu_button::frames())) else { return };
     if frame == LAST_FRAME.load(Relaxed) || BUSY.swap(true, std::sync::atomic::Ordering::Acquire) {
         return;
     }
@@ -474,47 +457,6 @@ extern "C" fn called(thread: usize) {
         tracing::error!("cars in view: it stopped itself; the cars are left to the game");
     }
     BUSY.store(false, std::sync::atomic::Ordering::Release);
-}
-
-/// In place of `script_call`: everything a caller may pass something in is kept over [`called`], then it runs as it was.
-#[unsafe(naked)]
-extern "C" fn hook() {
-    core::arch::naked_asm!(
-        "pushfq",
-        "push rax",
-        "push rcx",
-        "push rdx",
-        "push r8",
-        "push r9",
-        "push r10",
-        "push r11",
-        "sub rsp, 0x88",
-        "movups [rsp + 0x20], xmm0",
-        "movups [rsp + 0x30], xmm1",
-        "movups [rsp + 0x40], xmm2",
-        "movups [rsp + 0x50], xmm3",
-        "movups [rsp + 0x60], xmm4",
-        "movups [rsp + 0x70], xmm5",
-        "call {called}",
-        "movups xmm0, [rsp + 0x20]",
-        "movups xmm1, [rsp + 0x30]",
-        "movups xmm2, [rsp + 0x40]",
-        "movups xmm3, [rsp + 0x50]",
-        "movups xmm4, [rsp + 0x60]",
-        "movups xmm5, [rsp + 0x70]",
-        "add rsp, 0x88",
-        "pop r11",
-        "pop r10",
-        "pop r9",
-        "pop r8",
-        "pop rdx",
-        "pop rcx",
-        "pop rax",
-        "popfq",
-        "jmp qword ptr [rip + {original}]",
-        called = sym called,
-        original = sym ORIGINAL,
-    )
 }
 
 /// Before the game runs.
@@ -528,11 +470,7 @@ pub fn install(blake3_hex: &str, base: usize) {
         return;
     }
     BASE.store(base, Relaxed);
-    // SAFETY: the function of this exact image, its first instructions compared; the stub keeps every register and the stack of its callers.
-    match unsafe { super::place::detour(base + SCRIPT_CALL, &SCRIPT_CALL_HEAD[..], &[], hook as *const () as usize, &ORIGINAL) } {
-        Ok(()) => tracing::info!("hook: the traffic is looked at once a frame: no car goes while it is in view (SHIRAZ_CARS_IN_VIEW)"),
-        Err(e) => tracing::warn!("cars in view: {e}"),
-    }
+    tracing::info!("cars in view: the traffic is looked at once a frame, after the scripts' update: no car goes while it is in view (SHIRAZ_CARS_IN_VIEW)");
 }
 
 #[cfg(test)]
@@ -736,32 +674,30 @@ mod tests {
             floats(base + CAMERA + 48, [0.0; 4]);
             number(base + ANGLE, 50f32.to_bits());
         };
-        let thread = base + 0x4000;
         BASE.store(base, Relaxed);
         let mut frame = 100;
-        let mut call = |nested: u32| {
-            frame += 1;
+        let mut call = |frames: u32| {
+            frame += frames;
             number(base + FRAME_NUMBER, frame);
-            number(thread + THREAD_CALLS, nested);
-            called(thread);
+            scripts_ran();
         };
         let kinds = || [3, 4].map(|slot| word(cars + slot * EACH + KIND).unwrap());
         look(1.0);
         call(1);
-        assert_eq!(kinds(), [5 << KIND_SHIFT | 0x11; 2], "not from within another script");
-        call(0);
         assert_eq!(kinds(), [6 << KIND_SHIFT | 0x11, 5 << KIND_SHIFT | 0x11]);
         assert!(STARTED.load(Relaxed) && told().contains("looked at 1 times"), "{}", told());
+        call(0);
+        assert!(told().contains("looked at 1 times") && told().contains("2 updates"), "once a frame: {}", told());
         // He turns round: after two seconds the first is the game's again.
         look(-1.0);
         std::thread::sleep(ASIDE + Duration::from_millis(100));
-        call(0);
+        call(1);
         assert_eq!(kinds(), [5 << KIND_SHIFT | 0x11, 6 << KIND_SHIFT | 0x11]);
         // Another function in the class's place: it stops for good.
         address(class + SET_KIND_SLOT, base + SET_KIND + 16);
         look(1.0);
         std::thread::sleep(ASIDE + Duration::from_millis(100));
-        call(0);
+        call(1);
         assert!(told().starts_with("the cars are left to the game"), "{}", told());
         assert_eq!(kinds(), [5 << KIND_SHIFT | 0x11, 6 << KIND_SHIFT | 0x11]);
     }
