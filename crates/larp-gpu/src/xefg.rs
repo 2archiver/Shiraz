@@ -119,6 +119,9 @@ const _: () = {
     assert!(size_of::<Properties>() == 40);
 };
 
+type MemoryFor = unsafe extern "C" fn(Handle, *const InitParams, u32, u32, i32, *mut Properties) -> i32;
+type NewMemory = unsafe extern "C" fn(Handle, *mut c_void, u64, *mut c_void, u64) -> i32;
+
 struct Api {
     create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32,
     set_logging: unsafe extern "C" fn(Handle, u32, LogFn, *mut c_void) -> i32,
@@ -126,6 +129,9 @@ struct Api {
     init_from_desc: unsafe extern "C" fn(Handle, HWND, *const DXGI_SWAP_CHAIN_DESC1, *const c_void, *mut c_void, *mut c_void, *const InitParams) -> i32,
     swap_chain_ptr: unsafe extern "C" fn(Handle, *const GUID, *mut *mut c_void) -> i32,
     properties: unsafe extern "C" fn(Handle, *mut Properties) -> i32,
+    /// `xefgSwapChainD3D12GetProperties` and `xefgSwapChainD3D12UpdateExternalHeapOnResize`; not both there: it makes
+    /// its own memory.
+    memory: Option<(MemoryFor, NewMemory)>,
     set_interpolated: unsafe extern "C" fn(Handle, u32) -> i32,
     set_enabled: unsafe extern "C" fn(Handle, u32) -> i32,
     tag_resource: unsafe extern "C" fn(Handle, *mut c_void, u32, *const ResourceData) -> i32,
@@ -275,7 +281,12 @@ fn load() -> Result<Api, String> {
     if unsafe { get_version(&mut v) } == SUCCESS {
         let _ = VERSION.set(format!("{}.{}.{}", v.major, v.minor, v.patch));
     }
+    let memory = find(fg, c"xefgSwapChainD3D12GetProperties").and_then(|asks| Ok((asks, find(fg, c"xefgSwapChainD3D12UpdateExternalHeapOnResize")?)));
     Ok(Api {
+        // SAFETY: the SDK's exports of these signatures.
+        memory: memory.ok().map(|(asks, new)| unsafe {
+            (std::mem::transmute::<usize, MemoryFor>(asks), std::mem::transmute::<usize, NewMemory>(new))
+        }),
         create: f!(fg, c"xefgSwapChainD3D12CreateContext"),
         set_logging: f!(fg, c"xefgSwapChainSetLoggingCallback"),
         set_latency: f!(fg, c"xefgSwapChainSetLatencyReduction"),
@@ -332,6 +343,8 @@ struct Running {
     /// The frame id last given to `xellSleep`.
     slept: Option<u32>,
     meter: Meter,
+    /// Shiraz 3.9: the memory it works in, where that is Shiraz's.
+    room: Option<crate::intelmem::Room>,
 }
 
 /// What a log line every 5 s says of the presents through Intel's swap chain: the times between them, the pictures
@@ -410,6 +423,43 @@ fn held() -> std::sync::MutexGuard<'static, Option<Running>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Shiraz 3.9: memory for generation at this size ([`crate::intelmem`]); `init`: what its swap chain is to be made
+/// with, null for the one that is there.
+fn room_for(api: &Api, device: &ID3D12Device, fg: Handle, init: *const InitParams, [width, height]: [u32; 2], format: i32) -> Option<crate::intelmem::Room> {
+    let (asks, _) = api.memory?;
+    let mut needs = Properties::default();
+    // SAFETY: a made context, a description alive for the call or none, and room for the answer.
+    if unsafe { asks(fg, init, width, height, format, &mut needs) } != SUCCESS {
+        return None;
+    }
+    crate::intelmem::Room::of(device, "frame generation", [needs.temp_buffer_heap_size, needs.temp_texture_heap_size])
+}
+
+/// Before the swap chain's buffers take another size: memory for that, where Intel's runtime works in Shiraz's. It
+/// takes it during `ResizeBuffers`; the old goes after that, with what this returns ([`Resizing`]).
+pub(crate) fn before_resize(device: &ID3D12Device, width: u32, height: u32, format: i32) -> Resizing {
+    let mut g = held();
+    let (Some(r), Some(api)) = (g.as_mut(), api()) else { return Resizing(None) };
+    if r.room.is_none() {
+        return Resizing(None);
+    }
+    let Some((_, new)) = api.memory else { return Resizing(None) };
+    let room = room_for(api, device, r.fg, null(), [width, height], format);
+    // (None: it makes its own for the new size.)
+    let [buffers, textures] = room.as_ref().map_or([null_mut(); 2], crate::intelmem::Room::raw);
+    // SAFETY: a made context and live heaps, held in `room` until the next resize is over.
+    let code = unsafe { new(r.fg, buffers, 0, textures, 0) };
+    if code != SUCCESS {
+        tracing::warn!(code, "XeSS frame generation: memory for another window size was not taken");
+        // (It goes on with what it has.)
+        return Resizing(room);
+    }
+    Resizing(std::mem::replace(&mut r.room, room))
+}
+
+/// The memory frame generation leaves behind with a resize: dropped once `ResizeBuffers` has returned.
+pub(crate) struct Resizing(#[expect(dead_code, reason = "held until it is dropped")] Option<crate::intelmem::Room>);
+
 /// Intel's proxy swap chain for `hwnd` in place of a plain one, when XeSS FG is asked for; `None` (asked for or
 /// not) leaves the plain one to the caller. Depth inverted, motion vectors at render size without jitter: the
 /// title's; a frame of another kind is presented without generation.
@@ -441,7 +491,7 @@ pub(crate) fn swap_chain(
         return None;
     }
     let flags = INIT_INVERTED_DEPTH;
-    let params = InitParams {
+    let params = |[buffers, textures]: [*mut c_void; 2]| InitParams {
         application_swap_chain: null_mut(),
         init_flags: flags,
         // The most the card offers (a fixed number past it is refused: "invalid argument" off Intel cards, which
@@ -449,20 +499,27 @@ pub(crate) fn swap_chain(
         max_interpolated_frames: u32::MAX,
         creation_node_mask: 0,
         visible_node_mask: 0,
-        temp_buffer_heap: null_mut(),
+        temp_buffer_heap: buffers,
         buffer_heap_offset: 0,
-        temp_texture_heap: null_mut(),
+        temp_texture_heap: textures,
         texture_heap_offset: 0,
         pipeline_library: null_mut(),
         ui_mode: UI_MODE_BACKBUFFER_HUDLESS,
     };
     let mut chain = null_mut();
     let before = crate::hostmem::card_in_use();
+    let nothing = [null_mut(); 2];
+    let mut room = room_for(api, device, fg, &params(nothing), [desc.Width, desc.Height], desc.Format.0);
     // SAFETY: live handles; the description, factory and queue outlive the call.
     let code = unsafe {
         (api.set_logging)(fg, LOG_WARNING, log, null_mut());
         (api.set_latency)(fg, xell);
-        let code = (api.init_from_desc)(fg, hwnd, desc, null(), queue.as_raw(), factory.as_raw(), &params);
+        let init = |heaps| (api.init_from_desc)(fg, hwnd, desc, null(), queue.as_raw(), factory.as_raw(), &params(heaps));
+        let mut code = init(room.as_ref().map_or(nothing, crate::intelmem::Room::raw));
+        if code != SUCCESS && room.take().is_some() {
+            tracing::warn!(code, "XeSS frame generation: not begun in Shiraz's memory; it makes its own");
+            code = init(nothing);
+        }
         if code == SUCCESS { (api.swap_chain_ptr)(fg, &IDXGISwapChain4::IID, &mut chain) } else { code }
     };
     if code != SUCCESS || chain.is_null() {
@@ -511,7 +568,7 @@ pub(crate) fn swap_chain(
         "XeSS frame generation: its swap chain presents (Shiraz 2.9: F10 turns generation on and off during play; \
          SHIRAZ_XEFG_LIVE=0 fixes it at the start)"
     );
-    *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false, slept: None, meter: Meter::new() });
+    *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false, slept: None, meter: Meter::new(), room });
     SHOWN_EACH.store(0, Relaxed);
     PRESENTS.store(true, Release);
     Some(swap_chain)

@@ -146,6 +146,7 @@ mod tick;
 mod turns;
 pub(crate) mod views;
 pub(crate) mod warp;
+mod intels;
 pub(crate) mod xess;
 // Shiraz: XeSS upscaling, from Tequila's native renderer.
 mod xess_sr;

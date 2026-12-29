@@ -1219,6 +1219,7 @@ impl Read {
             // SAFETY: a plain query on a live resource.
             let desc = unsafe { self.copies[at].texture.GetDesc() };
             if let Some(taken) = taken(r.layout, r.flags, desc.Flags, desc.Format.0 as u32, desc.SampleDesc.Count) {
+                let taken = taken.unless_emptied(self.copies[at].title_clear() || zero_all_discarded());
                 note_taken(taken);
                 let list = match taken {
                     Taken::Cleared => Some(&mut self.zeroed),
@@ -2261,6 +2262,12 @@ fn alias_sync() -> bool {
         )
 }
 
+/// `SHIRAZ_ZERO_DISCARDED=all`: also those that only shaders write and that have no clear value, as up to Shiraz 3.8.
+fn zero_all_discarded() -> bool {
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALL.get_or_init(|| std::env::var("SHIRAZ_ZERO_DISCARDED").is_ok_and(|v| v.trim().eq_ignore_ascii_case("all")))
+}
+
 fn zero_discarded() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
@@ -2297,6 +2304,21 @@ enum Taken {
     /// target's initialisation, not [`copy_zeros`]' parts), or one that
     /// neither draws nor shaders write.
     Other,
+    /// One that only shaders write, with no clear value: the console's
+    /// discard leaves its bytes ([`Taken::unless_emptied`]).
+    Left,
+}
+
+impl Taken {
+    /// Shiraz 3.9, after Beer 0.15.0 (Beer-XOF/Beer) and Visix 02c04ee (six6336/Visix, both
+    /// GPL-3.0-or-later): a texture that only the title's shaders write has no metadata that a
+    /// discard could leave saying cleared, unless it was made with a clear value (`emptied`): its
+    /// bytes stay on the console, and the title goes on with them. Zeros there took away what it
+    /// still needed; Beer's players had missing walls and wrong colours on cards that share the
+    /// pool's memory. It was also most of the zeros: 215 copies a frame in the first 3.8 log.
+    fn unless_emptied(self, emptied: bool) -> Taken {
+        if self == Taken::Copied && !emptied { Taken::Left } else { self }
+    }
 }
 
 /// What becomes of a pooled texture of resource flags `made`, `format` and
@@ -2312,7 +2334,8 @@ enum Taken {
 /// other members' last writes: the focus view drew them as green and yellow
 /// blocks, the water as fringes. A texture of memory of its own came out
 /// right only because nothing else wrote that memory. So such a texture is
-/// given zeros on the host instead.
+/// given zeros on the host instead, where it is one the console's discard
+/// empties ([`Taken::unless_emptied`]).
 fn taken(
     layout: [u32; 2],
     flags: u32,
@@ -2349,7 +2372,7 @@ fn note_taken(taken: Taken) {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     /// A few hundred a frame: about half a minute.
     const SAID_AT: u64 = 1 << 17;
-    static SEEN: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    static SEEN: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
     static ALL: AtomicU64 = AtomicU64::new(0);
     if ALL.load(Relaxed) >= SAID_AT {
         return;
@@ -2360,13 +2383,15 @@ fn note_taken(taken: Taken) {
         tracing::info!(
             "alias pool: of the first {SAID_AT} times the title took a texture that shares memory into use, {} were given \
              zeros by a clear and {} by a copy; left holding what shares their memory: {} discarded to be drawn, cleared or \
-             copied into, {} with no discard, {} of several samples, {} depth textures, typeless targets and others (said once)",
+             copied into, {} with no discard, {} of several samples, {} depth textures, typeless targets and others, {} \
+             that only shaders write, whose bytes a discard leaves (said once)",
             n(Taken::Cleared),
             n(Taken::Copied),
             n(Taken::Written),
             n(Taken::Kept),
             n(Taken::Samples),
             n(Taken::Other),
+            n(Taken::Left),
         );
     }
 }
@@ -4455,6 +4480,9 @@ mod zero_tests {
             let taken = |flags, made, format, samples| taken([u, to], flags, made, format, samples);
             assert_eq!(taken(1, TARGET | UNORDERED, R11G11B10, 1), Some(Taken::Cleared), "layout {to}");
             assert_eq!(taken(1, UNORDERED, R11G11B10, 1), Some(Taken::Copied), "layout {to}");
+            let only_shaders = Taken::Copied;
+            assert_eq!([only_shaders.unless_emptied(true), only_shaders.unless_emptied(false)], [Taken::Copied, Taken::Left]);
+            assert_eq!(Taken::Cleared.unless_emptied(false), Taken::Cleared, "a target is always emptied");
             assert_eq!(taken(1, UNORDERED, RGBA8_TYPELESS, 1), Some(Taken::Copied), "layout {to}");
             assert_eq!(taken(1, TARGET | UNORDERED, RGBA8_TYPELESS, 1), Some(Taken::Other), "layout {to}");
             assert_eq!(taken(0, TARGET | UNORDERED, R11G11B10, 1), Some(Taken::Kept), "layout {to}");

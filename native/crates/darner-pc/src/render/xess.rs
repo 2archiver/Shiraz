@@ -24,6 +24,7 @@ use windows::core::{GUID, HSTRING, Interface, PCSTR};
 
 use super::canvas::Canvas;
 use super::fsr::files;
+use super::intels::Room;
 use super::generate::{self, Generator, Inputs, single};
 
 pub(super) const PART: &str = "libxess_fg.dll";
@@ -59,7 +60,7 @@ struct Init {
     flags: u32,
     most: u32,
     nodes: [u32; 2],
-    /// Memory of the caller's for its buffers and textures: none, it takes its own.
+    /// Memory of the caller's for its buffers and textures ([`super::intels`]); none, and it takes its own.
     buffers: *mut c_void,
     buffers_at: u64,
     textures: *mut c_void,
@@ -121,7 +122,14 @@ const _: () = assert!(size_of::<Init>() == 72 && size_of::<Told>() == 40 && size
 
 type Say = unsafe extern "C" fn(*const c_char, u32, *mut c_void);
 
+/// `xefgSwapChainD3D12GetProperties` (for what a swap chain is to be made for, or null for the one there is; the size and format of its buffers) and
+/// `xefgSwapChainD3D12UpdateExternalHeapOnResize`.
+type Asks = unsafe extern "C" fn(Handle, *const Init, u32, u32, i32, *mut Properties) -> i32;
+type Takes = unsafe extern "C" fn(Handle, *mut c_void, u64, *mut c_void, u64) -> i32;
+
 struct Api {
+    /// (None: it makes its own memory.)
+    memory: Option<(Asks, Takes)>,
     destroy: unsafe extern "C" fn(Handle) -> i32,
     create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32,
     says: unsafe extern "C" fn(Handle, u32, Say, *mut c_void) -> i32,
@@ -236,7 +244,10 @@ fn load(folder: &Path) -> Result<Api, String> {
         format!("{}.{}.{}", v.0[0], v.0[1], v.0[2])
     });
     tracing::info!("frame generation: XeSS {ours}, with XeLL {latency}, from {}", folder.display());
+    let memory = find(fg, c"xefgSwapChainD3D12GetProperties").and_then(|asks| Ok((asks, find(fg, c"xefgSwapChainD3D12UpdateExternalHeapOnResize")?)));
     Ok(Api {
+        // SAFETY: the functions of these names, with these signatures in Intel's headers.
+        memory: memory.ok().map(|(asks, takes)| unsafe { (std::mem::transmute::<usize, Asks>(asks), std::mem::transmute::<usize, Takes>(takes)) }),
         destroy: f!(fg, c"xefgSwapChainDestroy"),
         create: f!(fg, c"xefgSwapChainD3D12CreateContext"),
         says: f!(fg, c"xefgSwapChainSetLoggingCallback"),
@@ -334,6 +345,8 @@ pub(super) struct Proxy {
     // (In this order: the one makes use of the other.)
     fg: Context,
     xell: Arc<Latency>,
+    /// The memory it works in, where that is ours. (It goes after the context.)
+    room: RefCell<Option<Room>>,
 }
 
 // SAFETY: one thread at a time has the window's lock, and the library does not ask for a certain one.
@@ -357,6 +370,15 @@ fn flags(said: &generate::Said) -> u32 {
         .sum()
 }
 
+/// Memory of ours for its swap chain at this size.
+fn memory(api: &Api, device: &ID3D12Device, fg: Handle, init: *const Init, [width, height]: [u32; 2], format: i32) -> Option<Room> {
+    let (asks, _) = api.memory?;
+    let mut needs = Properties::default();
+    // SAFETY: a context of ours, a description that lives for the call or none, and a place for the answer.
+    let code = unsafe { asks(fg, init, width, height, format, &mut needs) };
+    if code < 0 { None } else { Room::of(device, "frame generation", [needs.buffers, needs.textures]) }
+}
+
 impl Proxy {
     /// Intel's swap chain on `window`, which has none, and what keeps it.
     pub(super) fn new(device: &ID3D12Device, factory: &IDXGIFactory2, queue: &ID3D12CommandQueue, window: HWND, desc: &DXGI_SWAP_CHAIN_DESC1) -> Result<(IDXGISwapChain1, Proxy), String> {
@@ -376,20 +398,28 @@ impl Proxy {
             let fg = Context(made("a context", handle, code)?, api.destroy);
             (api.says)(fg.0, WARNINGS, says, null_mut());
             well("XeLL with it", (api.latency)(fg.0, xell.of.0))?;
-            let init = Init {
+            let init = |[buffers, textures]: [*mut c_void; 2]| Init {
                 swap_chain: null_mut(),
                 flags,
                 // (As many as the card has: a number above that is refused.)
                 most: u32::MAX,
                 nodes: [0; 2],
-                buffers: null_mut(),
+                buffers,
                 buffers_at: 0,
-                textures: null_mut(),
+                textures,
                 textures_at: 0,
                 pipelines: null_mut(),
                 interface: INTERFACE_IS_THE_DIFFERENCE,
             };
-            well("a window's buffers", (api.init)(fg.0, window, desc, null(), queue.as_raw(), factory.as_raw(), &init))?;
+            let none = [null_mut(); 2];
+            let mut room = memory(api, device, fg.0, &init(none), [desc.Width, desc.Height], desc.Format.0);
+            let begin = |heaps| (api.init)(fg.0, window, desc, null(), queue.as_raw(), factory.as_raw(), &init(heaps));
+            let mut code = begin(room.as_ref().map_or(none, Room::raw));
+            if code < 0 && room.take().is_some() {
+                tracing::warn!("frame generation: XeSS does not begin in our memory ({code}), so in its own");
+                code = begin(none);
+            }
+            well("a window's buffers", code)?;
             let mut swap = null_mut();
             let code = (api.swap_chain)(fg.0, &IDXGISwapChain4::IID, &mut swap);
             let swap = IDXGISwapChain4::from_raw(made("its swap chain", swap, code)?);
@@ -401,8 +431,24 @@ impl Proxy {
             HERE.store(properties.most.min(generate::MOST), Relaxed);
             tracing::info!("frame generation: the window's buffers are XeSS's, which makes up to {} to a frame here and shows them itself", properties.most);
             let now = Now { id: 0, last: 0, count: 0, on: false, troubles: 0, trouble: String::new(), first: true, figures: Default::default() };
-            Ok((swap.cast().map_err(crate::d3d::err("XeSS's swap chain"))?, Proxy { api, flags, now: RefCell::new(now), fg, xell }))
+            Ok((swap.cast().map_err(crate::d3d::err("XeSS's swap chain"))?, Proxy { api, flags, now: RefCell::new(now), fg, xell, room: RefCell::new(room) }))
         }
+    }
+
+    /// Before the window's buffers take another size: memory for that, which it takes while they do. What is returned goes after that.
+    pub(super) fn resizes(&self, device: &ID3D12Device, size: [u32; 2], format: i32) -> Option<Room> {
+        let (_, takes) = self.api.memory?;
+        let mut has = self.room.borrow_mut();
+        has.as_ref()?;
+        let room = memory(self.api, device, self.fg.0, null(), size, format);
+        // (None: it makes its own from then on.)
+        let [buffers, textures] = room.as_ref().map_or([null_mut(); 2], Room::raw);
+        // SAFETY: a context of ours, and heaps that are held here until the next change.
+        if let Err(why) = well("memory for another size", unsafe { takes(self.fg.0, buffers, 0, textures, 0) }) {
+            tracing::warn!("frame generation: XeSS: {why}");
+            return room;
+        }
+        std::mem::replace(&mut *has, room)
     }
 
     pub(super) fn latency(&self) -> &Arc<Latency> {

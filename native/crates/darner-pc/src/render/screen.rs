@@ -989,6 +989,8 @@ impl Chain {
     /// The engine's picture has another size or format. (The card is through with every present.)
     fn change(&mut self, device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> Result<(), String> {
         self.targets.clear();
+        // (Kept until the buffers are the new ones.)
+        let _before = self.intel.as_ref().and_then(|intel| intel.resizes(device, size, format.0));
         // SAFETY: nobody has a buffer any more.
         unsafe { self.swap.ResizeBuffers(self.buffers, size[0], size[1], format, flags(self.tears)) }.map_err(err("a window's buffers in another size"))?;
         (self.size, self.format) = (size, format);

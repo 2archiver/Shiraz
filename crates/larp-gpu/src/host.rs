@@ -297,6 +297,21 @@ pub(crate) fn submissions() -> (u64, u64) {
     (STARTED.load(Ordering::Acquire), FINISHED.load(Ordering::Acquire))
 }
 
+/// Whether everything submitted until now has finished, waiting for at most `most` (Shiraz 3.9).
+pub(crate) fn idle_within(most: std::time::Duration) -> bool {
+    let (started, _) = submissions();
+    let since = std::time::Instant::now();
+    loop {
+        if submissions().1 >= started {
+            return true;
+        }
+        if since.elapsed() >= most {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// A list of ours sent ahead of a submission, open, and the lease of the
 /// allocator it records from (`crate::allocators`).
 type Small = (crate::allocators::Lease, ID3D12GraphicsCommandList);
@@ -8777,6 +8792,11 @@ pub fn mesh_shader_support(device: &ID3D12Device) -> Option<bool> {
 }
 
 impl Host {
+    /// [`crate::zeroheap::fill`] on the graphics queue (Shiraz 3.9, for `crate::poolheap`).
+    pub(crate) fn zero_heap(&self, heap: &ID3D12Heap, bytes: u64) -> bool {
+        crate::zeroheap::fill(&self.device, &self.queues[crate::queues::GRAPHICS], heap, bytes)
+    }
+
     /// Whether the host runs mesh shaders at shader model 6.6 (translated
     /// mesh shaders need both); logged once.
     pub(crate) fn mesh_shaders(&self) -> bool {
@@ -17317,11 +17337,13 @@ impl Host {
             invalidate_target_views();
             crate::dlssfg::before_resize();
             crate::framewarp::before_resize();
+            let intels = crate::xefg::before_resize(&self.device, width, height, format.0);
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = unsafe {
                 p.swap_chain
                     .ResizeBuffers(buffers(), width, height, format, swap_chain_flags())
             };
+            drop(intels);
             match resized {
                 Ok(()) => {
                     (p.width, p.height, p.format) = (width, height, format);

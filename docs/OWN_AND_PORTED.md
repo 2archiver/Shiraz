@@ -20,6 +20,8 @@ The Default renderer is not part of this count.
 
 Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. 3.8 adds 17 fixes in the game's own code from Mandy (`crates/shiraz-fixes`, 14 of them in Native too), LarpCity's wait for copies (#1501), qfv's Windows 10 root signatures, and Shiraz's own work on waits, mesh draws and the defaults of bigger cards. The rest of this page is about the Native renderer.
 
+After 3.8 (not released yet): memory for Intel's XeSS and its frame generation that stays on the card and is used again after a change of mode (`crates/larp-gpu/src/intelmem.rs`, `native/crates/darner-pc/src/render/intels.rs`) is Shiraz's own, for both renderers. The shared picture memory taken over after such a change is after Beer 0.15.6, with a wait for the card and the memory emptied first; which discarded textures are emptied is after Beer 0.15.0 and Visix; written views that end earlier are after Visix and Darner.
+
 ## Shiraz's own
 
 | Part | What it is | Where |

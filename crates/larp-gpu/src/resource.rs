@@ -1302,6 +1302,8 @@ pub(crate) struct HostTexture {
     /// memory line ([`census`]).
     #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
     filled: bool,
+    /// The title made it with a clear value (Shiraz 3.9, [`HostTexture::title_clear`]).
+    title_clear: bool,
     /// Its contents went up at one of the title's events (`crate::texevents`,
     /// the video write-back) since it was made.
     fed: std::sync::atomic::AtomicBool,
@@ -1769,6 +1771,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
     }
     let mut host = HostTexture::new(texture, layout);
     host.filled = fills(&r.desc);
+    host.title_clear = r.host.clear.is_some();
     if !casts.is_empty() {
         use crate::formatviews::{N, add};
         add(N::Made, 1);
@@ -2048,6 +2051,12 @@ fn host_bytes(desc: windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC) -
 }
 
 impl HostTexture {
+    /// Whether the title gave it a clear value: the console's discard empties such a texture
+    /// (`crate::barriers` `taken`), one that only shaders write and that has none keeps its bytes.
+    pub(crate) fn title_clear(&self) -> bool {
+        self.title_clear
+    }
+
     /// The host copy of a title texture, made in host layout `layout`.
     fn new(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, layout: u32) -> HostTexture {
         use std::sync::atomic::Ordering::Relaxed;
@@ -2063,6 +2072,7 @@ impl HostTexture {
             bytes,
             flags: desc.Flags.0 as u32,
             filled: false,
+            title_clear: false,
             fed: std::sync::atomic::AtomicBool::new(false),
             #[cfg(feature = "diagnostics")]
             list_wrote: std::sync::atomic::AtomicBool::new(false),

@@ -66,6 +66,8 @@ pub mod rr;
 pub(crate) mod mip_bias;
 pub mod ffx;
 pub mod fsr;
+mod intelmem;
+mod zeroheap;
 pub mod xess;
 pub mod xefg;
 mod fsrfg;

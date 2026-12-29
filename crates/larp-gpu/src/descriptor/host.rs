@@ -3815,12 +3815,18 @@ fn buffer_view_ok(
 /// copies are whole 64 KiB; larp #5522 — fixes stale fog/cloud tiles in open sky).
 const VIEW_SLACK: u64 = 4096;
 
-/// `count` elements of `element` bytes, and [`VIEW_SLACK`] bytes more.
-fn with_slack(count: u32, element: u64) -> u32 {
+/// The same for a typed view that shaders write (Shiraz 3.9, after Visix 0bd77ff, GPL-3.0-or-later; found by Darner
+/// b11a3e68). A program may write up to its view's end, and what lies behind the buffer may be another's: with 4096 bytes a
+/// clear of 0x3e0e numbers runs into the light grid's settings 0xbc8 bytes behind them (nearly black shade there). The fog's
+/// list of ray tiles is written 80 numbers past its 7200 (larp #5522), so some stay.
+const WRITE_SLACK: u64 = 2048;
+
+/// `count` elements of `element` bytes, and `slack` bytes more.
+fn with_slack(count: u32, element: u64, slack: u64) -> u32 {
     if element == 0 || count == 0 {
         return count;
     }
-    count.saturating_add(u32::try_from(VIEW_SLACK / element).unwrap_or(0))
+    count.saturating_add(u32::try_from(slack / element).unwrap_or(0))
 }
 
 fn elements_inside(first: u64, count: u32, element: u64, width: u64) -> u32 {
@@ -4143,7 +4149,7 @@ fn buffer_srv_on(
     let width = on_grid.as_ref().map_or_else(|| shadow.host_shape().0, |g| g.1);
     let unit = if window.is_some() { 4 } else { element };
     if window.is_none() {
-        buffer.NumElements = with_slack(buffer.NumElements, unit);
+        buffer.NumElements = with_slack(buffer.NumElements, unit, VIEW_SLACK);
     }
     buffer.NumElements = elements_inside(buffer.FirstElement, buffer.NumElements, unit, width);
     let (first, count, stride) = (buffer.FirstElement, buffer.NumElements, buffer.StructureByteStride);
@@ -4266,7 +4272,7 @@ fn buffer_uav_inner(
     let width = shadow.host_shape().0;
     let unit = if window.is_some() { 4 } else { element };
     if window.is_none() {
-        buffer.NumElements = with_slack(buffer.NumElements, unit);
+        buffer.NumElements = with_slack(buffer.NumElements, unit, WRITE_SLACK);
     }
     buffer.NumElements = elements_inside(buffer.FirstElement, buffer.NumElements, unit, width);
     let (first, count, stride) = (buffer.FirstElement, buffer.NumElements, buffer.StructureByteStride);
@@ -5745,6 +5751,15 @@ mod tests {
         assert_eq!(bits[1].load(Relaxed), 1);
         assert_eq!(*kept[65].lock().unwrap(), Some(65));
         assert!(slots.take_kept(63, 66, 1, &bits, &kept).is_empty());
+    }
+
+    #[test]
+    fn a_written_view_holds_the_fogs_list_and_ends_before_the_light_grids_settings() {
+        use super::{VIEW_SLACK, WRITE_SLACK, with_slack};
+        assert!(with_slack(7200, 4, WRITE_SLACK) >= 7280);
+        let past = |slack| u64::from(with_slack(0x3e0e, 4, slack) - 0x3e0e) * 4;
+        assert!(past(WRITE_SLACK) <= 0xbc8 && past(VIEW_SLACK) > 0xbc8);
+        assert_eq!((with_slack(0, 4, WRITE_SLACK), with_slack(7, 0, WRITE_SLACK)), (0, 7));
     }
 
     #[test]

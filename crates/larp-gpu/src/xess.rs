@@ -70,6 +70,15 @@ struct InitParams {
     pipeline_library: *mut c_void,
 }
 
+/// `xess_properties_t`: how much memory a context of an output size works in.
+#[repr(C)]
+#[derive(Default)]
+struct Properties {
+    descriptors: u32,
+    temp_buffer_heap_size: u64,
+    temp_texture_heap_size: u64,
+}
+
 /// `xess_d3d12_execute_params_t`.
 #[repr(C)]
 struct ExecuteParams {
@@ -96,6 +105,7 @@ struct ExecuteParams {
 const _: () = {
     assert!(std::mem::size_of::<InitParams>() == 64);
     assert!(std::mem::offset_of!(InitParams, temp_buffer_heap) == 24);
+    assert!(std::mem::size_of::<Properties>() == 24);
     assert!(std::mem::offset_of!(ExecuteParams, jitter) == 48);
     assert!(std::mem::offset_of!(ExecuteParams, input) == 64);
     assert!(std::mem::offset_of!(ExecuteParams, descriptor_heap) == 120);
@@ -133,6 +143,8 @@ type Execute = unsafe extern "C" fn(Handle, list: *mut c_void, *const ExecutePar
 type DestroyContext = unsafe extern "C" fn(Handle) -> i32;
 type SetPair = unsafe extern "C" fn(Handle, f32, f32) -> i32;
 type SetOne = unsafe extern "C" fn(Handle, f32) -> i32;
+/// `xess_2d_t`, then `xess_properties_t`.
+type GetProperties = unsafe extern "C" fn(Handle, output: *const [u32; 2], *mut Properties) -> i32;
 type LogCallback = unsafe extern "C" fn(message: *const std::ffi::c_char, level: i32);
 type SetLogging = unsafe extern "C" fn(Handle, level: i32, Option<LogCallback>) -> i32;
 
@@ -146,6 +158,8 @@ struct Api {
     velocity_scale: SetPair,
     exposure_multiplier: SetOne,
     logging: SetLogging,
+    /// Not there: the runtime makes its own memory.
+    properties: Option<GetProperties>,
 }
 
 static API: OnceLock<Api> = OnceLock::new();
@@ -249,6 +263,7 @@ fn load() -> Result<String, String> {
             velocity_scale: std::mem::transmute::<usize, SetPair>(export(module, c"xessSetVelocityScale")?),
             exposure_multiplier: std::mem::transmute::<usize, SetOne>(export(module, c"xessSetExposureMultiplier")?),
             logging: std::mem::transmute::<usize, SetLogging>(export(module, c"xessSetLoggingCallback")?),
+            properties: export(module, c"xessGetProperties").ok().map(|f| std::mem::transmute::<usize, GetProperties>(f)),
         }
     };
     let mut version = Version::default();
@@ -311,7 +326,8 @@ unsafe extern "C" fn log(message: *const std::ffi::c_char, level: i32) {
 }
 
 /// `xess_quality_settings_t` for a ratio of output to render size: the
-/// preset whose range of input sizes (`xess_sr_developer_guide`, "Dynamic
+/// preset (named as Intel names them: its "balanced" is 2 to 1, what the
+/// title and F10 call performance) whose range of input sizes (`xess_sr_developer_guide`, "Dynamic
 /// Input Resolution", XeSS 1.3 and later) holds it, the tightest first.
 fn preset(ratio: f32) -> (i32, &'static str) {
     match ratio {
@@ -341,6 +357,8 @@ struct State {
     /// A dispatch since the context was initialised: the first resets the
     /// history.
     evaluated: bool,
+    /// Shiraz 3.9: the memory it works in, where that is Shiraz's.
+    room: Option<crate::intelmem::Room>,
 }
 
 // SAFETY: the runtime's context is used under `state`'s lock alone.
@@ -355,6 +373,10 @@ impl Drop for Runtime {
             unsafe { (api.destroy)(self.handle) };
             DESTROYED.fetch_add(1, Relaxed);
             crate::hostmem::runtime_gone(crate::hostmem::Runtime::XeSS);
+            let room = self.state.get_mut().unwrap_or_else(|e| e.into_inner()).room.take();
+            if let (Some(room), Some(host)) = (room, crate::host::host()) {
+                crate::intelmem::give_back(&host.device, room);
+            }
         }
     }
 }
@@ -438,13 +460,25 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         flags = format_args!("{flags:#x}"),
         max_render = format_args!("{}x{}", max_render[0], max_render[1]),
         output = format_args!("{}x{}", output[0], output[1]),
-        preset = quality_name,
+        intels_preset = quality_name,
         pipelines = %result_name(built),
         build_ms = started.elapsed().as_millis() as u64,
         "XeSS: the title's upscaler context made"
     );
     ctx.runtime = Some(runtime);
     (ctx, FFX_OK)
+}
+
+/// Shiraz 3.9: memory for a context of this output size ([`crate::intelmem`]).
+fn own_memory(api: &Api, handle: Handle, output: [u32; 2]) -> Option<crate::intelmem::Room> {
+    let mut asks = Properties::default();
+    // SAFETY: a context the runtime made, and room for the answer.
+    let said = unsafe { (api.properties?)(handle, &output, &mut asks) };
+    if said < SUCCESS {
+        return None;
+    }
+    let host = crate::host::host()?;
+    crate::intelmem::Room::of(&host.device, "upscaler", [asks.temp_buffer_heap_size, asks.temp_texture_heap_size])
 }
 
 fn once_failed(what: &str, result: i32) {
@@ -538,15 +572,17 @@ pub(crate) fn dispatch(
         Some(flags) => flags,
         None => {
             let flags = init_flags(ctx.flags, exposure.is_some());
-            let params = InitParams {
+            let before = crate::hostmem::card_in_use();
+            let room = own_memory(api, runtime.handle, ctx.output);
+            let params = |[buffers, textures]: [*mut c_void; 2]| InitParams {
                 output: ctx.output,
                 quality: ctx.quality,
                 flags,
                 creation_node_mask: 1,
                 visible_node_mask: 1,
-                temp_buffer_heap: std::ptr::null_mut(),
+                temp_buffer_heap: buffers,
                 buffer_heap_offset: 0,
-                temp_texture_heap: std::ptr::null_mut(),
+                temp_texture_heap: textures,
                 texture_heap_offset: 0,
                 pipeline_library: std::ptr::null_mut(),
             };
@@ -556,10 +592,20 @@ pub(crate) fn dispatch(
                 }
             };
             memory("right before the XeSS context is initialised");
-            let before = crate::hostmem::card_in_use();
-            // SAFETY: a context the runtime made and parameters alive for
-            // the call.
-            let result = unsafe { (api.init)(runtime.handle, &params) };
+            let init = |heaps| {
+                // SAFETY: a context the runtime made, parameters alive for the call, and heaps
+                // that stay until the context is destroyed (`State::room`).
+                unsafe { (api.init)(runtime.handle, &params(heaps)) }
+            };
+            let nothing = [std::ptr::null_mut(); 2];
+            let mut result = init(room.as_ref().map_or(nothing, crate::intelmem::Room::raw));
+            let refused = room.is_some() && result < SUCCESS;
+            // (Kept whether taken or not: a refused call may have looked at it.)
+            s.room = room;
+            if refused {
+                tracing::warn!(result = %result_name(result), "XeSS: not begun in Shiraz's memory; it makes its own");
+                result = init(nothing);
+            }
             memory("right after the XeSS context is initialised");
             crate::hostmem::runtime_start(crate::hostmem::Runtime::XeSS, before);
             if result < SUCCESS {

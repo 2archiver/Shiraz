@@ -235,10 +235,14 @@ Most are from Mandy, so they keep their `DARNER_` names. All of this is on by it
 
 ### After 3.8 (not released yet)
 
-From Darner v2026.12.28.01, but for the first.
+The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both), the others for Native, from Darner v2026.12.28.01 but for `SHIRAZ_NATIVE_SUN_PROGRAM`.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
+| `SHIRAZ_XESS_OWN_MEMORY` | on | XeSS and its frame generation work in memory of Shiraz's that Windows keeps on the card with the picture's own. `0`: in memory they make themselves. |
+| `SHIRAZ_ALIAS_REUSE_HEAP` | on | After a change of the upscaler or its mode the game's shared picture memory goes into the block that is there. `0`: a second block is made beside it, as up to 3.8. |
+| `SHIRAZ_ZERO_DISCARDED` | on | Now empties only what the console empties. `all`: also textures that only shaders write, as up to 3.8. `0`: none. |
+| `LARP_RESIDENCY_ALIAS_POOL` | on | A shared block that was replaced is now the first to leave a full card. `0`: Windows decides, as before. |
 | `SHIRAZ_NATIVE_SUN_PROGRAM` | on | `0`: the sun's shadow where casters let coloured light through is worked out by the game's own program, not the faster one for NVIDIA cards. |
 | `DARNER_FETCH_BACK` | off | `1`: textures move into new memory by themselves after Windows took some of the card's, as in 3.7 and 3.8. |
 | `DARNER_MAKE_ROOM` | on | `0`: textures nobody shows don't leave more of the card free while Windows has some of it outside. |

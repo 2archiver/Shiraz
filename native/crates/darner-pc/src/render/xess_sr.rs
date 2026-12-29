@@ -60,7 +60,22 @@ const NOT_LIGHT: u32 = 1 << 6;
 const VECTORS_JITTERED: u32 = 1 << 7;
 const AUTO_EXPOSURE: u32 = 1 << 8;
 
+/// `xess_properties_t`: what a context works in.
+#[repr(C)]
+#[derive(Default)]
+struct Properties {
+    descriptors: u32,
+    buffers: u64,
+    textures: u64,
+}
+const _: () = assert!(size_of::<Properties>() == 24);
+
+/// `xessGetProperties`, for an output size.
+type Asks = unsafe extern "C" fn(*mut c_void, *const [u32; 2], *mut Properties) -> i32;
+
 struct Library {
+    /// (None: it makes its own memory.)
+    asks: Option<Asks>,
     create: unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> i32,
     build: unsafe extern "C" fn(*mut c_void, *mut c_void, bool, u32) -> i32,
     init: unsafe extern "C" fn(*mut c_void, *const Init) -> i32,
@@ -114,6 +129,7 @@ fn load(device: &ID3D12Device, file: &Path) -> Result<(Library, String), String>
     // SAFETY: the exports by their headers.
     let (library, version) = unsafe {
         let library = Library {
+            asks: export(c"xessGetProperties").ok().map(|f| std::mem::transmute::<usize, Asks>(f)),
             create: std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> i32>(export(c"xessD3D12CreateContext")?),
             build: std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, *mut c_void, bool, u32) -> i32>(export(c"xessD3D12BuildPipelines")?),
             init: std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, *const Init) -> i32>(export(c"xessD3D12Init")?),
@@ -212,6 +228,8 @@ pub(super) struct Context {
     begun: Option<u32>,
     /// The last picture was made.
     went: bool,
+    /// The memory it works in, where that is ours.
+    room: Option<super::intels::Room>,
 }
 
 // SAFETY: the library's name for something, used by one thread at a time (whoever holds the engine's contexts).
@@ -223,6 +241,9 @@ impl Drop for Context {
         if let Some(Some(xess)) = XESS.get() {
             // SAFETY: made by the library, and nobody uses it any more.
             unsafe { (xess.destroy)(self.handle) };
+            if let Some(room) = self.room.take() {
+                room.give_back();
+            }
         }
     }
 }
@@ -236,7 +257,7 @@ impl Context {
         if said < 0 || handle.is_null() {
             return Err(name(said));
         }
-        let context = Context { handle, flags, most, output, begun: None, went: false };
+        let context = Context { handle, flags, most, output, begun: None, went: false, room: None };
         // (Its programs are made now, before a picture waits for them. Whether there is a texture with the exposure is only a guess here.)
         // SAFETY: as above; the context just made.
         let said = unsafe {
@@ -245,6 +266,14 @@ impl Context {
         };
         tracing::info!("XeSS: made for at most {most:?} to {output:?}, marks {flags:#x} ({})", name(said));
         Ok(context)
+    }
+
+    /// Memory of ours for it ([`super::intels`]).
+    fn memory(&self, xess: &Library) -> Option<super::intels::Room> {
+        let mut asks = Properties::default();
+        // SAFETY: the library's context, and a place for the answer.
+        let said = unsafe { (xess.asks?)(self.handle, &self.output, &mut asks) };
+        if said < 0 { None } else { super::intels::Room::of(&super::card::get()?.device, "the upscaler", [asks.buffers, asks.textures]) }
     }
 
     /// Records a picture.
@@ -263,10 +292,21 @@ impl Context {
             None => {
                 let flags = marks(self.flags, p.exposure.is_some());
                 let times = (0..2).map(|i| self.output[i] as f32 / self.most[i] as f32).fold(0.0, f32::max);
-                let none = (std::ptr::null_mut(), 0);
-                let init = Init { output: self.output, quality: mode(times), flags, nodes: [1; 2], buffers: none, textures: none, pipelines: std::ptr::null_mut() };
-                // SAFETY: the library's context, parameters that live for the call.
-                well("it does not begin", unsafe { (xess.init)(self.handle, &init) })?;
+                let begin = |[buffers, textures]: [*mut c_void; 2]| {
+                    let (buffers, textures) = ((buffers, 0), (textures, 0));
+                    let init = Init { output: self.output, quality: mode(times), flags, nodes: [1; 2], buffers, textures, pipelines: std::ptr::null_mut() };
+                    // SAFETY: the library's context, parameters that live for the call, heaps that stay longer than it.
+                    unsafe { (xess.init)(self.handle, &init) }
+                };
+                let none = [std::ptr::null_mut(); 2];
+                let room = self.memory(xess);
+                let mut said = begin(room.as_ref().map_or(none, super::intels::Room::raw));
+                if said < 0 && room.is_some() {
+                    tracing::warn!("XeSS: it does not begin in our memory ({}), so in its own", name(said));
+                    said = begin(none);
+                }
+                self.room = room;
+                well("it does not begin", said)?;
                 *self.begun.insert(flags)
             }
         };

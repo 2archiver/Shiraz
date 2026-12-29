@@ -84,7 +84,7 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_FEATURE_D3D12_OPTIONS, D3D12_FEATURE_DATA_D3D12_OPTIONS, D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
     D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES, D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES, D3D12_HEAP_FLAG_NONE,
-    D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_NORMAL,
+    D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_LOW,
     D3D12_RESOURCE_DESC,
     D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE3D, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
     D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_HEAP_TIER_2, D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE,
@@ -127,6 +127,100 @@ pub(crate) enum Where {
     Tiled(ID3D12Heap, Arc<[u32]>),
 }
 
+/// The heap of the layout before, for the next one (Shiraz 3.9, after Beer 0.15.6's `poolheap.rs`, `State::take_spare`
+/// and `short_spare`; GPL-3.0-or-later, https://git.gtahub.st/Beer-XOF/Beer).
+///
+/// The title places its pool again at a frame reset (the upscaler or its mode changed). A second heap made then beside the
+/// old one does not fit on a full card: Windows makes room among what every frame needs, and leaves it so. The first 3.8
+/// log went from 9.4 to 6.2 fps that way, Beer's authors had three runs that ended at 1.4 to 1.9. So the new layout goes
+/// into the heap that is there: what is placed in it lies over the old layout's resources, as members of one layout lie
+/// over each other, and the title has given those up. Asked first: that the card is through with everything sent so far.
+/// Unlike there, the heap is then filled with zeros, as a new one comes, and where the card is still busy it is waited for
+/// a moment. `SHIRAZ_ALIAS_REUSE_HEAP=0`: a new heap each time, as before.
+#[derive(Default)]
+struct Spare(Option<ID3D12Heap>);
+
+/// How long a new layout waits for the card to be through with what was sent before it.
+const IDLE_MS: u64 = 400;
+
+impl Spare {
+    /// The layout `old` goes: its heap is kept for the next one, if it has one heap (of any kind of resource).
+    fn keep(&mut self, old: &mut Layout) {
+        if !reuse_heap() || old.heaps.len() != 1 {
+            return;
+        }
+        // SAFETY: plain queries on live heaps.
+        let bytes = |heap: &ID3D12Heap| unsafe { heap.GetDesc() }.SizeInBytes;
+        // (Two reservations are not seen in the title; the larger heap then.)
+        if self.0.as_ref().is_none_or(|kept| bytes(kept) < bytes(&old.heaps[0])) {
+            self.leave();
+            self.0 = old.heaps.pop();
+        }
+    }
+
+    /// No layout takes it: it goes with the last resource placed in it.
+    fn leave(&mut self) {
+        if let Some(heap) = self.0.take() {
+            first_to_go(&heap);
+        }
+    }
+
+    /// The heap for a layout that asks for `desc`, and its size: one that is big enough, or, where the card has no room
+    /// for a new one (`tight`), one that holds enough of the layout (`left_out`: the bytes of the members beyond a size).
+    fn take(&mut self, host: &crate::host::Host, desc: &D3D12_HEAP_DESC, tight: bool, left_out: impl Fn(u64) -> u64) -> Option<(ID3D12Heap, u64)> {
+        // SAFETY: a plain query on a live heap.
+        let has = unsafe { self.0.as_ref()?.GetDesc() };
+        let same = has.Flags == desc.Flags && has.Alignment >= desc.Alignment && desc.Flags == D3D12_HEAP_FLAG_NONE;
+        if !same || !worth_taking(has.SizeInBytes, desc.SizeInBytes, tight, left_out) {
+            return None;
+        }
+        let began = std::time::Instant::now();
+        if !crate::host::idle_within(std::time::Duration::from_millis(IDLE_MS)) {
+            tracing::info!("alias pool: the old heap is not taken over: the card is not through with what was sent before");
+            return None;
+        }
+        let idle_ms = began.elapsed().as_millis() as u64;
+        if !host.zero_heap(self.0.as_ref()?, has.SizeInBytes) {
+            tracing::warn!("alias pool: the old heap is not taken over: it could not be emptied");
+            return None;
+        }
+        tracing::info!(
+            heap_mb = has.SizeInBytes >> 20,
+            needed_mb = desc.SizeInBytes >> 20,
+            idle_ms,
+            emptied_ms = began.elapsed().as_millis() as u64 - idle_ms,
+            "alias pool: the new layout is placed in the old one's heap, no second heap is made (after Beer; \
+             SHIRAZ_ALIAS_REUSE_HEAP=0 makes one)"
+        );
+        self.0.take().map(|heap| (heap, has.SizeInBytes))
+    }
+}
+
+/// Whether a layout that needs `needs` bytes goes into an old heap of `has`: not into one far too big for good (up to twice
+/// the size where a new one does not fit), and into one too small only on a full card, as long as what is left out, which
+/// then gets memory of its own, is less than a new heap.
+fn worth_taking(has: u64, needs: u64, tight: bool, left_out: impl Fn(u64) -> u64) -> bool {
+    if has >= needs {
+        has <= needs.saturating_add(needs / if tight { 1 } else { 4 })
+    } else {
+        tight && left_out(has) < needs
+    }
+}
+
+/// Whether a member at `offset` with `size` bytes, or on `tiles` of the heap, lies whole in its first `room` bytes.
+fn lies_within(room: u64, offset: u64, size: u64, tiles: Option<&[u32]>) -> bool {
+    match tiles {
+        Some(tiles) => tiles.iter().all(|&tile| (u64::from(tile) + 1) * PAGE as u64 <= room),
+        None => offset.saturating_add(size) <= room,
+    }
+}
+
+/// `SHIRAZ_ALIAS_REUSE_HEAP`, on unless `0`.
+fn reuse_heap() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("SHIRAZ_ALIAS_REUSE_HEAP").is_ok_and(|v| v.trim() == "0"))
+}
+
 /// A reservation's layout.
 struct Layout {
     range: (usize, usize),
@@ -140,31 +234,38 @@ struct Layout {
     released: Vec<u64>,
 }
 
-/// After VODKA 0.9.1 7ace602e (skuzadev, GPL-3.0): a layout's heaps go back to NORMAL
+/// After VODKA 0.9.1 7ace602e (skuzadev, GPL-3.0): a layout's heaps lose their HIGH
 /// residency priority when the layout is retired (a frame reset lays the pool out again).
 /// Lists and title objects of the old placement can keep its heaps for a while (2.8 log4:
 /// 861 MB held beside the new 789 MB pool for up to two minutes); at HIGH they outranked
 /// the live pool and every other heap when Windows chose what to move to the PC's memory.
 /// VODKA lowers them outside its layout lock; here the layout drops in `place` under
 /// `STATE`, which only adds the driver's priority call there, once a reset.
+/// Shiraz 3.9: to LOW, where VODKA has NORMAL. Nothing reads the old pool any more, but it was
+/// in use a moment ago, so at NORMAL Windows moved the textures of the frame off the card before
+/// it to make room for the new pool, and they stayed away (first 3.8 log: 9.4 -> 6.2 fps for good
+/// after the upscaler's mode changed). At LOW it is the first to go.
 impl Drop for Layout {
     fn drop(&mut self) {
-        if self.heaps.is_empty() || !alias_pool_high() {
-            return;
-        }
-        let Some(host) = crate::host::host() else { return };
-        let Ok(dev1) = host.device.cast::<ID3D12Device1>() else { return };
-        for heap in &self.heaps {
-            if let Ok(pageable) = heap.cast::<ID3D12Pageable>() {
-                let objects = [Some(pageable)];
-                let priorities = [D3D12_RESIDENCY_PRIORITY_NORMAL];
-                // SAFETY: one live heap's pageable and a matching priority.
-                let _ = unsafe { dev1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) };
-            }
-        }
-        static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| tracing::info!("alias pool: a replaced layout's heaps back at NORMAL residency priority (after VODKA 0.9.1)"));
+        self.heaps.iter().for_each(first_to_go);
     }
+}
+
+/// Nothing uses `heap` any more ([`Layout`]'s end): the first to leave a full card.
+fn first_to_go(heap: &ID3D12Heap) {
+    if !alias_pool_high() {
+        return;
+    }
+    let Some(host) = crate::host::host() else { return };
+    let Ok(dev1) = host.device.cast::<ID3D12Device1>() else { return };
+    if let Ok(pageable) = heap.cast::<ID3D12Pageable>() {
+        let objects = [Some(pageable)];
+        let priorities = [D3D12_RESIDENCY_PRIORITY_LOW];
+        // SAFETY: one live heap's pageable and a matching priority.
+        let _ = unsafe { dev1.SetResidencyPriority(1, objects.as_ptr(), priorities.as_ptr()) };
+    }
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::info!("alias pool: a replaced layout's heaps are the first to leave a full card (LOW residency priority; after VODKA 0.9.1)"));
 }
 
 #[derive(Default)]
@@ -176,6 +277,7 @@ struct State {
     /// tried again.
     refused: Vec<(usize, usize, u64)>,
     reset: ResetViews,
+    spare: Spare,
 }
 // SAFETY: D3D12 objects are free-threaded.
 unsafe impl Send for State {}
@@ -481,21 +583,29 @@ fn place(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<Where> {
         let frame = crate::frame::current();
         s.layouts.retain_mut(|l| {
             s.reset.add(l, placement, frame);
-            l.placement == placement && live.contains(&l.range)
+            let stays = l.placement == placement && live.contains(&l.range);
+            if !stays {
+                s.spare.keep(l);
+            }
+            stays
         });
         RESET_AFTER.store(s.reset.after, Release);
         s.refused.retain(|r| r.2 == placement && live.contains(&(r.0, r.1)));
         if s.refused.contains(&(range.0, range.1, placement)) {
             return None;
         }
-        match lay_out(&s.members, range, placement) {
-            Ok(layout) => s.layouts.push(layout),
+        match lay_out(&s.members, range, placement, &mut s.spare) {
+            Ok(layout) => {
+                s.spare.leave();
+                s.layouts.push(layout);
+            }
             Err(Why::Busy) => {
                 COUNT[BUSY].fetch_add(1, Relaxed);
                 return None;
             }
             Err(Why::NoHeap) => {
                 COUNT[NO_HEAP].fetch_add(1, Relaxed);
+                s.spare.leave();
                 s.refused.push((range.0, range.1, placement));
                 return None;
             }
@@ -782,18 +892,28 @@ fn kind(desc: &D3D12_RESOURCE_DESC) -> usize {
 
 /// The layout of reservation `range`, the pool's `placement`th, for
 /// `members` (module comment).
-fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: u64) -> Result<Layout, Why> {
+fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: u64, spare: &mut Spare) -> Result<Layout, Why> {
     let policy = AliasPolicy::current();
-    let mode = choose_mode(members, range, placement, policy);
-    match try_layout(members, range, placement, policy, mode, false) {
-        Err(Why::NoHeap) if policy.automatic
-            && members.range(range.0..range.1).any(|(_, m)| policy.own.contains(&m.desc.Format.0)) =>
+    // Shiraz 3.9: asked once for all tries (the ask does not wait: two at once would refuse one).
+    let pages = &crate::regions::pool_pages(range.0, range.1).ok_or(Why::Busy)?;
+    let (mode, bytes) = choose_mode(members, range, pages, placement, policy);
+    let isolates = || members.range(range.0..range.1).any(|(_, m)| policy.own.contains(&m.desc.Format.0));
+    // Shiraz 3.9: the size is known here. Where the card has no room for it the layout below is
+    // refused after all its work (a third of a second at a frame reset in the first 3.8 log), so
+    // the one without the isolation is made at once: the same outcome.
+    if policy.automatic && isolates() && bytes.is_some_and(|b| !policy.fits(crate::cardmem::fresh_figures(), b)) {
+        tracing::info!(bytes, "alias pool: no room on the card for the automatic R11G11B10 isolation; laid out without it");
+        let fallback = AliasPolicy { own: Vec::new(), automatic: false, ..policy.clone() };
+        return try_layout(members, range, pages, placement, &fallback, mode, Some(spare));
+    }
+    match try_layout(members, range, pages, placement, policy, mode, Some(&mut *spare)) {
+        Err(Why::NoHeap) if policy.automatic && isolates() =>
         {
             // Retry before publishing any places. Never fall straight to
             // a committed allocation for *every* member on an 8 GiB card.
             tracing::warn!("alias pool: retrying without automatic R11G11B10 isolation");
             let fallback = AliasPolicy { own: Vec::new(), automatic: false, ..policy.clone() };
-            try_layout(members, range, placement, &fallback, mode, false)
+            try_layout(members, range, pages, placement, &fallback, mode, Some(spare))
         }
         result => result,
     }
@@ -807,18 +927,23 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
 /// 555 MB, on a card that was 2 GB over its budget all session. Both keep
 /// the focus fix's rule (no member loses console bytes outside the ones it
 /// shares). `SHIRAZ_ALIAS_STRICT_TILES=0` keeps the placed heaps.
-fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: u64, policy: &AliasPolicy) -> Mode {
+fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), pages: &[(usize, [usize; 2])], placement: u64, policy: &AliasPolicy) -> (Mode, Option<u64>) {
     if alias_tiled() {
-        return Mode::Tiled;
+        return (Mode::Tiled, None);
     }
     if !alias_strict_tiles() {
-        return Mode::Placed;
+        return (Mode::Placed, None);
     }
-    let bytes = |mode| match try_layout(members, range, placement, policy, mode, true) {
+    let bytes = |mode| match try_layout(members, range, pages, placement, policy, mode, None) {
         Err(Why::Dry(bytes)) => Some(bytes),
         _ => None,
     };
-    let (strict, placed) = (bytes(Mode::Strict), bytes(Mode::Placed));
+    // Shiraz 3.9: both at once; the title's frame waits for this at a frame reset.
+    let (strict, placed) = std::thread::scope(|s| {
+        let strict = std::thread::Builder::new().spawn_scoped(s, || bytes(Mode::Strict));
+        let placed = bytes(Mode::Placed);
+        (strict.map_or_else(|_| bytes(Mode::Strict), |t| t.join().unwrap_or(None)), placed)
+    });
     let mode = match (strict, placed) {
         (Some(s), Some(p)) if s < p => Mode::Strict,
         (Some(_), None) => Mode::Strict,
@@ -831,7 +956,7 @@ fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), placeme
         "alias pool: strict tiles against placed heaps, the smaller is made (Shiraz 2.8; SHIRAZ_ALIAS_STRICT_TILES=0 keeps \
          the placed heaps)"
     );
-    mode
+    (mode, if mode == Mode::Strict { strict } else { placed })
 }
 
 /// Whether the strict tiles are tried against the placed heaps
@@ -858,13 +983,15 @@ fn same_spans(a: &[([usize; 2], usize, usize)], b: &[([usize; 2], usize, usize)]
 fn try_layout(
     members: &BTreeMap<usize, Member>,
     range: (usize, usize),
+    pages: &[(usize, [usize; 2])],
     placement: u64,
     policy: &AliasPolicy,
     mode: Mode,
-    dry: bool,
+    // None: only worked out ([`Why::Dry`]).
+    spare: Option<&mut Spare>,
 ) -> Result<Layout, Why> {
+    let dry = spare.is_none();
     let host = crate::host::host().ok_or(Why::NoHeap)?;
-    let pages = crate::regions::pool_pages(range.0, range.1).ok_or(Why::Busy)?;
     // (The pages come in address order.)
     let under = |from: usize, to: usize| {
         let first = pages.partition_point(|p| p.0 < from & !(PAGE - 1));
@@ -1185,6 +1312,11 @@ fn try_layout(
     }
     let mut heaps: Vec<ID3D12Heap> = Vec::new();
     let mut held = 0u64;
+    let mut spare = spare;
+    // Shiraz 3.9: the members beyond the end of an old heap smaller than this layout ([`Spare`]): each gets memory of
+    // its own, as one made after the layout does.
+    let mut room = u64::MAX;
+    let beyond = |room: u64, i: usize| !lies_within(room, offsets[i], ones[i].size, tile_maps[i].as_deref());
     for (n, there) in placed.iter().enumerate() {
         let (size, alignment) = heap_size(there);
         let desc = D3D12_HEAP_DESC {
@@ -1193,6 +1325,20 @@ fn try_layout(
             Alignment: alignment,
             Flags: flags[n],
         };
+        if placed.len() == 1
+            && let Some(spare) = spare.as_deref_mut()
+        {
+            let tight = crate::cardmem::fresh_figures().is_some_and(|f| f.used.saturating_add(size) > f.system);
+            let left_out = |room: u64| (0..ones.len()).filter(|&i| beyond(room, i)).map(|i| ones[i].size).sum::<u64>();
+            if let Some((heap, has)) = spare.take(&host, &desc, tight, left_out) {
+                room = has;
+                held += has;
+                heaps.push(heap);
+                continue;
+            }
+            // (Before the new one is made: Windows makes room for it with this.)
+            spare.leave();
+        }
         let mut heap: Option<ID3D12Heap> = None;
         // SAFETY: plain creation.
         let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
@@ -1230,6 +1376,14 @@ fn try_layout(
         held += desc.SizeInBytes;
         heaps.push(heap);
     }
+    let out: Vec<bool> = (0..ones.len()).map(|i| beyond(room, i)).collect();
+    if out.contains(&true) {
+        tracing::info!(
+            members = out.iter().filter(|&&o| o).count(),
+            mb = ones.iter().zip(&out).filter(|&(_, &o)| o).map(|(one, _)| one.size).sum::<u64>() >> 20,
+            "alias pool: members beyond the old heap's end get memory of their own"
+        );
+    }
     let own: u64 = ones.iter().map(|o| o.size).sum();
     COUNT[LAID_OUT].fetch_add(1, Relaxed);
     LAST[0].store(ones.len() as u64, Relaxed);
@@ -1255,6 +1409,7 @@ fn try_layout(
         .iter()
         .zip(tile_maps)
         .enumerate()
+        .filter(|&(i, _)| !out[i])
         .map(|(i, (o, tiles))| (o.address, Place { heap: o.heap, offset: offsets[i], desc: o.desc, tiles }))
         .collect();
     Ok(Layout { range, placement, heaps, places, released: Vec::new() })
@@ -1801,6 +1956,38 @@ fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b:
         (common.min(bytes) as u128 * size as u128 / bytes.max(1) as u128) as u64
     };
     scaled(bytes_a, size_a).min(scaled(bytes_b, size_b))
+}
+
+#[cfg(test)]
+mod spare_tests {
+    use super::*;
+
+    const MB: u64 = 1 << 20;
+
+    #[test]
+    fn an_old_heap_is_taken_where_that_saves_a_new_one() {
+        let nothing = |_: u64| 0;
+        // Balanced to performance in the first 3.8 log: 861 MB there, 789 asked for.
+        assert!(worth_taking(861 * MB, 789 * MB, true, nothing));
+        assert!(worth_taking(861 * MB, 789 * MB, false, nothing));
+        assert!(!worth_taking(1200 * MB, 789 * MB, false, nothing), "over a quarter too big, with room for a new one");
+        assert!(worth_taking(1200 * MB, 789 * MB, true, nothing));
+        assert!(!worth_taking(1600 * MB, 789 * MB, true, nothing), "over twice the size");
+        // And back: as far as it goes, on a full card only, and not where most of it stays outside.
+        assert!(worth_taking(789 * MB, 861 * MB, true, |_| 100 * MB));
+        assert!(!worth_taking(789 * MB, 861 * MB, false, |_| 100 * MB));
+        assert!(!worth_taking(200 * MB, 861 * MB, true, |_| 900 * MB));
+    }
+
+    #[test]
+    fn a_member_lies_within_the_heap_whole_or_not_at_all() {
+        let page = PAGE as u64;
+        assert!(lies_within(4 * page, 2 * page, 2 * page, None));
+        assert!(!lies_within(4 * page, 3 * page, 2 * page, None));
+        assert!(lies_within(4 * page, 9 * page, 9 * page, Some(&[0, 3])), "tiles count, not the offset");
+        assert!(!lies_within(4 * page, 0, page, Some(&[0, 4])));
+        assert!(lies_within(u64::MAX, 3 * page, page, None) && lies_within(u64::MAX, 0, 0, Some(&[7])));
+    }
 }
 
 #[cfg(test)]
