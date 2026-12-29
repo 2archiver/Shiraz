@@ -162,6 +162,7 @@ mod barriers_cost;
 mod indirect_cost;
 
 pub(crate) use files::Landing;
+mod written;
 pub use prepare::{compile_everything, only_compiles, prepare_for_the_launcher, prepare_only};
 pub use start::{Places, install};
 

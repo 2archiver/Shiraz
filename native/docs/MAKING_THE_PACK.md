@@ -104,6 +104,9 @@ component that is read (`darner-shader`, `emit/handed.rs`).
 Measured: 68 programs of the ready pack were compiled from HLSL (they alone have no `STAT` part): 65 compute, 3 pixel. For all 65 compute programs
 the source is ours, in `shaders/replace`. The 3 pixel programs (`64ea0f3428db6a24`, `43e24028d4a1faef`, `43fc2af1f70920f1`) have no source here: ours have to
 come from the converter. `shaders/replace` has 28 more, which the ready pack has converted. All 93 are programs of the ready pack.
+
+A program of `shaders/replace` may have a file `<hash>.<stage>.cbvs` beside it (Shiraz's): each line is a register, a table and an entry of it, and that constant
+buffer is bound at a root register of its own instead of being opened out of the heap, which on NVIDIA's cards is plain memory. Lines that begin with `#` are notes.
 Our HLSL has no content of the game in it, so its compiled form may be handed out with the port; the player's PC needs no HLSL compiler.
 
 ## How it is made

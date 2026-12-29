@@ -269,5 +269,6 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_NO_TYPE` | on | Both renderers: something no table of the game's knows has no type, and doesn't end the game. `0`: the game's code. (Bedrock, after Suspect and QFV) |
 | `SHIRAZ_LOW_THREADS` | on | Default: the game's threads of the two lowest priorities (finding the way for people and cars, loading the world) run just below normal. `0`: as low as the game asks. Native's is `DARNER_TITLE_PRIORITIES`. |
 | `SHIRAZ_RAYS_IN_ORDER` | on | Default, on ray tracing cards: rays look at the game's own address for a scene Shiraz doesn't know to be built yet. `0`: they find nothing for that frame, as up to 3.9. |
+| `SHIRAZ_MESH_ROOM` | on | Both renderers, NVIDIA cards: a mesh program hands on only what its pixel program reads. `0`: every program stays as it is. `all`: also pairs where little is saved. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

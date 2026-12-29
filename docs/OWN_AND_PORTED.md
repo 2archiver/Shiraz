@@ -6,7 +6,7 @@ by part, what Shiraz wrote, what it took and changed, and what it took as it was
 
 **Share of the code.** Of about 490,100 lines of Rust under `native/`, about 7,300 (1.49%) are Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. The fixes both
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **For the version after 3.9** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. The fixes both
 renderers share (`crates/shiraz-fixes`) are not under `native/` either: about 2,100 lines of 3.9's there are Shiraz's own, and are not in the share.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
@@ -55,6 +55,9 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Reads without an answer | A read that Windows doesn't answer for 5 seconds is named in the log and asked for once more; if reads wait for a reason of our own, the log says where and all readers are woken. | `held_reads.rs` |
 | Hard disk reads | Reads start in the order they lie on the drive, one that has waited too long first and then those near it, so that all get through sooner; the log says how long they wait. What a read is for cannot be told from it. | `crates/shiraz-fixes/src/reads.rs` |
 | Menu button | One press opens the menu and it stays open; a failed opening is tried again and noted in the log. | `crates/shiraz-fixes/src/menu_button.rs` |
+| Clouds and fog | The three programs that march through clouds and fog, which took up to 23 ms of a frame on a GTX 1650: every number a step needs is read once and together, constants come from root registers, and what a ray no longer needs is not asked for. The picture is the same to the last bit on Windows' software card, which a test looks at. Written on LarpCity's exact forms. In both renderers. | `shaders/replace/air_march.hlsli`, `8bbcbda6`, `c7feccae`, `776d835d`, `render/renewed/marches.rs` |
+| Room in mesh programs | A mesh program hands on only what its pixel program reads. One module for both renderers, which pairs take part, and what is remembered of them. The reading and writing of the containers in it is Tequila's. | `crates/shiraz-fixes/src/mesh_room.rs` |
+| Card times by kind of work | The log's card times sorted by kind of work, layout changes apart. | `render/clock.rs` |
 | Short presses | A pad's press that is over before the next frame still reaches the game. | `darner-input/src/short_press.rs` |
 | Saves and settings of both renderers | One set of saves with backups, and the launcher's settings in Native's file and back. | launcher `shared_saves.rs`, `shared_settings.rs` |
 | Slow motion in the log | A line when it begins and ends, with the upscaler, the frame generator and how textures that share memory are laid out. | `crates/shiraz-fixes/src/slow_motion.rs` |
@@ -71,6 +74,10 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | 14 fixes in the game's code | Mandy's classic renderer | Made into one crate both of Shiraz's renderers use, each fix with its own switch and none with a setting. |
 | Next version: doors in sight, no model, sound effects, the loading screen's wait, textures near the camera | Mandy `0632053ef` (after Coroq), `8c0ff4c3e` (after PengVIn), `6a884d4ff` | Five changes in the crate both renderers use. The rule for textures goes together with Shiraz's own thinning by distance. |
 | Next version: a lock that is never given back, a task deleted at work, a thing without a type | Bedrock 0.9.1 `420813b` (after Tequila, PengVIn, Suspect and QFV) | Three more in that crate, close to the source. Default alone: rays that look at the game's own address, the rule for its lowest threads (Darner's), two shaders for decals (Yotikz's), all written into Shiraz's code. |
+| Next version: far trees that go missing for a picture (Default) | Mandy `528d15432` | Taken as it is; Native had it from Darner. |
+| Next version: less copied without Resizable BAR | Mandy `6ef00b432`, `86ae13541`, `9f87631c2` | Close to the source, under Shiraz's names. |
+| Next version: reads put into a stream at a bad moment, saves without a thread | Vodka Continued `a8a92705`, `147ba0ee` | Written into Shiraz's own reads and its end of the game. |
+| Next version: 24 marches through fog and clouds (Default), the local exposure (both) | Tequila `337da2c`, `b2c6155` | As they are in Default; Native's exposure opens its views by the title's tables. |
 | Pictures the frame no longer uses | Mandy `475b59b8d` | In place of Shiraz's first version; `SHIRAZ_NATIVE_STALE_AWAY` still turns it off. |
 | Buffer heaps of 4 MiB, less in reserve | Mandy `27f063eba`, `9546fef0c` | With Shiraz's order, the fullest heap first. What no hole takes goes beside the card only on cards of 5 to 8 GB. |
 | Memory, processor work, crash and picture fixes of 3.8 | Mandy, about 45 changes, named in the commits | Fitted to Shiraz's own handling of finished textures and heaps. A changed pack is remade once, only the programs that changed. |

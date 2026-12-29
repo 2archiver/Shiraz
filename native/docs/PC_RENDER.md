@@ -217,7 +217,8 @@ six frames after the last one went (frames that count, see below). It is card me
 * **What is to be mapped goes to that queue in one go.** One call and its signal take 40 to 60 us, for one tile or a hundred, and until 12-23 each buffer had
   its own, under the lock all others wait at: when a street came into sight, 283 of them took 12 ms of a frame of 38. Now it is only written down, and a thread
   that does nothing else takes it to the queue a moment later, or whoever submits lists before that. Of a place that was asked for twice the last counts.
-* A buffer the processor fills is copied there when it is made and at each unlock (`buffers.rs`).
+* A buffer the processor fills is copied there when it is made and at each unlock (`buffers.rs`). At six places the engine fills large buffers from the
+  first byte on and unlocks them without a word about how far: of those only what it wrote is copied (`written.rs`, from Mandy).
 * Memory both read and write at any time is shown to the card where it lies (a placed cross-adapter buffer over it). That takes whole granules of
   64 KiB that Windows gave in one piece. The title commits its heap for both processors page by page, so for this mode it is laid out larger and
   committed in granules, and those the card sees are not given back (`system/memory.rs`).
@@ -1096,6 +1097,8 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `SHIRAZ_BENCHMARK=1` | Shiraz's Benchmark mode: a "Shiraz benchmark receipt" in the log at the end of the first frame and every 15 s (`render/receipt.rs`, Shiraz's `docs/BENCHMARK.md`); it counts and changes nothing. `SHIRAZ_VERSION` names the version in it |
 | `DARNER_PC_RENDER_RAYS=0` | no structures for rays are built: all are empty |
 | `DARNER_PC_RENDER_TIMES=1`, `=2`, `=0` | the card's clock for all frames, or for none (else a few of every 3,600) |
+| `DARNER_PC_RENDER_WRITTEN_PARTS=0`, `=check` | large buffers the engine fills in part only are copied whole at each unlock, as they were; or it is looked at whether anything had changed behind what was copied, and the `buffers:` line says how often (`written.rs`) |
+| `DARNER_PC_RENDER_TABLES_AGAIN=0` | without Resizable BAR: the tables a pass goes on filling behind the close of a list do not go to the card again (`filled.rs`) |
 | `DARNER_PC_RENDER_TIMES_NAMED=<n>` | how many kinds of work it names (36, and 14 kinds of draws) |
 | `DARNER_PC_RENDER_TOP_BUILD=1` | a trial: structures of instances are built as the engine asks (fast to build), not to be traced fast |
 | `DARNER_PC_RENDER_CACHED_CHECK=1` | looks for what the engine wrote into memory it shares with the card and never said it is done with (slow) |

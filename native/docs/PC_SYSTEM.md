@@ -291,6 +291,7 @@ never asked for.
   whole it has: not at all, as zlib, or as a texture packed the console's own way, by format. A packed block can only be had whole, and
   the engine never asks for less.
 - **Streams**: the engine puts reads into one, hands them in, and asks now and then whether they are done. Handing in is one list appended to another.
+  What is put in while the batch before is being asked about stays in the next one (`close` takes away only what was there: from Vodka Continued, a8a92705).
 - **Threads**: a quarter of the processor's, 2 to 6. A read has one of three degrees of urgency; the more urgent pays less of what it costs
   (1 : 4 : 16), and whoever has paid least is next. So music does not wait for scenery, and scenery is never forgotten.
   As many helpers join in while four reads or more wait for each of those threads: most of a read's time goes by waiting for the drive, and on a
