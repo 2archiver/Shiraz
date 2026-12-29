@@ -36,6 +36,9 @@ pub(crate) struct Ours {
     raw: [Option<&'static [u8]>; 2],
     /// Of one that traces, the same with every ray a miss, for a card that refuses the other (`shaders/replace/no_rays.hlsli`).
     no_rays: Option<&'static [u8]>,
+    /// Shiraz: constant buffers it takes at root registers while it finds all else in the heap (`.cbvs`, the same file as for Shiraz's other
+    /// renderer): register, table, entry. Opened through the heap a constant buffer is plain memory, which NVIDIA's cards wait for at each read.
+    constants: Option<&'static str>,
 }
 
 /// Programs of which the ready pack has the plain translation, its views in the root signature, where our replacement opens each view through
@@ -184,9 +187,41 @@ impl Ours {
         Ok(out)
     }
 
+    /// Shiraz: the constant buffers it takes at root registers: (table, entry), from register [`ROOTED_CBV`] on.
+    fn constants(&self) -> Result<Vec<(u8, u32)>, String> {
+        let mut out = Vec::new();
+        for line in lines(self.constants.unwrap_or_default()) {
+            let &[register, slot, entry] = &line[..] else { return Err(format!("a line of constants: {line:?}")) };
+            if number::<usize>(register)? != usize::from(ROOTED_CBV) + out.len() {
+                return Err(format!("constants at {line:?}, which do not follow those before"));
+            }
+            out.push((number(slot)?, number(entry)?));
+        }
+        Ok(out)
+    }
+
+    /// Whether the game's program reads all the constant buffers ours takes at root registers ([`Self::constants`]). If not it is not the one ours
+    /// was written for, and its translation stays.
+    pub(crate) fn fits(&self, native: &NativeProgram) -> bool {
+        /// Words of a view's record in a table.
+        const RECORD: u32 = 8;
+        let reads = |slot: u8, entry: u32| {
+            native.used.iter().any(|u| u.root == RootType::Table && u.slot == slot && u.kind == ResourceType::Cbv && u.table_offset_dwords / RECORD == entry)
+        };
+        self.constants().is_ok_and(|all| all.iter().all(|&(slot, entry)| reads(slot, entry)))
+    }
+
     /// `host`, the translation, with our code in the place of its own; and the structures the code traces.
     pub(crate) fn put_into(&self, mut host: HostShader) -> Result<(HostShader, Vec<Structure>), String> {
         let structures = self.structures()?;
+        let constants = self.constants()?;
+        if !constants.is_empty() {
+            if !host.rooted.is_empty() {
+                return Err("the translation has constants at root registers of its own".to_owned());
+            }
+            host.root_cbvs.extend((ROOTED_CBV..).take(constants.len()));
+            host.rooted = constants;
+        }
         for s in &structures {
             if !host.root_srvs.contains(&(SLOT_RTAS + s.k)) {
                 host.root_srvs.push(SLOT_RTAS + s.k);
@@ -344,7 +379,17 @@ impl Ours {
 /// Whether every one of ours can be read: its structures and what it binds.
 #[cfg(test)]
 pub(crate) fn all() -> bool {
-    !OURS.is_empty() && OURS.iter().all(|o| o.structures().is_ok() && declared(o.code).is_ok())
+    // (What takes constants at root registers declares just those that its file names.)
+    let constants = |o: &Ours| {
+        let named = o.constants().ok().map(|all| (ROOTED_CBV..).take(all.len()).collect::<Vec<u8>>());
+        let own = declared(o.code).ok().map(|all| {
+            let mut own: Vec<u8> = all.iter().filter(|d| d.0 == 2 && d.1 >= ROOTED_CBV).map(|d| d.1).collect();
+            own.sort_unstable();
+            own
+        });
+        named.is_some() && named == own
+    };
+    !OURS.is_empty() && OURS.iter().all(|o| o.structures().is_ok() && declared(o.code).is_ok() && constants(o))
 }
 
 /// How many of ours trace, and whether each of them has a form that does not and binds nothing the other does not.

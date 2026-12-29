@@ -136,7 +136,7 @@ fn main() {
             false => "None".to_owned(),
         };
         let code = put(name.clone());
-        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, registers: {} }},\n", text("views"), text("interface"), text("tabled"));
+        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, registers: {}, constants: {} }},\n", text("views"), text("interface"), text("tabled"), text("cbvs"));
     }
     list += "    ]\n}\n";
     let mut deflated = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());

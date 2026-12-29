@@ -383,7 +383,7 @@ fn form(hash: u64, container: &[u8], raw: bool, behind_mesh: bool) -> Vec<Result
                 Ok(Made { hash, stage, bindings: bindings::written(&host, &native, structures)?, code: host.dxil, ours, form: USUAL })
             };
             // (With the quad mask it is the translation's: ours leave no pixels out.)
-            let own = ours::of(hash, native.stage).filter(|_| stage != Stage::Quad);
+            let own = ours::of(hash, native.stage).filter(|own| stage != Stage::Quad && own.fits(&native));
             let of_raw = own.filter(|_| raw).map(|own| own.raw().ok_or("ours has no raw form")).transpose()?;
             match of_raw.as_ref().or(own) {
                 Some(own) => {

@@ -133,6 +133,8 @@ fn on(apart: [bool; 2], hash: u64, stage: Stage, code: &[u8]) -> Option<&'static
 #[cfg(test)]
 mod leaves;
 #[cfg(test)]
+mod marches;
+#[cfg(test)]
 mod nearby;
 #[cfg(test)]
 mod rounds;
