@@ -338,6 +338,15 @@ pub(crate) struct Sample {
     pub(crate) pool_milli: u64,
     /// The level the card alone asks for, or zero without a usable budget.
     pub(crate) card_floor: u32,
+    /// How long the frame took, in sixtieths of a second: what it counts for in a calm ([`sixtieths`]).
+    pub(crate) sixtieths: u32,
+}
+
+/// What a frame that began `since` the one before it counts for in a calm: at a frame a sixtieth of a second, but no more than six, so that a stop
+/// of the game is no calm. The levels came back after a number of frames before, which at 10 fps took six times as long as meant: 45 s for
+/// each. (By time as in Vodka Rebirth, by otormund, and larpcity/larp 3f16b50a, #1653; GPL-3.0-or-later.)
+fn sixtieths(since: std::time::Duration) -> u32 {
+    ((since.as_secs_f64() * 60.0).round() as u32).clamp(1, 6)
 }
 
 pub(crate) const MOST_PRESSURE: u32 = 5;
@@ -385,7 +394,7 @@ impl Pressure {
             self.calm = 0;
             return None;
         }
-        self.calm += 1;
+        self.calm += s.sixtieths.max(1);
         if self.level > 0 && self.calm >= LOWER_FRAMES << self.bounces {
             self.calm = 0;
             self.level -= 1;
@@ -483,7 +492,11 @@ pub(crate) fn pressure_tick(frame: u64) {
     let card_floor = card.as_ref().map_or(0, Figures::pressure_floor);
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
-    if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor }) {
+    static BEFORE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let now = std::time::Instant::now();
+    let before = BEFORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).replace(now);
+    let sixtieths = before.map_or(1, |b| sixtieths(now - b));
+    if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor, sixtieths }) {
         PRESSURE_LEVEL.store(u64::from(level), Relaxed);
         tracing::info!(
             level,
@@ -1086,8 +1099,8 @@ mod tests {
     }
 
     // LarpCity PR #5691: the streaming pressure.
-    const PRESSED: Sample = Sample { refused: 1000, pool_milli: 1000, card_floor: 0 };
-    const CALM: Sample = Sample { refused: 0, pool_milli: 700, card_floor: 0 };
+    const PRESSED: Sample = Sample { refused: 1000, pool_milli: 1000, card_floor: 0, sixtieths: 1 };
+    const CALM: Sample = Sample { refused: 0, pool_milli: 700, card_floor: 0, sixtieths: 1 };
     const OVER_TARGET: Sample = Sample { card_floor: CARD_OVER_MOST, ..CALM };
 
     fn run(p: &mut Pressure, s: Sample, frames: u32) -> Vec<u32> {
@@ -1190,6 +1203,18 @@ mod tests {
         // The card past its target presses as refusals do.
         let mut q = Pressure::default();
         assert_eq!(run(&mut q, OVER_TARGET, RAISE_FRAMES), [1]);
+    }
+
+    /// 7.5 s of calm bring a level back at 10 fps as at 60, and a frame of ten seconds is no calm of ten.
+    #[test]
+    fn calm_is_counted_by_time_not_by_frames() {
+        let ms = |ms| sixtieths(std::time::Duration::from_millis(ms));
+        assert_eq!([ms(3), ms(17), ms(33), ms(67), ms(100), ms(10_000)], [1, 1, 2, 4, 6, 6]);
+        let mut p = Pressure::default();
+        run(&mut p, PRESSED, RAISE_FRAMES);
+        let slow = Sample { sixtieths: ms(100), ..CALM };
+        assert!(run(&mut p, slow, 74).is_empty());
+        assert_eq!(run(&mut p, slow, 1), [0]);
     }
 
     #[test]

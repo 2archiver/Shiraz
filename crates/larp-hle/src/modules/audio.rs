@@ -766,6 +766,32 @@ mod count {
     }
 }
 
+#[cfg(test)]
+mod hand_back_tests {
+    use super::*;
+
+    /// The piece that already waits in the other input is the next one, also where the title fills the used-up one again at once; with none
+    /// waiting the same input stays the current one.
+    #[test]
+    fn an_input_filled_again_waits_behind_the_one_already_there() {
+        for used in [0, 1] {
+            let mut words = [0u32; 16];
+            let context = Context(words.as_mut_ptr());
+            let mut voice = Voice::new(new_buffers(60), 0);
+            context.set_field(0, 20, 2, 3);
+            context.set_field(4, 31, 1, used);
+            context.set_field(2, 0, 26, 94);
+            hand_back(context, &mut voice, used);
+            assert_eq!((context.field(0, 20, 2), context.field(4, 31, 1), context.field(2, 0, 26)), (1 << (1 - used), 1 - used, 0));
+            context.set_field(0, 20 + used, 1, 1);
+            assert_eq!(context.field(4, 31, 1), 1 - used, "the waiting one goes first");
+            context.set_field(0, 20, 2, 1 << (1 - used));
+            hand_back(context, &mut voice, 1 - used);
+            assert_eq!((context.field(0, 20, 2), context.field(4, 31, 1)), (0, 1 - used));
+        }
+    }
+}
+
 /// Written only when the context arrays are allocated or released.
 static XMA: RwLock<Xma> = RwLock::new(Xma::EMPTY);
 
@@ -1189,10 +1215,7 @@ fn decode(context: Context, voice: &mut Voice, tuning: &Tuning) -> bool {
         })
     };
     let Some(frame) = frame else {
-        // This input is used up. A refill of the same slot starts from its first packet.
-        voice.frame_cursor = xma::PacketCursor::default();
-        context.set_field(0, 20 + current, 1, 0);
-        context.set_field(2, 0, 26, 0);
+        hand_back(context, voice, current);
         return true;
     };
     let decoder = voice.decoder.get_or_insert_with(|| xma::Decoder::new(channels, context.sample_rate()));
@@ -1236,10 +1259,26 @@ fn decode(context: Context, voice: &mut Voice, tuning: &Tuning) -> bool {
         voice.frame_cursor = xma::PacketCursor::default();
     }
     if next == 0 {
-        context.set_field(0, 20 + current, 1, 0);
+        hand_back(context, voice, current);
+    } else {
+        context.set_field(2, 0, 26, next as u32);
     }
-    context.set_field(2, 0, 26, next as u32);
     true
+}
+
+/// Hands the used-up input `current` back to the title. The title may fill it again the moment its valid bit is clear, long
+/// before the next frame is decoded where the output is full; so the read position and the current input move on first, and an
+/// input that already waits is played before the one filled after it. (The order is from larpcity/larp 3d150012, #1683,
+/// GPL-3.0-or-later.)
+fn hand_back(context: Context, voice: &mut Voice, current: u32) {
+    // A refill of the same slot starts from its first packet.
+    voice.frame_cursor = xma::PacketCursor::default();
+    context.set_field(2, 0, 26, 0);
+    let other = 1 - current;
+    if context.field(0, 20 + other, 1) != 0 {
+        context.set_field(4, 31, 1, other);
+    }
+    context.set_field(0, 20 + current, 1, 0);
 }
 
 const XMA_WORKERS: usize = 2;

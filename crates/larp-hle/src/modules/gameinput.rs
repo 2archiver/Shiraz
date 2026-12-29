@@ -1670,6 +1670,7 @@ struct Slot {
 struct State {
     slots: [Slot; DEVICES],
     taps: taps::Taps,
+    pad_taps: taps::PadTaps,
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
     pending: Vec<Event>,
@@ -1725,6 +1726,7 @@ impl Hub {
             state: Mutex::new(State {
                 slots: Default::default(),
                 taps: Default::default(),
+                pad_taps: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
@@ -1925,6 +1927,8 @@ impl State {
         };
         menumouse::on_keys(&keys, previous, crate::mouselook::ui_mode);
         let typed = self.taps.poll(typed, retain_taps, now);
+        // A frame here can take 100 ms, longer than a quick press: the title, which looks once a frame, would never see it.
+        let pad = self.pad_taps.poll(pad, Some(0), !holding && !f10_open() && taps::pads_kept(), now);
         self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
@@ -2090,6 +2094,7 @@ extern "system" fn current_reading(
     let result = hand(out, found);
     if result == S_OK && let Some(pad) = seen {
         state.taps.read(pad);
+        state.pad_taps.read(pad);
     }
     result
 }
@@ -2117,6 +2122,36 @@ fn only_a_successful_current_pad_read_consumes_a_tap() {
     assert!(matches!(reading(out.cast()).value, Value::Pad(p) if p == pressed));
     reading_release(out.cast());
     assert_eq!(hub.state().taps.poll(rest, true, 24_000), rest);
+}
+
+/// A pad's button that goes down and up again between two of the title's reads is there at the next one, once.
+#[cfg(test)]
+#[test]
+fn a_pad_press_between_two_reads_of_the_title_reaches_the_next() {
+    let press = |buttons| PadState { buttons, ..PadState::default() };
+    // The clock is the real one: a try that took so long that the press went stale is made again.
+    let seen = (0..20).find_map(|_| {
+        let hub = Hub::new(Box::new(host::Host::default()));
+        let poll = |buttons| drop(hub.state().poll(&hub.devices, press(buttons), Vec::new()));
+        let read = || {
+            let mut out = std::ptr::null();
+            assert_eq!(current_reading(&hub.object, GAMEPAD_KIND, &hub.devices[PAD], &mut out), S_OK);
+            let Value::Pad(pad) = &reading(out.cast()).value else { panic!("a pad's device reads a pad") };
+            let buttons = pad.buttons;
+            reading_release(out.cast());
+            buttons
+        };
+        let started = Instant::now();
+        poll(0);
+        let before = read();
+        poll(MENU);
+        poll(0);
+        let pressed = read();
+        poll(0);
+        let after = read();
+        (started.elapsed() < std::time::Duration::from_millis(500)).then_some([before, pressed, after])
+    });
+    assert_eq!(seen, Some([0, MENU, 0]));
 }
 
 /// Counts what a reading call on `device` answers (`stats`).

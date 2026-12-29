@@ -17,6 +17,7 @@ mod detail_points;
 mod draw_records;
 mod jobpool;
 mod late_mark;
+mod light_cache;
 mod late_unsubscribe;
 mod list_search;
 pub(crate) mod mem;
@@ -31,6 +32,7 @@ mod spare_jobs;
 pub(crate) mod switch;
 mod tables;
 mod texture_room;
+mod world_clear;
 
 /// The BLAKE3 of the one program the places are known in (1.0.2.1).
 pub const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
@@ -61,6 +63,8 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("detail_points", detail_points::install),
         ("spare_jobs", spare_jobs::install),
         ("late_mark", late_mark::install),
+        ("world_clear", world_clear::install),
+        ("light_cache", light_cache::install),
         ("texture_room", texture_room::install),
         ("reset_pass", reset_pass::install),
         ("broken_halves", broken_halves::install),
