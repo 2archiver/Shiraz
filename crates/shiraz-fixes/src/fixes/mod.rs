@@ -17,6 +17,7 @@ mod detail_points;
 mod draw_records;
 mod jobpool;
 mod late_mark;
+mod late_pass;
 mod light_cache;
 mod late_unsubscribe;
 mod list_search;
@@ -64,6 +65,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("spare_jobs", spare_jobs::install),
         ("late_mark", late_mark::install),
         ("world_clear", world_clear::install),
+        ("late_pass", late_pass::install),
         ("light_cache", light_cache::install),
         ("texture_room", texture_room::install),
         ("reset_pass", reset_pass::install),

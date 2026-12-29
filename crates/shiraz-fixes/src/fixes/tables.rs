@@ -584,6 +584,8 @@ pub struct Hooks {
     pub spare_jobs: Option<SpareJobs>,
     pub list_search: Option<ListSearch>,
     pub late_mark: Option<LateMark>,
+    /// The streaming thread's own call of the pass over the textures' levels, once in each pass of its loop: `()` (`late_pass.rs`).
+    pub stream_pass: Option<CallSite>,
     pub world_clear: Option<WorldClear>,
     pub light_cache: Option<LightCache>,
     pub texture_pool: Option<TexturePool>,
@@ -657,6 +659,7 @@ const HOOKS: Hooks = Hooks {
         last: CallSite { rva: 0xE5_1040, target: 0x4EA_3F00 },
         pool: 0xA04_EC10,
     }),
+    stream_pass: Some(CallSite { rva: 0x259_324F, target: 0x1B_2B00 }),
     world_clear: Some(WorldClear {
         placing: Function { rva: 0x2E1_DB5F, entry: Code::new(10, 0x20c4_c967_7540_d595), rip_relative: &[] },
         kept: 0x50,
