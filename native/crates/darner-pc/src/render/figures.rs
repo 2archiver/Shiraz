@@ -104,6 +104,13 @@ pub(crate) fn memory() -> Option<[[u64; 2]; 2]> {
     Some([of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)?, of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)?])
 }
 
+/// The card's own memory, all of it, in bytes.
+pub(crate) fn card_size() -> Option<u64> {
+    static SIZE: OnceLock<Option<u64>> = OnceLock::new();
+    // SAFETY: a plain question.
+    *SIZE.get_or_init(|| Some(unsafe { adapter()?.GetDesc1() }.ok()?.DedicatedVideoMemory as u64).filter(|&size| size > 0))
+}
+
 /// The card's name as Windows has it.
 pub(crate) fn card_name() -> Option<String> {
     // SAFETY: a plain question.

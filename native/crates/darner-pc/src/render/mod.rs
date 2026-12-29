@@ -295,6 +295,11 @@ pub(crate) fn finds_with_rays() -> bool {
     light::rays()
 }
 
+/// What each thread of the game has worked so far, by its number.
+pub(crate) fn thread_times() -> std::collections::HashMap<u32, std::time::Duration> {
+    busy::times()
+}
+
 /// How busy the card is, in percent, by its driver's word and by the time of our own lists ([`work`]).
 pub(crate) fn card_busy() -> Option<f32> {
     work::busier(driver_profile::busy(), work::share())

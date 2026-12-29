@@ -157,20 +157,22 @@ pub(crate) fn advice() -> bool {
     ADVICE.load(Relaxed)
 }
 
+#[allow(dead_code, reason = "Shiraz: F9 is the only panel of figures; nothing else stands in the picture")]
 pub(crate) fn limits() -> bool {
     LIMITS.load(Relaxed)
 }
 
+#[allow(dead_code, reason = "Shiraz: F9 is the only panel of figures; nothing else stands in the picture")]
 pub(crate) fn fps_line() -> bool {
     FPS_LINE.load(Relaxed)
 }
 
-/// F4: shows or hides the frame rate, until the next start.
+#[allow(dead_code, reason = "Shiraz: F9 is the only panel of figures; nothing else stands in the picture")]
 pub(crate) fn turn_fps_line() {
     set("fps_line", if fps_line() { "0" } else { "1" });
 }
 
-/// F2: shows or hides what limits the frames.
+#[allow(dead_code, reason = "Shiraz: F9 is the only panel of figures; nothing else stands in the picture")]
 pub(crate) fn turn_limits() {
     set("what_limits_fps", if limits() { "0" } else { "1" });
 }

@@ -33,11 +33,6 @@ fn values(rows: &[Row]) -> Vec<(&str, &str)> {
 }
 
 #[test]
-fn f3_shows_all_or_nothing() {
-    assert_eq!([0, 1, 2].map(shown_or_not), [2, 0, 0]);
-}
-
-#[test]
 fn the_upscaler_s_line_says_what_ray_reconstruction_does() {
     let mut facts = facts();
     let mut line = |state, upscaler| {

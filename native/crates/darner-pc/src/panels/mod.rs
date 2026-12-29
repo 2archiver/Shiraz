@@ -30,7 +30,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use crate::{render, rows, screenshot, settings};
+use crate::{render, screenshot, settings};
 use figures::Figures;
 use load::Load;
 use notice::Notices;
@@ -100,7 +100,7 @@ pub fn install() {
         _ => 2,
     };
     FIGURES.store(figures, Relaxed);
-    if figures > 0 || rows::limits() || rows::fps_line() || notice::waits() {
+    if figures > 0 || notice::waits() {
         tell(Event::Changed);
     }
 }
@@ -169,9 +169,6 @@ pub fn load(settings: std::path::PathBuf) {
 /// A message for the game's window. True: it was for a panel, and Windows has nothing more to do with it.
 pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     const F1: usize = 0x70;
-    const F2: usize = 0x71;
-    const F3: usize = 0x72;
-    const F4: usize = 0x73;
     const F9: usize = 0x78;
     const F10: usize = 0x79;
     const STILL_DOWN: isize = 1 << 30;
@@ -188,29 +185,9 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     // (While the menu waits for a key, any may be it.)
     let ours = !mnk::capturing_rebind();
     match message {
-        WM_KEYDOWN | WM_SYSKEYDOWN if ours && wparam == F2 => {
-            if !again {
-                rows::turn_limits();
-            }
-            true
-        }
-        // (With Alt it closes the window, which is Windows' affair.)
-        WM_KEYDOWN if ours && wparam == F4 => {
-            if !again {
-                rows::turn_fps_line();
-            }
-            true
-        }
         WM_KEYDOWN | WM_SYSKEYDOWN if ours && wparam == F9 => {
             if !again {
                 more_figures();
-            }
-            true
-        }
-        WM_KEYDOWN | WM_SYSKEYDOWN if ours && wparam == F3 => {
-            if !again {
-                FIGURES.store(overlay::shown_or_not(FIGURES.load(Relaxed)), Relaxed);
-                tell(Event::Changed);
             }
             true
         }
@@ -226,11 +203,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             }
             true
         }
-        WM_KEYUP if wparam == F4 => {
-            key(false);
-            true
-        }
-        WM_KEYUP | WM_SYSKEYUP if open() || matches!(wparam, F1 | F2 | F3 | F9 | F10) => {
+        WM_KEYUP | WM_SYSKEYUP if open() || matches!(wparam, F1 | F9 | F10) => {
             key(false);
             true
         }
@@ -409,8 +382,9 @@ impl Panels {
             Some(Event::Text(text)) => f1::typed(&text),
             _ => {}
         }
-        let limits = rows::limits();
-        let rate = figures == 0 && rows::fps_line();
+        // (Shiraz: F9 has all there is, as in its Default renderer: the short panel, the whole one, nothing. The one line and the page of what limits the
+        // frames that this renderer came with stood in the picture beside it, the line also when F9 was off.)
+        let (limits, rate) = (false, false);
         let another_kind = figures != self.figures || limits != self.limits || rate != self.rate.is_some();
         let figures_due = (figures > 0 || limits || rate) && (another || another_kind || self.next.is_none_or(|next| now >= next));
         let _ = event_key;
@@ -530,6 +504,23 @@ enum Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F9 goes from nothing to the short panel, to the whole one, and to nothing at all; no other key of the figures is ours.
+    #[test]
+    fn f9_turns_the_figures_off_and_nothing_stays() {
+        let _ = crate::rows::set("fps_line", "1");
+        PICTURE.store(1920 << 32 | 1080, Relaxed);
+        let mut panels = Panels::default();
+        let mut now = Instant::now();
+        for (press, there) in [(0u8, false), (1, true), (2, true), (0, false)] {
+            FIGURES.store(press, Relaxed);
+            now += Duration::from_secs(1);
+            panels.turn(Some(Event::Changed), now);
+            let painted: Vec<bool> = [1, 3, 5].map(|i| panels.painted[i].is_some()).into();
+            assert_eq!(painted, [there, false, false], "after F9 number {press}");
+        }
+        PICTURE.store(0, Relaxed);
+    }
 
     #[test]
     fn keys_and_pads_ask_the_menu() {

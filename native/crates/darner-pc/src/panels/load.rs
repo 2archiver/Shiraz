@@ -1,4 +1,5 @@
 //! What the game costs the PC: how busy its processor and its graphics card are, and the memory of both.
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
@@ -8,6 +9,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, 
 
 use super::figures::Figures;
 use crate::render;
+use crate::render::figures::Counted;
 
 /// Time on all processors together: with this program, with nothing, and all there was.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,6 +43,16 @@ impl Spent {
 pub(super) struct Load {
     spent: Option<(Instant, Spent)>,
     processor: Option<[f32; 2]>,
+    threads: HashMap<u32, Duration>,
+    thread: Option<f32>,
+    counted: Option<Counted>,
+    draws: Option<f32>,
+}
+
+/// How busy the one of these threads is that worked most in `over`, in percent of a processor. (One that is new began meanwhile, and is not known yet.)
+fn busiest(before: &HashMap<u32, Duration>, now: &HashMap<u32, Duration>, over: Duration) -> Option<f32> {
+    let most = now.iter().filter_map(|(id, time)| Some(time.saturating_sub(*before.get(id)?))).max()?;
+    Some((100.0 * most.as_secs_f32() / over.as_secs_f32().max(0.001)).min(100.0))
 }
 
 impl Load {
@@ -51,6 +63,13 @@ impl Load {
     pub(super) fn fill(&mut self, figures: &mut Figures, now: Instant) {
         match self.spent {
             Some((since, before)) if now.saturating_duration_since(since) >= Self::OVER => {
+                let threads = render::thread_times();
+                self.thread = busiest(&self.threads, &threads, now.saturating_duration_since(since));
+                self.threads = threads;
+                let counted = render::figures::counted();
+                let each = |before: &Counted| Some((counted.draws.saturating_sub(before.draws)) as f32 / counted.frames.checked_sub(before.frames).filter(|&n| n > 0)? as f32);
+                self.draws = self.counted.as_ref().and_then(each);
+                self.counted = Some(counted);
                 if let Some(spent) = Spent::now() {
                     self.processor = spent.since(before);
                     self.spent = Some((now, spent));
@@ -65,6 +84,7 @@ impl Load {
         figures.card_memory = render::card_memory_used();
         figures.card_later = render::figures::kept().later;
         figures.waiting = render::pipelines_waiting();
+        (figures.thread, figures.draws) = (self.thread, self.draws);
     }
 }
 
@@ -95,6 +115,14 @@ mod tests {
         assert_eq!(before.since(before), None);
         // (Idle time is counted by itself, and may be a little more than all.)
         assert_eq!(Spent { game: 100, idle: 7000, all: 10_000 }.since(before), Some([0.0, 0.0]));
+    }
+
+    #[test]
+    fn the_busiest_thread_is_the_one_that_worked_most() {
+        let of = |all: &[(u32, u64)]| all.iter().map(|&(id, ms)| (id, Duration::from_millis(ms))).collect::<HashMap<_, _>>();
+        let before = of(&[(1, 5_000), (2, 100), (3, 7_000)]);
+        assert_eq!(busiest(&before, &of(&[(1, 5_250), (2, 900), (4, 9_999)]), Duration::from_secs(1)), Some(80.0));
+        assert_eq!(busiest(&HashMap::new(), &before, Duration::from_secs(1)), None);
     }
 
     #[test]

@@ -40,11 +40,7 @@ use small::{Pen, Said};
 use stats::{GRAPHS, HISTORY, Piece, Row, Stats, largest_first, metric, small, strong};
 
 /// How often there are new figures.
-pub(super) const EVERY: Duration = Duration::from_millis(500);
-/// How much there is of the figures after F3 (0: nothing, 1: one line, 2: all): all if there was nothing, else nothing.
-pub(super) fn shown_or_not(now: u8) -> u8 {
-    if now == 0 { 2 } else { 0 }
-}
+pub(super) const EVERY: Duration = Duration::from_millis(250);
 
 /// The slowest hundredth of fewer frames than this says little.
 const ENOUGH: usize = 100;
@@ -338,6 +334,12 @@ pub(super) struct Overlay {
     failed: bool,
 }
 
+/// What the renderer has on the card, by the names of the panel's rows.
+fn pools(kept: &Kept) -> Vec<(&'static str, u64)> {
+    use crate::panels::shiraz::perf_look::{BUFFERS, DRAWN, FILES, FREE, LATER};
+    vec![(FILES, kept.files), (LATER, kept.later), (DRAWN, kept.drawn), (BUFFERS, kept.buffers), (FREE, kept.free)]
+}
+
 /// Shiraz's performance panel (F9) with these figures, in the picture's top left corner as in 3.5: all of it, or the short one.
 fn shiraz_pane(numbers: &Figures, all: bool, picture: [u32; 2]) -> Arc<Pane> {
     use crate::panels::shiraz::{panel, perf_look};
@@ -355,7 +357,12 @@ fn shiraz_pane(numbers: &Figures, all: bool, picture: [u32; 2]) -> Arc<Pane> {
         cpu: numbers.processor,
         ram: numbers.memory.map(|[game, _]| game),
         vram: numbers.card_memory,
-        card_size: None,
+        card_size: render::figures::card_size().filter(|_| all),
+        thread: numbers.thread,
+        draws: numbers.draws,
+        pools: if all { pools(&render::figures::kept()) } else { Vec::new() },
+        shared: render::figures::memory().filter(|_| all).map(|[_, shared]| shared),
+        pipelines: all.then(|| render::figures::counted().pipelines),
         compiling: numbers.waiting,
     };
     let scale = (0.75 * height as f32 / 1080.0 * settings::panel_scale()).max(0.5);

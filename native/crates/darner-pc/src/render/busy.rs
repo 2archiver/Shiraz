@@ -32,6 +32,11 @@ fn time_of(id: u32) -> Option<Duration> {
     }
 }
 
+/// What each thread of this process has worked so far. (For the panel of figures, once a second while it is open.)
+pub(crate) fn times() -> HashMap<u32, Duration> {
+    darner_loader::Thread::others().iter().filter_map(|t| Some((t.id(), time_of(t.id())?))).collect()
+}
+
 /// The name threads of a kind share: without the number at its end.
 pub(super) fn kind(name: &str) -> String {
     let name = name.trim();

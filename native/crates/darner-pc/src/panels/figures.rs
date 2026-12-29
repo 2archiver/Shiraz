@@ -25,6 +25,9 @@ pub(super) struct Figures {
     pub(super) memory: Option<[u64; 2]>,
     /// Pipelines that are being made.
     pub(super) waiting: u64,
+    /// Shiraz: how busy the busiest thread of the game's is (percent of one processor), and the draws of a frame.
+    pub(super) thread: Option<f32>,
+    pub(super) draws: Option<f32>,
 }
 
 /// Columns of the graph.
