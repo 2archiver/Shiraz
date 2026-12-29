@@ -132,6 +132,30 @@ pub(crate) fn keep(on: bool) {
     }
 }
 
+/// So many processors are enough for what works behind the game on nobody's behalf ([`few`]).
+pub(crate) const FEW: usize = 2;
+
+/// Shiraz: the thread `handle` keeps to [`FEW`] processors, one each of the last cores, or goes anywhere again. A small processor has none to spare for
+/// that, and one with twelve cores and more does not feel it: nothing is done there.
+pub(crate) fn few(handle: *mut std::ffi::c_void, on: bool) {
+    static LAST: OnceLock<Vec<u32>> = OnceLock::new();
+    let last = LAST.get_or_init(|| if crate::panels::on_wine() { Vec::new() } else { last_of(&processors()) });
+    if !last.is_empty() {
+        // SAFETY: a wish for a thread of this process that the caller has open for it, with names Windows gave; none takes the wish back.
+        unsafe { SetThreadSelectedCpuSets(handle, if on { last.as_ptr() } else { std::ptr::null() }, if on { last.len() as u32 } else { 0 }) };
+    }
+}
+
+/// The names of the last processor of each of the last [`FEW`] cores.
+fn last_of(all: &[One]) -> Vec<u32> {
+    let mut cores: BTreeMap<(u16, u8), u32> = BTreeMap::new();
+    for one in all {
+        let name = cores.entry((one.group, one.core)).or_insert(one.id);
+        *name = one.id.max(*name);
+    }
+    if (4..12).contains(&cores.len()) { cores.into_values().rev().take(FEW).collect() } else { Vec::new() }
+}
+
 /// This thread works behind the game: it goes where there is room, whatever [`keep`] says.
 pub(crate) fn anywhere() {
     if let Some(pieces) = pieces() {
@@ -159,6 +183,21 @@ mod tests {
         let best = best(&all, &caches)?;
         assert_eq!(best.all.len(), all.len());
         Some((best.best[0] - 256, best.best.len()))
+    }
+
+    #[test]
+    fn what_works_for_nobody_gets_one_processor_of_each_of_the_last_cores() {
+        let ids = |cores: usize, threads: usize| last_of(&laptop(cores, threads));
+        // An i7-10750H: six cores with two threads each.
+        assert_eq!(ids(6, 2), [111, 109]);
+        assert_eq!(ids(8, 1), [107, 106]);
+        // Too few, and more than enough.
+        assert!(ids(2, 2).is_empty() && ids(16, 2).is_empty());
+    }
+
+    /// The processors of one with a single cache, named from 100 on.
+    fn laptop(cores: usize, threads: usize) -> Vec<One> {
+        (0..cores * threads).map(|n| One { id: 100 + n as u32, group: 0, number: n as u8, core: (n / threads * threads) as u8, cache: 0 }).collect()
     }
 
     #[test]

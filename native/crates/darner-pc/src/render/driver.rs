@@ -14,14 +14,18 @@ use std::ffi::c_void;
 use std::io::Read;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::{CloseHandle, FILETIME};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::System::Memory::{MEM_COMMIT, MEM_MAPPED, MEMORY_BASIC_INFORMATION, VirtualQuery};
 use windows::Win32::System::ProcessStatus::K32GetMappedFileNameW;
-use windows::Win32::System::Threading::{GetCurrentProcess, GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetThreadPriority, GetThreadTimes, OpenThread, SetThreadPriority, THREAD_PRIORITY, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_QUERY_LIMITED_INFORMATION,
+    THREAD_SET_LIMITED_INFORMATION,
+};
 use windows::core::Interface;
 
 use super::filling::Memory;
@@ -164,21 +168,39 @@ fn number(n: &str) -> bool {
 
 /// So much memory has to be left for the game and everybody else.
 const FOR_THE_GAME: u64 = 12 << 30;
+/// Shiraz: how long [`Place::stay_near`] takes for the whole file, and what has to be free for it to go on.
+const TURN_NEAR: Duration = Duration::from_secs(100);
+const LEAST_NEAR: u64 = 2 << 30;
+/// The journal Windows writes new programs into before they go to the file.
+static JOURNAL: OnceLock<PathBuf> = OnceLock::new();
+
+/// Shiraz: how long the journal is, for a line of a program that took long: Windows works it into the file now and then, and everybody waits meanwhile.
+pub(super) fn journal() -> String {
+    JOURNAL.get().and_then(|file| std::fs::metadata(file).ok()).map_or(String::new(), |f| format!("; Windows' journal has {} KiB", f.len() >> 10))
+}
 
 /// Reads a file of no more than so many bytes for nothing but that Windows has it in memory then.
 fn read_through(file: &Path, most: u64) -> std::io::Result<Option<u64>> {
-    let mut file = std::fs::File::open(file)?;
-    if file.metadata()?.len() > most {
+    if std::fs::metadata(file)?.len() > most {
         return Ok(None);
     }
-    let (mut some, mut all) = (vec![0u8; 4 << 20], 0);
+    read_in_pieces(file, &mut |_, _| true).map(Some)
+}
+
+/// Reads a file piece by piece. `each` hears how long a piece was and how long that took, and says whether to go on. How many bytes that were.
+fn read_in_pieces(file: &Path, each: &mut dyn FnMut(usize, Duration) -> bool) -> std::io::Result<u64> {
+    let mut file = std::fs::File::open(file)?;
+    let (mut some, mut all) = (vec![0u8; PIECE], 0);
     loop {
-        match file.read(&mut some)? {
-            0 => return Ok(Some(all)),
-            n => all += n as u64,
+        let began = Instant::now();
+        let n = file.read(&mut some)?;
+        all += n as u64;
+        if n == 0 || !each(n, began.elapsed()) {
+            return Ok(all);
         }
     }
 }
+const PIECE: usize = 4 << 20;
 
 fn local() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
@@ -227,6 +249,44 @@ impl Place {
         read_through(&file, free.saturating_sub(FOR_THE_GAME))
     }
 
+    /// Shiraz: reads Windows' file and its journal again and again, a piece every now and then, for as long as the program runs, so that Windows keeps
+    /// them in memory. What is read once goes again as soon as other files want the room: after 18 minutes of play on a PC with 32 GB (12-29) each new
+    /// program took 0.6 s from one moment to the next, for three minutes; and with a start that did not read the file ahead it began like that. A turn
+    /// takes [`TURN_NEAR`], and a piece that is still there a thousandth of a second. `rests`: waits so long; false: it is over.
+    pub(super) fn stay_near(&self, rests: &mut dyn FnMut(Duration) -> bool) {
+        let mut turns = 0u32;
+        loop {
+            let Some((file, _)) = local().and_then(|local| Self::file(&local, &self.name)) else { return };
+            let mut journal = file.clone().into_os_string();
+            journal.push("-wal");
+            let files = [file, PathBuf::from(journal)];
+            let _ = JOURNAL.set(files[1].clone());
+            let bytes: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|f| f.len()).sum();
+            let rest = TURN_NEAR / (bytes / PIECE as u64 + 1).max(1) as u32;
+            let (mut goes_on, mut again) = (true, 0u64);
+            for file in &files {
+                let mut each = |n: usize, took: Duration| {
+                    // (Memory gives some GB a second, a drive less than two.)
+                    if took.as_secs_f64() > n as f64 / 1.5e9 + 0.002 {
+                        again += n as u64;
+                    }
+                    goes_on = rests(rest) && Memory::now().is_none_or(|m| m.free() >= LEAST_NEAR);
+                    goes_on
+                };
+                // (No journal, or a file somebody has for himself now: the next turn looks again.)
+                let _ = read_in_pieces(file, &mut each);
+            }
+            turns += 1;
+            if again > bytes / 20 && turns > 1 {
+                tracing::info!("PC renderer: {} of {} MiB of the finished programs came slowly: they had gone from memory, or nobody had a processor for this", again >> 20, bytes >> 20);
+            }
+            // (With little memory left it is the game's.)
+            if !goes_on && !rests(TURN_NEAR) || goes_on && !rests(rest) {
+                return;
+            }
+        }
+    }
+
     /// It is there still, with all that was in it.
     pub(super) fn is_there(&self) -> bool {
         local().is_some_and(|local| self.is_in(&local))
@@ -252,6 +312,122 @@ pub(super) fn behind() -> Duration {
         }
     };
     darner_loader::Thread::others().iter().filter(|t| t.name().starts_with("D3D Background")).filter_map(|t| of(t.id())).sum()
+}
+
+// ---- Shiraz: where those threads work ----------------------------------------------------------------------------------------------------------
+//
+// In play they compile again what the driver has learnt about, on nearly three processors of an i7-10750H for 23 minutes on end (12-29). Windows gives them
+// only what nobody else wants, but a laptop's card and processor share one cooling, and the card was held back by its heat. So while somebody plays they
+// keep to a few processors, and get all of them in menus and while the game loads. And a draw that stands at the lock of Windows' file has them go first,
+// for one of them has the lock, and would else wait for a processor behind everybody ([`first`]).
+
+/// Whether they are to keep to a few (`SHIRAZ_NATIVE_DRIVER_THREADS=0`: never).
+const FEW: &str = "SHIRAZ_NATIVE_DRIVER_THREADS";
+
+/// One of those threads, open.
+struct Open {
+    handle: HANDLE,
+    id: u32,
+    /// What it has when nobody hurries it.
+    own: THREAD_PRIORITY,
+}
+// SAFETY: a thread's handle may be used from any thread.
+unsafe impl Send for Open {}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        // SAFETY: our own handle.
+        let _ = unsafe { CloseHandle(self.handle) };
+    }
+}
+
+#[derive(Default)]
+struct Theirs {
+    open: Vec<Open>,
+    /// So many draws have them go first now.
+    hurried: u32,
+    /// They keep to a few processors, as far as nobody hurries them.
+    few: bool,
+}
+
+static THEIRS: Mutex<Theirs> = Mutex::new(Theirs { open: Vec::new(), hurried: 0, few: false });
+static HURRIED: AtomicU64 = AtomicU64::new(0);
+static HURRIED_US: AtomicU64 = AtomicU64::new(0);
+
+fn theirs() -> std::sync::MutexGuard<'static, Theirs> {
+    THEIRS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Theirs {
+    /// Places one of them, and gives it its rank.
+    fn put(&self, one: &Open) {
+        let hurried = self.hurried > 0;
+        crate::system::cores::few(one.handle.0, self.few && !hurried);
+        // SAFETY: an open handle with the right to do this.
+        let _ = unsafe { SetThreadPriority(one.handle, if hurried { THREAD_PRIORITY_ABOVE_NORMAL } else { one.own }) };
+    }
+
+    fn put_all(&self) {
+        self.open.iter().for_each(|one| self.put(one));
+    }
+}
+
+/// Once a second or less: finds those that are new, and has them keep to a few processors while somebody plays. (It asks Windows for every thread.)
+pub(super) fn keep_back(plays: bool) {
+    static OFF: OnceLock<bool> = OnceLock::new();
+    let few = plays && !*OFF.get_or_init(|| std::env::var(FEW).is_ok_and(|v| v.trim() == "0"));
+    let there: Vec<u32> = darner_loader::Thread::others().iter().filter(|t| t.name().starts_with("D3D Background")).map(|t| t.id()).collect();
+    let mut all = theirs();
+    all.open.retain(|one| there.contains(&one.id));
+    let changed = std::mem::replace(&mut all.few, few) != few;
+    for id in there {
+        if all.open.iter().any(|one| one.id == id) {
+            continue;
+        }
+        // SAFETY: a thread of this process; the handle is closed with what holds it.
+        let Ok(handle) = (unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, false, id) }) else { continue };
+        // SAFETY: a plain question.
+        let own = THREAD_PRIORITY(unsafe { GetThreadPriority(handle) });
+        all.open.push(Open { handle, id, own });
+        let new = all.open.len() - 1;
+        all.put(&all.open[new]);
+    }
+    if changed {
+        all.put_all();
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if few && !SAID.swap(true, Relaxed) {
+            tracing::info!("PC renderer: the driver's {} threads that compile again keep to {} processors while somebody plays", all.open.len(), crate::system::cores::FEW);
+        }
+    }
+}
+
+/// As long as this lives, the driver's threads go first ([`super::programs`]).
+pub(super) struct First(Instant);
+
+pub(super) fn first() -> First {
+    let mut all = theirs();
+    all.hurried += 1;
+    if all.hurried == 1 {
+        all.put_all();
+    }
+    HURRIED.fetch_add(1, Relaxed);
+    First(Instant::now())
+}
+
+impl Drop for First {
+    fn drop(&mut self) {
+        let mut all = theirs();
+        all.hurried -= 1;
+        if all.hurried == 0 {
+            all.put_all();
+        }
+        HURRIED_US.fetch_add(self.0.elapsed().as_micros() as u64, Relaxed);
+    }
+}
+
+/// How often draws had them go first, for the regular line.
+pub(super) fn line() -> String {
+    format!("the driver's threads went first {} times, for {} ms", HURRIED.load(Relaxed), HURRIED_US.load(Relaxed) / 1000)
 }
 
 /// Thousandths of a millisecond a second, by the last two looks.
@@ -358,6 +534,63 @@ mod tests {
         assert_eq!(read_through(&file, 4 << 20).unwrap(), None);
         assert!(read_through(&local.join("none"), u64::MAX).is_err() && Memory::now().unwrap().free() > 0);
         let _ = std::fs::remove_dir_all(&local);
+    }
+
+    #[test]
+    fn windows_file_and_its_journal_are_read_again_and_again() {
+        let local = crate::render::compiled::tests::folder("near");
+        std::fs::create_dir_all(&local).unwrap();
+        let file = local.join("some.dxcache");
+        std::fs::write(&file, vec![3; 2 * PIECE + 5]).unwrap();
+        let mut pieces = Vec::new();
+        let all = read_in_pieces(&file, &mut |n, _| {
+            pieces.push(n);
+            true
+        });
+        assert_eq!((all.unwrap(), pieces), ((2 * PIECE + 5) as u64, vec![PIECE, PIECE, 5]));
+        assert_eq!(read_in_pieces(&file, &mut |_, _| false).unwrap(), PIECE as u64, "it ends when it is told to");
+        // A place with no file is left alone at once.
+        Place { name: "0000".into(), made: 0, bytes: 0 }.stay_near(&mut |_| panic!("there is nothing to read"));
+        let _ = std::fs::remove_dir_all(&local);
+    }
+
+    /// A thread of the name the driver's have keeps back while somebody plays, goes first while a draw waits, and is as before afterwards.
+    #[test]
+    fn the_drivers_threads_keep_back_in_play_and_go_first_when_a_draw_waits() {
+        use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, THREAD_PRIORITY_IDLE};
+        let (tell, told) = std::sync::mpsc::channel::<()>();
+        let (says, said) = std::sync::mpsc::channel();
+        let hand = std::thread::Builder::new().name("D3D Background Thread 77".into()).spawn(move || {
+            // SAFETY: this thread's own rank and number.
+            let id = unsafe {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE).unwrap();
+                GetCurrentThreadId()
+            };
+            says.send(id).unwrap();
+            let _ = told.recv();
+        });
+        let id = said.recv().unwrap();
+        let rank = || {
+            let all = theirs();
+            let one = all.open.iter().find(|one| one.id == id).expect("it is found by its name");
+            // SAFETY: a plain question about an open handle.
+            unsafe { GetThreadPriority(one.handle) }
+        };
+        keep_back(true);
+        assert!(theirs().few);
+        assert_eq!(rank(), THREAD_PRIORITY_IDLE.0);
+        {
+            let _one = first();
+            assert_eq!(rank(), THREAD_PRIORITY_ABOVE_NORMAL.0);
+            let _two = first();
+        }
+        assert_eq!(rank(), THREAD_PRIORITY_IDLE.0);
+        keep_back(false);
+        assert!(!theirs().few);
+        tell.send(()).unwrap();
+        hand.unwrap().join().unwrap();
+        keep_back(false);
+        assert!(theirs().open.iter().all(|one| one.id != id), "one that ended is let go");
     }
 
     #[test]

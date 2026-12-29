@@ -157,13 +157,19 @@ pub(crate) fn all_stay(on: bool) {
 const LONG: Duration = Duration::from_millis(20);
 /// How many of those are told of.
 const TOLD: u64 = 64;
+/// Shiraz: one that takes this long stops the game for everybody to see; so many more of these are told of.
+const FELT: Duration = Duration::from_millis(200);
+const TOLD_FELT: u64 = 200;
 
 /// How many states stay on a PC with so many bytes of memory. What is there already nobody waits for: made during play one takes 2 ms, but now and then
 /// 90, when Windows is putting its file of them in order ([`super::finished`]).
 pub(crate) fn kept_with(memory: u64) -> usize {
     match memory >> 30 {
         0..20 => KEPT,
-        20..44 => 2 * KEPT,
+        20..28 => 2 * KEPT,
+        // (Shiraz: 8,192 on a PC with 32 GB. But what this PC drew with and what the Default renderer did came to more than that has room for, and each
+        // one left out comes from Windows' file in the middle of play: up to 0.6 s each on an i7-10750H, 12-29.)
+        28..44 => 3 * KEPT,
         _ => 4 * KEPT,
     }
 }
@@ -399,6 +405,7 @@ struct Shared {
     said: AtomicBool,
     /// Those a draw waited [`LONG`] for.
     long: AtomicU64,
+    felt: AtomicU64,
     /// Goes up with [`Pipelines::turn`]. Begins with 1.
     turn: AtomicU32,
     /// Those that have a state.
@@ -479,6 +486,7 @@ impl Pipelines {
             from_disk_micros: AtomicU64::new(0),
             said: AtomicBool::new(false),
             long: AtomicU64::new(0),
+            felt: AtomicU64::new(0),
             turn: AtomicU32::new(1),
             there: Mutex::default(),
             going: Mutex::default(),
@@ -908,13 +916,15 @@ impl Shared {
         let make = || recipe.make(&self.device, &self.pack, self.compiled.as_ref(), self.broken.get());
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|_| Err("its making panicked".to_owned()));
         let micros = began.elapsed().as_micros() as u64;
-        if now && began.elapsed() >= LONG && self.long.fetch_add(1, Ordering::AcqRel) < TOLD {
+        // (Shiraz: those a player feels are told of long after the others.)
+        let told = |of: &AtomicU64, most| of.fetch_add(1, Ordering::AcqRel) < most;
+        if now && (began.elapsed() >= LONG && told(&self.long, TOLD) || began.elapsed() >= FELT && told(&self.felt, TOLD_FELT)) {
             let from = match &result {
                 Ok((_, true)) => "from disk",
                 Ok(_) => "compiled",
                 Err(_) => "refused",
             };
-            tracing::info!("PC renderer: {}: a draw waited {:.0} ms for it ({from}); its thread was at work for {:.0} % of that", recipe.programs, micros as f64 / 1000.0, at_work.share());
+            tracing::info!("PC renderer: {}: a draw waited {:.0} ms for it ({from}); its thread was at work for {:.0} % of that{}", recipe.programs, micros as f64 / 1000.0, at_work.share(), super::driver::journal());
         }
         match &result {
             Ok((_, false)) => slow::spent(On::Compiled, began.elapsed()),
@@ -1787,7 +1797,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pc_with_more_memory_keeps_more_of_them() {
         // Windows says a little less than there is.
-        assert_eq!([8, 16, 32, 64].map(|gb: u64| kept_with((gb << 30) - (900 << 20))), [KEPT, KEPT, 2 * KEPT, 4 * KEPT]);
+        assert_eq!([8, 16, 24, 32, 64].map(|gb: u64| kept_with((gb << 30) - (900 << 20))), [KEPT, KEPT, 2 * KEPT, 3 * KEPT, 4 * KEPT]);
         assert!(kept_here() >= KEPT);
         // A thread that sleeps is not at work.
         let at_work = AtWork::now();

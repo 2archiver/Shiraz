@@ -34,7 +34,7 @@ use windows::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
 };
 use windows::Win32::System::Threading::{
-    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentThread, IDLE_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END, WaitForSingleObject,
+    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentThread, IDLE_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END, THREAD_PRIORITY_LOWEST, WaitForSingleObject,
 };
 
 use super::ahead::{Wanted, in_order};
@@ -600,12 +600,18 @@ fn reads_ahead(place: Place) {
         return;
     }
     let read = move || {
-        // (The drive goes on with what the game reads first.)
+        // (Shiraz: not in the background mode this had: what such a thread reads is the first that Windows takes from memory again.)
         // SAFETY: this thread, until it ends.
-        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };
         let began = Instant::now();
         match place.read_ahead() {
-            Ok(Some(bytes)) => tracing::info!("PC renderer: the finished programs' {} MiB are read ahead, in {:.0} ms", bytes >> 20, began.elapsed().as_secs_f64() * 1000.0),
+            Ok(Some(bytes)) => {
+                tracing::info!("PC renderer: the finished programs' {} MiB are read ahead, in {:.0} ms", bytes >> 20, began.elapsed().as_secs_f64() * 1000.0);
+                place.stay_near(&mut |time| {
+                    std::thread::sleep(time);
+                    true
+                });
+            }
             Ok(None) => tracing::info!("PC renderer: the finished programs are not read ahead: the PC has too little free memory for that"),
             Err(why) => tracing::info!("PC renderer: the finished programs are not read ahead: {why}"),
         }

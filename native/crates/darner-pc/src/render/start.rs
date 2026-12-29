@@ -212,6 +212,9 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 if turn.is_multiple_of(5) {
                     driver::look(&mut driver_last);
                 }
+                if turn.is_multiple_of(2) {
+                    driver::keep_back(frames::somebody_plays());
+                }
                 busy::look(&mut busy_last);
                 if let Some(Err(why)) = tell.as_ref().map(driver::learnt_nothing) {
                     tracing::warn!(why, "PC renderer: the driver goes on learning");

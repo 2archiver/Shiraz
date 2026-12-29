@@ -17,6 +17,8 @@ pub(crate) const LOOK: Duration = Duration::from_millis(250);
 /// So many looks in a row draws waited before the window comes, and none did before it goes.
 const COMES: u32 = 4;
 const GOES: u32 = 4;
+/// Shiraz: so many looks at one pipeline is a compile: nothing from disk ever took three seconds.
+const LONG: u32 = 12;
 
 /// What the renderer knows, each from the start on but the first.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -33,8 +35,6 @@ pub(crate) struct Counts {
 /// What stands in the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Says {
-    /// They are compiled. Else they are there already, and only go to the card.
-    builds: bool,
     done: u64,
 }
 
@@ -46,6 +46,8 @@ struct Looks {
     /// Looks in a row of which draws waited in each, and in none.
     waits: u32,
     quiet: u32,
+    /// Looks in a row of which draws waited in each and nothing was done.
+    stands: u32,
     shown: Option<Says>,
 }
 
@@ -64,10 +66,12 @@ impl Looks {
         }
         let (compiled, loaded) = (now.compiled - self.last.compiled, now.loaded - self.last.loaded);
         self.last = now;
+        self.stands = if waits && compiled + loaded == 0 { self.stands + 1 } else { 0 };
         if self.waits >= COMES || (self.shown.is_some() && self.quiet < GOES) {
-            // (One that takes long counts as compiled: what is there already never does.)
-            let builds = if compiled + loaded == 0 { self.shown.is_none_or(|s| s.builds) } else { compiled > 0 };
-            self.shown = Some(Says { builds, done: now.compiled + now.loaded - self.began.compiled - self.began.loaded });
+            let builds = self.shown.is_some() || compiled > 0 || self.stands >= LONG;
+            // (Shiraz: only for what is compiled, which can take minutes where nothing was prepared. What is on disk comes one by one in the middle of
+            // play: a window over the game says nothing about that but that it stands still.)
+            self.shown = builds.then(|| Says { done: now.compiled + now.loaded - self.began.compiled - self.began.loaded });
         } else {
             self.shown = None;
         }
@@ -84,7 +88,7 @@ fn page(says: Says) -> Page {
     page.more(SIZE_OF[1]);
     page.covers = 1.0;
     page.fill([0.0, 0.0], [0.3, SIZE_OF[1]], ACCENT);
-    page.words([MARGIN, 0.8], [ROOM, 1.8], i18n::text(if says.builds { "building.build" } else { "building.load" }), How::of(TEXT).em(1.25).bold());
+    page.words([MARGIN, 0.8], [ROOM, 1.8], i18n::text("building.build"), How::of(TEXT).em(1.25).bold());
     page.words([MARGIN, 2.7], [ROOM, 2.7], i18n::text("building.why"), How::of(QUIET).em(0.92).wrap());
     page.words([MARGIN, 5.5], [ROOM, 1.4], i18n::format("building.done", &[&says.done]), How::of(TEXT));
     page
@@ -180,10 +184,10 @@ mod tests {
         // A short wait, as during play, is not worth a window.
         let waits = Counts { standing: 1, ..quiet };
         assert_eq!([l.look(waits), l.look(waits), l.look(quiet)], [None; 3]);
-        // A long one is, and what is only given back is not called building.
+        // A long one is, if the driver compiles.
         assert_eq!([l.look(waits), l.look(waits), l.look(waits)], [None; 3]);
-        assert_eq!(l.look(Counts { compiled: 13, ..waits }), Some(Says { builds: true, done: 3 }));
-        assert_eq!(l.look(Counts { compiled: 13, loaded: 90, ..waits }), Some(Says { builds: false, done: 43 }));
+        assert_eq!(l.look(Counts { compiled: 13, ..waits }), Some(Says { done: 3 }));
+        assert_eq!(l.look(Counts { compiled: 13, loaded: 90, ..waits }), Some(Says { done: 43 }));
         // A moment between two waits does not take it away.
         let after = Counts { compiled: 13, loaded: 90, ..quiet };
         assert!([l.look(after), l.look(after), l.look(after)].iter().all(Option::is_some));
@@ -192,21 +196,35 @@ mod tests {
         let mut now = after;
         for n in 1..=COMES {
             now.waited += 200_000;
+            now.compiled += 1;
             assert_eq!(l.look(now).is_some(), n == COMES);
         }
     }
 
     #[test]
-    fn it_says_which_of_the_two_it_is() {
-        for builds in [true, false] {
-            let page = page(Says { builds, done: 312 });
+    fn nothing_stands_over_the_game_for_what_only_comes_from_disk() {
+        let mut l = Looks::default();
+        let mut now = Counts::default();
+        for _ in 0..40 {
+            (now.standing, now.loaded) = (1, now.loaded + 2);
+            assert_eq!(l.look(now), None);
+        }
+        // One that nobody hears of for three seconds is being compiled.
+        let shown: Vec<bool> = (0..LONG).map(|_| l.look(now).is_some()).collect();
+        assert_eq!(shown.iter().position(|&s| s), Some(LONG as usize - 1));
+    }
+
+    #[test]
+    fn it_says_how_many_are_there() {
+        {
+            let page = page(Says { done: 312 });
             let text = page.text().join("|");
             assert!(text.contains("312") && !text.contains("building."), "{text}");
             let ([w, h], texels) = super::super::paint::paint(&page, 24.0).unwrap();
             // (To be looked at.)
             if let Ok(path) = std::env::var("HUSTLER_TEST_PICTURE") {
                 let rgb: Vec<u8> = texels.iter().flat_map(|t| [(t >> 16) as u8, (t >> 8) as u8, *t as u8]).collect();
-                std::fs::write(format!("{path}.{builds}"), [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();
+                std::fs::write(path, [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();
             }
         }
     }

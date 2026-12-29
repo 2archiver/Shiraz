@@ -83,6 +83,8 @@ pub(crate) struct Counts {
     beside: AtomicU64,
     /// Threads whose draw waits now.
     standing: AtomicU64,
+    /// Shiraz: draws that went on with the whole form of their pipeline while the one for the quad mask came.
+    whole: AtomicU64,
 }
 
 impl Program {
@@ -231,9 +233,12 @@ impl Programs {
                 let _ = self.pipelines.get(&raw_form(&p.of), false);
             }
         }
+        // (Shiraz: what fades in or out is drawn with the form for the quad mask, which leaves pixels out. The whole one draws all of the same thing. So where
+        // that is there nobody waits for the other: for a moment the thing stands there whole instead of fading, and the game goes on.)
+        let whole = || quad && self.wait != WITHOUT_LIMIT && self.pipelines.want(&p.whole);
         let with_mask = || {
             self.note(&p.of, true, &p.words);
-            self.pipelines.get(&p.of, true)
+            if whole() { self.pipelines.prepare_next(&p.of, true) } else { self.pipelines.get(&p.of, true) }
         };
         let made = if quad { p.quad.get_or_init(with_mask) } else { &p.whole };
         if self.pipelines.want(made) {
@@ -243,6 +248,12 @@ impl Programs {
             self.counts.without.fetch_add(1, Relaxed);
             self.say(why);
             return None;
+        }
+        if whole() {
+            // (Its state may have gone because nobody wanted it for long.)
+            let _ = self.pipelines.prepare_next(&p.of, true);
+            self.counts.whole.fetch_add(1, Relaxed);
+            return Some(&p.whole);
         }
         // (It may only have been asked for ahead of its time, or its state went because nobody wanted it for long: now it is wanted.)
         let _ = self.pipelines.get(&p.of, quad);
@@ -254,7 +265,7 @@ impl Programs {
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
         self.beside(&p.of, quad);
-        let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { !self.wait.is_zero() && made.wait(self.wait).is_some() };
+        let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { !self.wait.is_zero() && self.stand(made) };
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Programs, began.elapsed());
@@ -264,6 +275,16 @@ impl Programs {
             self.counts.late.fetch_add(1, Relaxed);
         }
         there.then_some(made)
+    }
+
+    /// Shiraz: waits for `made`. What takes longer than usual stands at the lock of Windows' file, which the driver's own threads hold while they put
+    /// something in there; those run only where nobody else wants the processor, and in play somebody always does. So for that time they go first.
+    fn stand(&self, made: &Made) -> bool {
+        const USUAL: Duration = Duration::from_millis(6);
+        made.wait(USUAL.min(self.wait)).is_some() || made.failed().is_none() && {
+            let _first = super::driver::first();
+            made.wait(self.wait.saturating_sub(USUAL)).is_some()
+        }
     }
 
     /// Benchmark mode (gate G1a): the draw stands until its pipeline is made or the driver refuses it, however long that takes, and the log says so
@@ -342,7 +363,7 @@ impl Programs {
         format!(
             "pipelines: {} objects of the engine's ({} not understood), {} made in {:.0} ms of threads (longest {:.0} ms), {} of them from disk in {:.0} ms, {} gone again ({} \
              may stay), {} waiting, {} failed; \
-             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for",
+             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for; {} draws of what fades were whole until that form was there; {}",
             n(&c.objects),
             n(&c.unknown),
             s.made,
@@ -361,7 +382,9 @@ impl Programs {
             s.signatures,
             self.pipelines.kept(),
             self.drawn.as_ref().map_or(0, Drawn::len),
-            n(&c.beside)
+            n(&c.beside),
+            n(&c.whole),
+            super::driver::line()
         )
     }
 }
