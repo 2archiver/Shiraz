@@ -11,6 +11,7 @@ const src = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts'
 const names = [
   'saveTitleSetting', 'formatChoiceLabel', 'settingValue', 'frameGenerationOptions', 'isNvidiaGpu', 'isIntelGpu',
   'detectHardware', 'compactGpuName', 'getFieldDimState', 'renderQuickGraphicsInner', 'renderTitleSettingRow', 'refreshSettings',
+  'generatorIdle', 'flowPicked', 'generatorNotices', 'generatorIdleText',
 ]
 const variables = ['TITLE_CASE', 'hardwarePending']
 const parts = src.statements.filter(node =>
@@ -29,7 +30,8 @@ function launcher(hardware, saved) {
       ['hdr', { label: 'HDR' }], ['display_mode', { label: 'Display mode' }], ['texture_detail', { label: 'Texture detail' }],
     ]),
     segmentedTitleControls, titleSwitchOff, t: text => text, flashes: [],
-    vendor, hardware,
+    vendor, hardware, config: { launch: {} }, notice: undefined,
+    setNotice(text) { state.notice = text && { text } },
     flushSettingWrites(message) {
       state.flashes.push(message)
       state.batch = { ...state.pendingSettingWrites }
@@ -192,4 +194,21 @@ test('save feedback follows non-default option labels and retains ordinary Auto 
     app.saveTitleSetting(key, value)
     assert.deepEqual(app.flashes, [key + ': ' + label])
   }
+})
+
+test('a generator that can make no frames is told of, on the renderer it is picked for, and the word goes when it can', () => {
+  const app = launcher(nvidia, { upscaler: 'off', frame_generation: '2x', frame_generator: 'fsr' })
+  app.saveTitleSetting('frame_generator', 'ditto')
+  assert.match(app.notice.text, /Game Default \(TAAU\).*Optical flow/)
+  app.saveTitleSetting('frame_generator', 'flow')
+  assert.equal(app.notice, undefined, 'the Default renderer has it, with any upscaler')
+  app.config.launch.renderer = 'native'
+  app.saveTitleSetting('upscaler', 'fsr')
+  assert.match(app.notice.text, /only with the Default renderer/)
+  app.saveTitleSetting('frame_generator', 'ditto')
+  assert.equal(app.notice, undefined)
+  app.saveTitleSetting('upscaler', 'default')
+  assert.match(app.notice.text, /Game Default \(TAAU\)/, 'its Auto is the game\'s own')
+  app.saveTitleSetting('frame_generation', 'off')
+  assert.equal(app.notice, undefined)
 })
