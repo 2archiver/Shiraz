@@ -22,6 +22,8 @@ pub mod reads;
 pub mod settings_pages;
 #[path = "../../../../crates/shiraz-fixes/src/slow_motion.rs"]
 pub mod slow_motion;
+#[path = "../../../../crates/shiraz-fixes/src/texture_band.rs"]
+pub mod texture_band;
 #[path = "../../../../crates/shiraz-fixes/src/menus.rs"]
 pub mod menus;
 

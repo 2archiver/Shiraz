@@ -21,14 +21,18 @@ mod late_pass;
 mod light_cache;
 mod late_unsubscribe;
 mod list_search;
+mod loading;
+mod many_doors;
 pub(crate) mod mem;
 mod missing_part;
+mod no_model;
 pub(crate) mod place;
 mod pool_take;
 mod record_sets;
 mod reset_pass;
 mod script_end;
 mod slot_pools;
+mod sound_effects;
 mod spare_jobs;
 pub(crate) mod switch;
 mod tables;
@@ -72,6 +76,10 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("broken_halves", broken_halves::install),
         ("missing_part", missing_part::install),
         ("script_end", script_end::install),
+        ("many_doors", many_doors::install),
+        ("no_model", no_model::install),
+        ("sound_effects", sound_effects::install),
+        ("loading", loading::install),
         ("cars_in_view", cars_in_view::install),
         ("menu_button", crate::menu_button::install),
     ];

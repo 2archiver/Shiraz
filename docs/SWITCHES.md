@@ -259,5 +259,9 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_MENU_RATE` | `60` | Both renderers: the most frames a second while the start menu, the pause menu, its map, saves or settings are up, where you chose no frame rate. 30 to 120; After 20 s without a touch the game's own is back until the next one. `0`: the game's own, as before. |
 | `SHIRAZ_WARM_FILES` | on | Both renderers, on a hard disk: the parts of the game's files your last sessions read come back into Windows' file cache while the game wants nothing of the drive. It needs about 9 GB of free memory to begin. Off in Benchmark mode. `0`: off. |
 | `SHIRAZ_SETTINGS_PAGES` | on | Both renderers: while the game is paused, stands still and draws the city behind its settings pages all the same, only what its pause menu's frames have is drawn. Everything as soon as the camera moves or the pause ends. If a run ends while something is left out, the next one draws everything. Off in Benchmark mode. `0`: off. |
+| `SHIRAZ_LOADING` | on | Both renderers: the thread that loads the game doesn't wait for the loading screen's next picture. `0`: it does, as the game has it. |
+| `SHIRAZ_MANY_DOORS` | on | Both renderers: more than 255 doors and windows in sight are counted right, where the game's loop had no end. `0`: the game's code. |
+| `SHIRAZ_NO_MODEL` | on | Both renderers: asked whether no model is loaded, the game answers no and doesn't end. `0`: the game's code. |
+| `SHIRAZ_SOUND_EFFECTS` | on | Both renderers: an effect a sound bus keeps isn't freed, and a freed one isn't put back. `0`: the game's code. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.

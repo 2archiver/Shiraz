@@ -12,6 +12,7 @@ pub mod playing;
 pub mod reads;
 pub mod settings_pages;
 pub mod slow_motion;
+pub mod texture_band;
 pub mod warm;
 
 pub use fixes::*;

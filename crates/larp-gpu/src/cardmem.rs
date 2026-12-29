@@ -227,7 +227,7 @@ pub(crate) fn figures() -> Option<Figures> {
 /// The texture detail the player asked for (`larp_game` `settings.rs`
 /// `Target::TextureDetail`): how many levels below the title's choice every
 /// streamed texture is asked for, 0 to 2. The title's own band choice is
-/// replaced whole by one that takes this many bands off its answer
+/// replaced whole by one that asks as for one so much farther away
 /// (`apps/larp` `hooks.rs` `stream_band`); the title then drops the
 /// levels through its own jobs and sets its own views. Textures loaded
 /// whole with their resource have no bands and keep every level.
@@ -255,15 +255,15 @@ pub fn texture_drop() -> u32 {
 }
 
 /// The levels below the title's choice for a texture the title put in
-/// `band` (0 the coarsest, 3 the finest and nearest): the player's texture
-/// detail, or the streaming pressure's where that asks for more
-/// ([`Pressure`]). Called at every band the title chooses; the pressure is
+/// `band` (0 the coarsest, 3 the finest and nearest) by the streaming
+/// pressure ([`Pressure`]); the player's texture detail ([`texture_drop`])
+/// goes by the distance, in the hook. Called at every band the title chooses; the pressure is
 /// stepped by the frame ([`pressure_tick`]), not here: the title chooses
 /// bands only when it looks at a texture again, which may be seldom.
 /// (LarpCity PR #5691.)
 pub fn band_drop(band: u32) -> u32 {
     BAND_CALLS.fetch_add(1, Relaxed);
-    texture_drop().max(adaptive_drop(pressure_level(), band))
+    adaptive_drop(pressure_level(), band)
 }
 
 /// Bands chosen since the start, for the pressure's periodic line.

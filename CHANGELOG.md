@@ -10,6 +10,9 @@
 - **The game's settings pages without the city behind them.** The pause menu draws about 100 things a frame. Its settings pages drew the whole city again behind a page that covers it: 2,597 things a frame and 10 fps on a GTX 1650. The world stands still there, so Shiraz now leaves it as it is and draws only what a menu needs. If the camera moves while the game is paused, as in photo mode, everything is drawn as before. It hasn't run in the game yet; the log says how many milliseconds a frame takes with and without.
 - **A menu nobody touches cools down.** After 20 seconds without a press a menu goes back to 30 fps. The first touch brings 60 back.
 - **Cars that vanish in front of you: not solved yet.** 3.9's fix never got to look at the cars in either long log from a player, and nothing in them says why. It has fewer conditions now and a second way in, and it writes a line when it starts, each time it keeps a car and each time one goes anyway. Whether it works is for the next log to show.
+- **Textures right in front of you stay sharp with Texture detail turned down.** One or two levels down took the finest levels off everything, the road under you and your own car included. Now a texture is asked for as if it stood farther away, so what's closest keeps all its detail and nothing gets blurrier than it was. The rule is Mandy's.
+- **The loading screen doesn't hold up the load.** The thread that loads the game stood still for most of a frame at every picture of the loading screen. From Mandy. How much time it saves on a hard drive hasn't been measured.
+- **A freeze and two crashes of the game's own.** With more than 255 doors and windows in sight the picture stood still for good, asking about a model that isn't one ended the game, and a sound effect could be freed while still in use. From Mandy.
 - **The log has its slow motion and road loading lines again.** They hung on the car fix and were silent with it.
 
 **Native**

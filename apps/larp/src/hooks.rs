@@ -2264,30 +2264,30 @@ pub fn view_pool_free(blake3_hex: &str, base: usize) {
 ///
 /// The title asks for a texture's levels by band, one mip level a band, 3
 /// the finest, from its distance against thresholds four times apart (two
-/// times in distance). So every band less k is every streamed texture asked
-/// for k levels coarser at every distance: the finest k levels of those
-/// near the camera, and as far out as their bands reach. Scaling the
-/// thresholds instead (the title's free-memory scale, the view's scale
-/// terms) moves the bands outward but leaves the nearest textures whole, and
-/// misses paths that build thresholds without that term or shrinks the
+/// times in distance). With k levels fewer for the player's texture detail a
+/// texture is asked for as the title asks for one 2^k times as far away, so
+/// what is right before the camera stays whole
+/// (`shiraz_fixes::texture_band`). Scaling the
+/// thresholds themselves (the title's free-memory scale, the view's scale
+/// terms) misses paths that build thresholds without that term or shrinks the
 /// range of entities streamed at all. The title drops the
 /// levels through its own jobs and sets its own views; a texture whose
 /// class has fewer levels is capped by the title after this, as before.
 extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f32) -> u32 {
-    let x = d2 * scale;
+    use shiraz_fixes::texture_band::{fewer, own};
     // With none the title reads nothing (the pointer need not be one).
-    let i = if n == 0 {
-        0
+    let thresholds = if n == 0 {
+        &[]
     } else {
         // SAFETY: the title's `n` thresholds, as the function it replaces
         // reads them.
-        let thresholds = unsafe { std::slice::from_raw_parts(thresholds, n as usize) };
-        thresholds.iter().position(|&t| t > x).unwrap_or(n as usize)
+        unsafe { std::slice::from_raw_parts(thresholds, n as usize) }
     };
-    let band = 3u32.saturating_sub(i as u32);
+    let x = d2 * scale;
+    let band = own(x, thresholds);
     // The player's texture detail, or the streaming pressure's thinning by
     // distance where that asks for more (`larp_hle::cardmem::band_drop`).
-    band.saturating_sub(larp_hle::cardmem::band_drop(band))
+    fewer(x, thresholds, larp_hle::cardmem::texture_drop()).min(band.saturating_sub(larp_hle::cardmem::band_drop(band)))
 }
 
 /// Replaces the title's band choice of streamed textures in the image at
