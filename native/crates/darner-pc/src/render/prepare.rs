@@ -87,7 +87,7 @@ const AGAIN: u32 = 3;
 const REST: u32 = 6;
 /// How often each process looks at what the other says, and how often the log says how far it is.
 const LOOK: Duration = Duration::from_millis(50);
-const SAID: Duration = Duration::from_secs(10);
+const SAID: Duration = Duration::from_secs(60);
 /// How long the other process has to end what it has begun when nobody wants to wait any more. (A few pipelines take the driver seconds.)
 const PATIENCE: Duration = Duration::from_secs(12);
 /// How long the driver's own threads are waited for at the end.

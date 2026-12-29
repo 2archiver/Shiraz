@@ -1,8 +1,8 @@
 //! Shiraz 3.7: the compatibility renderer, 3.5's vodka.exe, and how the launcher runs it (Play, Prepare Shaders and the NVIDIA profile).
 //! It is the default; the native renderer ([`super::native_run`]) is the experimental one. Whichever is chosen is the one that runs.
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    fs::{self, File},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Mutex, mpsc},
@@ -1347,7 +1347,7 @@ struct RunReport {
 
 struct Output {
     app: AppHandle,
-    log: File,
+    log: super::RunLog,
     status: Status,
 }
 
@@ -1359,7 +1359,7 @@ impl Output {
 
     fn lines(&mut self, lines: &[Line]) {
         for line in lines {
-            let _ = writeln!(self.log, "[{}] {}", line.source, line.text);
+            self.log.line(line.source, &line.text);
         }
         let _ = self.app.emit("process-log", super::stamped(lines));
     }
@@ -1454,17 +1454,7 @@ impl Runner {
         let mut first = prepare_command(&config, &root, kind)?;
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
-        // Shiraz 2.8: launcher.log only ever grew; past 64 MB at a start it
-        // becomes launcher.old.log (the one before that goes) and a new one
-        // starts, so a run's log is never cut short.
-        let path = logs.join("launcher.log");
-        if fs::metadata(&path).is_ok_and(|m| m.len() > 64 << 20) {
-            let _ = fs::rename(&path, logs.join("launcher.old.log"));
-        }
-        let log = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)?;
+        let log = super::RunLog::open(&logs)?;
         let mut output = Output {
             app,
             log,

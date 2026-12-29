@@ -43,7 +43,7 @@
 //! - A long report continues on lines indented two spaces; no line much
 //!   past 200 characters.
 
-use std::fs::File;
+use crate::small_log::SmallLog;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -90,10 +90,10 @@ pub fn init() {
     }
 }
 
-fn open_log(path: &Path) -> anyhow::Result<File> {
+fn open_log(path: &Path) -> anyhow::Result<SmallLog> {
     anyhow::ensure!(path.is_absolute(), "expected an absolute log path");
     crate::ensure_outside_repo(path)?;
-    Ok(File::create(path)?)
+    Ok(SmallLog::create(path)?)
 }
 
 const QUEUE_CAP: usize = 1024;
@@ -180,7 +180,7 @@ impl Drop for ShutdownGuard {
 }
 
 impl Queue {
-    fn start(stderr: impl Write + Send + 'static, file: Option<Arc<File>>) -> io::Result<Self> {
+    fn start(stderr: impl Write + Send + 'static, file: Option<Arc<SmallLog>>) -> io::Result<Self> {
         let (tx, rx) = mpsc::sync_channel(QUEUE_CAP);
         let dropped = Arc::new(AtomicU64::new(0));
         let count = dropped.clone();
@@ -265,7 +265,7 @@ impl Queue {
 struct AsyncMakeWriter {
     queue: Option<Arc<Queue>>,
     // Share the open file's cursor with direct writes, even after a disconnect.
-    file: Option<Arc<File>>,
+    file: Option<Arc<SmallLog>>,
 }
 
 impl AsyncMakeWriter {
@@ -406,7 +406,7 @@ fn drain(
     dropped: &AtomicU64,
     written: &AtomicU64,
     stderr: impl Write,
-    file: Option<&File>,
+    file: Option<&SmallLog>,
 ) {
     let mut stderr = BufWriter::new(stderr);
     let mut file = file.map(BufWriter::new);

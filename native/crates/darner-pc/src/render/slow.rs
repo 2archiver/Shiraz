@@ -64,7 +64,7 @@ const NAMES: [&str; KINDS] = [
     "lines for the log",
 ];
 /// How many of the longest are told of at a time.
-const TOLD: usize = 4;
+const TOLD: usize = 2;
 /// Less than this of anything is not worth a word.
 const LITTLE: Duration = Duration::from_micros(300);
 
@@ -75,6 +75,9 @@ static SPENT: [[AtomicU64; 2]; NAMES.len()] = [const { [const { AtomicU64::new(0
 static LONGEST: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
 /// A frame of the world that takes longer than this has a line of its own.
 const FELT: Duration = Duration::from_millis(50);
+/// But no more than one of them in the time between two calls of [`Slow::told`], unless it took so many times what is usual and so long: where every
+/// tenth frame is long, a line for each made up a quarter of the log. The others are counted.
+const STANDS: (u32, Duration) = (3, Duration::from_millis(250));
 
 /// A frame may have been held up for so long.
 pub(crate) fn spent(on: On, time: Duration) {
@@ -133,6 +136,9 @@ struct Long {
 pub(super) struct Slow {
     before: Sums,
     longest: Vec<Long>,
+    /// Of those a player felt: how many had a line, and how many did not.
+    said: u32,
+    unsaid: u32,
 }
 
 /// From when on a frame is one a player feels, when one usually takes `usual`.
@@ -158,17 +164,27 @@ impl Slow {
         if !is_long(took, usual) {
             return None;
         }
+        let says = took > FELT && (self.said == 0 || (took >= usual * STANDS.0 && took >= STANDS.1));
+        self.said += u32::from(says);
+        self.unsaid += u32::from(took > FELT && !says);
         let at = self.longest.partition_point(|l| l.took >= took);
-        if at < TOLD {
+        if at < TOLD && !says {
             self.longest.insert(at, Long { number, took, over: SystemTime::now(), of });
             self.longest.truncate(TOLD);
         }
-        (took > FELT).then(|| went_to(number, took, usual, &longest, &of))
+        says.then(|| went_to(number, took, usual, &longest, &of))
     }
 
-    /// The longest since the last call, one a line.
+    /// The longest since the last call that had no line yet, one a line, and how many more there were.
     pub(super) fn told(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.longest).iter().map(Long::to_string).collect()
+        let longest = std::mem::take(&mut self.longest);
+        let mut lines: Vec<_> = longest.iter().map(Long::to_string).collect();
+        self.said = 0;
+        let more = (std::mem::take(&mut self.unsaid) as usize).saturating_sub(longest.iter().filter(|l| l.took > FELT).count());
+        if more > 0 {
+            lines.push(format!("{more} more long frames in this time"));
+        }
+        lines
     }
 }
 
@@ -245,7 +261,7 @@ mod tests {
         spent(On::Programs, ms(5));
         spent(On::Pages, Duration::from_micros(40));
         slow.frame(3, ms(48), ms(16));
-        slow.frame(4, ms(70), ms(16));
+        slow.frame(4, ms(49), ms(16));
         // One that is felt has a line at once, with the longest of each kind and not the sum. (Others' tests may add to what is unexplained here.)
         spent(On::Compiled, ms(300));
         spent(On::Compiled, ms(290));
@@ -253,19 +269,28 @@ mod tests {
         assert!(line.starts_with("long frame 5: 340.0 ms, usual 16.0; the longest of each kind: compiling programs 300.0 ms (2),"), "{line}");
         assert!(line.ends_with(" unexplained 24.0 ms"), "{line}");
         assert!(slow.frame(6, ms(45), ms(16)).is_none(), "long, but not felt");
-        slow.longest.retain(|l| l.number < 5);
         let told = slow.told();
-        assert_eq!(told.len(), 2);
-        assert!(told[0].starts_with("frame 4 took 70.0 ms and was over at "), "the longest comes first: {}", told[0]);
+        assert_eq!(told.len(), 2, "not the one that had its line: {told:?}");
+        assert!(told[0].starts_with("frame 4 took 49.0 ms and was over at "), "the longest comes first: {}", told[0]);
         assert!(!told[0].contains("graphics programs"), "{}", told[0]);
         assert!(told[1].contains("frame 3 took 48.0 ms") && told[1].contains("waiting for graphics programs 25.0 ms (2)"), "{}", told[1]);
         assert!(!told[1].contains("pages"), "too little for a word: {}", told[1]);
         assert!(slow.told().is_empty());
-        // Only the longest few.
-        (0..9).for_each(|i| drop(slow.frame(10 + i, ms(40 + i), ms(16))));
+    }
+
+    #[test]
+    fn many_long_frames_do_not_fill_the_log() {
+        let ms = Duration::from_millis;
+        let mut slow = Slow::default();
+        // Every one of them is felt: the first has its line, and so has the one that stands out.
+        let lines: Vec<_> = (0..30).filter_map(|n| slow.frame(n, ms(if n == 20 { 600 } else { 100 + n }), ms(65))).collect();
+        assert!(lines.len() == 2 && lines[0].starts_with("long frame 0: ") && lines[1].starts_with("long frame 20: "), "{lines:?}");
         let told = slow.told();
-        assert_eq!(told.len(), TOLD);
-        assert!(told[0].starts_with("frame 18 ") && told[TOLD - 1].starts_with("frame 15 "));
+        assert_eq!(told.len(), TOLD + 1, "{told:?}");
+        assert!(told[0].starts_with("frame 29 ") && told[1].starts_with("frame 28 "), "{told:?}");
+        assert_eq!(told[TOLD], format!("{} more long frames in this time", 28 - TOLD));
+        // And anew from there.
+        assert!(slow.frame(30, ms(100), ms(65)).is_some() && slow.told().is_empty());
     }
 
     #[test]

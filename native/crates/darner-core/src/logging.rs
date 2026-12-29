@@ -7,6 +7,7 @@
 //! lines too. Set `SHIRAZ_NATIVE_LOG_FILE` to an absolute path to mirror the same
 //! events to a plain-text file, replacing the previous run's log. If that
 //! file cannot be made, `logs\native.log` beside the program takes its place.
+//! It never grows past [`crate::small_log::LIMIT`].
 //!
 //! # Levels
 //!
@@ -42,7 +43,6 @@
 //! - A long report continues on lines indented two spaces; no line much
 //!   past 200 characters.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use std::borrow::Cow;
@@ -57,6 +57,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::log_behind::Behind;
+use crate::small_log::SmallLog;
 pub use crate::log_behind::{go as write_behind, stop as write_at_once, written};
 
 /// The most verbose level this build can log.
@@ -102,10 +103,10 @@ fn place(wanted: Option<PathBuf>, beside: Option<PathBuf>) -> (Option<PathBuf>, 
     (Some(beside.filter(made).unwrap_or(wanted)), Some(why))
 }
 
-fn open_log(path: &Path) -> anyhow::Result<File> {
+fn open_log(path: &Path) -> anyhow::Result<SmallLog> {
     anyhow::ensure!(path.is_absolute(), "expected an absolute log path");
     crate::ensure_outside_repo(path)?;
-    Ok(File::create(path)?)
+    Ok(SmallLog::create(path)?)
 }
 
 /// Shiraz: a line's subject as Shiraz names it, `shiraz::render::hooks` for `darner_pc::render::hooks` and `shiraz_input` for `darner_input`.

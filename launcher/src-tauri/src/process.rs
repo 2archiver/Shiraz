@@ -31,6 +31,47 @@ fn stamped<L>(lines: &[L]) -> Vec<Stamped<'_, L>> {
     lines.iter().map(|line| Stamped { line, at: now }).collect()
 }
 
+#[path = "../../../crates/larp-core/src/small_log.rs"]
+mod small_log;
+
+/// logs\launcher.log, where the output of every run goes. It stays under its limit, also the large one that versions before 3.9 left, and says once a
+/// minute how far a long step is, not for every bit of it.
+struct RunLog {
+    file: small_log::SmallLog,
+    steps: small_log::Steps,
+}
+
+impl RunLog {
+    /// `logs`: the folder.
+    fn open(logs: &Path) -> std::io::Result<RunLog> {
+        // (Versions from 2.8 to 3.8 put a launcher.log past 64 MB aside under this name.)
+        let old = logs.join("launcher.old.log");
+        if std::fs::metadata(&old).is_ok_and(|m| m.len() > small_log::LIMIT) {
+            let _ = small_log::SmallLog::open(&old);
+        }
+        Ok(RunLog { file: small_log::SmallLog::open(&logs.join("launcher.log"))?, steps: small_log::Steps::default() })
+    }
+
+    fn line(&mut self, source: &str, text: &str) {
+        let line = format!("[{source}] {text}\n");
+        for line in self.steps.of(&line, is_step(text), Instant::now()).into_iter().flatten() {
+            let _ = std::io::Write::write_all(&mut self.file, line.as_bytes());
+        }
+    }
+}
+
+/// Whether this line only says how far a long step is: `PROGRESS 5/20` and `programs 5 translated of 20` (Default), `pack 5 20` and
+/// `pipelines 5 20 …` (Native).
+fn is_step(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    let number = |w: &str| w.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'/' | b'.' | b'-'));
+    match words.next() {
+        Some("PROGRESS" | "pack" | "pipelines") => words.next().is_some_and(number) && words.all(number),
+        Some("programs") => words.next().is_some_and(number) && words.next() == Some("translated"),
+        _ => false,
+    }
+}
+
 /// What a run that was stopped had still said: all that is on its way when its processes have ended, for `patience` at the most (a program that is
 /// not the run's may hold its output open).
 fn last_lines<L>(from: &Receiver<L>, patience: Duration) -> Vec<L> {
@@ -150,6 +191,33 @@ impl Runner {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn the_log_says_how_far_a_long_step_is_once_a_minute_and_stays_small() {
+        for step in ["PROGRESS 5/20", "PROGRESS 5/20 12.5", "programs 5 translated of 20 left", "pack 5 20", "pipelines 5 20 1200 44 9"] {
+            assert!(is_step(step), "{step}");
+        }
+        for other in ["", "pack", "pack made", "programs", "pipelines: 5 made", "shiraz-native ready", "programs 5 left out"] {
+            assert!(!is_step(other), "{other}");
+        }
+        let logs = std::env::temp_dir().join(format!("shiraz-run-log-{}", std::process::id()));
+        std::fs::create_dir_all(&logs).unwrap();
+        // As 3.8 left it: 31 MB, and an old one beside it.
+        let old = "[stderr] a line of a run long ago, as long as they are\n".repeat(560_000);
+        std::fs::write(logs.join("launcher.log"), &old).unwrap();
+        std::fs::write(logs.join("launcher.old.log"), &old).unwrap();
+        assert!(old.len() > 30 << 20);
+        let mut log = RunLog::open(&logs).unwrap();
+        (1..=5000).for_each(|n| log.line("stdout", &format!("pack {n} 5000")));
+        log.line("launcher", "over");
+        let text = std::fs::read_to_string(logs.join("launcher.log")).unwrap();
+        assert!(text.ends_with("long as they are\n[stdout] pack 1 5000\n[stdout] pack 5000 5000\n[launcher] over\n"), "{}", &text[text.len() - 300..]);
+        for name in ["launcher.log", "launcher.old.log"] {
+            assert!(std::fs::metadata(logs.join(name)).unwrap().len() < 10 << 20, "{name}");
+        }
+        drop(log);
+        std::fs::remove_dir_all(&logs).unwrap();
+    }
 
     #[test]
     fn a_stopped_run_keeps_what_it_had_still_said() {

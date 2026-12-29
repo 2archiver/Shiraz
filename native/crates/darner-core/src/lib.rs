@@ -17,6 +17,8 @@ pub mod masked;
 pub mod pad;
 pub mod patience;
 pub mod policy;
+#[path = "../../../../crates/larp-core/src/small_log.rs"]
+pub mod small_log;
 pub mod switch;
 pub mod text;
 

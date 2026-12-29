@@ -2,8 +2,8 @@
 //! (native/apps/start/README.md); Prepare Shaders has it make its shader pack and the game's PC program and play nothing. Where it cannot start
 //! on a PC the launcher says why and starts nothing else: the compatibility renderer ([`super::compat`]) runs only when it is the one chosen.
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Read, Write},
+    fs,
+    io::{BufRead, BufReader, Read},
     path::Path,
     process::{Child, Command, ExitStatus},
     sync::{Arc, Mutex, mpsc},
@@ -95,7 +95,7 @@ struct RunReport {
 
 struct Output {
     app: AppHandle,
-    log: File,
+    log: super::RunLog,
     status: Status,
 }
 
@@ -107,7 +107,7 @@ impl Output {
 
     fn lines(&mut self, lines: &[Line]) {
         for line in lines {
-            let _ = writeln!(self.log, "[{}] {}", line.source, line.text);
+            self.log.line(line.source, &line.text);
         }
         let _ = self.app.emit("process-log", super::stamped(lines));
     }
@@ -221,13 +221,7 @@ impl Runner {
         }
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
-        // Shiraz 2.8: past 64 MB at a start launcher.log becomes launcher.old.log (the one before that goes) and a new one starts, so a run's log
-        // is never cut short.
-        let path = logs.join("launcher.log");
-        if fs::metadata(&path).is_ok_and(|m| m.len() > 64 << 20) {
-            let _ = fs::rename(&path, logs.join("launcher.old.log"));
-        }
-        let log = OpenOptions::new().create(true).append(true).open(&path)?;
+        let log = super::RunLog::open(&logs)?;
         let mut output = Output {
             app,
             log,
