@@ -137,6 +137,10 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
             if config.launch.benchmark { "1" } else { "0" }.to_owned(),
         ),
     ];
+    // One set of saves for both renderers (`crate::shared_saves`; native/crates/darner-pc/src/start.rs).
+    if let Some(saves) = &config.saves {
+        all.push(("SHIRAZ_SAVES_DIR", saves.to_string_lossy().into_owned()));
+    }
     // Shiraz's add-ons, as its other renderer has them: the store ids of the Ultimate Edition and Vice City Pack switches, none with them off
     // (always set, so that one left in the environment does not count).
     all.push((

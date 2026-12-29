@@ -700,10 +700,8 @@ pub(super) extern "system" fn each_part(slot: *const Slot, begins: *const c_char
     };
     let parts = match saved {
         Ok(saved) => saved.map_or_else(Vec::new, |saved| saved.parts),
-        Err(e) => {
-            let _ = failed(&slot.name, &e);
-            return S_OK;
-        }
+        // (Shiraz 3.9: an error is one, and no longer a slot with nothing in it.)
+        Err(e) => return failed(&slot.name, &e),
     };
     for (name, bytes) in parts.iter().filter(|(name, _)| name.starts_with(&begins)) {
         let Ok(bytes) = u32::try_from(*bytes) else { return NO_ACCESS };
@@ -764,7 +762,14 @@ unsafe fn read_now(slot: *const Slot, names: *const *const c_char, count: u32) -
     // SAFETY: the game's handle, and by contract.
     let (slot, names) = unsafe { (held(slot)?, wanted(names, count)) };
     let _turn = turn();
-    read(&slot.root, &slot.name, names)
+    let began = Instant::now();
+    let parts = read(&slot.root, &slot.name, names);
+    // Shiraz: every slot of the story the game loads, in a line (the first part of each is read for its list as well, and is small), and every failure.
+    let bytes = parts.as_ref().map_or(0, |parts| parts.iter().map(|(_, bytes)| bytes.len()).sum::<usize>());
+    if parts.is_err() || slot.name.starts_with("SARC") && bytes >= 64 << 10 {
+        tracing::info!("saves: {}: loaded, {bytes} bytes, in {} ms: {:?}", slot.name, began.elapsed().as_millis(), parts.as_ref().map(|_| ()));
+    }
+    parts
 }
 
 pub(super) extern "system" fn read_parts(slot: *const Slot, names: *const *const c_char, count: *mut u32, size: usize, out: *mut u8) -> HRESULT {

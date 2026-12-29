@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
@@ -19,12 +19,12 @@ const ENDS: [Duration; 2] = [Duration::from_secs(16), Duration::from_secs(3)];
 /// Waits until nobody else plays with what is in this folder: yes. From then on nobody else gets a yes for as long as this process lives. No: another one
 /// does, and its window is in front now. An error: another one does, and has none.
 pub fn alone(data: &Path) -> Result<bool, String> {
-    static HELD: OnceLock<File> = OnceLock::new();
+    static HELD: Mutex<Vec<File>> = Mutex::new(Vec::new());
     let (began, mut shown) = (Instant::now(), None::<Instant>);
     loop {
         let why = match taken(data) {
             Ok(file) => {
-                let _ = HELD.set(file);
+                HELD.lock().unwrap_or_else(|e| e.into_inner()).push(file);
                 return Ok(true);
             }
             Err(e) => e,

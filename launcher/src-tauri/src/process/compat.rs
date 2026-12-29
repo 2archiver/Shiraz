@@ -1488,6 +1488,7 @@ impl Runner {
             stop_event,
         };
         drop(active);
+        let saves_line = config.saves_line.clone();
         let runner = self.clone();
         output.message(format!("Starting {}", kind.label()));
         thread::spawn(move || {
@@ -1497,6 +1498,9 @@ impl Runner {
                 crate::updater::shown_version(env!("CARGO_PKG_VERSION")),
                 config.paths.larp_exe.display()
             ));
+            if let Some(line) = saves_line {
+                output.note(line);
+            }
             let result = runner.run(first, &config, &root, nvidia, &mut output);
             if kind == Kind::Play && config.launch.minimize_while_playing {
                 if let Some(window) = output.app.get_webview_window("main") {

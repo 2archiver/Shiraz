@@ -7,6 +7,7 @@ pub mod drive;
 mod fixes;
 pub mod menu_button;
 pub mod menus;
+pub mod playing;
 pub mod reads;
 
 pub use fixes::*;

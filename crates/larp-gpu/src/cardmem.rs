@@ -136,7 +136,7 @@ impl Figures {
     /// drops as in VGLALALA's vodka-rdna 9cd83d07, even without refusals.
     fn pressure_floor(&self) -> u32 {
         if self.over_budget() {
-            MOST_PRESSURE
+            CARD_FULL
         } else if self.budget != 0 && self.used > self.target() {
             CARD_OVER_MOST
         } else {
@@ -278,17 +278,20 @@ static BAND_CALLS: AtomicU64 = AtomicU64::new(0);
 /// | 0     | 0               | 0      | 0             |
 /// | 1     | 1               | 0      | 0             |
 /// | 2     | 1               | 1      | 0             |
-/// | 3     | 2               | 1      | 1             |
-/// | 4     | 2               | 2      | 2             |
-/// (LarpCity PR #5691.)
+/// | 3     | 2               | 1      | 0             |
+/// | 4     | 2               | 1      | 0             |
+/// | 5     | 2               | 2      | 1             |
+/// (LarpCity PR #5691. Shiraz 3.9: it had 1 for the nearest at level 3, and 2 for all at 4. A card of 4 GB is past its budget from the first minute
+/// in the city to the last, in every log there is, so a road's own texture, four times finer in both directions, was there until then and never again.
+/// The card alone no longer takes anything off the nearest, [`CARD_FULL`]; only a pool that gives the title nothing does, and then one level.)
 pub(crate) fn adaptive_drop(level: u32, band: u32) -> u32 {
     let far = band <= 1;
     match level {
         0 => 0,
         1 => u32::from(far),
         2 => u32::from(band <= 2),
-        3 => 1 + u32::from(far),
-        _ => MOST_TEXTURE_DROP,
+        3 | CARD_FULL => 1 + u32::from(far) - u32::from(band >= 3),
+        _ => 1 + u32::from(band <= 2),
     }
 }
 
@@ -337,7 +340,9 @@ pub(crate) struct Sample {
     pub(crate) card_floor: u32,
 }
 
-pub(crate) const MOST_PRESSURE: u32 = 4;
+pub(crate) const MOST_PRESSURE: u32 = 5;
+/// The most the card past its budget asks for: everything but the nearest thinned.
+const CARD_FULL: u32 = 4;
 /// The most the card past its target but within budget asks for (far and middle
 /// bands thinned, the nearest whole).
 const CARD_OVER_MOST: u32 = 2;
@@ -487,7 +492,7 @@ pub(crate) fn pressure_tick(frame: u64) {
             refused,
             shortage,
             card_over = card_floor != 0,
-            card_over_budget = card_floor == MOST_PRESSURE,
+            card_over_budget = card_floor == CARD_FULL,
             "streaming pressure: far streamed textures thinned to level {level} of {MOST_PRESSURE} (0: as the title \
              chooses); the nearest keep their detail longest"
         );
@@ -1112,8 +1117,9 @@ mod tests {
         assert_eq!((0..=3).map(|b| adaptive_drop(0, b)).collect::<Vec<_>>(), [0, 0, 0, 0]);
         assert_eq!((0..=3).map(|b| adaptive_drop(1, b)).collect::<Vec<_>>(), [1, 1, 0, 0]);
         assert_eq!((0..=3).map(|b| adaptive_drop(2, b)).collect::<Vec<_>>(), [1, 1, 1, 0]);
-        assert_eq!((0..=3).map(|b| adaptive_drop(3, b)).collect::<Vec<_>>(), [2, 2, 1, 1]);
-        assert_eq!((0..=3).map(|b| adaptive_drop(MOST_PRESSURE, b)).collect::<Vec<_>>(), [2, 2, 2, 2]);
+        assert_eq!((0..=3).map(|b| adaptive_drop(3, b)).collect::<Vec<_>>(), [2, 2, 1, 0]);
+        assert_eq!((0..=3).map(|b| adaptive_drop(CARD_FULL, b)).collect::<Vec<_>>(), [2, 2, 1, 0], "a full card leaves the road under the car whole");
+        assert_eq!((0..=3).map(|b| adaptive_drop(MOST_PRESSURE, b)).collect::<Vec<_>>(), [2, 2, 2, 1]);
     }
 
     #[test]
@@ -1174,13 +1180,13 @@ mod tests {
     #[test]
     fn refusals_raise_fast_and_calm_lowers_slowly() {
         let mut p = Pressure::default();
-        assert_eq!(run(&mut p, PRESSED, RAISE_FRAMES * MOST_PRESSURE), [1, 2, 3, 4]);
+        assert_eq!(run(&mut p, PRESSED, RAISE_FRAMES * MOST_PRESSURE), [1, 2, 3, 4, 5]);
         // Held at the most.
         assert!(run(&mut p, PRESSED, 1000).is_empty());
         // A full pool that takes what it asks for holds the level.
         assert!(run(&mut p, Sample { pool_milli: 990, ..CALM }, 10_000).is_empty());
         assert_eq!(run(&mut p, CALM, LOWER_FRAMES - 1), Vec::<u32>::new());
-        assert_eq!(run(&mut p, CALM, 1), [3]);
+        assert_eq!(run(&mut p, CALM, 1), [4]);
         // The card past its target presses as refusals do.
         let mut q = Pressure::default();
         assert_eq!(run(&mut q, OVER_TARGET, RAISE_FRAMES), [1]);
@@ -1212,7 +1218,7 @@ mod tests {
     }
 
     #[test]
-    fn only_usage_past_a_valid_budget_can_thin_near_bands_without_refusals() {
+    fn only_usage_past_a_valid_budget_thins_the_middle_too() {
         for budget in [EIGHT_GB_BUDGET, 16 * GIB] {
             let f = Figures { budget, system: budget, used: 0 };
             for (used, floor) in [
@@ -1220,7 +1226,7 @@ mod tests {
                 (f.target(), 0),
                 (f.target() + 1, 2),
                 (budget, 2),
-                (budget + 1, 4),
+                (budget + 1, CARD_FULL),
             ] {
                 assert_eq!(Figures { used, ..f }.pressure_floor(), floor);
             }
@@ -1250,7 +1256,7 @@ mod tests {
     fn brief_budget_crossings_reset_the_raise_and_recovery_timers() {
         let mut p = Pressure::default();
         assert_eq!(run(&mut p, OVER_TARGET, RAISE_FRAMES * 2), [1, 2]);
-        let over = Sample { card_floor: MOST_PRESSURE, ..CALM };
+        let over = Sample { card_floor: CARD_FULL, ..CALM };
         for _ in 0..10 {
             assert!(run(&mut p, over, RAISE_FRAMES - 1).is_empty());
             assert_eq!(p.step(OVER_TARGET), None);

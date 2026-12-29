@@ -86,7 +86,8 @@ pub(super) fn flush_on_console_event() {
 /// A stalled writer can leave a .new directory. The previous committed
 /// version stays readable until the atomic rename publishes its replacement.
 pub(crate) fn shutdown() {
-    const GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+    // (Shiraz 3.9: 8 s, as the native renderer waits; it was 3, and a hard disk that wakes up takes longer.)
+    const GRACE: std::time::Duration = std::time::Duration::from_secs(8);
     if !SAVES.shutdown(GRACE) {
         tracing::warn!(
             operation = "shutdown",
@@ -172,17 +173,32 @@ fn save_call(operation: &str, container: &str, hr: HRESULT, detail: std::fmt::Ar
     }
 }
 
+/// Shiraz 3.9: every save the game writes, and every slot it loads, in a line of its own, however many there are: a load that the game itself then
+/// refuses is found by the one that went right here. (They are few: a slot is written now and then, and loaded when the player asks for it.)
+fn save_line(what: &str, slot: &str, bytes: usize, since: std::time::Instant, hr: HRESULT) {
+    if !cfg!(test) {
+        let result = if hr >= 0 { "ok" } else { "failed" };
+        tracing::info!(slot, kb = bytes >> 10, ms = since.elapsed().as_millis() as u64, result, hresult = format_args!("0x{:08X}", hr as u32), "game save: {what}");
+    }
+}
+
+/// A slot of the story, all of it: the game reads the first part of each for its list as well.
+fn is_a_load(container: &str, bytes: usize) -> bool {
+    container.starts_with("SARC") && bytes >= 64 << 10
+}
+
 /// Shiraz 2.6: a save file another program holds for a moment (a virus
 /// scanner or the search indexer opening it as the game reads, which Windows
 /// answers with a sharing or lock violation) is read again a few times, up to
-/// about 0.4 s in all, before the call fails. The 2.5 log of a save that only
+/// about 5 s in all (0.4 s before Shiraz 3.9), before the call fails. The 2.5 log of a save that only
 /// loaded on the fifth try showed no failed save call, so this is a guard, not
 /// a proven cause; each retry is in the log.
-const RETRY_WAITS_MS: [u64; 4] = [25, 50, 100, 200];
+const RETRY_WAITS_MS: &[u64] = if cfg!(test) { &[1, 2, 5, 10] } else { &[10, 20, 40, 80, 160, 320, 500, 500, 500, 500, 500, 500, 500, 500] };
 
 fn transient(e: &std::io::Error) -> bool {
-    // 32 sharing violation, 33 lock violation, 1224 a mapped section is open.
-    matches!(e.raw_os_error(), Some(32 | 33 | 1224))
+    // What Windows says and not what stands in the files, as the native renderer has it (`darner_core::patience`): a scanner at the file (5, 32, 33),
+    // a mapped section (1224), a drive that wakes up (21), no memory just then. Not: nothing is there (2, 3), the disk is full (39, 112).
+    e.raw_os_error().is_some_and(|code| !matches!(code, 2 | 3 | 39 | 112))
         || matches!(e.kind(), std::io::ErrorKind::Interrupted | std::io::ErrorKind::TimedOut)
 }
 
@@ -298,8 +314,8 @@ struct Summary {
     bytes: u64,
 }
 
-/// VIctory's recovery rule: establish a readable version before pruning
-/// any older one. A broken newer directory keeps its number, not its priority.
+/// The newest version that is whole. A broken newer directory keeps its number, not its priority.
+/// (Shiraz 3.9: reading removes no older one. Only a new version does, and it leaves two: [`prune`].)
 fn current(dir: &Path) -> std::io::Result<Option<Version>> {
     let mut committed = Vec::new();
     let mut highest = 0;
@@ -315,19 +331,46 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
         }
     }
     committed.sort_unstable_by(|a, b| b.cmp(a));
-    for (i, number) in committed.iter().enumerate() {
+    for number in &committed {
         let path = dir.join(format!("v{number}"));
         let Some(layout::Manifest { name, display, blobs, blob_sizes }) = layout::complete_manifest(&path)? else {
             continue;
         };
-        for old in &committed[i + 1..] {
-            let _ = std::fs::remove_dir_all(dir.join(format!("v{old}")));
-        }
         return Ok(Some(Version { dir: path, highest, name, display, blobs, blob_sizes }));
     }
     if highest == 0 { Ok(None) } else {
         Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "no complete committed save version"))
     }
+}
+
+/// The version each slot had before this run wrote to it.
+static AS_IT_BEGAN: LazyLock<std::sync::Mutex<std::collections::BTreeMap<PathBuf, u64>>> = LazyLock::new(Default::default);
+
+/// Behind the new version `number`, written after `last` (0: there was none): older ones go, but for that one and the one there was when the game
+/// started. If one evening's saves turn out to be of no use, those of the evening before are still there. (As the native renderer does it.)
+fn prune(dir: &Path, number: u64, last: u64) {
+    let began = *AS_IT_BEGAN.lock().unwrap_or_else(|e| e.into_inner()).entry(dir.to_owned()).or_insert(last);
+    let versions = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for old in versions.filter_map(|v| version_number(&v.file_name().to_string_lossy())).filter(|&v| v < number && v != last && v != began) {
+        let _ = std::fs::remove_dir_all(dir.join(format!("v{old}")));
+    }
+}
+
+/// Puts the versions of a slot out of the way when none of them is whole. Nobody deletes them: somebody may still make something of them.
+fn set_aside(dir: &Path) -> std::io::Result<()> {
+    let mut all = 0;
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.file_name().is_some_and(|name| version_number(&name.to_string_lossy()).is_some()) {
+            let mut to = path.clone().into_os_string();
+            to.push(".broken");
+            let unused = (0..).map(|n| if n == 0 { to.clone() } else { format!("{}{n}", to.to_string_lossy()).into() }).find(|p| !Path::new(p).exists());
+            retry_io("set_aside", || std::fs::rename(&path, unused.as_ref().unwrap_or(&to)))?;
+            all += 1;
+        }
+    }
+    tracing::warn!(versions = all, "game save: none of a slot's versions is whole: they are set aside, and it begins anew");
+    Ok(())
 }
 
 /// The version of container `name` in `dir`; none for a missing container
@@ -376,8 +419,13 @@ fn commit(
     let names: Vec<&str> = blobs.iter().map(|(n, _)| *n).collect();
     write(staged.join(BLOB_COUNT), &(names.len() as u32).to_le_bytes())?;
     write(staged.join(MANIFEST), &manifest(name, display, &names))?;
-    std::fs::rename(&staged, dir.join(format!("v{number}")))?;
-    Ok(())
+    let there = dir.join(format!("v{number}"));
+    retry_io("commit_update", || std::fs::rename(&staged, &there))?;
+    // (Before anything older goes.)
+    match retry_io("commit_update", || layout::complete_manifest(&there))? {
+        Some(found) if found.blobs.len() == blobs.len() => Ok(()),
+        _ => Err(std::io::Error::other("what was written is not there as a whole")),
+    }
 }
 
 // As with a new blob, flush an independent copy before committing it: the
@@ -615,9 +663,14 @@ impl Update {
     /// Apply as one new version. Returning releases the turn before
     /// publishing status, which can run title code immediately.
     fn apply(&self, _turn: order::Turn<'_>) -> HRESULT {
-        let mut current = match current(&self.dir) {
+        let mut current = match retry_io("load_update_base", || current(&self.dir)) {
             Ok(v) => v,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            // (Shiraz 3.9, as the native renderer has it: or the slot could never be saved to again.)
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => match set_aside(&self.dir) {
+                Ok(()) => None,
+                Err(e) => return io_error!("set_aside", e),
+            },
             Err(e) => return io_error!("load_update_base", e),
         };
         // A temporary failure at provider open must not let a partial update
@@ -677,13 +730,12 @@ impl Update {
         let display = self.display.as_deref();
         let display = display.or(current.as_ref().map(|v| v.display.as_str()));
         let Some(number) = current.as_ref().map_or(Some(1), |v| v.highest.checked_add(1)) else { return NO_ACCESS };
-        if let Err(e) = commit(&self.dir, number, &self.name, display.unwrap_or(""), &blobs) {
+        // (It begins by clearing away what it left itself, so it can be done over.)
+        if let Err(e) = retry_io("commit_update", || commit(&self.dir, number, &self.name, display.unwrap_or(""), &blobs)) {
             return io_error!("commit_update", e);
         }
-        // The old version is garbage now; a crash here leaves it for later.
-        if let Some(old) = &current {
-            let _ = std::fs::remove_dir_all(&old.dir);
-        }
+        let last = current.as_ref().and_then(|v| version_number(&v.dir.file_name()?.to_string_lossy())).unwrap_or(0);
+        prune(&self.dir, number, last);
         S_OK
     }
 }
@@ -709,6 +761,38 @@ fn a_bad_newer_version_does_not_displace_the_last_complete_save() {
     assert!(dir.join("v5/manifest").is_file());
     assert_eq!(read(&c, None).unwrap()[0].1, b"next");
     assert!(dir.join("v09").is_dir());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn the_save_before_the_last_one_and_the_one_of_the_evening_before_stay() {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let root = std::env::temp_dir().join(format!("larp-kept-{}-{unique}", std::process::id()));
+    let dir = container_dir(&root, "SARC0000");
+    for number in [3, 4] {
+        commit(&dir, number, "SARC0000", "", &[("save", Source::Data(b"yesterday"))]).unwrap();
+    }
+    let c = Container { dir: dir.clone(), name: "SARC0000".into() };
+    for n in 0..5_u8 {
+        let update = Update { dir: dir.clone(), name: c.name.clone(), display: None, changes: vec![("save".into(), Some(vec![n]))] };
+        assert_eq!(update.submit(), S_OK);
+        assert_eq!(read(&c, None).unwrap()[0].1, [n]);
+    }
+    let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["v4", "v8", "v9"]);
+    // The last one gets lost: the one before it is loaded, and the next goes behind both.
+    std::fs::remove_file(dir.join("v9/0")).unwrap();
+    assert_eq!(read(&c, None).unwrap()[0].1, [3]);
+    let update = Update { dir: dir.clone(), name: c.name.clone(), display: None, changes: vec![("save".into(), Some(vec![9]))] };
+    assert_eq!(update.submit(), S_OK);
+    assert!(dir.join("v10").is_dir());
+    assert_eq!(read(&c, None).unwrap()[0].1, [9]);
+    // A disk with no room, or a write cut off half way, leaves what there was.
+    std::fs::create_dir(dir.join("v11.new")).unwrap();
+    std::fs::write(dir.join("v11.new/0"), b"hal").unwrap();
+    assert_eq!(read(&c, None).unwrap()[0].1, [9]);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -821,6 +905,7 @@ mod legacy_tests {
         commit(&dir, 1, name, "private_display", &[]).unwrap();
         assert_eq!(enumerate(), 0);
         commit(&dir, 2, name, "", &[("private_blob", Source::Data(b"kept"))]).unwrap();
+        fs::remove_dir_all(dir.join("v1")).unwrap();
         fs::create_dir(dir.join("v3")).unwrap();
         assert_eq!(containers(root).len(), 1);
         assert_eq!(enumerate(), 1);
@@ -1504,10 +1589,17 @@ extern "system" fn enumerate_blobs(
                 save_call("enumerate_blobs", &c.name, S_OK, format_args!("no saved version"));
                 return S_OK;
             }
-            Err(e) => {
+            // (None of its versions is whole.)
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
                 save_warning!("enumerate_blobs", e.kind());
                 save_call("enumerate_blobs", &c.name, S_OK, format_args!("listed none: {}", e.kind()));
                 return S_OK;
+            }
+            // (Shiraz 3.9: what Windows keeps from being looked at is an error, and no longer a slot with nothing in it.)
+            Err(e) => {
+                let hr = io_error!("enumerate_blobs", e);
+                save_call("enumerate_blobs", &c.name, hr, format_args!("not listed: {}", e.kind()));
+                return hr;
             }
         }
     };
@@ -1566,7 +1658,7 @@ extern "system" fn read_blobs(
     let blobs = match read(c, names(blob_names, wanted)) {
         Ok(blobs) => blobs,
         Err(hr) => {
-            save_call("read_blobs", &c.name, hr, format_args!("read failed"));
+            save_call("read_blobs", &c.name, hr, format_args!("read failed after {} ms", t0.elapsed().as_millis()));
             return hr;
         }
     };
@@ -1580,6 +1672,9 @@ extern "system" fn read_blobs(
         Ok(bytes) => bytes,
         Err(hr) => return hr,
     };
+    if is_a_load(&c.name, bytes.len()) {
+        save_line("slot loaded", &c.name, bytes.len(), t0, S_OK);
+    }
     if out.is_null() || size < bytes.len() {
         return BUFFER_TOO_SMALL;
     }
@@ -1602,13 +1697,14 @@ extern "system" fn read_async(
         Some(c) => {
             let result = read(c, names(blob_names, count)).and_then(|blobs| layout(&blobs, 0));
             match &result {
+                Ok(bytes) if is_a_load(&c.name, bytes.len()) => save_line("slot loaded", &c.name, bytes.len(), t0, S_OK),
                 Ok(bytes) => save_call(
                     "read_async",
                     &c.name,
                     S_OK,
                     format_args!("{} KB in {} ms", bytes.len() >> 10, t0.elapsed().as_millis()),
                 ),
-                Err(hr) => save_call("read_async", &c.name, *hr, format_args!("read failed")),
+                Err(hr) => save_call("read_async", &c.name, *hr, format_args!("read failed after {} ms", t0.elapsed().as_millis())),
             }
             result
         }
@@ -1727,7 +1823,13 @@ extern "system" fn submit_async(
     // entering the FIFO must already be behind this snapshot.
     SAVES.schedule(
         || xasync::pending_status(block, identity),
-        move |turn| snapshot.apply(turn),
+        move |turn| {
+            let since = std::time::Instant::now();
+            let hr = snapshot.apply(turn);
+            let bytes = snapshot.changes.iter().filter_map(|(_, data)| data.as_ref().map(Vec::len)).sum();
+            save_line("written", &snapshot.name, bytes, since, hr);
+            hr
+        },
     )
 }
 extern "system" fn submit_result(_: This, block: *mut AsyncBlock) -> HRESULT {
@@ -1863,7 +1965,7 @@ fn the_blob_count_keeps_old_and_empty_saves_readable() {
     commit(&dir, 1, "empty", "", &[("a", Source::Data(b"first"))]).unwrap();
     commit(&dir, 2, "empty", "", &[]).unwrap();
     assert!(names(&dir, "empty").is_empty());
-    assert!(!dir.join("v1").exists());
+    assert!(dir.join("v1").is_dir(), "reading removes nothing");
 
     // A count that does not match the manifest, or is cut short.
     for count in [&2_u32.to_le_bytes()[..], &[1, 0][..], &[][..]] {

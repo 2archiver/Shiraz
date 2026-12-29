@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-pub(super) const BLOB_COUNT: &str = "blobs";
-pub(super) const MANIFEST: &str = "manifest";
+pub(crate) const BLOB_COUNT: &str = "blobs";
+pub(crate) const MANIFEST: &str = "manifest";
 /// Readable part of a container's folder name, at most.
 const READABLE: usize = 100;
 
@@ -120,7 +120,7 @@ pub(crate) fn manifest(name: &str, display: &str, blobs: &[&str]) -> Vec<u8> {
     out
 }
 
-pub(super) struct Manifest {
+pub(crate) struct Manifest {
     pub name: String,
     pub display: String,
     pub blobs: Vec<String>,
@@ -146,7 +146,7 @@ fn parse_manifest(bytes: &[u8]) -> Option<Manifest> {
     })
 }
 
-pub(super) fn version_number(name: &str) -> Option<u64> {
+pub(crate) fn version_number(name: &str) -> Option<u64> {
     let digits = name.strip_prefix('v')?;
     if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|c| c.is_ascii_digit()) {
         return None;
@@ -173,7 +173,7 @@ fn read_record(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// The name, display name and blob names of a complete version. A torn
 /// manifest, a different container or a missing blob permits an older version.
-pub(super) fn complete_manifest(path: &Path) -> std::io::Result<Option<Manifest>> {
+pub(crate) fn complete_manifest(path: &Path) -> std::io::Result<Option<Manifest>> {
     if !record_metadata(path)?.is_dir() {
         return Ok(None);
     }

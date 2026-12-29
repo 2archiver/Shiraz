@@ -246,6 +246,7 @@ impl Runner {
             stop_event,
         };
         drop(active);
+        let saves_line = config.saves_line.clone();
         let runner = self.clone();
         output.message(format!("Starting {}", kind.label()));
         let minimize = kind == Kind::Play && config.launch.minimize_while_playing;
@@ -256,6 +257,9 @@ impl Runner {
                 crate::updater::shown_version(env!("CARGO_PKG_VERSION")),
                 base_shown(&command)
             ));
+            if let Some(line) = saves_line {
+                output.note(line);
+            }
             let result = runner.execute(command, &mut output, minimize);
             if minimize && let Some(window) = output.app.get_webview_window("main") {
                 let _ = window.unminimize();

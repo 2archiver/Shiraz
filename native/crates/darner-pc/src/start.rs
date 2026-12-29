@@ -6,7 +6,7 @@
 //!
 //! The order counts. What aims the engine's instructions elsewhere comes before what copies some of them; the settings before whom they concern;
 //! the card before the renderer; and last the system, which fills in what the program asks others for.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use darner_core::Config;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE};
@@ -87,6 +87,18 @@ impl Folders {
         Ok(folder)
     }
 
+    /// Shiraz: the set both renderers share, where the launcher names it (`SHIRAZ_SAVES_DIR`). A profile of its own keeps its own.
+    fn shared_saves(&self) -> Option<PathBuf> {
+        let named = PathBuf::from(variable("SHIRAZ_SAVES_DIR")?);
+        (self.own == self.data && named.is_absolute() && named.ends_with("saves")).then_some(named)
+    }
+
+    fn saves(&self) -> Result<PathBuf, String> {
+        let Some(shared) = self.shared_saves() else { return self.kept("saves") };
+        std::fs::create_dir_all(&shared).map_err(|e| format!("{}: {e}", shared.display()))?;
+        Ok(shared)
+    }
+
     fn made(&self, name: &str) -> Result<PathBuf, String> {
         self.cache.cache_subdir(name).map_err(said)
     }
@@ -117,7 +129,7 @@ fn game(at: &Folders) -> Result<Game, String> {
         folder: at.game.clone(),
         temporary: at.kept("temp")?,
         unpacked: if gigabytes == 0 { None } else { Some((at.made("dstorage")?, gigabytes.saturating_mul(1 << 30))) },
-        saves: at.kept("saves")?,
+        saves: at.saves()?,
         storage: at.kept("storage")?,
         storage_bytes: title::STORAGE_BYTES,
         model: if small { "Xbox Series S" } else { "Xbox Series X" },
@@ -180,6 +192,13 @@ fn set_up() -> Result<Option<usize>, String> {
     }
     tracing::info!("the PC: {}", panels::pc());
     at.own = player::begins(&at.data, &at.game);
+    // (One game at a time with them, whichever renderer it is.)
+    if let Some(title) = at.shared_saves().as_deref().and_then(Path::parent)
+        && title.is_dir()
+        && !system::alone(title)?
+    {
+        return Ok(None);
+    }
     render::begins_again(&places);
     render::streamline::remembers_in(&places.pipelines);
     // (Mods know the game by its size and its sections: ours would be another one's to them.)

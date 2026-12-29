@@ -331,6 +331,11 @@ pub struct Config {
     /// ([`SHIRAZ_DEFAULTS`]); 0 in a config saved before 1.5.
     #[serde(default, rename = "shirazDefaults")]
     pub shiraz_defaults: u32,
+    /// For one start only: the folder both renderers save in, and what the log says of it ([`crate::shared_saves`]).
+    #[serde(skip)]
+    pub saves: Option<PathBuf>,
+    #[serde(skip)]
+    pub saves_line: Option<String>,
 }
 
 /// Shiraz: bumped when an improvement is turned on by default, so a config
@@ -360,6 +365,8 @@ impl Default for Config {
             theme: Theme::default(),
             language: default_language(),
             shiraz_defaults: SHIRAZ_DEFAULTS,
+            saves: None,
+            saves_line: None,
         }
     }
 }

@@ -12,6 +12,7 @@ mod process;
 mod runtimes;
 mod save_import;
 mod settings;
+mod shared_saves;
 mod shared_settings;
 mod storage;
 mod updater;
@@ -381,6 +382,28 @@ fn bring_together(config: &mut Config, base: &Path, data_dir: &Path, create: boo
     }
 }
 
+/// Both renderers' saves as one set ([`shared_saves`]). Where that fails each plays with its own, as before, and the next start tries again.
+fn share_saves(config: &mut Config, data_dir: &Path) -> Reply<()> {
+    let Ok(data) = config::data_dir(data_dir) else { return Ok(()) };
+    if shared_saves::in_use(&data) {
+        return Err("An operation is already running".into());
+    }
+    let native = process::native_root(config).join("native");
+    let Some(theirs) = shared_settings::native_data(&native) else { return Ok(()) };
+    match shared_saves::together(&data, &theirs) {
+        Ok(brought) => {
+            config.saves = Some(shared_saves::folder(&data));
+            config.saves_line = brought.line();
+        }
+        Err(error) => {
+            config.saves = shared_saves::were_one(&data).then(|| shared_saves::folder(&data));
+            let what = if config.saves.is_some() { "something of Native's own folder could not be looked at" } else { "each renderer plays with its own this time" };
+            config.saves_line = Some(format!("saves: {what}: {error:#}"));
+        }
+    }
+    Ok(())
+}
+
 /// The settings as the launcher shows them, and those of its own options that the native renderer's F10 can change.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -468,6 +491,9 @@ fn start_process(
         let data_dir = config.paths.data_dir.clone();
         let native = config.launch.renderer == config::NATIVE;
         bring_together(&mut config, &state.base, &data_dir, native);
+        if kind == process::Kind::Play {
+            share_saves(&mut config, &data_dir)?;
+        }
     }
     reply(state.runner.start(app, &state.base, config, kind))
 }

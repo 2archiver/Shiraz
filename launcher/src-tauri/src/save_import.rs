@@ -18,7 +18,7 @@ pub(crate) const TITLE: &str = "7952987A";
 
 use save_layout::linked;
 
-fn plain_dir(path: &Path) -> bool {
+pub(crate) fn plain_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !linked(&m))
 }
 
@@ -78,7 +78,7 @@ fn story_date(slot: &fs::DirEntry) -> Option<u64> {
 
 /// Read-only counterpart of xgamesave::current. A first write may have only
 /// a staged version. Once a version number is occupied, one must be readable.
-fn current_version(dir: &Path) -> io::Result<Option<(PathBuf, save_layout::Manifest)>> {
+pub(crate) fn current_version(dir: &Path) -> io::Result<Option<(PathBuf, save_layout::Manifest)>> {
     let mut versions = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -133,7 +133,7 @@ fn staged_dirs(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 // Match xgamesave::versioned_folder. The readable prefix can be truncated
 // by the writer, so the manifest parser checks the hash against the full name.
-fn versioned_name(dir: &Path) -> Option<&str> {
+pub(crate) fn versioned_name(dir: &Path) -> Option<&str> {
     let (name, hash) = dir.file_name()?.to_str()?.rsplit_once('~')?;
     (hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(name)
 }

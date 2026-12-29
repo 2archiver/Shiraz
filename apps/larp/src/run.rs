@@ -85,6 +85,9 @@ pub fn run(
     let title = larp_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
     import_larp_saves(&cfg, title.id, &storage.with_file_name("saves"));
+    if let Some(title) = storage.parent() {
+        shiraz_fixes::playing::hold(title);
+    }
     println!(
         "title          {:08X}, storage {} ({} MB)",
         title.id,
