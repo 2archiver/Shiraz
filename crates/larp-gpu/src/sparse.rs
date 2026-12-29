@@ -549,19 +549,46 @@ pub(crate) fn send(host: &crate::host::Host) {
 }
 
 /// Shiraz 3.3: whether live chunks of the pieces' buffers are moved out of nearly empty heaps
-/// ([`moves`]). Shiraz 3.4: only with `SHIRAZ_GEOMETRY_COMPACT=1`; otherwise they stay where they
-/// are, as in 3.2 (new in 3.3, whose two long logs fell to 3 fps; never run on a 1650 before).
-fn moves_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+/// ([`moves`]). 3.3 did so in play, its two long logs fell to 3 fps, and 3.4 to 3.9 left them where
+/// they are. After 3.9: while a menu stands before a world that isn't drawn ([`world_rests`]), where
+/// nothing reads them and a late frame shows nowhere. In a long 3.9 log the heaps held 314 MB of
+/// pieces in 718 MB, on a card 1 GB over its budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moves {
+    /// `SHIRAZ_GEOMETRY_COMPACT=0`.
+    Never,
+    InMenus,
+    /// `SHIRAZ_GEOMETRY_COMPACT=1`: 3.3's.
+    Always,
+}
+
+fn moves_when(asked: Option<&str>) -> Moves {
+    match asked.map(str::trim) {
+        Some("0" | "off") => Moves::Never,
+        Some("1" | "on") => Moves::Always,
+        _ => Moves::InMenus,
+    }
+}
+
+fn moves_on() -> Moves {
+    static ON: std::sync::OnceLock<Moves> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("SHIRAZ_GEOMETRY_COMPACT").is_ok_and(|v| v.trim() == "1");
+        let when = moves_when(std::env::var("SHIRAZ_GEOMETRY_COMPACT").ok().as_deref());
         tracing::info!(
-            on,
+            ?when,
             "geometry chunks: live ones are moved out of heaps that are at least half empty, so that \
-             those heaps can go (SHIRAZ_GEOMETRY_COMPACT=1 turns it on)"
+             those heaps can go (SHIRAZ_GEOMETRY_COMPACT=0 never, 1 in play too)"
         );
-        on
+        when
     })
+}
+
+static WORLD_RESTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a menu stands before a world that isn't drawn, as every frame begins (the game's own
+/// pause, `shiraz_fixes::settings_pages`).
+pub fn world_rests(rests: bool) {
+    WORLD_RESTS.store(rests, Ordering::Relaxed);
 }
 
 /// Shiraz 3.3: the least free room in the pieces' heaps for chunks to be moved: under it the
@@ -571,6 +598,9 @@ const MOVE_FROM_FREE: u64 = 64 << 20;
 /// 4 of 256 KiB four times a second is 4 MB a second of copies on the card.
 const MOVES_AT_ONCE: usize = 4;
 const MOVE_EVERY_MS: u64 = 250;
+/// After 3.9: in a menu 8 of them twenty times a second, 40 MB a second: 250 MB of room is had back in some seconds.
+const MOVES_AT_ONCE_IN_MENUS: usize = 8;
+const MOVE_EVERY_MS_IN_MENUS: u64 = 50;
 
 /// Shiraz 3.3: the moves since the start: chunks and their bytes, and when they were last said.
 static MOVED: AtomicU64 = AtomicU64::new(0);
@@ -605,14 +635,21 @@ struct Move {
 /// into a heap that had less room than its own, so heaps empty and go
 /// (`crate::heaps::put_back`). Never a new heap.
 fn moves(host: &crate::host::Host) {
-    if !moves_on() || TIER.load(Ordering::Relaxed) < Class::Geometry.tier() {
+    let rests = WORLD_RESTS.load(Ordering::Relaxed);
+    let on = match moves_on() {
+        Moves::Never => false,
+        Moves::InMenus => rests,
+        Moves::Always => true,
+    };
+    if !on || TIER.load(Ordering::Relaxed) < Class::Geometry.tier() {
         return;
     }
+    let (at_once, every_ms) = if rests { (MOVES_AT_ONCE_IN_MENUS, MOVE_EVERY_MS_IN_MENUS) } else { (MOVES_AT_ONCE, MOVE_EVERY_MS) };
     let now = crate::host::now_ms();
     if now < NEXT_MOVE_MS.load(Ordering::Relaxed) {
         return;
     }
-    NEXT_MOVE_MS.store(now + MOVE_EVERY_MS, Ordering::Relaxed);
+    NEXT_MOVE_MS.store(now + every_ms, Ordering::Relaxed);
     let kind = crate::heaps::Kind::CardGeometryTiles;
     let heaps = crate::heaps::free_by_heap(kind);
     let free: u64 = heaps.iter().flatten().map(|&(f, _)| f).sum();
@@ -649,7 +686,7 @@ fn moves(host: &crate::host::Host) {
         }
         candidates.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, id, c) in candidates {
-            if chosen.len() >= MOVES_AT_ONCE {
+            if chosen.len() >= at_once {
                 break;
             }
             let Some(e) = buffers.get_mut(&id) else { continue };
@@ -714,7 +751,7 @@ fn say_moves(now: u64, free: u64) {
         free_in_geometry_heaps_mb = free >> 20,
         heaps_held = held,
         heaps_released_since_start = released,
-        "geometry chunks moved out of half-empty heaps since the start (SHIRAZ_GEOMETRY_COMPACT=1 turns it on)"
+        "geometry chunks moved out of half-empty heaps since the start (SHIRAZ_GEOMETRY_COMPACT)"
     );
 }
 
@@ -933,6 +970,11 @@ pub(crate) mod idle_test {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn pieces_are_moved_in_menus_unless_asked_otherwise() {
+        assert_eq!([None, Some(""), Some("0"), Some(" 1 ")].map(super::moves_when), { use super::Moves::*; [InMenus, InMenus, Never, Always] });
+    }
     use super::{TileRun, coalesce_runs};
 
     #[test]

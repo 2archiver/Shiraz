@@ -7,7 +7,7 @@
 //! holds what the reset let go of. The upscaler itself is told anew by every reset, so a change of it is only a context of another kind
 //! ([`super::dlss`]). All from Darner's `dlss.rs` (GPL-3.0-or-later).
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
 use std::time::{Duration, Instant};
 
 use darner_game::hooks::Hooks;
@@ -59,8 +59,9 @@ struct Choice {
     part: u32,
 }
 
-/// How much is drawn if nothing is said. (F1 names it in `Target::layer_default`.)
-const PART: f32 = 2.0 / 3.0;
+/// How much is drawn if nothing is said: `performance`, as in the Default renderer and as the launcher shows beside its Auto. (It was `quality` up to
+/// 3.9, 1.8 times the pixels of what the launcher said. F1 names it in `Target::layer_default`.)
+const PART: f32 = 0.5;
 
 pub(crate) fn part_unsaid() -> f64 {
     f64::from(PART)
@@ -70,6 +71,8 @@ const NOTHING: u32 = u32::MAX;
 /// The number of the choice in the settings.
 static ASKED: AtomicU32 = AtomicU32::new(NOTHING);
 static ASKED_PART: AtomicU32 = AtomicU32::new(PART.to_bits());
+/// Whether that is a mode the player picked, and not what is drawn if nothing is said.
+static PART_PICKED: AtomicBool = AtomicBool::new(false);
 /// What the engine was told; nothing before it asks.
 static TAKEN: Mutex<Option<Choice>> = Mutex::new(None);
 
@@ -80,6 +83,7 @@ pub(crate) fn ask(which: Option<u32>) {
 }
 
 pub(crate) fn ask_part(part: Option<f64>) {
+    PART_PICKED.store(part.is_some(), Relaxed);
     ASKED_PART.store((part.unwrap_or(f64::from(PART)).clamp(0.2, 1.0) as f32).to_bits(), Relaxed);
 }
 
@@ -287,7 +291,7 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks, kept: bool) -> Result<
         // SAFETY: by contract; the bytes are compared.
         unsafe { darner_loader::detour(base + f.rva, f.entry, f.rip_relative, ours, original) }.map_err(|e| format!("the engine: {what} at +{:#x}: {e}", f.rva))?;
     }
-    tracing::info!("upscaler: {}", asked());
+    tracing::info!("upscaler: {}; mode: {}", asked(), if PART_PICKED.load(Relaxed) { "the one that was picked" } else { "none picked (Auto), so performance" });
     if asked().who == Who::Dlss && super::rr::on() {
         // SAFETY: by contract.
         unsafe { super::rr::filters_off(base) };

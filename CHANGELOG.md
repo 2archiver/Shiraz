@@ -15,8 +15,13 @@
 - **A freeze and two crashes of the game's own.** With more than 255 doors and windows in sight the picture stood still for good, asking about a model that isn't one ended the game, and a sound effect could be freed while still in use. From Mandy.
 - **The log has its slow motion and road loading lines again.** They hung on the car fix and were silent with it.
 
+**Default**
+
+- **Less video memory lost over a long session.** Pieces of the city sit in blocks of video memory, and a block can only go back once it's empty. After half an hour a GTX 1650 held 314 MB of them in 718 MB of blocks, on a card already 1 GB over. Shiraz now moves them together while you have the pause menu open, where a late frame doesn't matter. How much fps that brings back in long sessions is for the next log to show.
+
 **Native**
 
+- **Upscaler mode on Auto means Performance, as the launcher says.** With XeSS or FSR on Auto, Native drew at Quality: 1280x720 for a 1080p picture where the launcher showed 960x544, so 1.8 times the pixels. A mode you picked yourself always arrived. The log says which one it uses and whether it was picked.
 - **More room for cars and near roads on 4 GB cards.** Native gave the game a third of such a card for everything it loads, and Default gives it half since 1.6.3, because cars went missing at a third. Native has half now too, and the map, the phone and menus keep all of theirs. Not measured yet.
 
 ## 3.9 — Shiraz 3.9: focus without blocks, sharper roads, one set of saves

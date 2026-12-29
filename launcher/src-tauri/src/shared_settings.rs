@@ -327,6 +327,16 @@ mod tests {
         assert!(resolution.choices.iter().all(|c| to_native(of, c.text) == Some(c.text)));
     }
 
+    /// Auto is a line in neither file, so each renderer goes by its own. 3.9 drew two thirds in one and half in the other, which is what the launcher
+    /// shows beside it (`renderScales` in `controls.ts`).
+    #[test]
+    fn nothing_picked_is_the_same_upscaler_mode_in_both() {
+        let ours = settings::SETTINGS.iter().find(|s| s.key == "upscaler_mode").unwrap().target.layer_default();
+        let theirs = native::SETTINGS.iter().find(|s| s.key == "upscaler_mode").unwrap().target.layer_default();
+        assert_eq!((ours, theirs), (Some("performance"), Some("performance")));
+        assert!(include_str!("../../src/controls.ts").contains("['default', 0.5]"));
+    }
+
     /// 3.8 on the user's PC: the native file is an old copy, and the launcher's picks since never reached it.
     #[test]
     fn what_is_set_in_the_launcher_counts_the_first_time() {

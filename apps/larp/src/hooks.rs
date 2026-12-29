@@ -1277,6 +1277,7 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     if !shiraz_fixes::settings_pages::records(id) {
         return 0;
     }
+    larp_gpu::world_rests(shiraz_fixes::settings_pages::rests());
     if !larp_tracy::ON {
         return record();
     }

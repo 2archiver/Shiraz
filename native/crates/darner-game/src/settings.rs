@@ -173,7 +173,7 @@ impl Target {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
             Target::Upscaler => Some("the game's own"),
-            Target::UpscalerScale => Some("quality"),
+            Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("0.0 EV"),
             Target::Warmth => Some("0%"),

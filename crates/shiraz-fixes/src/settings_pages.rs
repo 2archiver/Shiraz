@@ -120,7 +120,9 @@ impl Watch {
         let world = now.before.any(Set::of(&WORLD));
         if world {
             (self.menu, self.last) = (0, None);
-        } else if now.paused && now.before.any(Set::of(&MENU)) {
+        } else if !now.paused {
+            self.menu = 0;
+        } else if now.before.any(Set::of(&MENU)) {
             self.menu += 1;
             if self.menu >= SURE {
                 if let Some(last) = self.last.replace(now.before) {
@@ -152,6 +154,10 @@ impl Watch {
         Some(if leaves { Said::Begins(now.before.without(self.kept()), ms / (whole.max(2) - 1) as f32) } else { Said::Ends(frames, ms / frames.max(1) as f32) })
     }
 
+    fn rests(&self) -> bool {
+        self.menu >= RESTS || self.leaves && self.frames >= RESTS
+    }
+
     fn kept(&self) -> Set {
         self.menus.with(Set::of(&KEPT))
     }
@@ -163,6 +169,7 @@ static ASKED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 /// Those that are recorded while something is left out, and whether that is so now.
 static STAYS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static LEAVES: AtomicBool = AtomicBool::new(false);
+static RESTING: AtomicBool = AtomicBool::new(false);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 /// There while something is left out.
@@ -191,6 +198,14 @@ pub(crate) fn told() -> String {
     format!("settings pages: {} frames seen to begin, a menu's frame has {:?}", FRAMES.load(Relaxed), watch.as_ref().map_or_else(Vec::new, |watch| watch.menus.list()))
 }
 
+/// So many frames of a menu and no world: about a second.
+const RESTS: u32 = 40;
+
+/// Whether a menu has stood before a world that isn't drawn for a while: nothing but the menu is on the card's mind then.
+pub fn rests() -> bool {
+    RESTING.load(Relaxed)
+}
+
 /// Whether something is left out of the frames now.
 pub fn leaves() -> bool {
     LEAVES.load(Relaxed)
@@ -210,6 +225,7 @@ fn begins(base: usize) {
     let watch = watch.get_or_insert_default();
     let now = Now { before, paused, settings: parts.contains(&crate::menus::SETTINGS_PART), camera, at: Instant::now() };
     let said = watch.begins(&now);
+    RESTING.store(watch.rests(), Relaxed);
     if said.is_none() {
         return;
     }
@@ -316,6 +332,7 @@ mod tests {
         assert!(game.frames(3, CITY, true, false, 1).is_empty(), "the first frames of a pause");
         assert!(game.frames(30, MENUS, true, false, 1).is_empty(), "the pause menu");
         assert_eq!(game.watch.menus, MENUS);
+        assert!(!game.watch.rests(), "a menu that came just now");
         let said = game.frames(10, CITY, true, true, 1);
         let [Said::Begins(out, ms)] = said[..] else { panic!("{said:?}") };
         assert_eq!(out.list(), [1, 10, 11, 13, 22, 65, 66, 200]);
@@ -323,14 +340,14 @@ mod tests {
         assert!(game.watch.leaves);
         // Page up, page down: the game asks for the city all the while.
         game.ms = 17;
-        assert!(game.frames(500, CITY, true, false, 1).is_empty() && game.watch.leaves);
+        assert!(game.frames(500, CITY, true, false, 1).is_empty() && game.watch.leaves && game.watch.rests());
         // Back to the pause menu, whose frames have all they had; and to the settings again.
         let said = game.frames(20, MENUS, true, false, 1);
         assert!(matches!(said[..], [Said::Ends(frames, ms)] if frames > 500 && (16.0..18.0).contains(&ms)), "{said:?}");
         assert!(matches!(game.frames(10, CITY, true, true, 1)[..], [Said::Begins(..)]));
         // Out into the world at once: the first frame without a pause is whole.
         assert!(matches!(game.frames(1, CITY, false, true, 1)[..], [Said::Ends(..)]));
-        assert!(!game.watch.leaves);
+        assert!(!game.watch.leaves && !game.watch.rests());
         assert!(game.frames(200, CITY, false, true, 1).is_empty(), "never in play, whatever shows");
     }
 

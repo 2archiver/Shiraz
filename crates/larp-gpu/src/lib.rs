@@ -36,6 +36,7 @@ mod made;
 mod heaps;
 mod refill;
 mod sparse;
+pub use sparse::world_rests;
 pub mod cardmem;
 mod hostmem;
 mod poolheap;

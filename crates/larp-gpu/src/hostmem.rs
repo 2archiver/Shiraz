@@ -281,16 +281,19 @@ pub(crate) enum Runtime {
 }
 static RUNTIME_BYTES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-/// The card's own memory in use now, for [`runtime_start`] (`None` without
-/// a host device or figures).
+/// The card's own memory in use now that is in no pool, for [`runtime_start`]
+/// (`None` without a host device or figures). (After 3.9: all of it before,
+/// so a world that loaded meanwhile was XeSS's: 590 MB in a log where at
+/// least 321 of them were pools'.)
 pub(crate) fn card_in_use() -> Option<u64> {
-    crate::host::host()?.video_memory_groups().map(|[own, _]| own[1])
+    let used = crate::host::host()?.video_memory_groups().map(|[own, _]| own[1])?;
+    Some(used.saturating_sub(now().total(Place::Card)))
 }
 
 /// Shiraz 3.1: what runtime `which` took of the card at its start, as the
 /// card's use before (`before`, [`card_in_use`]) and now. Replaces that
 /// runtime's last figure, so a restart is not counted twice; an estimate
-/// (anything else made meanwhile counts in).
+/// (what else was made meanwhile in no pool counts in).
 pub(crate) fn runtime_start(which: Runtime, before: Option<u64>) {
     let (Some(before), Some(after)) = (before, card_in_use()) else { return };
     let bytes = after.saturating_sub(before);
