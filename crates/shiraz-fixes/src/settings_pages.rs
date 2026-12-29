@@ -1,13 +1,14 @@
-//! The game's settings pages without a city behind them, for both renderers (`SHIRAZ_SETTINGS_PAGES`).
+//! The pause menu's own pages (settings, saves) without a city behind them, for both renderers (`SHIRAZ_SETTINGS_PAGES`).
 //!
 //! In the pause menu the game draws the menu and nothing else: some 100 draws a frame. In its settings, opened from there, it draws the whole city again
 //! behind a page that covers it, the same one every frame, for the game stands still: 2,597 draws, 98 ms a frame, 10 frames a second for as long as the
-//! page was up (12-30, a GTX 1650).
+//! page was up (12-30, a GTX 1650). The page where the player saves does the same, and so does the native renderer (13,000 draws and 6.7 frames a second,
+//! 5,900 and 9.6).
 //!
 //! The engine makes a frame of numbered stretches (the shadows, the g-buffer, the lighting, the interface ...) and records each through one function,
 //! and for a menu's frame it has far fewer of them. So this learns from the pause menu which stretches a menu's frame has ([`Watch::menus`]), and while the
-//! game is paused and draws the world all the same, the others are not recorded: the frame is the menu's, by the game's own measure. What puts the picture
-//! together is recorded as ever ([`KEPT`]), over what the last whole frame left, so a page the world shows through still shows it, as it stood.
+//! game is paused and draws the world all the same, the others are not recorded: the frame is the menu's, by the game's own measure. The world's last effects
+//! and the upscaler are left out with it, as in the pause menu: what they made of the last whole frame is still there for what comes after them.
 //!
 //! It is for a world that stands still. Should the camera be another one than at the first look (photo mode), the whole frame is drawn for as long as
 //! that pause lasts, and outside a pause nothing is ever left out. A run that ended while something was left out makes the next one leave out nothing.
@@ -24,21 +25,30 @@ const BEGIN: u32 = 62;
 const WORLD: [u32; 4] = [1, 35, 65, 66];
 /// A menu's frame has one of these: the interface, the front end.
 const MENU: [u32; 2] = [30, 31];
-/// Never left out: the radar, films, what scripts draw, the last effects over the picture, the phone, the interface, the front end, what goes before,
-/// the lens, and a frame's begin and end.
-const KEPT: [u32; 11] = [2, 6, 7, 15, 29, 30, 31, 32, 59, BEGIN, 64];
+/// Never left out: the radar, films, what scripts draw, the phone, the interface, the front end, what goes before, the lens, and a frame's begin and end.
+/// (Not the last effects over the world, 15: their own steps share the memory of the picture they begin with, so a second time they may find another's.)
+const KEPT: [u32; 10] = [2, 6, 7, 29, 30, 31, 32, 59, BEGIN, 64];
 
 /// So many frames of a menu in a row before what they have counts: the first ones may still have some of the world's.
 const SURE: u32 = 5;
-/// So many whole frames of a world that stands still come first: half a second and more where the settings are known to be up, and else about two.
-const KNOWN: u32 = 6;
-const UNKNOWN: u32 = 20;
+/// So many whole frames of a world that stands still come first: half a second.
+const STANDS: u32 = 5;
 
 /// The byte with the reasons for a pause; the first bit is the game's own (a menu).
 const REASONS: usize = 0x744_6278;
-/// The camera the frame is drawn with, and its angle behind it.
+/// The camera the frame is drawn with: right, ahead, up and where it is, four numbers each of which three are used, and its angle in degrees behind them.
 const CAMERA: usize = 0xA02_CF40;
 const CAMERA_BYTES: usize = 0x54;
+const ANGLE: usize = 20;
+
+/// Those numbers as they stood.
+type Camera = [f32; CAMERA_BYTES / 4];
+
+/// Whether both see the same: to a thousandth of a direction, a centimetre and a twentieth of a degree.
+fn same(a: &Camera, b: &Camera) -> bool {
+    let near = |i: usize, by: f32| (a[i] - b[i]).abs() <= by;
+    (0..12).filter(|i| i % 4 != 3).all(|i| near(i, 1e-3)) && (12..15).all(|i| near(i, 0.01)) && near(ANGLE, 0.05)
+}
 /// The interface's parts: a pointer to their table's owner, and the function a part of the usual kind says its state with.
 const PARTS: usize = 0x999_ABD8;
 const PART_STATE: usize = 0x4DF_8430;
@@ -83,9 +93,7 @@ struct Now {
     /// The stretches the game asked for in the frame before.
     before: Set,
     paused: bool,
-    /// The settings' page shows, as far as can be told.
-    settings: bool,
-    camera: Option<[u8; CAMERA_BYTES]>,
+    camera: Option<Camera>,
     at: Instant,
 }
 
@@ -106,7 +114,7 @@ struct Watch {
     menu: u32,
     world: u32,
     /// The world's first camera in this pause, and whether it was another one since.
-    camera: Option<[u8; CAMERA_BYTES]>,
+    camera: Option<Camera>,
     moved: bool,
     /// Since when it is as it is: the world drawn in a pause, or left out.
     since: Option<Instant>,
@@ -137,11 +145,11 @@ impl Watch {
                 self.since = Some(now.at);
             }
             self.world += 1;
-            self.moved |= now.camera.is_none() || *self.camera.get_or_insert(now.camera.unwrap_or([0; CAMERA_BYTES])) != now.camera.unwrap_or([0; CAMERA_BYTES]);
+            self.moved |= now.camera.is_none_or(|camera| !same(self.camera.get_or_insert(camera), &camera));
         } else {
             self.world = 0;
         }
-        let leaves = self.world > if now.settings { KNOWN } else { UNKNOWN } && !self.moved || self.leaves && self.world > 0 && !self.moved;
+        let leaves = self.world > STANDS && !self.moved;
         self.frames += 1;
         if leaves == self.leaves {
             return None;
@@ -217,13 +225,14 @@ fn begins(base: usize) {
     let mut byte = [0];
     let paused = crate::mem::read(base + REASONS, &mut byte) && byte[0] & 1 != 0;
     let mut camera = [0; CAMERA_BYTES];
-    let camera = (paused && crate::mem::read(base + CAMERA, &mut camera)).then_some(camera);
+    let camera = (paused && crate::mem::read(base + CAMERA, &mut camera))
+        .then(|| std::array::from_fn(|i| f32::from_le_bytes([camera[4 * i], camera[4 * i + 1], camera[4 * i + 2], camera[4 * i + 3]])));
     // (Asked only while it matters: the table is read with Windows' help.)
     let world = paused && before.any(Set::of(&WORLD));
-    let parts = if world && !LEAVES.load(Relaxed) { parts(base) } else { Vec::new() };
+    let parts = if world && !LEAVES.load(Relaxed) && !RESTING.load(Relaxed) { parts(base) } else { Vec::new() };
     let mut watch = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
     let watch = watch.get_or_insert_default();
-    let now = Now { before, paused, settings: parts.contains(&crate::menus::SETTINGS_PART), camera, at: Instant::now() };
+    let now = Now { before, paused, camera, at: Instant::now() };
     let said = watch.begins(&now);
     RESTING.store(watch.rests(), Relaxed);
     if said.is_none() {
@@ -315,11 +324,11 @@ mod tests {
             Game { watch: Watch::default(), at: Instant::now(), ms: 100 }
         }
 
-        fn frames(&mut self, n: u32, before: Set, paused: bool, settings: bool, camera: u8) -> Vec<Said> {
+        fn frames(&mut self, n: u32, before: Set, paused: bool, camera: f32) -> Vec<Said> {
             (0..n)
                 .filter_map(|_| {
                     self.at += Duration::from_millis(self.ms);
-                    self.watch.begins(&Now { before, paused, settings, camera: Some([camera; CAMERA_BYTES]), at: self.at })
+                    self.watch.begins(&Now { before, paused, camera: Some([camera; CAMERA_BYTES / 4]), at: self.at })
                 })
                 .collect()
         }
@@ -328,55 +337,62 @@ mod tests {
     #[test]
     fn the_city_goes_from_behind_the_settings_and_comes_back() {
         let mut game = Game::new();
-        assert!(game.frames(50, CITY, false, false, 1).is_empty(), "play");
-        assert!(game.frames(3, CITY, true, false, 1).is_empty(), "the first frames of a pause");
-        assert!(game.frames(30, MENUS, true, false, 1).is_empty(), "the pause menu");
+        assert!(game.frames(50, CITY, false, 1.0).is_empty(), "play");
+        assert!(game.frames(3, CITY, true, 1.0).is_empty(), "the first frames of a pause");
+        assert!(game.frames(30, MENUS, true, 1.0).is_empty(), "the pause menu");
         assert_eq!(game.watch.menus, MENUS);
         assert!(!game.watch.rests(), "a menu that came just now");
-        let said = game.frames(10, CITY, true, true, 1);
+        let said = game.frames(10, CITY, true, 1.0);
         let [Said::Begins(out, ms)] = said[..] else { panic!("{said:?}") };
-        assert_eq!(out.list(), [1, 10, 11, 13, 22, 65, 66, 200]);
+        assert_eq!(out.list(), [1, 10, 11, 13, 15, 22, 65, 66, 200]);
         assert!((99.0..101.0).contains(&ms), "{ms}");
         assert!(game.watch.leaves);
         // Page up, page down: the game asks for the city all the while.
         game.ms = 17;
-        assert!(game.frames(500, CITY, true, false, 1).is_empty() && game.watch.leaves && game.watch.rests());
+        assert!(game.frames(500, CITY, true, 1.0).is_empty() && game.watch.leaves && game.watch.rests());
         // Back to the pause menu, whose frames have all they had; and to the settings again.
-        let said = game.frames(20, MENUS, true, false, 1);
+        let said = game.frames(20, MENUS, true, 1.0);
         assert!(matches!(said[..], [Said::Ends(frames, ms)] if frames > 500 && (16.0..18.0).contains(&ms)), "{said:?}");
-        assert!(matches!(game.frames(10, CITY, true, true, 1)[..], [Said::Begins(..)]));
+        assert!(matches!(game.frames(10, CITY, true, 1.0)[..], [Said::Begins(..)]));
         // Out into the world at once: the first frame without a pause is whole.
-        assert!(matches!(game.frames(1, CITY, false, true, 1)[..], [Said::Ends(..)]));
+        assert!(matches!(game.frames(1, CITY, false, 1.0)[..], [Said::Ends(..)]));
         assert!(!game.watch.leaves && !game.watch.rests());
-        assert!(game.frames(200, CITY, false, true, 1).is_empty(), "never in play, whatever shows");
+        assert!(game.frames(200, CITY, false, 1.0).is_empty(), "never in play, whatever shows");
     }
 
     #[test]
     fn a_camera_that_moves_has_the_whole_frame_for_that_pause() {
         let mut game = Game::new();
-        game.frames(30, MENUS, true, false, 1);
-        assert!(game.frames(10, CITY, true, false, 1).is_empty(), "nobody says that these are the settings: a little later");
-        assert!(matches!(game.frames(15, CITY, true, false, 1)[..], [Said::Begins(..)]));
-        assert!(matches!(game.frames(1, CITY, true, false, 2)[..], [Said::Ends(..)]), "at once");
-        assert!(game.frames(500, CITY, true, false, 2).is_empty());
+        game.frames(30, MENUS, true, 1.0);
+        assert!(matches!(game.frames(15, CITY, true, 1.0)[..], [Said::Begins(..)]));
+        assert!(matches!(game.frames(1, CITY, true, 2.0)[..], [Said::Ends(..)]), "at once");
+        assert!(game.frames(500, CITY, true, 2.0).is_empty());
         // Another pause.
-        game.frames(5, CITY, false, false, 2);
-        game.frames(30, MENUS, true, false, 2);
-        assert!(matches!(game.frames(30, CITY, true, false, 2)[..], [Said::Begins(..)]));
+        game.frames(5, CITY, false, 2.0);
+        game.frames(30, MENUS, true, 2.0);
+        assert!(matches!(game.frames(30, CITY, true, 2.0)[..], [Said::Begins(..)]));
+    }
+
+    #[test]
+    fn a_camera_that_only_trembles_stands_still() {
+        let one = [1.0; CAMERA_BYTES / 4];
+        let with = |i: usize, by: f32| std::array::from_fn(|n| if n == i { 1.0 + by } else { 1.0 });
+        assert!(same(&one, &with(12, 0.005)) && same(&one, &with(3, 9.0)) && same(&one, &with(17, 9.0)));
+        assert!(!same(&one, &with(13, 0.02)) && !same(&one, &with(4, 0.01)) && !same(&one, &with(ANGLE, 1.0)) && !same(&one, &with(0, f32::NAN)));
     }
 
     #[test]
     fn nothing_is_left_out_before_a_menu_was_seen() {
         let mut game = Game::new();
-        assert!(game.frames(500, CITY, true, true, 1).is_empty());
+        assert!(game.frames(500, CITY, true, 1.0).is_empty());
         // Four frames are not enough to know one by, and the last before the city comes back does not count.
-        game.frames(4, MENUS, true, true, 1);
-        assert!(game.frames(500, CITY, true, true, 1).is_empty());
-        game.frames(9, MENUS, true, true, 1);
-        game.frames(1, MENUS.with(Set::of(&[13, 22])), true, true, 1);
-        game.frames(10, CITY, true, true, 1);
+        game.frames(4, MENUS, true, 1.0);
+        assert!(game.frames(500, CITY, true, 1.0).is_empty());
+        game.frames(9, MENUS, true, 1.0);
+        game.frames(1, MENUS.with(Set::of(&[13, 22])), true, 1.0);
+        game.frames(10, CITY, true, 1.0);
         assert_eq!(game.watch.menus, MENUS);
-        assert!(game.watch.leaves && !game.watch.kept().has(22) && game.watch.kept().has(15));
+        assert!(game.watch.leaves && !game.watch.kept().has(22) && game.watch.kept().has(29));
     }
 
     #[test]
