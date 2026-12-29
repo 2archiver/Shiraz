@@ -1,9 +1,12 @@
 //! The engine's streams of reads (docs/PC_SYSTEM.md, "Files"): it puts reads into one, hands them in together, and asks now and then whether all
 //! of them are done. Each was a queue of the console's storage service. The engine only ever calls a stream's functions, so what a stream is made
 //! of is ours.
+//!
+//! Shiraz: what is put into a stream while the batch before it is still asked about stays there for the next hand-in; it was forgotten, and what it
+//! was to bring never came. From VODKA Continued (a8a92705, GPL-3.0-or-later).
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::files::GameFile;
 use super::reads::{self, Left, Packing, Read, Source, Underway};
@@ -20,12 +23,22 @@ struct Stream {
     _0: [u64; 9],
     room: u32,
     /// How many reads there are in it, and one more once they are handed in.
-    count: u32,
+    count: AtomicU32,
     _1: [u64; 2],
-    handed_in: bool,
+    handed_in: AtomicBool,
     lane: usize,
-    new: Vec<Underway>,
+    batch: Mutex<Batch>,
+    submitted: Condvar,
     left: Arc<Left>,
+}
+
+#[derive(Default)]
+struct Batch {
+    new: Vec<Underway>,
+    /// Waiters already here share a completion, even if another one consumes it first.
+    consumed: u64,
+    /// Only one waiter follows the shared read counter. The others wait for this batch's completion.
+    draining: bool,
 }
 
 const _: () = {
@@ -62,20 +75,24 @@ impl Piece {
 }
 
 /// # Safety
-/// `stream` is one of [`make`]'s that has not ended, and this thread's for now.
-unsafe fn stream<'a>(stream: *mut Stream) -> &'a mut Stream {
+/// `stream` is one of [`make`]'s that stays alive for the call.
+unsafe fn stream<'a>(stream: *mut Stream) -> &'a Stream {
     // SAFETY: by the contract.
-    unsafe { &mut *stream }
+    unsafe { &*stream }
 }
 
 impl Stream {
-    fn add(&mut self, read: Read) {
-        self.new.push(Underway::new(read, self.left.clone()));
-        self.count += 1;
+    fn pending(&self) -> MutexGuard<'_, Batch> {
+        self.batch.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn add(&self, pending: &mut Batch, read: Read) {
+        pending.new.push(Underway::new(read, self.left.clone()));
+        self.count.fetch_add(1, Relaxed);
     }
 
     /// One piece: from a file, or from memory.
-    fn add_piece(&mut self, from: usize, at: u64, to: usize, piece: Piece) {
+    fn add_piece(&self, pending: &mut Batch, from: usize, at: u64, to: usize, piece: Piece) {
         let from = if self.memory != 0 {
             Source::Memory(from + at as usize)
         } else {
@@ -83,11 +100,37 @@ impl Stream {
             Source::File(unsafe { &*(from as *const GameFile) }.file(), at)
         };
         let (packing, bytes) = if piece.packed { (Packing::Stream, piece.bytes) } else { (Packing::None, piece.stored) };
-        self.add(Read { from, stored: piece.stored, packing, to, bytes });
+        self.add(pending, Read { from, stored: piece.stored, packing, to, bytes });
     }
 
-    fn reset(&mut self) {
-        self.count = 0;
+    /// The engine can already be filling the next batch as it polls the previous one.
+    fn reset(&self, pending: &Batch) {
+        self.count.store(pending.new.len() as u32, Relaxed);
+    }
+
+    fn consume(&self, pending: &mut Batch) {
+        self.reset(pending);
+        self.handed_in.store(false, Relaxed);
+        pending.consumed = pending.consumed.wrapping_add(1);
+        pending.draining = false;
+        self.submitted.notify_all();
+    }
+
+    fn wait<'a>(&'a self, mut pending: MutexGuard<'a, Batch>) {
+        let consumed = pending.consumed;
+        while pending.consumed == consumed {
+            if pending.draining || !self.handed_in.load(Relaxed) {
+                pending = self.submitted.wait(pending).unwrap_or_else(|e| e.into_inner());
+            } else if !self.left.none() {
+                pending.draining = true;
+                drop(pending);
+                self.left.wait();
+                pending = self.pending();
+                pending.draining = false;
+            } else {
+                self.consume(&mut pending);
+            }
+        }
     }
 }
 
@@ -105,11 +148,12 @@ extern "system" fn make(device: usize, room: u32, _pins: u8, urgent: i32, memory
         device,
         _0: [0; 9],
         room,
-        count: 0,
+        count: AtomicU32::new(0),
         _1: [0; 2],
-        handed_in: false,
+        handed_in: AtomicBool::new(false),
         lane,
-        new: Vec::new(),
+        batch: Mutex::default(),
+        submitted: Condvar::new(),
         left: Arc::default(),
     }))
 }
@@ -118,14 +162,16 @@ extern "system" fn end(_device: usize, stream: *mut Stream) {
     if !stream.is_null() {
         // SAFETY: made by `make`, and the engine is done with it.
         let stream = unsafe { Box::from_raw(stream) };
-        stream.left.wait();
+        let pending = stream.batch.into_inner().unwrap_or_else(|e| e.into_inner());
+        reads::close(&stream.left, pending.new);
     }
 }
 
 /// One piece.
 extern "system" fn read(_device: usize, this: *mut Stream, from: usize, at: u64, to: usize, further: usize, word: u64, kind: u8) -> u64 {
     // SAFETY: the engine's stream.
-    unsafe { stream(this) }.add_piece(from, at, to + further, Piece::of(word, kind));
+    let stream = unsafe { stream(this) };
+    stream.add_piece(&mut stream.pending(), from, at, to + further, Piece::of(word, kind));
     1
 }
 
@@ -134,7 +180,12 @@ extern "system" fn read_file(_device: usize, this: *mut Stream, file: *const Gam
     // SAFETY: the engine's stream, and its object of a file.
     let (stream, file) = unsafe { (stream(this), &*file) };
     match file.reads(at, to + further, bytes) {
-        Some(reads) => reads.into_iter().for_each(|read| stream.add(read)),
+        Some(reads) => {
+            let mut pending = stream.pending();
+            for read in reads {
+                stream.add(&mut pending, read);
+            }
+        }
         None => tracing::error!("files: {}: {bytes} bytes from {at:#x} on cannot be streamed", file.file().name),
     }
     1
@@ -174,6 +225,7 @@ extern "system" fn read_many(
         }
         (stream(this), std::slice::from_raw_parts(words.first, words.count as usize), std::slice::from_raw_parts(ranges.first, ranges.count as usize))
     };
+    let mut pending = stream.pending();
     let (mut at, mut range, mut within) = (at, 0, 0u64);
     for (i, &word) in words.iter().enumerate() {
         let piece = Piece::of(word, kind);
@@ -182,7 +234,7 @@ extern "system" fn read_many(
             break;
         };
         if i >= first as usize {
-            stream.add_piece(from, at, into.at + within as usize, piece);
+            stream.add_piece(&mut pending, from, at, into.at + within as usize, piece);
         }
         within += u64::from(piece.bytes);
         at += u64::from(piece.step);
@@ -203,15 +255,15 @@ extern "system" fn reads_for(_device: usize, _stream: *mut Stream, file: *const 
 extern "system" fn hand_in(_device: usize, this: *mut Stream) -> u64 {
     // SAFETY: the engine's stream.
     let stream = unsafe { stream(this) };
-    if stream.count != 0 {
-        let new = std::mem::take(&mut stream.new);
+    let mut pending = stream.pending();
+    if !pending.new.is_empty() {
+        let new = std::mem::take(&mut pending.new);
         stream.left.add(new.len());
-        if !new.is_empty() {
-            reads::start(stream.lane, new);
-        }
-        stream.count += 1;
+        reads::start(stream.lane, new);
+        stream.count.fetch_add(1, Relaxed);
     }
-    stream.handed_in = true;
+    stream.handed_in.store(true, Relaxed);
+    stream.submitted.notify_all();
     1
 }
 
@@ -219,25 +271,19 @@ extern "system" fn hand_in(_device: usize, this: *mut Stream) -> u64 {
 extern "system" fn done(_device: usize, this: *mut Stream) -> u8 {
     // SAFETY: the engine's stream.
     let stream = unsafe { stream(this) };
-    if !stream.handed_in || !stream.left.none() {
+    let pending = stream.pending();
+    if !stream.handed_in.load(Relaxed) || !stream.left.none() {
         return 0;
     }
-    stream.reset();
+    stream.reset(&pending);
     1
 }
 
 /// Until everything is there.
 extern "system" fn wait(_device: usize, this: *mut Stream) -> u64 {
-    // (Somebody else may be about to hand it in.)
-    // SAFETY: the engine's stream, a byte of it.
-    while !unsafe { (&raw const (*this).handed_in).read_volatile() } {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    // SAFETY: as above.
+    // SAFETY: the engine keeps this stream alive while it waits.
     let stream = unsafe { stream(this) };
-    stream.left.wait();
-    stream.reset();
-    stream.handed_in = false;
+    stream.wait(stream.pending());
     1
 }
 

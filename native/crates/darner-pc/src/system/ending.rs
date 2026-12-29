@@ -200,6 +200,9 @@ fn end_then(why: &str, then: impl FnOnce() + Send + 'static) {
         gone(0);
     };
     if std::thread::Builder::new().name("pc-end".into()).spawn(end).is_err() {
+        // (Shiraz: with no memory left for a thread the saves still go to disk, from here. After VODKA Continued, 147ba0ee, GPL-3.0-or-later.)
+        tracing::warn!("no thread for the end: the saves go to disk on the one that asked");
+        last_things();
         gone(1);
     }
 }

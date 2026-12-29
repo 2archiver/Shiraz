@@ -3,7 +3,7 @@ use super::*;
 
 fn count(stream: *mut Stream) -> (u32, bool) {
     // SAFETY: a stream of the test's.
-    unsafe { ((*stream).count, (*stream).handed_in) }
+    unsafe { ((*stream).count.load(Relaxed), (*stream).handed_in.load(Relaxed)) }
 }
 
 /// Parts of files, as the engine's streaming asks for them: queued, handed in, asked about until they are there.
@@ -43,6 +43,156 @@ fn a_stream_goes_round_as_the_engine_has_it() {
     assert_eq!((hand_in(0, s), count(s), done(0, s), wait(0, s), count(s)), (1, (0, true), 1, 1, (0, false)));
     end(0, s);
     end(0, std::ptr::null_mut());
+}
+
+#[test]
+fn polling_the_last_batch_does_not_lose_the_next_one() {
+    threads();
+    let folder = Folder::new("poll-again");
+    let file = folder.file("a.bin", b"abcdef");
+    for consume in [false, true] {
+        let s = make(0, 16, 0, 0, 0);
+        let mut out = [0u8; 6];
+        let to = out.as_mut_ptr() as usize;
+        read_file(0, s, file, 0, to, 0, 3);
+        hand_in(0, s);
+        while done(0, s) == 0 {
+            std::thread::yield_now();
+        }
+        read_file(0, s, file, 3, to, 3, 3);
+        if consume {
+            wait(0, s);
+        } else {
+            assert_eq!(done(0, s), 1);
+        }
+        let queued = count(s);
+        hand_in(0, s);
+        wait(0, s);
+        end(0, s);
+        assert_eq!(out, *b"abcdef");
+        assert_eq!(queued, (1, !consume));
+    }
+}
+
+#[test]
+fn waiting_for_a_submission_on_another_thread_sees_the_bytes() {
+    threads();
+    let folder = Folder::new("stream-wait");
+    let file = folder.file("a.bin", b"new");
+    let s = make(0, 16, 0, 0, 0);
+    let address = s as usize;
+    for _ in 0..16 {
+        let mut out = [0u8; 3];
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(move || wait(0, address as *mut Stream));
+            read_file(0, s, file, 0, out.as_mut_ptr() as usize, 0, 3);
+            hand_in(0, s);
+            assert_eq!(waiter.join().unwrap(), 1);
+        });
+        assert_eq!(out, *b"new");
+        assert_eq!(count(s), (0, false));
+    }
+    let mut unused = [0xCCu8; 3];
+    read_file(0, s, file, 0, unused.as_mut_ptr() as usize, 0, 3);
+    end(0, s);
+    assert_eq!(unused, [0xCC; 3]);
+}
+
+#[test]
+fn waiters_already_present_share_one_completion() {
+    let s = make(0, 16, 0, 0, 0);
+    // SAFETY: both threads finish before the stream is closed.
+    let shared = unsafe { stream(s) };
+    std::thread::scope(|scope| {
+        let (ready, arrivals) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let ready = ready.clone();
+            scope.spawn(move || {
+                let pending = shared.pending();
+                ready.send(()).unwrap();
+                shared.wait(pending);
+            });
+        }
+        for _ in 0..2 {
+            arrivals.recv().unwrap();
+        }
+        hand_in(0, s);
+    });
+    assert_eq!(count(s), (0, false));
+    end(0, s);
+}
+
+#[test]
+fn submission_cannot_split_a_list_of_pieces() {
+    threads();
+    const PIECES: usize = 4096;
+    let s = make(0, PIECES as u32 + 1, 0, 0, 1);
+    let source = bytes(PIECES * 16, 42);
+    let mut out = vec![0xCCu8; source.len()];
+    let ranges = [Range { at: out.as_mut_ptr() as usize, bytes: out.len() as u64 }];
+    let words = vec![word(2, Piece { stored: 16, step: 16, bytes: 16, packed: false }); PIECES];
+    let address = s as usize;
+    std::thread::scope(|scope| {
+        let submit = scope.spawn(move || {
+            let s = address as *mut Stream;
+            while count(s).0 == 0 {
+                std::thread::yield_now();
+            }
+            hand_in(0, s);
+        });
+        let ranges = Listed { first: ranges.as_ptr(), count: 1 };
+        let list = Listed { first: words.as_ptr(), count: PIECES as u32 };
+        read_many(0, s, source.as_ptr() as usize, 0, 0, &ranges, &list, 2);
+        submit.join().unwrap();
+    });
+    wait(0, s);
+    let remaining = count(s).0;
+    end(0, s);
+    assert_eq!(remaining, 0);
+    assert!(out == source);
+}
+
+#[test]
+fn delayed_waiter_does_not_follow_the_next_batch() {
+    threads();
+    let s = make(0, 16, 0, 0, 0);
+    // SAFETY: the stream lives until both batches and waiters are finished.
+    let shared = unsafe { stream(s) };
+    let begin = || {
+        shared.left.add(1);
+        shared.handed_in.store(true, Relaxed);
+    };
+    let finish = || {
+        let empty = Read { from: Source::Memory(0), stored: 0, packing: Packing::None, to: 0, bytes: 0 };
+        reads::start(shared.lane, vec![Underway::new(empty, shared.left.clone())]);
+        shared.left.wait();
+    };
+    // Hold back the first read while a second waiter joins the one already draining it.
+    begin();
+    shared.pending().draining = true;
+    std::thread::scope(|scope| {
+        let (events, arrived) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let pending = shared.pending();
+            events.send(()).unwrap();
+            shared.wait(pending);
+            events.send(()).unwrap();
+        });
+        arrived.recv().unwrap();
+        {
+            // Consume the first completion and start the second batch before the waiter can resume.
+            let mut pending = shared.pending();
+            finish();
+            shared.consume(&mut pending);
+            begin();
+        }
+        let first_done = arrived.recv_timeout(std::time::Duration::from_secs(2));
+        finish();
+        first_done.expect("the second waiter followed a later submission");
+    });
+    assert_eq!(done(0, s), 1);
+    wait(0, s);
+    end(0, s);
 }
 
 /// The word that describes a piece of kind 2, 3 or 4.
@@ -123,10 +273,10 @@ fn a_word_says_what_a_piece_is() {
 
 /// The engine's own function for these words says the same: run from the game's program, which it needs nothing else of.
 #[test]
-#[ignore = "needs the game's program (HUSTLER_TEST_PROGRAM)"]
+#[ignore = "needs the game's program (DARNER_TEST_PROGRAM)"]
 fn the_engine_reads_a_word_the_same_way() {
     use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc};
-    let program = std::fs::read(std::env::var("HUSTLER_TEST_PROGRAM").unwrap()).unwrap();
+    let program = std::fs::read(std::env::var("DARNER_TEST_PROGRAM").unwrap()).unwrap();
     let info = darner_pe::ImageInfo::parse(&program).unwrap();
     let at = info.rva_to_file_offset(0x550_DB40).unwrap() as usize;
     // SAFETY: a page of the test's, with the function in it.

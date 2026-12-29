@@ -29,6 +29,14 @@ pub struct Value {
     columns: u8,
 }
 
+#[cfg(test)]
+impl Value {
+    /// How many components it has.
+    pub fn width(&self) -> u32 {
+        self.columns.count_ones()
+    }
+}
+
 /// What the hardware makes for a pixel program itself when nobody hands it on: which side is seen, the sample, the place in the triangle.
 const MADE_BY_THE_HARDWARE: [u32; 3] = [9, 10, 23];
 /// The number of the triangle: made by the hardware behind a vertex program, not behind a mesh program.

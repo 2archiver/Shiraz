@@ -434,13 +434,23 @@ struct Interface {
 const WAVE32_ONLY_COMPUTE: [&str; 5] =
     ["2dc364df5d3278b8", "940c2635dc1312f4", "df11dcd012cd7382", "e535cfd7baac93b8", "f0c91b4d2578f5bf"];
 
+/// The marches through fog and clouds of 24 classes of tiles from Tequila
+/// (337da2c, GPL-3.0-or-later): a tile is one wave of 32 lanes to them too.
+const GATHER_COMPUTE: [&str; 24] = [
+    "0184869d6e47e5fa", "0a4eca09cad151c0", "26cf79a814c4a7c8", "2862e80ae0bfbd1f", "5d31643ffcd84085",
+    "756fa3f4e4b4e935", "84eafa50504bc9ef", "85f8e9aba7fde2a6", "87df99711607dd60", "8a7b68076089f7a8",
+    "915ed81ea580a276", "919bafe017d59512", "9c6637ef8c1f1d96", "a76402b7158613cf", "b3077d23eaff71b8",
+    "bba90b2f0ff2eada", "bc6ca78d5425c179", "c33149466b5352ed", "ce30cb330ef34306", "db18772fff8e2c62",
+    "dd1a1a8167ae636e", "df3aef23e6df0b24", "e5008781a83e9e6d", "ede59e0c382bd4d9",
+];
+
 /// Pixel replacements that read the view heap without the first-lane
 /// fallback (LarpCity v1.4-rc.4): where the translation takes that fallback,
 /// the translation is used.
 const HEAP_FIRST_LANE_FALLBACK_PIXEL: [&str; 2] = ["19acd330dacc8f32", "6539386abadf88c7"];
 
 fn wave_profile_allowed(hash: &str, stage: &str, host_wave32: bool) -> bool {
-    host_wave32 || stage != "compute" || !WAVE32_ONLY_COMPUTE.contains(&hash)
+    host_wave32 || stage != "compute" || !(WAVE32_ONLY_COMPUTE.contains(&hash) || GATHER_COMPUTE.contains(&hash))
 }
 
 fn heap_first_lane_allowed(hash: &str, stage: &str, heap_first_lane: bool) -> bool {
@@ -2225,6 +2235,27 @@ mod tests {
             let tuavs = super::read_tuavs(&replace_dir.join(format!("{hash}.compute.tuavs")))
                 .unwrap_or_else(|e| panic!("{hash}.tuavs: {e}"));
             assert!(!cbvs.is_empty() && !srvs.is_empty() && !tsrvs.is_empty() && !tuavs.is_empty());
+        }
+
+        // The marches of the other classes of tiles, whose views fill a root signature nearly to its last place, and the local exposure's.
+        for hash in super::GATHER_COMPUTE.into_iter().chain(["fd46520032208bed"]) {
+            let at = |kind: &str| replace_dir.join(format!("{hash}.compute.{kind}"));
+            let cbvs = super::read_cbvs(&at("cbvs")).unwrap_or_else(|e| panic!("{hash}.cbvs: {e}"));
+            let (shift, srvs) = super::read_srvs(&at("srvs")).unwrap_or_else(|e| panic!("{hash}.srvs: {e}"));
+            let (_, tsrvs) = super::read_tsrvs(&at("tsrvs")).unwrap_or_else(|e| panic!("{hash}.tsrvs: {e}"));
+            let tuavs = super::read_tuavs(&at("tuavs")).unwrap_or_else(|e| panic!("{hash}.tuavs: {e}"));
+            assert!(shift == 6 && !cbvs.is_empty() && !srvs.is_empty() && !tuavs.is_empty());
+            let source = std::fs::read_to_string(at("hlsl")).unwrap();
+            // (An odd class has lights, whose records it finds by the tables.)
+            let lights = source.split("#define GATHER_CLASS ").nth(1).is_some_and(|c| c.split_whitespace().next().unwrap().parse::<u32>().unwrap() % 2 == 1);
+            let own: Vec<u8> = cbvs.iter().map(|c| c.0).collect();
+            let mut raw: Vec<u8> = srvs.iter().map(|t| t.0).collect();
+            if lights {
+                raw.push(larp_shader::emit::SLOT_TABLES);
+            }
+            let tables = larp_shader::emit::promoted_tables_of(tsrvs.len(), 0, 0, tuavs.len());
+            let dwords = larp_shader::emit::root_dwords_of(8, &own, &raw, &[], tables);
+            assert!(dwords <= 64, "{hash}: {dwords} words of a root signature");
         }
     }
 }

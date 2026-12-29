@@ -25,7 +25,7 @@ const LOOP_LIMIT: u64 = 1 << 12;
 
 /// The title's programs `render.pack` has a rewrite of ours for (`native/darner/shaders/replace`, `<hash>.<stage>.hlsl`), which runs in place of the
 /// translation (G1b). (Its own copy, as [`LOOP_LIMIT`]; the test below counts the folder.)
-const REWRITES: u64 = 99;
+const REWRITES: u64 = 101;
 
 #[cfg(test)]
 #[test]

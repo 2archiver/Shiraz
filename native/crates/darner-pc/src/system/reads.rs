@@ -781,6 +781,14 @@ pub(super) fn start(lane: usize, all: Vec<Underway>) {
     reads().start(lane, all);
 }
 
+/// Shiraz: a stream ends: what was handed in is waited for, and what never was is over for the textures it was meant for.
+pub(super) fn close(left: &Arc<Left>, never: Vec<Underway>) {
+    left.wait();
+    for read in never {
+        landed(read.landing, read.read.bytes as usize, false);
+    }
+}
+
 /// Does these, comes back when all of them are done, and says whether all of them worked.
 pub(super) fn now(all: Vec<Read>) -> bool {
     thread_local! {

@@ -29,14 +29,18 @@ cbuffer UserData : register(b0, space0)
 ByteAddressBuffer t_tables : register(t252, space1);
 ByteAddressBuffer t_shifts : register(t253, space1);
 
+// Shiraz: the title's three constant buffers, at root registers (`.cbvs`): table B + 0x540, + 0x520 and + 0x500. Opened through the heap they were
+// plain memory to an NVIDIA card, some twenty reads of it for every pixel of the screen, and this pass was the dearest single one of a frame.
+cbuffer PostRows   : register(b128, space1) { uint4 postRows[85]; };
+cbuffer JitterRows : register(b129, space1) { uint4 jitterRows[5]; };
+cbuffer OutputRows : register(b130, space1) { uint4 outputRows[4]; };
+
 SamplerState s0 : register(s0, space0);
 SamplerState s1 : register(s1, space0);
 SamplerState s2 : register(s2, space0);
 
-static const uint HEAP_VIEW_SLOT = 606783u;
 static const uint NULL_VIEW_SLOT = 999999u;
 static const uint SHIFT_MAX_SLOT = 2097151u;
-static const uint RAW_MAX_OFFSET = 2147483584u;
 
 uint table_word(uint table_base, uint byte_off)
 {
@@ -48,25 +52,10 @@ uint view_slot(uint table_base, uint byte_off)
     return min(table_word(table_base, byte_off), NULL_VIEW_SLOT);
 }
 
-ByteAddressBuffer open_cbv(uint table_base, uint byte_off, out uint base_off)
-{
-    uint w = table_word(table_base, byte_off);
-    bool hi = (w >> 31u) != 0u;
-    base_off = hi ? (w << 4u) : 0u;
-    uint slot = min(hi ? HEAP_VIEW_SLOT : w, NULL_VIEW_SLOT);
-    ByteAddressBuffer buf = ResourceDescriptorHeap[slot];
-    return buf;
-}
-
 uint raw_shift(uint word)
 {
     return t_shifts.Load(min(word, SHIFT_MAX_SLOT) << 2u);
 }
-
-#define CB4(off) asfloat(cb.Load4(min(cbBase + (off##u), RAW_MAX_OFFSET)))
-#define CB3(off) asfloat(cb.Load3(min(cbBase + (off##u), RAW_MAX_OFFSET)))
-#define CB2(off) asfloat(cb.Load2(min(cbBase + (off##u), RAW_MAX_OFFSET)))
-#define CB1(off) asfloat(cb.Load(min(cbBase + (off##u), RAW_MAX_OFFSET)))
 
 float med3(float x, float a, float b)
 {
@@ -105,26 +94,25 @@ float4 main(PSInput inp) : SV_Target0
     const uint tabB = ud[2].y;
     const float2 uv = inp.tc0.xy;
 
-    // Main post-process constant buffer (table B + 0x540).
-    uint cbBase;
-    ByteAddressBuffer cb = open_cbv(tabB, 1344u, cbBase);
+    // Shiraz: the scene, the bloom and the two pictures between them stand side by side in table B (0x480 to 0x4e0): one read for the four.
+    const uint4 pictures = min(t_tables.Load4(((tabB + 1152u) >> 5u) << 2u), NULL_VIEW_SLOT);
 
-    const float4 r510 = CB4(1296); // 0x510: .y = useTonemap3D, .w = power curve exponent
+    const float4 r510 = asfloat(postRows[81]); // 0x510: .y = useTonemap3D, .w = power curve exponent
     const bool useTonemap3D = (asuint(r510.y) != 0u);
 
     // Spatial vertical & horizontal 3-stop grading gradients (rows 0x290..0x320 + texels (2,0) & (3,0) of B + 0x80).
-    const float4 r310  = CB4(784);
-    const float4 r290  = CB4(656);
-    const float4 r2a0  = CB4(672);
-    const float4 r2b0  = CB4(688);
-    const float4 r2c0  = CB4(704);
-    const float4 r2d0  = CB4(720);
-    const float4 r2e0  = CB4(736);
-    const float4 r2f0  = CB4(752);
-    const float4 r300  = CB4(768);
-    const float  cb320 = CB1(800);
+    const float4 r310  = asfloat(postRows[49]);
+    const float4 r290  = asfloat(postRows[41]);
+    const float4 r2a0  = asfloat(postRows[42]);
+    const float4 r2b0  = asfloat(postRows[43]);
+    const float4 r2c0  = asfloat(postRows[44]);
+    const float4 r2d0  = asfloat(postRows[45]);
+    const float4 r2e0  = asfloat(postRows[46]);
+    const float4 r2f0  = asfloat(postRows[47]);
+    const float4 r300  = asfloat(postRows[48]);
+    const float  cb320 = asfloat(postRows[50].x);
 
-    Texture2D<float4> sceneTex = ResourceDescriptorHeap[view_slot(tabB, 1216u)];
+    Texture2D<float4> sceneTex = ResourceDescriptorHeap[pictures.z];
     float3 sceneRGB = sceneTex.Sample(s1, uv).rgb;
 
     Texture2D<float4> lutParamTex = ResourceDescriptorHeap[view_slot(tabB, 128u)];
@@ -154,15 +142,15 @@ float4 main(PSInput inp) : SV_Target0
     float3 color = (gradY * sceneRGB) * gradX;
 
     // Vignette falloff (row 0x260) and optional blur/bloom pre-blend (row 0x50).
-    const float2 r050 = CB2(80);
-    const float4 r260 = CB4(608);
+    const float2 r050 = asfloat(postRows[5].xy);
+    const float4 r260 = asfloat(postRows[38]);
     float vigWeight = 0.0f;
     [branch]
     if (asuint(r260.w) != 0u)
     {
-        float4 r250 = CB4(592);
-        float4 r270 = CB4(624);
-        float4 r280 = CB4(640);
+        float4 r250 = asfloat(postRows[37]);
+        float4 r270 = asfloat(postRows[39]);
+        float4 r280 = asfloat(postRows[40]);
         float2 d = uv - r250.xy;
         float vx = r250.z * mad(r270.y, d.y, r270.x * d.x);
         float vy = r250.w * mad(r270.w, d.y, r270.z * d.x);
@@ -183,7 +171,7 @@ float4 main(PSInput inp) : SV_Target0
     if (asuint(r050.x) != 0u)
     {
         float blendT = saturate(mad(saturate(vigWeight), r050.y, r050.x));
-        Texture2D<float4> blurTex = ResourceDescriptorHeap[view_slot(tabB, 1152u)];
+        Texture2D<float4> blurTex = ResourceDescriptorHeap[pictures.x];
         float3 blurRGB = blurTex.Sample(s1, uv).rgb;
         color = mad(blurRGB - color, blendT, color);
     }
@@ -222,7 +210,7 @@ float4 main(PSInput inp) : SV_Target0
     {
         // Local exposure bilateral grid (row 0x3c0).
         float localExp = 1.0f;
-        float4 r3c0 = CB4(960);
+        float4 r3c0 = asfloat(postRows[60]);
         [branch]
         if (asuint(r3c0.x) != 0u)
         {
@@ -235,29 +223,27 @@ float4 main(PSInput inp) : SV_Target0
             float logSum  = logExp + logLuma;
             float gridZ   = mad(0.96875f * (logLuma - logMin), rcp(max(EPS8, logMax - logMin)), 0.015625f);
 
-            Texture3D<float4> gridTex = ResourceDescriptorHeap[view_slot(tabB, 1184u)];
+            Texture3D<float4> gridTex = ResourceDescriptorHeap[pictures.y];
             float2 grid = gridTex.Sample(s1, float3(uv, gridZ)).xy;
             Texture2D<float4> avgTex  = ResourceDescriptorHeap[view_slot(tabB, 928u)];
             float avgLog = avgTex.Sample(s1, uv).x;
 
             float bilat = (grid.y < 0.001000000047497451305389404296875f) ? avgLog : (grid.x * rcp(grid.y));
-            float baseLog = mad(CB1(976), avgLog - bilat, bilat + logExp);
+            float baseLog = mad(asfloat(postRows[61].x), avgLog - bilat, bilat + logExp);
             float t1 = 2.4739310741424560546875f + baseLog;
             localExp = exp2(mad((t1 > 0.0f) ? r3c0.z : r3c0.y, t1,
                                 mad(r3c0.w, logSum - baseLog, -2.4739310741424560546875f - logSum)));
         }
 
         // Bloom composite with blue-noise UV jitter.
-        float2 r040 = CB2(64);
-        float3 r520 = CB3(1312);
+        float2 r040 = asfloat(postRows[4].xy);
+        float3 r520 = asfloat(postRows[82].xyz);
 
-        uint cb520Base;
-        ByteAddressBuffer cb520 = open_cbv(tabB, 1312u, cb520Base);
-        float2 jitterScale = asfloat(cb520.Load2(min(cb520Base + 64u, RAW_MAX_OFFSET)));
+        float2 jitterScale = asfloat(jitterRows[4].xy);
         float noiseB = mad(noiseTex.Load(int4(iy, ix, noiseLayer, 0)).x, 2.0f, -1.0f);
         float2 bloomUV = mad(jitterScale * r040.y, float2(noiseA, noiseB), uv);
 
-        Texture2D<float4> bloomTex = ResourceDescriptorHeap[view_slot(tabB, 1248u)];
+        Texture2D<float4> bloomTex = ResourceDescriptorHeap[pictures.w];
         float3 bloomRGB = bloomTex.Sample(s2, bloomUV).rgb;
 
         color = mad(r040.x, expScale * bloomRGB, localExp * color);
@@ -280,12 +266,12 @@ float4 main(PSInput inp) : SV_Target0
         }
 
         // Optional per-channel 1D pre-tonemap LUT (row 0x500).
-        float3 r500 = CB3(1280);
+        float3 r500 = asfloat(postRows[80].xyz);
         [branch]
         if (asuint(r500.x) != 0u)
         {
-            float4 r530 = CB4(1328);
-            float2 r540 = CB2(1344);
+            float4 r530 = asfloat(postRows[83]);
+            float2 r540 = asfloat(postRows[84].xy);
             Texture1D<float4> lut1d = ResourceDescriptorHeap[view_slot(tabB, 704u)];
             color.r = eval_lut1d(color.r, r530, r540, r500.yz, lut1d);
             color.g = eval_lut1d(color.g, r530, r540, r500.yz, lut1d);
@@ -309,7 +295,7 @@ float4 main(PSInput inp) : SV_Target0
         if (int(toneBuf.Load(toneShift)) >= 1)
         {
             // Linear depth is exclusively used inside this branch.
-            float2 depthProj = CB2(8);
+            float2 depthProj = asfloat(postRows[0].zw);
             Texture2D<float4> depthTex = ResourceDescriptorHeap[view_slot(tabB, 1024u)];
             float rawDepth = depthTex.SampleLevel(s0, uv, 0.0f).x;
             float linDepth = depthProj.x * rcp((depthProj.y + 1.0f) - rawDepth);
@@ -359,7 +345,7 @@ float4 main(PSInput inp) : SV_Target0
     else
     {
         // Legacy auto-exposure computation (sunk here since autoExp is only used in !useTonemap3D).
-        bool useAutoExpLut = (cb.Load(min(cbBase + 1040u, RAW_MAX_OFFSET)) != 0u);
+        bool useAutoExpLut = (postRows[65].x != 0u);
         float2 expWeights;
         [branch]
         if (useAutoExpLut)
@@ -369,7 +355,7 @@ float4 main(PSInput inp) : SV_Target0
         }
         else
         {
-            expWeights = CB2(1000); // row 0x3e0 .zw
+            expWeights = asfloat(postRows[62].zw); // row 0x3e0 .zw
         }
         expWeights = saturate(expWeights);
 
@@ -382,7 +368,7 @@ float4 main(PSInput inp) : SV_Target0
             float avgLuma = mad(0.07209999859333038330078125f, avgRGB.b,
                                 mad(0.2125000059604644775390625f, avgRGB.r,
                                     0.7153999805450439453125f * avgRGB.g));
-            float2 r430yz = CB2(1076);
+            float2 r430yz = asfloat(postRows[67].yz);
             avgLuma = med3(avgLuma, r430yz.x, r430yz.y);
 
             float logAvg;
@@ -390,13 +376,13 @@ float4 main(PSInput inp) : SV_Target0
             [branch]
             if (useAutoExpLut)
             {
-                float4 r400 = CB4(1024);
+                float4 r400 = asfloat(postRows[64]);
                 float logA = log2(r400.x * rcp(max(9.9999999747524270787835121154785e-07f, avgLuma)));
                 float logP = log2(r400.x * rcp(max(9.9999999747524270787835121154785e-07f, luma)));
                 [branch]
                 if (asuint(r400.w) == 0u)
                 {
-                    float4 r3f0 = CB4(1008);
+                    float4 r3f0 = asfloat(postRows[63]);
                     float invRange = rcp(r3f0.y - r3f0.x);
                     Texture1D<float4> lut1c0 = ResourceDescriptorHeap[view_slot(tabB, 448u)];
                     float lutA = med3(lut1c0.SampleLevel(s1, (med3(logA, r3f0.x, r3f0.y) - r3f0.x) * invRange, 0.0f).x, r3f0.z, r3f0.w);
@@ -412,13 +398,13 @@ float4 main(PSInput inp) : SV_Target0
             }
             else
             {
-                float4 r380 = CB4(896);
-                float  r390 = CB1(912);
+                float4 r380 = asfloat(postRows[56]);
+                float  r390 = asfloat(postRows[57].x);
                 logAvg = mad(r380.y, 0.693147182464599609375f * log2(r380.w + avgLuma), r380.z + mad(r390, avgLuma, -10.0f));
                 logPix = mad(r380.y, 0.693147182464599609375f * log2(r380.w + luma),    r380.z + mad(r390, luma,    -10.0f));
             }
 
-            float4 r420 = CB4(1056);
+            float4 r420 = asfloat(postRows[66]);
             float lo = min(r420.x, r420.y);
             float hi = max(r420.x, r420.y);
             float cA = clamp(logAvg, lo, hi);
@@ -440,13 +426,13 @@ float4 main(PSInput inp) : SV_Target0
     }
 
     // Secondary vignette / color overlay (row 0x220).
-    const float4 r220 = CB4(544);
+    const float4 r220 = asfloat(postRows[34]);
     [branch]
     if (asuint(r220.w) != 0u)
     {
-        float4 r210 = CB4(528);
-        float4 r230 = CB4(560);
-        float4 r240 = CB4(576);
+        float4 r210 = asfloat(postRows[33]);
+        float4 r230 = asfloat(postRows[35]);
+        float4 r240 = asfloat(postRows[36]);
         float2 d = uv - r210.xy;
         float vx = r210.z * mad(r230.y, d.y, r230.x * d.x);
         float vy = r210.w * mad(r230.w, d.y, r230.z * d.x);
@@ -469,25 +455,23 @@ float4 main(PSInput inp) : SV_Target0
     }
 
     // Output transfer CBV (table B + 0x500): optional sRGB encode when !useTonemap3D, plus SDR clamp flag at +0x0c.
-    uint cb500Base;
-    ByteAddressBuffer cb500 = open_cbv(tabB, 1280u, cb500Base);
     [branch]
     if (!useTonemap3D)
     {
         // Bytes +44..+59: .x = linSlope (0x2c), .y = gammaExp (0x30), .z = gammaScale (0x34), .w = gammaBias (0x38).
-        float4 srgb = asfloat(cb500.Load4(min(cb500Base + 44u, RAW_MAX_OFFSET)));
+        float4 srgb = asfloat(uint4(outputRows[2].w, outputRows[3].xyz));
         float3 linPart = srgb.x * color;
         float3 powPart = mad(exp2(srgb.y * log2(color)), srgb.z, -srgb.w);
         color = select(color < 0.003130800090730190277099609375f, linPart, powPart);
     }
 
     // Scotopic / low-light desaturation tint (rows 0x450, 0x460).
-    const float2 r460 = CB2(1120);
+    const float2 r460 = asfloat(postRows[70].xy);
     const float scotW = saturate(mad(lumaTerm, r460.x, r460.y));
     [branch]
     if (scotW > 0.0f)
     {
-        const float4 r450 = CB4(1104);
+        const float4 r450 = asfloat(postRows[69]);
         float lmsX = mad(0.1606999933719635009765625f, color.b,
                          mad(0.324400007724761962890625f, color.g, 0.514900028705596923828125f * color.r));
         float lmsY = max(mad(0.06419999897480010986328125f, color.b,
@@ -500,11 +484,11 @@ float4 main(PSInput inp) : SV_Target0
     }
 
     // Optional lens / overlay texture blend (row 0x480 / 0x490, table B + 0x420).
-    const float4 r480 = CB4(1152);
+    const float4 r480 = asfloat(postRows[72]);
     [branch]
     if (asuint(r480.w) != 0u)
     {
-        float4 r490 = CB4(1168);
+        float4 r490 = asfloat(postRows[73]);
         float2 dUV = uv - 0.5f;
         float invY = rcp(mad(r490.y - r490.x, uv.x, r490.x));
         float invX = rcp(mad(r490.z - r490.w, uv.y, r490.w));
@@ -516,11 +500,11 @@ float4 main(PSInput inp) : SV_Target0
     }
 
     // Output luminance, blue-noise dither (reusing noiseA), and SDR saturate.
-    const float3 r180 = CB3(384);
+    const float3 r180 = asfloat(postRows[24].xyz);
     const float outLuma = mad(0.07209999859333038330078125f, color.b,
                               mad(0.2125000059604644775390625f, color.r,
                                   0.7153999805450439453125f * color.g));
-    const bool isSDR = (cb500.Load(min(cb500Base + 12u, RAW_MAX_OFFSET)) == 0u);
+    const bool isSDR = (outputRows[0].w == 0u);
 
     [branch]
     if (isSDR)

@@ -2675,7 +2675,8 @@ pub(crate) mod tests {
                     if less {
                         let pair = mesh_room::trim(mesh_room::NVIDIA, &c.first, c.pixel.as_deref().unwrap()).expect("less of it");
                         assert!(values::misfit(&values::handed_on(&pair[0]).unwrap(), &values::taken(&pair[1]).unwrap(), true).is_none());
-                        assert!(values::handed_on(&pair[0]).unwrap().len() < values::handed_on(&c.first).unwrap().len());
+                        let width = |code: &[u8]| values::handed_on(code).unwrap().iter().map(values::Value::width).sum::<u32>();
+                        assert!(width(&pair[0]) < width(&c.first), "{} of {}", width(&pair[0]), width(&c.first));
                         // (By itself, so that a refusal is seen.)
                         // SAFETY: a description that is whole while this is asked.
                         made.finish(recipe.described(&pair[0], Some(&pair[1]), None, |desc| unsafe { idle.shared.device.CreatePipelineState(desc) }));
