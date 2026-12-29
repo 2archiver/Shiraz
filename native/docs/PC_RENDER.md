@@ -584,7 +584,7 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   start makes these, too, behind what this PC drew with and within the same room, as far as they are on disk. Of the last 700 that run met, the
   lists of eight others had 656. To find 5,047 names in the lists takes 0.2 s.
 * **Not all stay.** The driver has 0.3 to 0.5 MB of ordinary memory for a state, none of the card's. The engine's 84,000 are out of the question, and all
-  that was ever drawn with grows with every hour of play. So 4,096 stay at the most, 8,192 on a PC with 32 GB and 16,384 on one with more
+  that was ever drawn with grows with every hour of play. So 4,096 stay at the most, 8,192 on a PC with 24 GB, 12,288 with 32 and 16,384 with more
   (`DARNER_PC_RENDER_PIPELINES=<n>`): once a second
   (`Pipelines::turn`, the thread `pc-pipelines`) those nobody wanted for longest go, but none that a draw wanted within the last minute. When a
   draw wants one again it is made from disk, in two thousandths of a second. The driver does not give the memory back to Windows, but takes it for the
@@ -594,6 +594,17 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
     of the two always sees the other. A draw that finds none asks for it behind the same lock the state is taken away under.
   * A list does not hold on to the states set in it. One that was taken away goes when the card is through with all lists begun before that
     (`Submission::through`).
+* **What stands still at Windows' file in play** (Shiraz 3.9). In a run of 12-29 on a hard-working laptop each pipeline from that file took a few ms for
+  eighteen minutes, and then some 600 for more than three: the frames stood still seventeen times. The reading thread did next to nothing meanwhile, so
+  it waited: for the file, which Windows had most likely dropped from memory, or for Windows, which was working its journal into it. So
+  * the file and its journal are read again now and then, in pieces of 4 MB, at an ordinary memory priority and the lowest of a thread's
+    (`driver::Place::stay_near`; not with less than 2 GB free), and more pipelines stay (above);
+  * what fades in or out has a form of its own with a mask. While that one loads it is drawn with the whole form, which is there (`programs.rs`,
+    `counts.whole`): for a moment it does not fade but is there or not. Nothing else is left out or drawn otherwise: walls would be missing;
+  * the driver's own threads, which compile again what it learnt, keep to two processors while somebody plays (`driver::keep_back`), and are let go as
+    soon as a draw has waited for six ms (`driver::first`). `SHIRAZ_NATIVE_DRIVER_THREADS=0`: never held;
+  * the panel that says a pipeline is being made comes only when one is compiled, not for one from disk.
+  The log's line for a wait has the size of Windows' journal, which tells the two causes apart.
 * **`used.rs`: what play uses** (Shiraz 3.9). Of the 115,000 pipelines a player's runs drew with some 6,300 in more than ten hours, and all of them took an
   i7-10750H over an hour (12-29: 18 % of the work in 9.5 minutes, 36 % in 22). So the step before play makes those alone that are known to be used: by
   this renderer on this PC (`drawn.bin`), by Shiraz's Default renderer on this PC (its `drawn-pipelines.txt`, `quad-pipelines.txt` and, from 3.9 on,
@@ -958,11 +969,11 @@ the program has in it and writes beside itself. `DARNER_DLSS5_DIRECT=0` leaves t
 
 ### Panels
 
-`src/panels/`: how the game runs, in a corner of the picture (F9: how fast, all of it, off), what limits it and what helps (F2), and the player's settings (F1, or F10). Nothing of a panel is
-`src/panels/`: how the game runs, in a corner of the picture (F3: all of it or nothing; F9: one line, all of it, off), and the player's settings (F1, or F10). Nothing of a panel is
+`src/panels/`: how the game runs, in a corner of the picture (F9, as with the Default renderer: the small one, all of it, off), and the player's settings
+(F1, or F10). No other key opens one. Nothing of a panel is
 drawn by the card but the panel itself: a thread of ours works out what it says (`page.rs`), Windows' own drawing makes a picture of it in ordinary
 memory (`paint.rs`), and the present lays that over the frame, texel for texel, from memory the card reads directly. A panel is painted anew when
-something on it changes, the figures twice a second at most. While none is open, that is a look at one number a frame, and the thread sleeps.
+something on it changes, the figures four times a second at most. While none is open, that is a look at one number a frame, and the thread sleeps.
 
 The figures look as Darner's do (`panels/overlay/`). They come from the frames' times, from `render/figures.rs` (what the renderer counts, the card's
 memory by what it is for, what the picture is made with) and from Windows. The bar "HELD UP" is what `render/slow.rs` notes, for each frame and all threads
@@ -989,15 +1000,15 @@ many dispatches: 16715 in a frame, of 212 programs: 8210x cs=<program> (4 groups
 `render/slow.rs`. A player feels the few long frames. Whatever of ours can hold one up adds how long it did to a sum of its kind: a draw that waits for its
 graphics program or for a texture, a texture that is made, memory that is mapped or comes from Windows, lists and pictures handed over, a thread that
 sleeps until the card is so far. When the window shows a frame that took half as long again as they did before (and 6 ms more), the sums' growth since the
-last frame is kept; with the rate, every five seconds, the log has the four longest: their number, how long they took, when they were over, and what there
+last frame is kept; with the rate, every five seconds, the log has the two longest that had no line yet, and how many more there were: their number, how long they took, when they were over, and what there
 was of each kind. All threads count together, so it can be more than the frame took. What is usual is the middle one of the last ninety.
 
-A frame of the world over 50 ms has a line at once, `long frame <n>`: the longest wait of each kind and how many there were, what is left unexplained
+A frame of the world over 50 ms has a line at once, one in five seconds and those that stand out (three times the usual and a quarter of a second), `long frame <n>`: the longest wait of each kind and how many there were, what is left unexplained
 when the usual time and the longest of all are taken away, the card's memory against its budget, and how much the driver's own threads work (they compile
 again what it learnt: `DARNER_PC_RENDER_LEARN=0`). Then what the PC did meanwhile: the longest of the engine's last ticks and how much of it its thread was
 at work (`tick.rs`), and (`meanwhile.rs`) how many processors this program and all others had, the pages Windows put in place for it and what it read. Many
 pages at once mean memory that was taken away or is new; a tick mostly not at work waited for somebody. `compiling programs`: a pipeline that was not on disk; `programs from disk that stood still`: Windows'
-lock; `lines for the log`: the many lines every 300 frames.
+lock; `lines for the log`: the many lines every twenty seconds, and every minute after the first ten.
 
 If next to nothing is there, the engine itself was slow. `DARNER_PC_RENDER_LOOKS=1` shows with what (`render/looks.rs`): a thread waits for the next picture,
 and when that is late it looks at the stacks of all threads, every eight milliseconds until the picture is there. Each is stopped for some microseconds
@@ -1013,7 +1024,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
 
 ## Looking at it
 
-* Every `DARNER_PC_RENDER_EVERY` frames (300) each part writes a line of counts. What was refused, and why, is in the first and the last line.
+* Every twenty seconds, and every minute after the first ten (`DARNER_PC_RENDER_EVERY=<n>`: every n frames), each part writes a line of counts. What was refused, and why, is in the first and the last line.
 * F2, F9 and the menu say how busy the card is: the driver's word, or how much of a usual frame the graphics queue worked on our lists (`work.rs`),
   whichever is more. A pause makes the driver's far too little. Lists have that clock only while one of these is open.
 * `DARNER_PC_RENDER_TIMES=1`: the card's own time for each program, target and kind of work (`clock.rs`); `=2` names more. Without it eight frames of every

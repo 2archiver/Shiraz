@@ -345,8 +345,8 @@ and for the RTX 20 and 30 `mods.rs`, which loads the other maker's file only whe
 
 | Row | Setting key | Native program |
 | --- | --- | --- |
-| WHAT LIMITS FPS (F2) | menu `what_limits_fps` | works (`rows::set`, at once): `DARNER_WHAT_LIMITS_FPS`, F2, `panels/limits.rs` |
-| FPS AT THE TOP (F4) | menu `fps_line` | works |
+| WHAT LIMITS FPS (F2) | menu `what_limits_fps` | not in Shiraz: F9 is the only panel in play |
+| FPS AT THE TOP (F4) | menu `fps_line` | not in Shiraz: F9 is the only panel in play |
 | FPS AND STATS POSITION | menu `panel_corner` | works for the F9 panel (`panel_side`, two corners); nat-f3 for F3 |
 | Start-up advice | menu `advisor` | works (`rows::set`, next start): `DARNER_ADVISOR=0` for none. Memory below its rated speed, and the driver's small room for shaders |
 

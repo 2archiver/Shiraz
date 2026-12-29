@@ -350,6 +350,10 @@ which gets a second), saves on their way go to disk (eight seconds at the most),
 are. Nothing is taken down, for everything runs until the last moment. A game that begins anew starts the same program with the new arguments.
 The player can have it begin again as it is, or with another profile (`system::again`).
 
+The launcher's Stop ends it the same way: the launcher sets an event (`SHIRAZ_STOP_EVENT`), a thread that waits for it does the three things, says so
+with another (`<name>-saved`), and the process goes. The launcher waits up to eight seconds for that, then ends what is left itself
+(`launcher/src-tauri/src/process/closing.rs`).
+
 If the card stops answering, what is known of it is written down and the game ends (`render/crash.rs`). The game's own reporter of crashes would send
 them away; it is kept and never called.
 

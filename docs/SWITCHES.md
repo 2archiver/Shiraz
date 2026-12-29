@@ -235,7 +235,7 @@ Most are from Mandy, so they keep their `DARNER_` names. All of this is on by it
 
 ### After 3.8 (not released yet)
 
-The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both), the others for Native, from Darner v2026.12.28.01 but for `SHIRAZ_NATIVE_SUN_PROGRAM`.
+The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both, and so is `SHIRAZ_MENU_RATE`), the others for Native, from Darner v2026.12.28.01 but for those that begin with `SHIRAZ_`.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -248,5 +248,7 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `DARNER_MAKE_ROOM` | on | `0`: textures nobody shows don't leave more of the card free while Windows has some of it outside. |
 | `SHIRAZ_PREPARE_ALL` | off | Native: `1` has Prepare Shaders and Play wait for every pipeline the game has (115,000), as 3.8 did, and not only for those play uses. |
 | `SHIRAZ_PREPARE_REST` | on | Native: the pipelines play has not used yet are made by a process of its own while the game loads and shows its menus, and never in play. `0` turns that off. |
+| `SHIRAZ_NATIVE_DRIVER_THREADS` | on | Native: while you play, the graphics driver's own compiling keeps to two processor threads, and gets all of them when a draw waits for it. `0`: it may use all of them always, as before. |
+| `SHIRAZ_MENU_RATE` | `60` | Both renderers: the most frames a second while the start menu, the pause menu, its map, saves or settings are up, where you chose no frame rate. 30 to 120; `0`: the game's own, as before. |
 
 `SHIRAZ_NATIVE_STALE_AWAY=0` now also keeps pictures the frame no longer uses from moving to the PC's memory on a full card.
