@@ -1,17 +1,17 @@
-# Shiraz 3.8: what is Shiraz's own, and what is ported
+# Shiraz 3.9: what is Shiraz's own, and what is ported
 
 Shiraz has two renderers: Default, built on VODKA, and Native, experimental. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
-**Share of the code.** Of about 484,500 lines of Rust under `native/`, about 5,500 (about 1.1%) are Shiraz's own, written since the import. Most of
+**Share of the code.** Of about 488,700 lines of Rust under `native/`, about 7,100 (about 1.5%) are Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, which are not counted as Shiraz's.
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
 Shiraz commit after it. Commits that brought in other projects' code as it was are left out: the import of Darner's outside files (`3a868f114`),
 Darner 12.27's ports (`4f113aedd`, `85f6e9f59`, `4617faeb1`) and Tequila's XeSS and exposure fix (`e707caa33`, `5d97aec2b`), and 3.8's ports (every
-commit of 3.8 that names Mandy or Vodka Continued as its source). That leaves out a few
+commit of 3.8 that names Mandy or Vodka Continued as its source), and 3.9's ports (`5db9a2d9c`, `156a919a1`, `3febda831`). That leaves out a few
 lines of Shiraz's own fitting in those commits, so the share is a little low rather than high. The total is every line of Rust under `native/`.
 Locales, docs and tests of the language files are not counted. (An earlier figure, 1.4%, counted Darner's later imports as Shiraz's by mistake.)
 The Default renderer is not part of this count.
@@ -20,7 +20,7 @@ The Default renderer is not part of this count.
 
 Shiraz's Default renderer is 3.5's (`vodka.exe`, built on VODKA by skuza), with five pieces made for it in 3.6: faster exact compute shaders from LarpCity v1.4-rc.4 and Coroq 1.5.1, the fed graphics heap at high residency priority, emptier card buffer heaps left to empty, a released view heap waiting for running work (LarpCity #1376), and the title's ray scene resting while nothing reads it. Its own and ported parts are listed in 3.5's docs and CHANGELOG. 3.8 adds 17 fixes in the game's own code from Mandy (`crates/shiraz-fixes`, 14 of them in Native too), LarpCity's wait for copies (#1501), qfv's Windows 10 root signatures, and Shiraz's own work on waits, mesh draws and the defaults of bigger cards. The rest of this page is about the Native renderer.
 
-After 3.8 (not released yet): memory for Intel's XeSS and its frame generation that stays on the card and is used again after a change of mode (`crates/larp-gpu/src/intelmem.rs`, `native/crates/darner-pc/src/render/intels.rs`) is Shiraz's own, for both renderers. The shared picture memory taken over after such a change is after Beer 0.15.6, with a wait for the card and the memory emptied first; which discarded textures are emptied is after Beer 0.15.0 and Visix; written views that end earlier are after Visix and Darner.
+3.9 (not released yet): memory for Intel's XeSS and its frame generation that stays on the card and is used again after a change of mode (`crates/larp-gpu/src/intelmem.rs`, `native/crates/darner-pc/src/render/intels.rs`) is Shiraz's own, for both renderers. The shared picture memory taken over after such a change is after Beer 0.15.6, with a wait for the card and the memory emptied first; which discarded textures are emptied is after Beer 0.15.0 and Visix; written views that end earlier are after Visix and Darner.
 
 ## Shiraz's own
 

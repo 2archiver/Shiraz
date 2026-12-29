@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased: Shiraz 3.9: Native freezes less, Stop really stops, and menus run at 60
+
+**Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.
+
+**Both renderers**
+
+- **Stop works at once and closes the game for certain.** A press could get lost while the launcher redrew the button, and "Game stopped" could show before the game was gone. Now the launcher asks the game to close, gives its saves up to 8 seconds, ends every process it started, and only then says it stopped. A second press doesn't wait for the saves.
+- **Menus at 60 fps.** The start menu, pause menu, map, saves and settings were held at the console's 30. The game's own limit is back as soon as you play. If you chose a frame-rate cap in F10, it counts in menus too.
+- **Changing the XeSS mode while playing no longer ruins the fps.** XeSS and its frame generation work in memory Windows keeps on the card, and it is used again after a change.
+- **Logs stay small.** No log file gets past 24 MB. A larger `launcher.log` from before is cut to its last 8 MB at the next start, and lines that repeat come less often.
+- **The launcher's Console page keeps up with the game**, shows when each line came, and keeps the game's last lines when you press Stop.
+
+**Default**
+
+- **After a change of the upscaler or its mode**, the game's shared picture memory goes into the block that's already there. Before, a second one of about 800 MB was made beside it.
+- **Less clearing.** Textures only shaders write keep what they hold when the game lets them go, as on the console. In one log that was 215 needless clears a frame.
+
+**Native**
+
+- **Far fewer freezes during play.** More of the shaders you use are loaded before you play, Windows' file of them is kept in the PC's memory, and the driver's own compiling keeps to two processor threads while you play. The "moving to the graphics card" pop-up only comes when a shader really has to be compiled. While its shader loads, something that would fade in or out can appear or go at once.
+- **A much shorter first Prepare Shaders.** It makes the shaders play is known to use, not all 115,307. The rest is made while the game loads its menus. The launcher counts what is made and shows the time left.
+- **F9 is Default's again:** the short panel, the full one, off. The extra fps line that stayed on screen is gone, and so are F2, F3 and F4.
+- **Room on a full card:** textures no longer move by themselves after Windows took some memory, pictures the frame is done with lie beside the card, and new texture memory is made in the background.
+- **The sun's shadow where things let coloured light through** runs a faster shader on NVIDIA cards.
+- **Picture fixes:** far plants no longer go missing for a frame on some cards, and lamps no longer read light values before they are written.
+
+After the update Native remakes about 740 shaders, once.
+
+**Still open:** how much the freeze fixes help on a GTX 1650 needs a longer run, and a few seconds of stalls when a save first loads are still there in Default.
+
+Thanks to Darner v2026.12.28.01, Beer and Visix, whose fixes are in here. docs/CREDITS.md and UPSTREAMS.md name them, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
+
 ## 3.8 — Shiraz 3.8: Native plays, and both renderers hold up longer
 
 **The Native renderer starts now.** In 3.7 the launcher looked for it in its own settings folder (`AppData\Roaming`) instead of the folder you extracted Shiraz to, so Play and Prepare Shaders only said it was missing. It is in the zip and in the update from 3.7, and every release is now checked by having its own launcher find and start both renderers.

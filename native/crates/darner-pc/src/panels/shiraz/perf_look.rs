@@ -217,6 +217,30 @@ pub(crate) fn panel(v: &PerfView) -> Panel {
     Panel { columns: COLUMNS, rows }
 }
 
+/// All of it, with the figures of a GTX 1650 in the city.
+#[cfg(test)]
+pub(crate) fn city() -> PerfView {
+    PerfView {
+        full: true,
+        frame_ms: Some(86.2),
+        shown: Some(23),
+        render: Some([960, 540, 1920, 1080]),
+        last: vec![80.0, 90.0, 240.0, 85.0],
+        slow: Some([150.0, 250.0, 1249.8]),
+        card_busy: Some(97.0),
+        draws: Some(4211.0),
+        cpu: Some([78.0, 98.0]),
+        thread: Some(93.0),
+        ram: Some(16 << 30),
+        vram: Some([4820 << 20, 3344 << 20]),
+        card_size: Some(3935 << 20),
+        pools: vec![(FILES, 1300 << 20), (LATER, 0), (DRAWN, 900 << 20), (BUFFERS, 1100 << 20), (FREE, 40 << 20)],
+        shared: Some([2918 << 20, 15 << 30]),
+        pipelines: Some(7224),
+        compiling: 3,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,32 +259,9 @@ mod tests {
         }
     }
 
-    /// All of it, with the figures of a GTX 1650 in the city.
-    fn whole() -> PerfView {
-        PerfView {
-            full: true,
-            frame_ms: Some(86.2),
-            shown: Some(23),
-            render: Some([960, 540, 1920, 1080]),
-            last: vec![80.0, 90.0, 240.0, 85.0],
-            slow: Some([150.0, 250.0, 1249.8]),
-            card_busy: Some(97.0),
-            draws: Some(4211.0),
-            cpu: Some([78.0, 98.0]),
-            thread: Some(93.0),
-            ram: Some(16 << 30),
-            vram: Some([4820 << 20, 3344 << 20]),
-            card_size: Some(3935 << 20),
-            pools: vec![(FILES, 1300 << 20), (LATER, 0), (DRAWN, 900 << 20), (BUFFERS, 1100 << 20), (FREE, 40 << 20)],
-            shared: Some([2918 << 20, 15 << 30]),
-            pipelines: Some(7224),
-            compiling: 3,
-        }
-    }
-
     #[test]
     fn the_whole_panel_has_what_the_default_renderers_has() {
-        let p = panel(&whole());
+        let p = panel(&city());
         let labels: Vec<&str> = p.rows.iter().skip(1).filter_map(|r| Some(r.spans.first()?.text.as_str())).collect();
         assert_eq!(
             labels,

@@ -144,6 +144,22 @@ pub fn show(panel: Panel) {
     put(Place::Middle, panel);
 }
 
+/// The panel shown in the middle now, as it is laid over a picture `width` x `height` big, in a PPM file's bytes: for the tests that make pictures of
+/// the menu's pages.
+#[doc(hidden)]
+pub fn shown_as_ppm(width: u32, height: u32) -> Option<Vec<u8>> {
+    let slot = SLOTS[Place::Middle as usize].panel.lock().unwrap_or_else(|e| e.into_inner());
+    let panel = &slot.as_ref()?.1;
+    let scale = scale(panel, width, height);
+    (scale > 0).then(|| ppm(&raster(panel, Look::menu(scale))))
+}
+
+fn ppm(picture: &Picture) -> Vec<u8> {
+    let mut file = format!("P6 {} {} 255\n", picture.width, picture.height).into_bytes();
+    file.extend(picture.pixels.iter().flatten());
+    file
+}
+
 /// Shows no panel in the middle from the next present on.
 pub fn hide() {
     take_away(Place::Middle);

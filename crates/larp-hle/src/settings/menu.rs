@@ -1607,4 +1607,39 @@ mod tests {
             assert!(def.label.chars().count() < usize::from(VALUE_AT - LABEL_AT), "{key}");
         }
     }
+
+    /// Every page of F10 as it opens with nothing chosen, from its first row to its last, and one with a value being chosen: as files in the folder
+    /// `SHIRAZ_PICTURES`.
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures_of_f10() {
+        let folder = std::path::PathBuf::from(std::env::var_os("SHIRAZ_PICTURES").expect("SHIRAZ_PICTURES"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut s = open_menu();
+        s.opts = super::super::options(std::path::Path::new("settings.ini"), &s.file);
+        s.opts.iter_mut().for_each(|o| o.env = None);
+        s.live = true;
+        s.manager = larp_game::hooks::hooks(crate::mouselook::BUILD).and_then(|h| h.settings.as_ref());
+        let picture = |s: &mut State, name: String| {
+            // (Without a game there is no file of the controls to name.)
+            s.menu.note = Some(String::new());
+            show(s);
+            std::fs::write(folder.join(name), overlay::shown_as_ppm(1920, 1080).expect("it fits")).unwrap();
+        };
+        for (page, name) in ["picture", "untested", "controls"].into_iter().enumerate() {
+            s.menu.page = page;
+            let rows = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(&s, page).len() };
+            for (n, first) in (0..rows).step_by(VISIBLE).enumerate() {
+                s.menu.top[page] = first.min(rows.saturating_sub(VISIBLE));
+                s.menu.cursor[page] = first;
+                picture(&mut s, format!("f10-{name}-{}.ppm", n + 1));
+            }
+        }
+        s.menu.page = 0;
+        s.menu.top[0] = 0;
+        s.menu.cursor[0] = on_page(&s, 0).iter().position(|&o| s.opts[o].def.key == "upscaler").unwrap();
+        s.menu.edit = Some(1);
+        picture(&mut s, "f10-choosing.ppm".to_owned());
+        overlay::hide();
+    }
 }

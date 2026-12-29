@@ -473,4 +473,44 @@ mod tests {
             assert_eq!(mine, theirs, "{}", m.key);
         }
     }
+
+    /// Every page of F10 as it opens with nothing chosen, from its first row to its last, one with a value being chosen, and F9's two sizes with a
+    /// GTX 1650's figures: as files in the folder `SHIRAZ_PICTURES`. (It sets up the settings of the whole program, so it runs alone.)
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures_of_f9_and_f10() {
+        use super::*;
+        let folder = std::path::PathBuf::from(std::env::var_os("SHIRAZ_PICTURES").expect("SHIRAZ_PICTURES"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let ppm = |name: String, (w, h, pixels): (u32, u32, Vec<[u8; 4]>)| {
+            let mut file = format!("P6 {w} {h} 255\n").into_bytes();
+            file.extend(pixels.iter().flat_map(|p| [p[0], p[1], p[2]]));
+            std::fs::write(folder.join(name), file).unwrap();
+        };
+        let files = std::env::temp_dir().join(format!("shiraz-f10-{}", std::process::id()));
+        std::fs::create_dir_all(&files).unwrap();
+        crate::settings::load(files.join("settings.ini"));
+        super::super::load(files.join("settings.ini"));
+        let guard = super::super::state();
+        let s = guard.as_ref().unwrap();
+        for page in pages(s) {
+            let rows = on_page(s, page).len();
+            for (i, first) in (0..rows).step_by(VISIBLE).enumerate() {
+                let mut n = nav();
+                (n.page, n.cursor[page], n.top[page]) = (page, first, first.min(rows.saturating_sub(VISIBLE)));
+                drop(n);
+                ppm(format!("f10-{}-{}.ppm", PAGES[page].to_lowercase(), i + 1), panel::menu_pixels(&super::panel(s), 1920, 1080).unwrap());
+            }
+        }
+        let mut n = nav();
+        (n.page, n.top[0], n.edit) = (0, 0, Some(1));
+        n.cursor[0] = on_page(s, 0).iter().position(|&o| s.opts[o].def.key == "upscaler").unwrap();
+        drop(n);
+        ppm("f10-choosing.ppm".to_owned(), panel::menu_pixels(&super::panel(s), 1920, 1080).unwrap());
+        for (full, name) in [(false, "f9-short"), (true, "f9-full")] {
+            let view = crate::panels::shiraz::perf_look::PerfView { full, ..crate::panels::shiraz::perf_look::city() };
+            ppm(format!("{name}.ppm"), panel::corner_pixels(&crate::panels::shiraz::perf_look::panel(&view), 1.0));
+        }
+        let _ = std::fs::remove_dir_all(&files);
+    }
 }

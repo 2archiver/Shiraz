@@ -931,6 +931,34 @@ mod sampler {
             }
         }
 
+        /// F9's two sizes with the figures of a GTX 1650 in the city, as files in the folder `SHIRAZ_PICTURES`. The card's rows come from what the test
+        /// says, since the runner has no such card.
+        #[test]
+        #[ignore = "makes pictures to look at"]
+        fn pictures_of_f9() {
+            let folder = std::path::PathBuf::from(std::env::var_os("SHIRAZ_PICTURES").expect("SHIRAZ_PICTURES"));
+            std::fs::create_dir_all(&folder).unwrap();
+            BUSY.store(97.0f32.to_bits(), Ordering::Relaxed);
+            COPIED.store(28.0f32.to_bits(), Ordering::Relaxed);
+            for (pool, mb) in [(Pool::Textures, 1900u64), (Pool::Geometry, 940), (Pool::AliasPool, 789), (Pool::FedHeap, 210), (Pool::FrameGen, 40)] {
+                crate::hostmem::piece(pool, Place::Card, mb << 20);
+            }
+            for (size, name) in [(Size::Simple, "f9-short"), (Size::Full, "f9-full")] {
+                let mut s = Sampler::new(size as u32, Instant::now());
+                s.minute.extend((0..600).map(|n| if n % 97 == 5 { 190.0 } else { 82.0 + (n * 7 % 13) as f32 }));
+                s.times.extend(s.minute.iter().rev().take(GRAPH).rev());
+                let mut panel = s.panel();
+                if size == Size::Full {
+                    let at = panel.rows.iter().position(|r| r.spans.first().is_some_and(|s| s.text == "pipelines")).unwrap();
+                    let mut card = vram_rows(4300 << 20, 4_155_965_440, Some(3000 << 20), 3344 << 20);
+                    memory(&mut card, 3344 << 20, 4300 << 20);
+                    card.push(line("shared", "2.8 / 15.9 GB", Tone::Value));
+                    panel.rows.splice(at..at, card);
+                }
+                std::fs::write(folder.join(format!("{name}.ppm")), super::super::super::ppm(&super::super::super::raster(&panel, super::super::super::Look::corner(1.0)))).unwrap();
+            }
+        }
+
         #[test]
         fn headline_uses_a_second_even_when_the_graph_holds_less() {
             let mut s = Sampler::new(Size::Simple as u32, Instant::now());

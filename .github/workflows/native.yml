@@ -117,3 +117,17 @@ jobs:
           $still | ForEach-Object { Write-Host "  $_" }
           if ($still.Count -gt 0 -or $failed.Count -eq 0) { exit 1 }
           exit 0
+      # The user looks at every F9 and F10 screen before a release. (Also where a test above failed.)
+      - name: Pictures of the F9 and F10 screens
+        if: always()
+        env:
+          SHIRAZ_PICTURES: ${{ github.workspace }}\pictures
+        run: |
+          if ("${{ inputs.older }}") { exit 0 }
+          cargo test --locked -p darner-pc --lib -- --ignored pictures_of_f9_and_f10
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-native
+          path: pictures
