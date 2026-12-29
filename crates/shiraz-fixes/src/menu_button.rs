@@ -244,7 +244,8 @@ pub fn frame(frame: Frame) -> Does {
         let player = ((base + PLAYER) as *const u64).read_volatile();
         let reasons = byte(REASONS);
         let paused = PAUSES.into_iter().any(|at| byte(at) != 0) || (reasons != 0 && !super::menus::waits_for_drive(reasons));
-        (paused, byte(START_MENU) == 0 && player != 0)
+        // (In the settings the game is not paused, and Menu opens none.)
+        (paused, byte(START_MENU) == 0 && player != 0 && !super::look::a_page_is_up())
     };
     let reads = super::reads::waiting();
     let game = Game { paused, plays, draws: DRAWS.load(Relaxed) };

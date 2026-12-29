@@ -1161,6 +1161,10 @@ pub(crate) unsafe fn screen_shown(base: usize) -> Option<&'static str> {
             if hud_comp_visible(base, entries, count, HUD_PAUSE_MENU) {
                 return Some("pause_menu");
             }
+            // (Shiraz.)
+            if hud_comp_visible(base, entries, count, shiraz_fixes::menus::SETTINGS_PART) {
+                return Some(shiraz_fixes::menus::SETTINGS);
+            }
             if hud_comp_visible(base, entries, count, HUD_SHOP_MENU) {
                 return Some("shop_menu");
             }

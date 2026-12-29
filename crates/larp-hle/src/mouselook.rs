@@ -902,6 +902,20 @@ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
     }
 }
 
+/// Shiraz: a page of the pause menu's that shows with no pause: its name for `shiraz_fixes::menus`.
+///
+/// # Safety
+/// `base` is the mapped title image of [`BUILD`], with a player and no pause (the table can be half made otherwise).
+pub(crate) unsafe fn page_at(base: usize) -> Option<&'static str> {
+    use shiraz_fixes::menus::{PAUSE_PAGE, SETTINGS, SETTINGS_PART};
+    // SAFETY: the caller's promise.
+    unsafe {
+        let (entries, count) = hud_table(base)?;
+        let pages = [(SETTINGS_PART, SETTINGS), (HUD_PAUSE_MENU, PAUSE_PAGE)];
+        pages.into_iter().find(|&(hash, _)| hud_comp_visible(base, entries, count, hash)).map(|(_, name)| name)
+    }
+}
+
 /// Shiraz: the wheel shows, whatever else does.
 ///
 /// # Safety

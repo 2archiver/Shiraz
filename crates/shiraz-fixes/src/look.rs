@@ -3,7 +3,7 @@
 //!
 //! In 3.9 slow motion and the roads were told from inside the traffic's fix, behind its first checks: when those did not pass, all three were silent
 //! and nothing said why.
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,12 @@ const UP: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(60);
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+/// One of the pages the game shows without a pause is up.
+static PAGE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn a_page_is_up() -> bool {
+    PAGE.load(Relaxed)
+}
 
 pub(crate) fn install(blake3_hex: &str, base: usize) {
     if blake3_hex == crate::BUILD {
@@ -92,6 +98,7 @@ pub fn look(screen: Option<&str>, now: Instant) {
     if base == 0 {
         return;
     }
+    PAGE.store(matches!(screen, Some(crate::menus::SETTINGS | crate::menus::PAUSE_PAGE)), Relaxed);
     let rate = crate::slow_motion::look(base, now);
     let place = crate::cars_in_view::pointer(base + PLAYER).and_then(|player| crate::cars_in_view::value::<16>(player + PLACE)).and_then(|bytes| crate::cars_in_view::place(crate::cars_in_view::words(&bytes)));
     if let Some(place) = place {

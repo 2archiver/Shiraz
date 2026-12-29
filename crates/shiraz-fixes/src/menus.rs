@@ -14,6 +14,13 @@ use std::time::{Duration, Instant};
 /// The name for the screen on which the game holds the world for its files, and nothing else.
 pub const WAITS_FOR_DRIVE: &str = "waits_for_drive";
 
+/// The names for the pages the game shows with no pause at all: its settings, opened from the pause menu, and what else that menu has. The city is drawn
+/// behind them as in play.
+pub const SETTINGS: &str = "settings_menu";
+pub const PAUSE_PAGE: &str = "pause_menu";
+/// The settings' name in the game's table of what its interface shows, as it has names: the find is DarlingLucia's (Praisser, GPL-3.0-or-later).
+pub const SETTINGS_PART: u32 = 0x7241_7E17;
+
 /// The game's byte with the reasons for a pause says that it waits for its files, and has no other reason. (Which bit that is: DarlingLucia's and Beer's
 /// find, GPL-3.0-or-later.)
 pub fn waits_for_drive(reasons: u8) -> bool {
@@ -104,7 +111,7 @@ pub struct Watch {
 /// Whether this screen is a menu; none for the one there is while the game has no player: the start menu, or loading.
 fn menu(screen: &str) -> Option<bool> {
     match screen {
-        "frontend" | "user_pause" | "menu_pause" | "sys_pause" | "pause_menu" | "map" => Some(true),
+        "frontend" | "user_pause" | "menu_pause" | "sys_pause" | PAUSE_PAGE | SETTINGS | "map" => Some(true),
         "no_local_player" => None,
         // (Behind a shop's menu or a question the world goes on.)
         _ => Some(false),
@@ -153,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_menu_has_more_frames_and_play_has_the_games_own_at_once() {
-        for menu in ["frontend", "user_pause", "menu_pause", "sys_pause", "pause_menu", "map"] {
+        for menu in ["frontend", "user_pause", "menu_pause", "sys_pause", "pause_menu", "settings_menu", "map"] {
             assert_eq!(through(&[(None, 1000, 5), (Some(menu), 3000, 0), (None, 1000, 0)]), [(1200, true), (4000, false)], "{menu}");
         }
         // From the pause menu to the map and back is one menu.

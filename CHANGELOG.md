@@ -7,6 +7,7 @@
 - **The game waits for your hard drive less.** On a hard drive the game stops the world by itself until what's around you has loaded. Shiraz now remembers which parts of the game's files your last sessions used and reads them back into spare RAM, the newest first, while the drive has nothing else to do: at the start, in menus and while paused. No game file is copied, the memory stays free for everything else, and it's off on an SSD. How much it gains hasn't been measured yet.
 - **Those waits aren't taken for the pause menu any more.** Some of the "menus that never open" in our logs were the game waiting for the drive. They now have a line of their own in the log.
 - **Menu closes the menu at once.** In 3.9 a second press soon after the menu opened did nothing.
+- **The game's settings pages count as a menu.** 3.9 took them for play, so they kept the console's 30 fps limit. The city is still drawn behind them, which is what holds them back most.
 - **A menu nobody touches cools down.** After 20 seconds without a press a menu goes back to 30 fps. The first touch brings 60 back.
 - **Cars stay in view: a second way in.** In a player's 3.9 log this fix never got to look at the cars. It now works without the camera's place or a certain kind of script call, and the log says how it goes.
 - **The log has its slow motion and road loading lines again.** They hung on the car fix and were silent with it.

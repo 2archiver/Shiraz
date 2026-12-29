@@ -93,6 +93,9 @@ enum Screen {
     SystemPause,
     /// Shiraz: the game holds the world for its files, and for nothing else.
     WaitsForDrive,
+    /// Shiraz: the game's settings, or another page of its pause menu, with the game not paused.
+    Settings,
+    PausePage,
     Frontend,
     Loading,
 }
@@ -106,6 +109,8 @@ impl Screen {
             Screen::Map => Some("map"),
             Screen::SystemPause => Some("sys_pause"),
             Screen::WaitsForDrive => Some(shiraz_fixes::menus::WAITS_FOR_DRIVE),
+            Screen::Settings => Some(shiraz_fixes::menus::SETTINGS),
+            Screen::PausePage => Some(shiraz_fixes::menus::PAUSE_PAGE),
             Screen::Frontend => Some("frontend"),
             Screen::Loading => Some("no_local_player"),
         }
@@ -119,6 +124,8 @@ impl Screen {
             Screen::Map => "map",
             Screen::SystemPause => "system_pause",
             Screen::WaitsForDrive => shiraz_fixes::menus::WAITS_FOR_DRIVE,
+            Screen::Settings => "settings",
+            Screen::PausePage => "pause_page",
             Screen::Frontend => "frontend",
             Screen::Loading => "loading",
         }
@@ -134,6 +141,8 @@ struct Globals {
     /// The reasons for the system pause, a bit each.
     sys_pause: u8,
     pause: bool,
+    /// The page that shows with no pause.
+    page: Option<&'static str>,
     dominant: u64,
     gameplay: u64,
 }
@@ -153,6 +162,8 @@ fn screen_of(g: Globals) -> Screen {
         Screen::WaitsForDrive
     } else if g.sys_pause != 0 {
         Screen::SystemPause
+    } else if let Some(page) = g.page {
+        if page == shiraz_fixes::menus::SETTINGS { Screen::Settings } else { Screen::PausePage }
     } else if ptr_ok(g.dominant) && ptr_ok(g.gameplay) && g.dominant != g.gameplay {
         Screen::ScriptedCamera
     } else {
@@ -167,12 +178,15 @@ unsafe fn read(base: usize) -> Globals {
     unsafe {
         let byte = |rva: usize| ((base + rva) as *const u8).read_volatile();
         let qword = |rva: usize| ((base + rva) as *const u64).read_unaligned();
+        let (frontend, player) = (byte(UI_FRONTEND_ACTIVE) != 0, qword(LOCAL_PLAYER) != 0);
+        let (sys_pause, pause) = (byte(SYS_PAUSE), byte(USER_PAUSE) != 0 || byte(MENU_PAUSE) != 0);
         Globals {
-            frontend: byte(UI_FRONTEND_ACTIVE) != 0,
-            player: qword(LOCAL_PLAYER) != 0,
+            frontend,
+            player,
             map: crate::mouselook::map_active(),
-            sys_pause: byte(SYS_PAUSE),
-            pause: byte(USER_PAUSE) != 0 || byte(MENU_PAUSE) != 0,
+            sys_pause,
+            pause,
+            page: if player && !frontend && !pause && sys_pause == 0 { crate::mouselook::page_at(base) } else { None },
             dominant: qword(CAM_DOMINANT_DIRECTOR),
             gameplay: qword(CAM_GAMEPLAY_DIRECTOR),
         }
@@ -395,7 +409,7 @@ fn watch(base: usize, lines: bool) {
             (true, true) => "a pause, and its own wait for the drive",
         };
         // SAFETY: as above.
-        let wheel = unsafe { crate::mouselook::wheel_at(base) };
+        let wheel = globals.player && !globals.frontend && unsafe { crate::mouselook::wheel_at(base) };
         for line in said {
             match w.may_say(at) {
                 None => {}
@@ -490,6 +504,8 @@ mod tests {
         assert_eq!(screen_of(Globals { map: true, pause: true, ..world() }), Screen::Map);
         assert_eq!(screen_of(Globals { sys_pause: 1, ..world() }), Screen::SystemPause);
         assert_eq!(screen_of(Globals { sys_pause: 2, ..world() }), Screen::WaitsForDrive);
+        assert_eq!(screen_of(Globals { page: Some(shiraz_fixes::menus::SETTINGS), dominant: B, ..world() }), Screen::Settings);
+        assert_eq!(screen_of(Globals { page: Some("pause_menu"), ..world() }), Screen::PausePage);
         assert_eq!(screen_of(Globals { sys_pause: 3, ..world() }), Screen::SystemPause, "the player's own as well");
         // The game's pause menu sets its system pause too (the 2.6 log).
         assert_eq!(screen_of(Globals { pause: true, sys_pause: 1, ..world() }), Screen::PauseMenu);
