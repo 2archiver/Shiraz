@@ -1959,6 +1959,11 @@ pub(crate) mod tests {
             // (The last hundred would have to be compiled.)
             assert!(n >= 200 || pipelines.keep(&of(words), false) == Ok(true));
         }
+        // (They are written on a thread of their own, and found once they are.)
+        let began = Instant::now();
+        while pipelines.shared.compiled.as_ref().unwrap().len() < 200 && began.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         drop(drawn);
         let words = all.clone();
         let programs = Programs::new(pipelines, Box::new(move |object| Some(words[object - 1].clone())), Duration::from_secs(20)).noted_in(Some(Drawn::open(&at).unwrap().0));

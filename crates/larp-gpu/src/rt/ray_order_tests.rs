@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32G32B32_FLOAT, DXGI_FORMAT_UNKNOWN};
 
+use super::first_level::OUT_OF_THE_WAY;
 use super::{Job, Placement, Ready, block, buffer, placed, prebuild, record_jobs, size_job, structure};
 use crate::host::{Host, HostList, transition};
 use crate::hostmem::Pool;
@@ -49,6 +50,83 @@ fn ray() -> Option<Vec<u32>> {
     Some(bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect())
 }
 
+fn uploaded(host: &Host, words: &[u32], kept: &mut Vec<ID3D12Resource>) -> u64 {
+    let bytes = size_of_val(words);
+    let (buffer, at) = host.upload_buffer(Pool::Bind, bytes as u64).unwrap();
+    // SAFETY: the mapping of a live buffer of that many bytes.
+    let gpu = unsafe {
+        std::ptr::copy_nonoverlapping(words.as_ptr().cast::<u8>(), at, bytes);
+        buffer.GetGPUVirtualAddress()
+    };
+    kept.push(buffer);
+    gpu
+}
+
+/// A triangle that the ray meets where `aside` is 0.
+fn corners(aside: f32) -> [u32; 9] {
+    [aside, 0.0, 0.0, aside + 1.0, 0.0, 0.0, aside, 1.0, 0.0].map(f32::to_bits)
+}
+
+fn triangle(at: u64) -> D3D12_RAYTRACING_GEOMETRY_DESC {
+    D3D12_RAYTRACING_GEOMETRY_DESC {
+        Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
+        Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
+        Anonymous: D3D12_RAYTRACING_GEOMETRY_DESC_0 {
+            Triangles: D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC {
+                IndexFormat: DXGI_FORMAT_UNKNOWN,
+                VertexFormat: DXGI_FORMAT_R32G32B32_FLOAT,
+                VertexCount: 3,
+                VertexBuffer: D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE { StartAddress: at, StrideInBytes: 12 },
+                ..Default::default()
+            },
+        },
+    }
+}
+
+/// The words of an instance of the bottom level at `level`, its ID 1.
+fn instance(level: u64) -> Vec<u32> {
+    let rows = [1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_bits);
+    rows.into_iter().chain([0xFF00_0001, 0, level as u32, (level >> 32) as u32]).collect()
+}
+
+/// What this card's empty top levels are made of ([`OUT_OF_THE_WAY`]): one triangle far from the ray. Built before
+/// anything of the layer's. `None`, said, on a card that builds none.
+fn out_of_the_way(host: &Host, kept: &mut Vec<ID3D12Resource>) -> Option<()> {
+    let Ok(device) = windows::core::Interface::cast::<ID3D12Device5>(&host.device) else {
+        eprintln!("Windows' software card builds no structures: what rays meet is not checked");
+        return None;
+    };
+    let geometry = [triangle(uploaded(host, &corners(500.0), kept))];
+    let inputs = super::host_inputs(false, 0, 1, &geometry, 0);
+    let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
+    // SAFETY: inputs whose description lives through the call.
+    unsafe { device.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &mut info) };
+    let built = D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
+    let level = buffer(info.ResultDataMaxSizeInBytes, built, "a test's structure").unwrap();
+    let scratch = buffer(info.ScratchDataSizeInBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "a test's scratch").unwrap();
+    let list = host.new_list().unwrap();
+    list.note_gpu_work();
+    // SAFETY: an open list, and buffers that live as long as the card.
+    let at = unsafe {
+        let at = level.GetGPUVirtualAddress();
+        let build = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {
+            DestAccelerationStructureData: at,
+            Inputs: inputs,
+            SourceAccelerationStructureData: 0,
+            ScratchAccelerationStructureData: scratch.GetGPUVirtualAddress(),
+        };
+        let list: ID3D12GraphicsCommandList4 = windows::core::Interface::cast(&list.list).unwrap();
+        list.BuildRaytracingAccelerationStructure(&build, None);
+        at
+    };
+    list.close();
+    host.execute(&[&list]);
+    kept.extend([level, scratch]);
+    let one = uploaded(host, &instance(at), kept);
+    OUT_OF_THE_WAY.store(one, std::sync::atomic::Ordering::Relaxed);
+    Some(())
+}
+
 struct Card {
     host: &'static Host,
     ready: &'static Ready,
@@ -82,6 +160,8 @@ impl Card {
         let code = ray()?;
         let host = crate::host::software_host_for_test()?;
         crate::bvh::hooked_for_test();
+        let mut kept = Vec::new();
+        out_of_the_way(host, &mut kept)?;
         let Some(ready) = super::ready() else {
             eprintln!("Windows' software card has no ray queries: what rays meet is not checked");
             return None;
@@ -101,20 +181,12 @@ impl Card {
         }
         .unwrap();
         eprintln!("the software card and the ray's program are made");
-        Some(Card { host, ready, root, program, kept: RefCell::default() })
+        Some(Card { host, ready, root, program, kept: RefCell::new(kept) })
     }
 
     /// The address of `words` in memory the card reads.
     fn upload(&self, words: &[u32]) -> u64 {
-        let bytes = size_of_val(words);
-        let (buffer, at) = self.host.upload_buffer(Pool::Bind, bytes as u64).unwrap();
-        // SAFETY: the mapping of a live buffer of that many bytes.
-        let gpu = unsafe {
-            std::ptr::copy_nonoverlapping(words.as_ptr().cast::<u8>(), at, bytes);
-            buffer.GetGPUVirtualAddress()
-        };
-        self.kept.borrow_mut().push(buffer);
-        gpu
+        uploaded(self.host, words, &mut self.kept.borrow_mut())
     }
 
     /// The block of a top level, as the title makes it: of the size it is told for so many instances.
@@ -151,34 +223,16 @@ impl Card {
 
     /// A bottom level the title names `name`: a triangle in the way of the ray.
     fn bottom(&self, name: u64) -> Job {
-        let corners = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_bits);
         let mut job = self.job(name, false);
-        job.geometries.push(D3D12_RAYTRACING_GEOMETRY_DESC {
-            Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
-            Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
-            Anonymous: D3D12_RAYTRACING_GEOMETRY_DESC_0 {
-                Triangles: D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC {
-                    IndexFormat: DXGI_FORMAT_UNKNOWN,
-                    VertexFormat: DXGI_FORMAT_R32G32B32_FLOAT,
-                    VertexCount: 3,
-                    VertexBuffer: D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE {
-                        StartAddress: self.upload(&corners),
-                        StrideInBytes: 12,
-                    },
-                    ..Default::default()
-                },
-            },
-        });
+        job.geometries.push(triangle(self.upload(&corners(0.0))));
         size_job(self.ready, &mut job);
         job
     }
 
     /// A top level at `title` with one instance, of the bottom level `name`, its ID 1.
     fn top(&self, title: u64, name: u64) -> Job {
-        let rows = [1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_bits);
-        let instance: Vec<u32> = rows.into_iter().chain([0xFF00_0001, 0, name as u32, (name >> 32) as u32]).collect();
         let mut job = self.job(title, true);
-        job.instances = Some((self.upload(&instance), 0));
+        job.instances = Some((self.upload(&instance(name)), 0));
         size_job(self.ready, &mut job);
         job.placement = placed(title, job.info.ResultDataMaxSizeInBytes, true, "a test's build").expect("a place");
         job

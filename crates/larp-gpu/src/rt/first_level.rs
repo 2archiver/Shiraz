@@ -116,12 +116,24 @@ pub(crate) fn take() -> Vec<Arc<FirstLevel>> {
     WAITING.take()
 }
 
+/// In a test: the address of the one instance an "empty" top level is made with there, out of every ray's way. Windows'
+/// software card, as Windows Server 2025 has it, divides by the number of instances and ends the process at none.
+#[cfg(test)]
+pub(super) static OUT_OF_THE_WAY: AtomicU64 = AtomicU64::new(0);
+
+/// What an empty top level is built from: no instances.
 pub(super) fn inputs() -> D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
-    D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+    let nothing = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
         Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL,
         DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
         ..Default::default()
+    };
+    #[cfg(test)]
+    if let one @ 1.. = OUT_OF_THE_WAY.load(Ordering::Relaxed) {
+        let of = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0 { InstanceDescs: one };
+        return D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS { NumDescs: 1, Anonymous: of, ..nothing };
     }
+    nothing
 }
 
 /// Builds `these` on `list`, an open one that holds nothing else. They share a scratch buffer, so each waits for the one
