@@ -203,7 +203,7 @@ mod tests {
         let logs = std::env::temp_dir().join(format!("shiraz-run-log-{}", std::process::id()));
         std::fs::create_dir_all(&logs).unwrap();
         // As 3.8 left it: 31 MB, and an old one beside it.
-        let old = "[stderr] a line of a run long ago, as long as they are\n".repeat(560_000);
+        let old = "[stderr] a line of a run long ago, as long as they are\n".repeat(600_000);
         std::fs::write(logs.join("launcher.log"), &old).unwrap();
         std::fs::write(logs.join("launcher.old.log"), &old).unwrap();
         assert!(old.len() > 30 << 20);

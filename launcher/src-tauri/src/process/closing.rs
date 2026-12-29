@@ -459,14 +459,13 @@ mod tests {
         let tree = Tree::of(&child, vec![start.clone(), game.clone()], since);
         let mut stray = stand_in(&game, "game").spawn().unwrap();
         let began = Instant::now();
-        while tree.left().len() < 3 {
+        // (Windows may give each a conhost.exe, which is one of the run's as well.)
+        let ours = |name: &str| tree.left().iter().filter(|l| l.name == name).count();
+        while ours("shiraz-native-start.exe") < 1 || ours("shiraz-game.exe") < 2 {
             assert!(began.elapsed() < Duration::from_secs(30), "they do not start: {:?}", tree.left());
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(tree.whole() && tree.running());
-        let names: std::collections::BTreeSet<String> = tree.left().into_iter().map(|l| l.name).collect();
-        assert_eq!(names.into_iter().collect::<Vec<_>>(), ["shiraz-game.exe", "shiraz-native-start.exe"]);
-
         let (mut closing, pressed) = (Closing::default(), Instant::now());
         loop {
             let left = tree.left();
