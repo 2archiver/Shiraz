@@ -267,6 +267,8 @@ pub(crate) fn next() -> Keys {
     crate::pad::note_other_pad(reader.pads.iter().any(Option::is_some));
     let now = reader.began.elapsed().as_micros() as u64;
     let Pads { all, used } = reader.pads(playstation::mode(), !pads::left_out(), now, playstation::pads_into);
+    // (A press shorter than the frame before it. Those of PlayStation pads read by ourselves are all looked at as it is.)
+    let all = crate::short_press::frame(all, out, !reader.reports.is_empty() || pads::left_out());
     rumble::route(&reader.motors);
     let (all, asked) = reader.asks(out, all, Instant::now());
     *lock(&PADS_NOW) = all;

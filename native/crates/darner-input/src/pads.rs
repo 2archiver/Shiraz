@@ -150,6 +150,17 @@ pub(crate) fn read(xbox: &mut [Option<PadState>; PADS], nintendo: &mut [bool; PA
     places
 }
 
+/// What the pads read this moment, all as one ([`crate::short_press`]); `None` while nobody can say.
+pub(crate) fn glance() -> Option<PadState> {
+    let places = if sdl::active() { sdl::pads() } else { xinput::glance()? };
+    Some(places.into_iter().flatten().fold(PadState::REST, |all, pad| PadState {
+        buttons: all.buttons | pad.buttons,
+        left_trigger: all.left_trigger.max(pad.left_trigger),
+        right_trigger: all.right_trigger.max(pad.right_trigger),
+        ..all
+    }))
+}
+
 /// Lays the pads of a tool outside over those of the PC, in every frame.
 #[cfg(feature = "bench-remote")]
 pub type FromOutside = fn(&mut [Option<PadState>; PADS]);

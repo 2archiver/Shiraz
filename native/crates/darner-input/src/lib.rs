@@ -48,6 +48,7 @@ mod rumble;
 mod script;
 mod sdl;
 mod seat;
+mod short_press;
 mod stadia;
 pub mod strength;
 pub mod feel;
@@ -202,6 +203,7 @@ pub unsafe fn install(base: usize, host: Host) -> Result<(), String> {
     dualsense::begin();
     actions::bind(|key| darners.get(key).cloned());
     pads::start(darners.get("pad_buttons").map(String::as_str));
+    short_press::start();
     impulse::start();
     rumble::start();
     truekeys::pad::set_forced_prompts(prompts::forced_truekeys_style(std::env::var("DARNER_PROMPTS").ok().as_deref()));

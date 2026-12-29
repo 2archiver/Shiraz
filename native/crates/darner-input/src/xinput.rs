@@ -115,6 +115,12 @@ pub(crate) fn read(last: &mut [Option<PadState>; PADS]) {
     }
 }
 
+/// What the pads that are there read this moment. Nobody is waited for: `None` while another thread asks.
+pub(crate) fn glance() -> Option<[Option<PadState>; PADS]> {
+    let _library = LIBRARY.try_lock().ok()?;
+    Some(std::array::from_fn(|place| CONNECTED[place].load(Relaxed).then(|| ask(place)).flatten()))
+}
+
 /// Whether something is pressed on a pad this moment. (Nobody is waited for: while another thread asks, no.)
 pub(crate) fn pressed() -> bool {
     let Ok(_library) = LIBRARY.try_lock() else { return false };
