@@ -22,6 +22,8 @@ const LISTS: usize = 2048;
 const ASKED: Duration = Duration::from_secs(3);
 /// An answer is about so many frames at least: the lists of the last ones are not through yet when they are counted.
 const FRAMES: u32 = 30;
+/// The same for the log. (Shiraz: with thirty the line stayed away below ten frames a second, just where it is looked for.)
+const SAID: u32 = 8;
 
 /// Where a list is with its clock.
 const NONE: u8 = 0;
@@ -74,7 +76,7 @@ impl Sums {
     /// The milliseconds the card worked for a frame since the last time this was asked, and of how many frames that is.
     fn told(&mut self) -> Option<(f64, u32)> {
         let (frames, busy) = std::mem::take(&mut self.told);
-        (frames >= FRAMES && self.rate > 0.0).then(|| (busy as f64 / self.rate / f64::from(frames), frames))
+        (frames >= SAID && self.rate > 0.0).then(|| (busy as f64 / self.rate / f64::from(frames), frames))
     }
 
     /// How much of a frame the card works, in percent, if one usually takes `usual`.
