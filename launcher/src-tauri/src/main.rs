@@ -432,9 +432,10 @@ fn start_process(
     reply(state.runner.start(app, &state.base, config, kind))
 }
 
+/// Shiraz 3.9: beside the window's own thread and behind no lock, so that a press counts whatever else the launcher is at. (An update begins only
+/// where nothing runs, and Stop writes no settings.)
 #[tauri::command]
-fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
-    let _settings = settings_write(&state.settings_io)?;
+async fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
     reply(state.runner.stop())
 }
 

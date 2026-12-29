@@ -12,6 +12,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
+mod closing;
 mod compat;
 mod native;
 mod native_run;

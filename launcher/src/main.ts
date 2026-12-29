@@ -884,6 +884,14 @@ function updatePaletteTrigger(): void {
   }
 }
 
+const markup = new WeakMap<HTMLElement, string>()
+
+function setMarkup(element: HTMLElement, html: string): void {
+  if (markup.get(element) === html) return
+  markup.set(element, html)
+  element.innerHTML = html
+}
+
 function updateChrome(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('.rail-nav [role="tab"][data-tab]')) {
     const selected = btn.dataset.tab === tab
@@ -962,9 +970,11 @@ function updateChrome(): void {
       : starting
         ? t('Starting…')
         : t('Play')
-    quickLaunch.innerHTML = `${isRunning ? icons.stop : icons.play}<span>${esc(label)}</span>`
+    // (Only when it changes: a press whose button is drawn anew before it is let go is no click to the browser, and this runs every few seconds and
+    // with every piece of news from the game.)
+    setMarkup(quickLaunch, `${isRunning ? icons.stop : icons.play}<span>${esc(label)}</span>`)
     quickLaunch.classList.toggle('is-running', isRunning)
-    quickLaunch.disabled = stopping || starting || runtimeBusy || updateInstalling || (!isRunning && !ready)
+    quickLaunch.disabled = !isRunning && (starting || runtimeBusy || updateInstalling || !ready)
     quickLaunch.title = !isRunning && !ready ? t('Finish setup on the Play page first') : ''
   }
 
@@ -1202,7 +1212,7 @@ function updateShaderDrawer(): void {
       msgEl.textContent = backendText(process.message)
     }
   }
-  if (cancelBtn) cancelBtn.disabled = stopping
+  if (cancelBtn) cancelBtn.disabled = false
 
   if (pctEl) pctEl.textContent = pct != null ? `${pct}%` : '…'
   if (track && fill) {
@@ -3389,8 +3399,9 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
   }
 }
 
+// (Pressed again, it no longer waits for the game's saves.)
 async function stopProcess(): Promise<void> {
-  if (stopping || !process?.active) return
+  if (!process?.active) return
   stopping = true
   updateChrome()
   try {
@@ -4944,7 +4955,7 @@ function wireEvents(): void {
     updateHeroLiveReadout()
     updateShaderDrawer()
     const statusText = el('rail-status-text')
-    if (statusText && process.kind === 'play') {
+    if (statusText && process.kind === 'play' && !stopping) {
       statusText.textContent = t('Running · {0}', formatDuration(Date.now() - telemetry.startedAt))
     }
   }, 1000)

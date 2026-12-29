@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, TerminateProcess, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, GetProcessId, INFINITE, SetEvent, TerminateProcess, WaitForSingleObject};
 
 use super::imports::Ours;
 use super::tasks::lock;
@@ -64,6 +64,43 @@ pub(super) fn install() {
     #[cfg(darner_profile_train)]
     super::training::begin();
     darner_loader::before_a_crash_ends_it(crashed);
+    if let Ok(name) = std::env::var(STOP) {
+        when_stopped(&name, |saved| {
+            end_then("Stop was pressed in Shiraz's launcher", move || {
+                // SAFETY: an event of this process's, never closed.
+                unsafe { SetEvent(saved as HANDLE) };
+            });
+        });
+    }
+}
+
+/// Shiraz: the event Stop in the launcher sets, by name (`launcher/src-tauri/src/process/closing.rs`): the game closes itself then, with its saves on disk.
+/// The launcher waits for `<name>-saved`, for eight seconds at the most, and ends whatever is left.
+const STOP: &str = "SHIRAZ_STOP_EVENT";
+
+/// Has a thread wait for the event `name`. `stopped` gets the one to set when all is on disk.
+fn when_stopped(name: &str, stopped: impl FnOnce(usize) + Send + 'static) -> bool {
+    let ours = name.strip_prefix(r"Local\ShirazStop-").is_some_and(|id| (8..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit()));
+    if !ours {
+        tracing::warn!("Stop in the launcher only ends the game: the event it named is none of its own");
+        return false;
+    }
+    // SAFETY: names with their nought, which live for the calls; plain creations.
+    let [asked, saved] = [name.to_owned(), format!("{name}-saved")].map(|name| {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        unsafe { CreateEventW(std::ptr::null(), 1, 0, wide.as_ptr()) as usize }
+    });
+    if asked == 0 || saved == 0 {
+        tracing::warn!("Stop in the launcher only ends the game: {}", std::io::Error::last_os_error());
+        return false;
+    }
+    let wait = move || {
+        // SAFETY: an event of this process's, never closed.
+        if unsafe { WaitForSingleObject(asked as HANDLE, INFINITE) } == 0 {
+            stopped(saved);
+        }
+    };
+    std::thread::Builder::new().name("pc-stop".into()).spawn(wait).is_ok()
 }
 
 /// The process is about to end, for the code at `at` crashed. What was handed in to be saved still goes to disk, and nothing goes on shaking.
@@ -335,6 +372,36 @@ pub fn after_the_one_before() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As the launcher does it: it sets the event it named, and hears when all is on disk.
+    #[test]
+    fn stop_in_the_launcher_is_heard_and_answered() {
+        use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE};
+        assert!(!when_stopped(r"Global\ShirazStop-0123abcd", |_| {}) && !when_stopped(r"Local\ShirazStop-xyz", |_| {}));
+        let name = format!(r"Local\ShirazStop-{:08x}0a1b2c3d", std::process::id());
+        let (tell, told) = mpsc::channel();
+        assert!(when_stopped(&name, move |saved| {
+            tell.send(()).unwrap();
+            // SAFETY: the event it was given.
+            unsafe { SetEvent(saved as HANDLE) };
+        }));
+        let open = |name: String, access| {
+            let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            // SAFETY: a name with its nought, which lives for the call.
+            unsafe { OpenEventW(access, 0, wide.as_ptr()) }
+        };
+        let (asked, saved) = (open(name.clone(), EVENT_MODIFY_STATE), open(format!("{name}-saved"), SYNCHRONIZATION_SYNCHRONIZE));
+        assert!(!asked.is_null() && !saved.is_null());
+        assert!(told.recv_timeout(Duration::from_millis(30)).is_err(), "nobody pressed it");
+        // SAFETY: events opened above.
+        unsafe {
+            SetEvent(asked);
+            assert_eq!(WaitForSingleObject(saved, 20_000), 0);
+            CloseHandle(asked);
+            CloseHandle(saved);
+        }
+        told.recv().unwrap();
+    }
 
     /// What crashed may never let go of a lock.
     #[test]

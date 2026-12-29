@@ -8,13 +8,14 @@ use std::{
     process::{Child, Command, ExitStatus},
     sync::{Arc, Mutex, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::closing::{self, Act, Closing, Tree};
 use super::{Kind, native};
 use crate::config::Config;
 
@@ -44,8 +45,13 @@ struct Active {
     kind: Option<Kind>,
     child: Option<Child>,
     /// Every process of the run: the native start and the game program it starts.
-    job: Option<tree::Job>,
+    tree: Option<Arc<Tree>>,
     cancelled: bool,
+    /// When Stop was pressed, and whether its time for saves is over (or it was pressed again).
+    pressed: Option<Instant>,
+    now_or_never: bool,
+    /// The event on which the game is asked to close (`SHIRAZ_STOP_EVENT`); taken by the first Stop.
+    stop_event: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -152,24 +158,52 @@ impl Runner {
         self.active.lock().unwrap().kind.is_some()
     }
 
+    /// Stop: the run counts as stopped from here on, and the thread that follows it does the rest ([`super::closing`]). The game is asked to close and
+    /// gets a moment for its saves; a second press does not wait for that. Returns at once.
     pub fn stop(&self) -> Result<()> {
-        self.end_now()
+        let event = {
+            let mut active = self.active.lock().unwrap();
+            if active.kind.is_none() {
+                return Ok(());
+            }
+            active.cancelled = true;
+            let first = active.pressed.is_none();
+            active.pressed.get_or_insert_with(Instant::now);
+            let event = active.stop_event.take().filter(|_| first && active.child.is_some());
+            active.now_or_never |= event.is_none();
+            event.zip(active.pressed)
+        };
+        if let Some((name, pressed)) = event {
+            let runner = self.clone();
+            thread::spawn(move || {
+                closing::ask_to_close(&name, closing::SAVES);
+                let mut active = runner.active.lock().unwrap();
+                // (It may be over, and the next run have begun.)
+                if active.pressed == Some(pressed) {
+                    active.now_or_never = true;
+                }
+            });
+        }
+        Ok(())
     }
 
     /// Ends the run at once (also when the launcher's window closes).
     pub fn end_now(&self) -> Result<()> {
-        let mut active = self.active.lock().unwrap();
-        if active.kind.is_some() {
+        let tree = {
+            let mut active = self.active.lock().unwrap();
+            if active.kind.is_none() {
+                return Ok(());
+            }
             active.cancelled = true;
-            // The whole tree first, so the game program goes too; then the start.
-            if let Some(job) = active.job.as_ref() {
-                job.end();
+            active.now_or_never = true;
+            active.pressed.get_or_insert_with(Instant::now);
+            if let Some(child) = active.child.as_mut() {
+                let _ = child.kill();
             }
-            if let Some(child) = active.child.as_mut()
-                && child.try_wait()?.is_none()
-            {
-                child.kill().context("Stopping the game")?;
-            }
+            active.tree.clone()
+        };
+        if let Some(tree) = tree {
+            tree.end();
         }
         Ok(())
     }
@@ -180,7 +214,11 @@ impl Runner {
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         config.validate()?;
-        let command = native::command(&super::native_root(&config), &config, kind == Kind::Shaders)?;
+        let mut command = native::command(&super::native_root(&config), &config, kind == Kind::Shaders)?;
+        let stop_event = (kind == Kind::Play).then(closing::new_stop_event_name);
+        if let Some(name) = &stop_event {
+            command.env(closing::STOP_EVENT, name);
+        }
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
         // Shiraz 2.8: past 64 MB at a start launcher.log becomes launcher.old.log (the one before that goes) and a new one starts, so a run's log
@@ -207,8 +245,11 @@ impl Runner {
         *active = Active {
             kind: Some(kind),
             child: None,
-            job: None,
+            tree: None,
             cancelled: false,
+            pressed: None,
+            now_or_never: false,
+            stop_event,
         };
         drop(active);
         let runner = self.clone();
@@ -257,14 +298,18 @@ impl Runner {
     fn execute(&self, mut command: Command, output: &mut Output, minimize_window: bool) -> Result<RunReport> {
         let mut active = self.active.lock().unwrap();
         ensure!(!active.cancelled, "Operation canceled");
+        // (The start, and what it starts from its own folder.)
+        let start = Path::new(command.get_program());
+        let programs = ["shiraz-game.exe", "shiraz-native.exe"].map(|name| start.with_file_name(name)).into_iter().chain([start.to_owned()]).collect();
+        let since = SystemTime::now();
         let mut child = command.spawn().context("Starting the native renderer")?;
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
-        let job = tree::Job::of(&child);
-        if job.is_none() {
-            output.note("Stop game ends the start only: Windows did not give the launcher a job object for the game's processes.");
+        let tree = Tree::of(&child, programs, since);
+        if !tree.whole() {
+            output.note("Windows did not give the launcher a job object for the game's processes: Stop finds them by where they lie.");
         }
-        active.job = job;
+        active.tree = Some(Arc::new(tree));
         active.child = Some(child);
         drop(active);
         output.message(if output.status.kind == Kind::Play { "Starting Shiraz" } else { "Preparing shaders" });
@@ -275,9 +320,11 @@ impl Runner {
         let mut said = native::Said::default();
         let mut exit = None;
         let mut disconnected = false;
-        let mut stop_seen: Option<Instant> = None;
-        let mut stop_retried = false;
-        while exit.is_none() || !disconnected {
+        let mut closing = Closing::default();
+        // (Stopped: until no process is left, also when nobody holds the output open any more. A game that is being closed is no longer heard of long
+        // before Windows is through with it.)
+        let mut left_of_it = false;
+        while exit.is_none() || !disconnected || left_of_it {
             let mut lines = Vec::new();
             match receive.recv_timeout(Duration::from_millis(60)) {
                 Ok(line) => lines.push(line),
@@ -325,49 +372,52 @@ impl Runner {
             if !lines.is_empty() {
                 output.lines(&lines);
             }
-            if let Some(message) = update {
+            if let Some(message) = update.filter(|_| self.active.lock().unwrap().pressed.is_none()) {
                 output.message(message);
             }
             if exit.is_none() {
                 exit = self.active.lock().unwrap().child.as_mut().unwrap().try_wait()?;
             }
-            let (cancelled, others) = {
+            let (tree, stopped) = {
                 let active = self.active.lock().unwrap();
-                (active.cancelled, active.job.as_ref().is_some_and(tree::Job::running))
+                (active.tree.clone(), active.cancelled.then(|| (active.pressed.unwrap_or_else(Instant::now), active.now_or_never)))
             };
-            // Stop must end the game: if a process of it still runs a few seconds after Stop, the whole tree is ended again.
-            if cancelled {
-                let since = *stop_seen.get_or_insert_with(|| {
-                    output.note("Stop game: ending the game's processes");
-                    Instant::now()
-                });
-                if (exit.is_none() || others) && !stop_retried && since.elapsed() > Duration::from_secs(4) {
-                    stop_retried = true;
-                    output.note("Stop game: the game was still running 4 seconds after Stop; ending it again");
-                    let mut active = self.active.lock().unwrap();
-                    if let Some(job) = active.job.as_ref() {
-                        job.end();
-                    }
-                    if let Some(child) = active.child.as_mut() {
-                        let _ = child.kill();
+            let mut others = tree.as_ref().is_some_and(|tree| tree.running());
+            // Stop is over when no process of the game is left, and not before.
+            if let Some(((pressed, now_or_never), tree)) = stopped.zip(tree.as_ref()) {
+                let left = tree.left();
+                others |= !left.is_empty();
+                for act in closing.turn(Instant::now(), pressed, now_or_never, &left) {
+                    match act {
+                        Act::Hide => tree.hide(),
+                        Act::End => tree.end(),
+                        Act::Note(text) => output.note(text),
+                        Act::Message(text) => output.message(text),
                     }
                 }
+            }
+            let cancelled = stopped.is_some();
+            left_of_it = cancelled && others;
+            if cancelled {
                 if exit.is_some() && !others {
                     let last = super::last_lines(&receive, Duration::from_millis(500));
                     if !last.is_empty() {
                         output.lines(&last);
                     }
+                    if let Some(line) = closing.over(Instant::now()) {
+                        output.note(line);
+                    }
                     break;
                 }
             }
-            if disconnected && exit.is_none() {
+            if disconnected && (exit.is_none() || left_of_it) {
                 thread::sleep(Duration::from_millis(60));
             }
         }
         {
             let mut active = self.active.lock().unwrap();
             active.child = None;
-            active.job = None;
+            active.tree = None;
         }
         Ok(RunReport { exit: exit.unwrap(), native: said })
     }
@@ -378,85 +428,4 @@ fn base_shown(command: &Command) -> String {
     command.get_program().to_string_lossy().into_owned()
 }
 
-/// The game's process tree, as a Windows job object: what the native start starts
-/// is in the job too, so Stop game can end all of it.
-mod tree {
-    use std::process::Child;
-
-    #[cfg(windows)]
-    pub struct Job(windows::Win32::Foundation::HANDLE);
-
-    // SAFETY: a job object's handle may be used from any thread.
-    #[cfg(windows)]
-    unsafe impl Send for Job {}
-    // SAFETY: as above.
-    #[cfg(windows)]
-    unsafe impl Sync for Job {}
-
-    #[cfg(windows)]
-    impl Job {
-        /// A new job holding `child` (`None` if Windows refuses, as it can
-        /// for a process already in a job that allows no nesting).
-        pub fn of(child: &Child) -> Option<Job> {
-            use std::os::windows::io::AsRawHandle;
-            use windows::Win32::Foundation::HANDLE;
-            use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
-            // SAFETY: plain creation; the child's handle is live while it is borrowed.
-            unsafe {
-                let job = Job(CreateJobObjectW(None, windows::core::PCWSTR::null()).ok()?);
-                AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle())).ok()?;
-                Some(job)
-            }
-        }
-
-        /// Ends every process in the job.
-        pub fn end(&self) {
-            // SAFETY: our live job handle.
-            let _ = unsafe { windows::Win32::System::JobObjects::TerminateJobObject(self.0, 1) };
-        }
-
-        /// Whether a process of the job still runs.
-        pub fn running(&self) -> bool {
-            use windows::Win32::System::JobObjects::{
-                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
-                QueryInformationJobObject,
-            };
-            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-            // SAFETY: our live job handle and a buffer of the class's size.
-            let asked = unsafe {
-                QueryInformationJobObject(
-                    Some(self.0),
-                    JobObjectBasicAccountingInformation,
-                    (&raw mut info).cast(),
-                    std::mem::size_of_val(&info) as u32,
-                    None,
-                )
-            };
-            asked.is_ok() && info.ActiveProcesses > 0
-        }
-    }
-
-    #[cfg(windows)]
-    impl Drop for Job {
-        fn drop(&mut self) {
-            // SAFETY: our handle, closed once. Closing it leaves the
-            // processes running (no kill-on-close): only Stop ends them.
-            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
-        }
-    }
-
-    #[cfg(not(windows))]
-    pub struct Job;
-
-    #[cfg(not(windows))]
-    impl Job {
-        pub fn of(_: &Child) -> Option<Job> {
-            None
-        }
-        pub fn end(&self) {}
-        pub fn running(&self) -> bool {
-            false
-        }
-    }
-}
 
