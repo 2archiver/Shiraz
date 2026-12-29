@@ -902,6 +902,15 @@ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
     }
 }
 
+/// Shiraz: the wheel shows, whatever else does.
+///
+/// # Safety
+/// `base` is the mapped title image of [`BUILD`].
+pub(crate) unsafe fn wheel_at(base: usize) -> bool {
+    // SAFETY: the caller's promise.
+    unsafe { hud_table(base).is_some_and(|(entries, count)| hud_comp_visible(base, entries, count, HUD_QUICK_SELECT)) }
+}
+
 /// The weapon / equipment / radio wheel shows (and no pause or shop menu).
 pub fn radial_wheel_active() -> bool {
     let base = BASE.load(Ordering::Acquire);

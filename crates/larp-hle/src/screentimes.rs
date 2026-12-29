@@ -387,6 +387,15 @@ fn watch(base: usize, lines: bool) {
             continue;
         }
         let (reads_waiting, oldest_read_ms) = larp_gpu::screentimes::reads_waiting();
+        // Shiraz: what holds the game now, by the kinds its own code has for that, and what else goes on (focus and the wheel slow the time down).
+        let held_by = match (globals.sys_pause & 1 != 0, globals.sys_pause & 2 != 0) {
+            (false, false) => "nothing",
+            (true, false) => "a pause (its menu, a question)",
+            (false, true) => "its own wait for the drive",
+            (true, true) => "a pause, and its own wait for the drive",
+        };
+        // SAFETY: as above.
+        let wheel = unsafe { crate::mouselook::wheel_at(base) };
         for line in said {
             match w.may_say(at) {
                 None => {}
@@ -395,7 +404,10 @@ fn watch(base: usize, lines: bool) {
                     Said::Change => tracing::info!(
                         now = screen.name(),
                         was = was.name(),
-                        pause_reasons = globals.sys_pause,
+                        held_by,
+                        pause_bits = globals.sys_pause,
+                        time_percent = shiraz_fixes::slow_motion::percent(),
+                        wheel,
                         was_ms = for_ms,
                         frames,
                         longest_frame_ms,
