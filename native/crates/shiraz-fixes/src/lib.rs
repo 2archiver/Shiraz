@@ -8,6 +8,8 @@ pub(crate) use darner_loader as loader;
 mod fixes;
 #[path = "../../../../crates/shiraz-fixes/src/drive.rs"]
 pub mod drive;
+#[path = "../../../../crates/shiraz-fixes/src/held_reads.rs"]
+pub mod held_reads;
 #[path = "../../../../crates/shiraz-fixes/src/look.rs"]
 pub mod look;
 #[path = "../../../../crates/shiraz-fixes/src/warm.rs"]

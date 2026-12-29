@@ -203,6 +203,7 @@ pub unsafe fn install(hash: &str, base: usize, game: Game) -> Result<(), String>
     let in_order = arm == Some(true) && !std::env::var("SHIRAZ_DISK_ORDER").is_ok_and(|v| matches!(v.trim(), "0" | "off"));
     tracing::info!(hard_disk = ?arm, in_order, "files: the drive the game is on, and whether its reads start in the order they lie there (SHIRAZ_DISK_ORDER)");
     reads::install(reading_threads(), store, in_order)?;
+    shiraz_fixes::held_reads::install(shiraz_fixes::held_reads::With { show: Some(|head, text| crate::panels::lasting_notice(head, text)), wake: Some(reads::wake) });
     let _ = SAYS.set(game.says);
     window::tell(game.messages);
     ending::stops(game.stop);

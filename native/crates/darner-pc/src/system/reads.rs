@@ -469,9 +469,10 @@ impl Reads {
             let mut lanes = lock(&self.lanes);
             // (Shiraz: while the pause menu is on its way, what the engine asks for goes before what it had asked for.)
             if first_in_line || shiraz_fixes::menu_button::opening().is_some() { lanes.add_first(lane, reads) } else { lanes.add(lane, reads.into_iter()) }
+            // (Said before the lanes are free again, or an older number could stay.)
+            shiraz_fixes::reads::wait(lanes.waiting());
             lanes.waiting()
         };
-        shiraz_fixes::reads::wait(waiting);
         if n == 1 { self.more.notify_one() } else { self.more.notify_all() }
         if waiting >= self.help_from {
             self.help.notify_all();
@@ -552,7 +553,10 @@ impl Reads {
         if !ok {
             self.counts.failed.fetch_add(1, Relaxed);
         }
-        landed(landing, read.bytes as usize, ok);
+        {
+            let _step = shiraz_fixes::held_reads::step("hands a texture over");
+            landed(landing, read.bytes as usize, ok);
+        }
         if there {
             lock(&self.places).remove(read.to, number);
         }
@@ -643,7 +647,9 @@ impl Reads {
             (Packing::Blocks(format), Source::File(file, at), Some(store)) => {
                 let key = Key::new(file, at, read.stored, read.bytes, format);
                 let began = Instant::now();
+                let step = shiraz_fixes::held_reads::step("has a kept texture read");
                 let n = store.get(&key, &file.name, out, other);
+                drop(step);
                 self.counts.reading.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
                 if let Some(n) = n {
                     self.counts.kept.fetch_add(1, Relaxed);
@@ -733,6 +739,14 @@ fn tell_of(name: &str) -> bool {
     drop(told);
     crate::panels::lasting_notice(format!("Damaged game file: {name}"), "The game may hang until an undamaged copy is in its place.");
     true
+}
+
+/// Shiraz: wakes everybody who reads, whether there is something for him or not (`shiraz_fixes::held_reads`).
+pub(super) fn wake() {
+    if let Some(reads) = READS.get() {
+        reads.more.notify_all();
+        reads.help.notify_all();
+    }
 }
 
 fn reads() -> &'static Reads {

@@ -234,6 +234,7 @@ impl File {
         place.Anonymous.Anonymous.Offset = at as u32;
         place.Anonymous.Anonymous.OffsetHigh = (at >> 32) as u32;
         let mut n = 0;
+        let _held = shiraz_fixes::held_reads::reading(&self.name, at, out.len());
         // SAFETY: a handle nobody else has now, of a file that was not opened for overlapped reads: the read has ended when Windows answers.
         if unsafe { ReadFile(one.0, out.as_mut_ptr(), out.len().min(MOST) as u32, &mut n, &mut place) } != 0 {
             free().push(one);

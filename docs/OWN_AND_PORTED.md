@@ -52,6 +52,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Cars in view | A car of the traffic that the player can see is marked as one to stay, by the game's own function, and goes back to the game's own rule as soon as it is out of view. | `fixes/cars_in_view.rs` |
 | Settings pages without the city | The pause menu's own frames say which stretches of a frame a menu has. While the game stands still behind its settings pages, the others are not recorded. The numbers' names are Darner's. | `settings_pages.rs` |
 | Files read ahead | What the last sessions read of the game's files comes back into Windows' file cache while the drive has nothing to do. | `warm.rs` |
+| Reads without an answer | A read that Windows doesn't answer for 5 seconds is named in the log and asked for once more; if reads wait for a reason of our own, the log says where and all readers are woken. | `held_reads.rs` |
 | Hard disk reads | Reads start in the order they lie on the drive, one that has waited too long first and then those near it, so that all get through sooner; the log says how long they wait. What a read is for cannot be told from it. | `crates/shiraz-fixes/src/reads.rs` |
 | Menu button | One press opens the menu and it stays open; a failed opening is tried again and noted in the log. | `crates/shiraz-fixes/src/menu_button.rs` |
 | Short presses | A pad's press that is over before the next frame still reaches the game. | `darner-input/src/short_press.rs` |

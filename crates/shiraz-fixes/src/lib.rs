@@ -5,6 +5,7 @@ pub(crate) use larp_loader as loader;
 
 pub mod drive;
 mod fixes;
+pub mod held_reads;
 pub mod look;
 pub mod menu_button;
 pub mod menus;

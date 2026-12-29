@@ -89,6 +89,7 @@ pub fn run(
     if let Some(title) = storage.parent() {
         shiraz_fixes::playing::hold(title);
         shiraz_fixes::warm::install(title);
+        shiraz_fixes::held_reads::install(shiraz_fixes::held_reads::With::default());
     }
     println!(
         "title          {:08X}, storage {} ({} MB)",

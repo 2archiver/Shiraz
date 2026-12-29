@@ -102,6 +102,12 @@ pub fn quiet() -> Duration {
     if waiting() > 0 { Duration::ZERO } else { since().elapsed().saturating_sub(Duration::from_millis(LAST.load(Relaxed))) }
 }
 
+/// For how long reads have waited while none began. None: none waits, or none ever began.
+pub fn stands() -> Option<Duration> {
+    let last = LAST.load(Relaxed);
+    (waiting() > 0 && last > 0).then(|| since().elapsed().saturating_sub(Duration::from_millis(last)))
+}
+
 /// `reads` of them start now, the first of which was asked for `waited` ago.
 pub fn started(reads: u64, waited: Duration) {
     LAST.store(u64::try_from(since().elapsed().as_millis()).unwrap_or(0), Relaxed);

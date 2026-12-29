@@ -170,6 +170,7 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     disk::note(&file);
     let id = store::FileId::of(&name, &file);
     let mut file = File::new(file, id);
+    file.name = basename(&name).into();
     file.warm = shiraz_fixes::drive::path(&file.file).zip(file.length).and_then(|(path, bytes)| shiraz_fixes::warm::opened(&path, bytes));
     let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), file);
     put(out, file)
@@ -322,6 +323,8 @@ struct File {
     id: Option<store::FileId>,
     /// Shiraz: what is read of it is kept for the next session.
     warm: Option<&'static shiraz_fixes::warm::Opened>,
+    /// Shiraz: what the log calls it if a read of it gets no answer.
+    name: Box<str>,
 }
 
 impl File {
@@ -337,6 +340,7 @@ impl File {
             no_readers: AtomicBool::new(false),
             id,
             warm: None,
+            name: Box::default(),
         }
     }
 
@@ -2240,7 +2244,9 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     if let Some(warm) = entry.warm {
         warm.wanted(request.offset, out.len() as u64);
     }
+    let held = shiraz_fixes::held_reads::reading(&entry.name, request.offset, out.len());
     let result = read_exact_at(entry.reader(), out, request.offset);
+    drop(held);
     result.map_err(|(done, hr)| fail_with_read(request, hr, "reading the source", Some(done)))
 }
 
@@ -2264,11 +2270,15 @@ fn read_exact_with(
     use windows_sys::Win32::Foundation::ERROR_NO_SYSTEM_RESOURCES;
 
     let mut done = 0;
+    let mut given_up = 0;
     let mut reclaim = Some(release);
     while done < out.len() {
         match read(&mut out[done..], offset + done as u64) {
             Ok(0) => return Err((done, END_OF_FILE)),
             Ok(n) => done += n,
+            // Shiraz: given up because the drive did not answer (`held_reads`):
+            // asked for once more, from the first unread byte.
+            Err(error) if error.raw_os_error() == Some(shiraz_fixes::held_reads::GIVEN_UP) && given_up < 4 => given_up += 1,
             // Even sub-KiB archive reads can fail at the Windows commit
             // limit. Shed the decoded cache once and resume at the first
             // unread byte. A second failure still completes the request.
