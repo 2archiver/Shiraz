@@ -94,12 +94,60 @@ thread_local! {
     };
 }
 
-/// The pixel shaders of the title's decoration bake (the title:
-/// `PS_BakeDecorations_*`), by the first 16 hex digits of their hash as the
-/// frame listings print it. They draw into a 256x256 corner of 2048x2048
-/// targets and name no texture in a table.
-pub(crate) const BAKE_PIXEL_SHADERS: [&str; 4] =
-    ["c0a7fe77b1862e10", "0d1575a396dfe513", "b7cfd8dda91ebb6b", "280967ad158cee0b"];
+/// Pixel shaders whose one draw the title keeps, by the first 16 hex digits
+/// of their hash as the frame listings print it: six forms of a character's
+/// decorations (every form is known by its name too, [`draws_once`]; they draw
+/// into a 256x256 corner of 2048x2048 targets and name no texture in a table),
+/// and six tables of the lighting, made once at the start: the reflection's,
+/// the area lights' and the hair's. Dropped, a table stays zero: black skin
+/// and crushed rooms. (From clancy-larp, e4d137db and 45a05db, GPL-3.0-or-later.)
+pub(crate) const BAKE_PIXEL_SHADERS: [&str; 12] = [
+    // PS_BakeDecorations_*
+    "c0a7fe77b1862e10",
+    "0d1575a396dfe513",
+    "b7cfd8dda91ebb6b",
+    "280967ad158cee0b",
+    // PS_DecorationBlend_*
+    "fcee612943c008e0",
+    "d126bcae5d5d8d26",
+    // The tables.
+    "a467d848ace5810d",
+    "8992ac65c3b6b5eb",
+    "f9b6e2728e0628b0",
+    "1b86ffadd1d70850",
+    "8919e24c5ce2816a",
+    "2a0d503ba0532798",
+];
+
+/// Whether a program draws once what the title then keeps: one of
+/// [`BAKE_PIXEL_SHADERS`], or a character's tattoos, badges and dirt, by the
+/// name the title's compiler left in the container. 322 of its programs are
+/// `PS_BakeDecorations_*` and 17 `PS_DecorationBlend_*`, and which of them a
+/// character needs shows only as it loads.
+pub(crate) fn draws_once(stage: &str, hash: &str, container: &[u8]) -> bool {
+    BAKE_PIXEL_SHADERS.contains(&hash)
+        || (stage == "pixel"
+            && crate::cullfirst::program_name(container).is_some_and(|name| {
+                let name = name.rsplit(':').next().unwrap_or(name);
+                name.starts_with("PS_BakeDecorations_") || name.starts_with("PS_DecorationBlend_")
+            }))
+}
+
+#[cfg(test)]
+mod draws_once_tests {
+    #[test]
+    fn a_characters_decorations_and_the_lightings_tables_draw_once() {
+        let named = |stage: &str, name: &str| super::draws_once(stage, "of no list", format!("DXBC..\0{name}_Wrapped\0..").as_bytes());
+        for form in ["PS_BakeDecorations_0110_583f45fe", "PS_DecorationBlend_0001_ff00f5de", "ped:PS_BakeDecorations_0656b4af"] {
+            assert!(named("pixel", form), "{form}");
+        }
+        for name in ["PS_DeferredTextured_c5fd36bb", "PS_Decal_Dynamic_Forward_0123abcd", "PS_Bake"] {
+            assert!(!named("pixel", name), "{name}");
+        }
+        assert!(!named("mesh", "MSNC_VS_BakeDecorations_b1e4d949"));
+        assert!(super::draws_once("pixel", "a467d848ace5810d", b""));
+    }
+}
 
 // A buffer range a shader names through an unordered access view is given
 // to shaders as written (snapshot before the submission, compare and write

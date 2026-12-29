@@ -74,6 +74,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | 14 fixes in the game's code | Mandy's classic renderer | Made into one crate both of Shiraz's renderers use, each fix with its own switch and none with a setting. |
 | Next version: doors in sight, no model, sound effects, the loading screen's wait, textures near the camera | Mandy `0632053ef` (after Coroq), `8c0ff4c3e` (after PengVIn), `6a884d4ff` | Five changes in the crate both renderers use. The rule for textures goes together with Shiraz's own thinning by distance. |
 | Next version: a lock that is never given back, a task deleted at work, a thing without a type | Bedrock 0.9.1 `420813b` (after Tequila, PengVIn, Suspect and QFV) | Three more in that crate, close to the source. Default alone: rays that look at the game's own address, the rule for its lowest threads (Darner's), two shaders for decals (Yotikz's), all written into Shiraz's code. |
+| Next version: what is drawn once and kept is waited for (Default) | clancy-larp `45a05db`, `e4d137db` | Asked once for each shader, when it first comes. |
 | Next version: far trees that go missing for a picture (Default) | Mandy `528d15432` | Taken as it is; Native had it from Darner. |
 | Next version: less copied without Resizable BAR | Mandy `6ef00b432`, `86ae13541`, `9f87631c2` | Close to the source, under Shiraz's names. |
 | Next version: reads put into a stream at a bad moment, saves without a thread | Vodka Continued `a8a92705`, `147ba0ee` | Written into Shiraz's own reads and its end of the game. |

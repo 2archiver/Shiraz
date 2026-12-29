@@ -2394,6 +2394,7 @@ mod tests {
             stage,
             hash: hash.to_owned(),
             cull: false,
+            once: false,
             container: Vec::new(),
             builder_spilled: OnceLock::new(),
             compile_started: Default::default(),

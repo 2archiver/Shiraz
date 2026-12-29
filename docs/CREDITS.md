@@ -21,7 +21,7 @@ The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.
 - **qfv** (Aspect12, Lewis Wood): root signatures Windows 10 accepts, and the find that the game's streaming thread needs a processor in short bursts when it is late.
 - **LarpCity larp**: work that waits for its copies and landings that end at the first signal (gamingwithhomie), the sun shadow tile fix, zeroed discarded textures, five faster compute shaders (v1.4-rc.4), a pad's short presses, texture detail that comes back by time (after otormund's Vodka Rebirth) and audio inputs in their order.
 - **Coroq** (the Coroq contributors, a fork of Kelvaroq): the faster sky shader, the rest for the game's ray scene with ray tracing off. Code only: Coroq's NOTICE keeps its name, logo and look to itself.
-- **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix.
+- **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix. After 3.9: what the game draws once and keeps is waited for (Default).
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
 - **funk-larp** (funkyraptorzz): the hair shadow tile fix, from **larp-frontier** (CuddlyBlanket), and the weather fix guard.
 - **Tequila** (recompdev; nerofrizzy), **larp-more-better** and **VODKA PR #1850** (motixo): hair shadow masks, tree tessellation. After 3.9, all by recompdev: 24 marches through fog and clouds (Default), the local exposure, and the reading and writing of mesh programs behind `mesh_room.rs` (both renderers).
