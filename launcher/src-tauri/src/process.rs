@@ -4,6 +4,8 @@
 use std::{
     path::{Path, PathBuf},
     process::Command,
+    sync::mpsc::Receiver,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -13,6 +15,27 @@ use tauri::AppHandle;
 mod compat;
 mod native;
 mod native_run;
+
+/// A line of a run's output as the launcher's page gets it: with when it came, for the page may show it later.
+#[derive(Clone, Serialize)]
+struct Stamped<'a, L> {
+    #[serde(flatten)]
+    line: &'a L,
+    /// Milliseconds since 1970.
+    at: u64,
+}
+
+fn stamped<L>(lines: &[L]) -> Vec<Stamped<'_, L>> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    lines.iter().map(|line| Stamped { line, at: now }).collect()
+}
+
+/// What a run that was stopped had still said: all that is on its way when its processes have ended, for `patience` at the most (a program that is
+/// not the run's may hold its output open).
+fn last_lines<L>(from: &Receiver<L>, patience: Duration) -> Vec<L> {
+    let until = Instant::now() + patience;
+    std::iter::from_fn(|| from.recv_timeout(until.saturating_duration_since(Instant::now())).ok()).collect()
+}
 
 pub(crate) use compat::run_nvprofile_elevated;
 
@@ -119,5 +142,44 @@ impl Runner {
         } else {
             self.compat.start(app, base, config, kind)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn a_stopped_run_keeps_what_it_had_still_said() {
+        let (send, receive) = mpsc::channel();
+        let hand = std::thread::spawn(move || {
+            for n in 0..300 {
+                send.send(n).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            send.send(300).unwrap();
+        });
+        assert_eq!(last_lines(&receive, Duration::from_secs(20)), (0..=300).collect::<Vec<_>>());
+        hand.join().unwrap();
+        // Somebody holds the other end open: not for long.
+        let (_held, receive) = mpsc::channel::<u8>();
+        let began = Instant::now();
+        assert!(last_lines(&receive, Duration::from_millis(50)).is_empty());
+        assert!(began.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_line_goes_to_the_page_with_its_time() {
+        #[derive(Serialize)]
+        struct Line {
+            source: &'static str,
+            text: String,
+        }
+        let lines = [Line { source: "stdout", text: "shiraz-native ready".into() }];
+        let said = serde_json::to_value(stamped(&lines)).unwrap();
+        assert_eq!(said[0]["source"], "stdout");
+        assert_eq!(said[0]["text"], "shiraz-native ready");
+        assert!(said[0]["at"].as_u64().unwrap() > 1_700_000_000_000);
     }
 }

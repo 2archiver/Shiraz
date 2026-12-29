@@ -1403,7 +1403,7 @@ impl Output {
         for line in lines {
             let _ = writeln!(self.log, "[{}] {}", line.source, line.text);
         }
-        let _ = self.app.emit("process-log", lines);
+        let _ = self.app.emit("process-log", super::stamped(lines));
     }
 
     fn note(&mut self, text: impl Into<String>) {
@@ -1823,6 +1823,10 @@ impl Runner {
             // Stopped: the log ends with the game, not when the last
             // process holding its output lets go of it.
             if cancelled && exit.is_some() && !others {
+                let last = super::last_lines(&receive, Duration::from_millis(500));
+                if !last.is_empty() {
+                    output.lines(&last);
+                }
                 break;
             }
             // A restart of the title: vodka.exe started again and the first

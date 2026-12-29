@@ -103,7 +103,7 @@ impl Output {
         for line in lines {
             let _ = writeln!(self.log, "[{}] {}", line.source, line.text);
         }
-        let _ = self.app.emit("process-log", lines);
+        let _ = self.app.emit("process-log", super::stamped(lines));
     }
 
     fn note(&mut self, text: impl Into<String>) {
@@ -353,6 +353,10 @@ impl Runner {
                     }
                 }
                 if exit.is_some() && !others {
+                    let last = super::last_lines(&receive, Duration::from_millis(500));
+                    if !last.is_empty() {
+                        output.lines(&last);
+                    }
                     break;
                 }
             }

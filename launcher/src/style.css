@@ -2104,6 +2104,12 @@ html[dir="rtl"] .link-btn[data-jump-settings="graphics"] > svg {
   user-select: text;
 }
 
+/* Shiraz 3.9: 200 rows each; one that is not in view is neither laid out nor painted (logRows.ts). */
+.log-block {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 4000px;
+}
+
 .log-row {
   display: grid;
   grid-template-columns: 62px 44px minmax(0, 1fr);

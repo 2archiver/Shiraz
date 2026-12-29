@@ -193,6 +193,8 @@ export interface ProcessStatus {
 export interface LogLine {
   source: string
   text: string
+  /** When the launcher read it, in milliseconds since 1970. */
+  at?: number
 }
 
 export type LogLevel = 'out' | 'sys' | 'debug' | 'info' | 'warn' | 'error' | 'log'

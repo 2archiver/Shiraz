@@ -92,6 +92,7 @@ import type {
   Values,
 } from './types'
 import { backendText } from './backend-text'
+import { LogRows } from './logRows'
 import { esc, navigationIndex, renderChoices, renderSwitch } from './ui'
 import './theme.css'
 import './style.css'
@@ -185,6 +186,10 @@ let pathStates: Record<keyof Paths, PathCheckState> = {
 type NoticeAction = { label: string; action: string; primary?: boolean }
 let notice: { text: string; error: boolean; actions?: NoticeAction[] } | undefined
 let logLines: StoredLogLine[] = []
+let logRows: LogRows<StoredLogLine> | undefined
+/** Lines that are not in the console yet ([`showLogLines`]). */
+let waitingRows: StoredLogLine[] = []
+let logTimer: number | undefined
 let logFilter: LogFilter = 'all'
 let autoScroll = true
 let search = ''
@@ -256,8 +261,9 @@ function formatDuration(ms: number): string {
   return hours > 0 ? `${pad(hours)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`
 }
 
-function formatTimestamp(): string {
-  const d = new Date()
+/** `at`: when the launcher read the line from the game (the page may show it later). */
+function formatTimestamp(at?: number): string {
+  const d = at ? new Date(at) : new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
@@ -2878,6 +2884,19 @@ function renderConsole(): string {
     </div>`
 }
 
+/** Shiraz 3.9: new lines are shown together, a few times a second, however many come: the game wants the processor more. */
+function showLogLines(lines: StoredLogLine[]): void {
+  waitingRows.push(...lines)
+  if (logTimer !== undefined) return
+  logTimer = window.setTimeout(() => {
+    logTimer = undefined
+    const rows = waitingRows
+    waitingRows = []
+    updateConsoleFilterCounts()
+    if (tab === 'Console') appendConsoleLines(rows)
+  }, 200)
+}
+
 function appendConsoleLines(lines: StoredLogLine[], reset = false): void {
   const output = el('log-console')
   if (!output) return
@@ -2885,7 +2904,9 @@ function appendConsoleLines(lines: StoredLogLine[], reset = false): void {
   const matching = logFilter === 'all' ? lines : lines.filter(l => l.category === logFilter)
 
   if (reset) {
+    waitingRows = []
     output.replaceChildren()
+    logRows = new LogRows(output, createLogRowElement, MAX_LOG_LINES)
     if (!matching.length) {
       output.innerHTML = `<div class="console-empty">${tx('No logs yet. Start the game or prepare shaders.')}</div>`
       return
@@ -2896,13 +2917,7 @@ function appendConsoleLines(lines: StoredLogLine[], reset = false): void {
     if (empty) empty.remove()
   }
 
-  const fragment = document.createDocumentFragment()
-  for (const line of matching) fragment.append(createLogRowElement(line))
-  output.append(fragment)
-
-  while (output.childElementCount > MAX_LOG_LINES) {
-    output.firstElementChild?.remove()
-  }
+  logRows?.add(matching)
 
   if (autoScroll) {
     output.scrollTop = output.scrollHeight
@@ -5168,7 +5183,6 @@ async function main(): Promise<void> {
       updateChrome()
     }),
     listen<LogLine[]>('process-log', ({ payload }) => {
-      const ts = formatTimestamp()
       const currentKind = process?.kind
       const stamped: StoredLogLine[] = payload.map(line => {
         ingestLogMetrics(line)
@@ -5180,7 +5194,7 @@ async function main(): Promise<void> {
         return {
           ...line,
           category: looksShader ? 'shaders' : 'game',
-          timestamp: ts,
+          timestamp: formatTimestamp(line.at),
           level,
         }
       })
@@ -5188,8 +5202,7 @@ async function main(): Promise<void> {
       if (logLines.length > MAX_LOG_LINES) {
         logLines.splice(0, logLines.length - MAX_LOG_LINES)
       }
-      updateConsoleFilterCounts()
-      if (tab === 'Console') appendConsoleLines(stamped)
+      showLogLines(stamped)
     }),
     listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
       runtimeProgress = payload

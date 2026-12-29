@@ -385,6 +385,8 @@ impl Proxy {
         let folder = folder().as_ref().map_err(String::clone)?;
         let api = API.get_or_init(|| load(folder)).as_ref().map_err(String::clone)?;
         let made = |what: &str, handle: Handle, code: i32| well(what, code).and_then(|()| if handle.is_null() { Err(format!("{what}: nothing")) } else { Ok(handle) });
+        // (Said before it, too: a first one takes three seconds on a GTX 1650, and a log that ends here says where the start stands still.)
+        tracing::info!("frame generation: XeSS makes the window's buffers");
         // (The engine's, for all its frames.)
         let flags = DEPTH_INVERTED;
         // SAFETY: live objects of Direct3D's, descriptions there for the call, places for the answers.
