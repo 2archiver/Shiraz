@@ -31,6 +31,7 @@
 
 - **Upscaler mode on Auto means Performance, as the launcher says.** With XeSS or FSR on Auto, Native drew at Quality: 1280x720 for a 1080p picture where the launcher showed 960x544, so 1.8 times the pixels. A mode you picked yourself always arrived. The log says which one it uses and whether it was picked.
 - **Opens on the monitor you picked.** The launcher's Monitor setting never reached Native, so it always came up on the main one. The game's window and the loading window before it both use it now.
+- **The pause menu keeps its fps however long it's open.** On a full card Native moves pictures nobody has drawn into for a while out of the card's memory. It counted the time in a menu too, so after one or two minutes the pictures behind the menu went, while the menu still read them every frame: 60 fps became 38 on a GTX 1650, until you went back to the game. Time in a menu doesn't count now.
 - **More room for cars and near roads on 4 GB cards.** Native gave the game a third of such a card for everything it loads, and Default gives it half since 1.6.3, because cars went missing at a third. Native has half now too, and the map, the phone and menus keep all of theirs. Not measured yet.
 
 ## 3.9 — Shiraz 3.9: focus without blocks, sharper roads, one set of saves

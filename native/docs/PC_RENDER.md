@@ -356,7 +356,8 @@ than 256 MiB is left of what Windows gives us, the largest of them (32 MiB at a 
 (`Recorder::move_pictures`, after Darner). The engine's object, its views and their slots show the new one from then on. Once something is written into it, or
 copied out of it, it lies on the card again at that frame's end, and stays there twice as long each time. (Shiraz: Darner moves all that nobody wrote for
 3,600 frames. Some of those are read in every frame, as a lamp's shadows are, and over the bus that takes the card many times as long. A GTX 1650's log had 428
-MiB of all, 227 of them surely over with; those go.) The log says how many went, came back, and were written too late. `SHIRAZ_NATIVE_STALE_AWAY=0` turns both off.
+MiB of all, 227 of them surely over with; those go.) Frames in which only a menu is drawn do not count: the
+menu reads the pictures of the world's last frame, which nobody writes meanwhile. The log says how many went, came back, and were written too late. `SHIRAZ_NATIVE_STALE_AWAY=0` turns both off.
 
 So a full card gets its room another way (`Recorder::move_pictures`). Every 30 frames, when less than 256 MiB is left of what Windows gives us, the largest
 textures nobody wrote for 3,600 frames are copied into the PC's own memory, 32 MiB at a time, and the card's is given up. The engine's object, its views and

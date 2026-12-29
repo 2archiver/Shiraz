@@ -42,12 +42,30 @@ static NOW: AtomicU32 = AtomicU32::new(0);
 
 /// A frame ended. Its number, when it is time to look for old ones.
 pub(super) fn frame() -> Option<u32> {
-    let now = NOW.fetch_add(1, Relaxed) + 1;
+    counts(&NOW, menu())
+}
+
+/// Whether nothing but a menu is drawn. Shiraz: what the world was drawn into isn't written then, but the menu goes on reading it for what it shows
+/// behind itself. Counted on, those pictures grew old after 3,600 frames of a pause, were laid beside the full card, and the same menu took 26 ms of a
+/// GTX 1650's time instead of 10 from there on: 60 frames a second for the first minute, 38 after it (3.9; the next pause had two minutes).
+fn menu() -> bool {
+    shiraz_fixes::settings_pages::rests()
+}
+
+/// Such a frame does not count.
+fn counts(frames: &AtomicU32, menu: bool) -> Option<u32> {
+    if menu {
+        return None;
+    }
+    let now = frames.fetch_add(1, Relaxed) + 1;
     now.is_multiple_of(EVERY).then_some(now)
 }
 
 /// The frame's number, when it is time to look whether the card is full, and it is.
 pub(super) fn full() -> Option<u32> {
+    if menu() {
+        return None;
+    }
     let now = NOW.load(Relaxed);
     (now.is_multiple_of(LOOK) && super::card::memory_used().is_some_and(|[used, room]| used + LEFT > room)).then_some(now)
 }
@@ -199,6 +217,15 @@ mod tests {
 
     fn lies(at: u64, size: [u64; 2], ago: u32) -> Lies {
         Lies { at, bytes: size[0] * size[1] * 4, size, last: NOW_IS - ago }
+    }
+
+    /// However long the game is paused, what is behind the menu is as old as when the pause began.
+    #[test]
+    fn nothing_grows_old_behind_a_menu() {
+        let frames = AtomicU32::new(EVERY - 2);
+        assert_eq!(counts(&frames, false), None);
+        assert!((0..10 * OLD).all(|_| counts(&frames, true).is_none()));
+        assert_eq!(counts(&frames, false), Some(EVERY), "and play goes on from there");
     }
 
     #[test]
