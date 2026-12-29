@@ -10,7 +10,7 @@ import {
 } from '../src/controls.ts'
 import { getLanguage, LAUNCHER_LANGUAGES, setLanguage, systemLocale, t } from '../src/i18n.ts'
 import { PALETTE_PRESETS } from '../src/palette.ts'
-import { ShaderStats } from '../src/shaderStats.ts'
+import { ShaderStats, shadersPercent } from '../src/shaderStats.ts'
 
 // Resolve the extensionless imports that Vite normally handles.
 registerHooks({
@@ -181,7 +181,7 @@ test('the Prepare drawer localizes memory limits separately from progress and cl
   const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
   const notice = {}, progress = {}, percent = {}
   const elements = { 'shader-drawer': {}, 'shader-compile-limit': notice, 'shader-msg': progress, 'shader-pct': percent }
-  const state = { process: { active: true, kind: 'shaders' }, ShaderStats, el: id => elements[id], t, getLanguage }
+  const state = { process: { active: true, kind: 'shaders' }, ShaderStats, shadersPercent, backendText, el: id => elements[id], t, getLanguage }
   runInNewContext(ts.transpileModule(functions.map(fn => fn.getText(main)).join('\n'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText, state)
@@ -201,6 +201,12 @@ test('the Prepare drawer localizes memory limits separately from progress and cl
     assert.equal(notice.hidden, true)
     assert.equal(notice.textContent, '')
   }
+  // Native's percent is of the work, and its message has the count and the time left.
+  Object.assign(state.process, { done: 90, total: 9000, percent: 25, message: 'Preparing the shaders play uses: 90 of 9000 (25%), about 10 minutes left.' })
+  state.updateShaderDrawer()
+  assert.equal(percent.textContent, '25%')
+  assert.equal(progress.textContent, state.process.message)
+  Object.assign(state.process, { done: undefined, total: undefined, percent: undefined, message: undefined })
   log('COMPILE_LIMIT ram 2')
   state.process.active = false
   state.updateShaderDrawer()
