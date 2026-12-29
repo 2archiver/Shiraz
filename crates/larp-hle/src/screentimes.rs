@@ -96,6 +96,18 @@ enum Screen {
 }
 
 impl Screen {
+    /// Its name for `shiraz_fixes::menus`; none: the world is up, or a cutscene.
+    fn menu_name(self) -> Option<&'static str> {
+        match self {
+            Screen::World | Screen::ScriptedCamera => None,
+            Screen::PauseMenu => Some("menu_pause"),
+            Screen::Map => Some("map"),
+            Screen::SystemPause => Some("sys_pause"),
+            Screen::Frontend => Some("frontend"),
+            Screen::Loading => Some("no_local_player"),
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Screen::World => "world",
@@ -298,11 +310,16 @@ fn watch(base: usize, lines: bool) {
     let mut world_run: Option<Instant> = None;
     let mut world_seen = false;
     let mut first_load_done = false;
+    // Shiraz 3.9: more frames in the menus (SHIRAZ_MENU_RATE=0 turns it off).
+    let mut menus = shiraz_fixes::menus::rate().map(|_| shiraz_fixes::menus::Watch::default());
     loop {
         std::thread::sleep(EVERY);
         // SAFETY: `base` is the mapped image of build 1.0.2.1 (`install_for`).
         let screen = screen_of(unsafe { read(base) });
         let at = Instant::now();
+        if let Some(on) = menus.as_mut().and_then(|m| m.look(screen.menu_name(), larp_gpu::screentimes::reads_waiting().0, at)) {
+            crate::settings::menu(on);
+        }
         if screen == Screen::World {
             world_seen = true;
             world_run.get_or_insert(at);

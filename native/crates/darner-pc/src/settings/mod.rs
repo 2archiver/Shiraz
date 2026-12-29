@@ -811,7 +811,7 @@ unsafe fn otherwise(s: &State, block: Block) -> String {
     for o in s.opts.iter().filter(|o| !o.def.at_launch() && !s.changed.contains(&o.def.key)) {
         // SAFETY: by contract; the places of the fields are the table's.
         let (Some(own), Some(is)) = (o.own, unsafe { block.has(o.def.target) }) else { continue };
-        let meant = o.for_engine(upscaled).or_else(|| at_distance(o.def.key, own, scale?)).unwrap_or(own);
+        let meant = o.for_engine(upscaled).or_else(|| at_distance(o.def.key, own, scale?)).or_else(|| in_a_menu(o.def.key, own)).unwrap_or(own);
         if (is - meant).abs() > 1e-3 {
             found.push(format!("{} = {} (F1 has {})", o.def.key, o.text(is), o.text(meant)));
         }
@@ -965,6 +965,36 @@ const APART: u64 = 12;
 fn settled(picked: Option<Duration>, frames: u64) -> bool {
     picked.is_none_or(|ago| ago >= SETTLED && frames >= APART)
 }
+/// A menu of the game's is up, and the engine has heard or is about to hear of the limit for menus ([`shiraz_fixes::menus`]).
+static MENU: AtomicBool = AtomicBool::new(false);
+
+/// What the engine has instead of its own value while a menu is up.
+fn in_a_menu(key: &str, own: f64) -> Option<f64> {
+    (key == "frame_rate" && MENU.load(Relaxed)).then(|| shiraz_fixes::menus::over(own)).flatten()
+}
+
+/// Once a frame: whether a menu came or went, and with it the limit.
+fn menus() {
+    static WATCH: Mutex<(Option<shiraz_fixes::menus::Watch>, Option<Instant>)> = Mutex::new((None, None));
+    if shiraz_fixes::menus::rate().is_none() {
+        return;
+    }
+    let (mut watch, now) = (WATCH.lock().unwrap_or_else(PoisonError::into_inner), Instant::now());
+    if watch.1.is_some_and(|last| now.saturating_duration_since(last) < shiraz_fixes::menus::LOOK) {
+        return;
+    }
+    watch.1 = Some(now);
+    let Some(on) = watch.0.get_or_insert_default().look(darner_input::screen(), crate::system::reads_waiting(), now) else { return };
+    MENU.store(on, Relaxed);
+    if let Some(s) = state().as_mut()
+        && s.opts.iter().any(|o| o.def.key == "frame_rate" && o.value().is_none())
+        && !s.changed.contains(&"frame_rate")
+    {
+        s.changed.push("frame_rate");
+        CHANGED.store(true, Release);
+    }
+}
+
 /// What the option for how far things are drawn changes ([`at_distance`]).
 const BY_DISTANCE: [&str; 3] = ["object_detail_distance", "grass_lod", "small_cull_threshold"];
 
@@ -981,7 +1011,7 @@ unsafe fn changing(s: &mut State, block: Block) -> String {
     for o in &s.opts {
         let key = o.def.key;
         let Some(own) = o.own.filter(|_| changed.contains(&key) || (farther && BY_DISTANCE.contains(&key))) else { continue };
-        let v = o.for_engine(upscaled).or_else(|| at_distance(key, own, scale?)).unwrap_or(own);
+        let v = o.for_engine(upscaled).or_else(|| at_distance(key, own, scale?)).or_else(|| in_a_menu(key, own)).unwrap_or(own);
         // SAFETY: by contract.
         unsafe { block.takes(o.def.target, v) };
         if key == "object_detail_distance" {
@@ -1009,6 +1039,7 @@ extern "system" fn asked(manager: usize) -> u64 {
             }
         }
     }
+    menus();
     if CHANGED.load(Acquire)
         && crate::render::pictures_given_up() < GIVEN_UP
         && settled(
@@ -1463,6 +1494,15 @@ mod tests {
         // (Nothing chosen is a limit too: the engine's own.)
         // SAFETY: as above.
         assert_eq!(unsafe { rate(block) }, Some(30));
+        // In a menu there is another limit, and the engine's own comes back after it. A limit of the player's counts in both.
+        for (menu, text, says) in [(true, "default", 60.0), (false, "default", 30.0), (true, "40", 40.0), (false, "40", 40.0), (false, "default", 30.0)] {
+            MENU.store(menu, Relaxed);
+            pick(&mut s, "frame_rate", text);
+            turn(&mut s);
+            assert_eq!(get("frame_rate"), says, "{menu} {text}");
+            // SAFETY: as above.
+            assert_eq!(unsafe { otherwise(&s, block) }, "", "{menu} {text}");
+        }
         // How far things are drawn is three fields, except what the player has set by itself.
         pick(&mut s, "draw_distance", "50%");
         pick(&mut s, "small_cull_threshold", "4");

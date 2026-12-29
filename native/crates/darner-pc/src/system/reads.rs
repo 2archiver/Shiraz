@@ -746,6 +746,11 @@ pub(super) fn into(at: usize, bytes: usize) -> bool {
     READS.get().is_some_and(|reads| lock(&reads.places).any_in(at, bytes))
 }
 
+/// Reads that wait for their turn.
+pub(super) fn waiting() -> usize {
+    READS.get().map_or(0, |reads| lock(&reads.lanes).waiting())
+}
+
 /// How many were read with the one before, since somebody asked how it goes.
 #[cfg(test)]
 pub(super) fn together() -> u64 {

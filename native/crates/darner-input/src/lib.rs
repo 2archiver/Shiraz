@@ -296,6 +296,12 @@ pub fn paused() -> bool {
     HOST.get().is_some_and(|host| unsafe { mouselook::paused(host.image.base()) })
 }
 
+/// The screen of the game's that stands in the world's place, if any, by name (`shiraz_fixes::menus` knows them).
+pub fn screen() -> Option<&'static str> {
+    // SAFETY: the program this library was installed in.
+    HOST.get().and_then(|host| unsafe { mouselook::screen_shown(host.image.base()) })
+}
+
 /// Whether somebody presses something this very moment, whatever the frames do. (While they go on, [`untouched_for`] says it.)
 pub fn stirs() -> bool {
     frame::stirs()

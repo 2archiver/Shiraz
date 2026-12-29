@@ -313,6 +313,7 @@ dependencies = [
  "larp-pe",
  "larp-tracy",
  "opus-pure",
+ "shiraz-fixes",
  "tracing",
  "windows",
  "windows-sys",

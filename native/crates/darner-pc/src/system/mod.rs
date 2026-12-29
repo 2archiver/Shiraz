@@ -250,6 +250,11 @@ pub(crate) fn frame() {
     streamed::follow();
 }
 
+/// Reads of the game's files that wait for their turn.
+pub(crate) fn reads_waiting() -> usize {
+    reads::waiting()
+}
+
 /// How the game's memory stands, for the log; nothing if it is not ours.
 pub(crate) fn line() -> Option<String> {
     let trap = heap_check::line().or_else(heap_watch::line).map_or_else(String::new, |trap| format!("; {trap}"));

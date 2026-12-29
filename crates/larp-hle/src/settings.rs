@@ -1165,6 +1165,29 @@ pub fn cutscene(on: bool) {
     );
 }
 
+/// Shiraz 3.9: a menu of the title's is up (`shiraz_fixes::menus`), a change the title has not been given yet, and whether the block given last
+/// carries the menus' frame limit: then it is not the title's own.
+static MENU: AtomicBool = AtomicBool::new(false);
+static MENU_CHANGED: AtomicBool = AtomicBool::new(false);
+static MENU_RATE_IN: AtomicBool = AtomicBool::new(false);
+
+/// A menu came up (`true`) or went, from `crate::screentimes`. The frame limit follows at the settings manager's next update.
+pub fn menu(on: bool) {
+    if MENU.swap(on, Ordering::AcqRel) != on {
+        MENU_CHANGED.store(true, Ordering::Release);
+        QUEUED.store(true, Ordering::Release);
+    }
+}
+
+/// The frame limit the title is to have now where the player chose none: the menus' while one is up, and otherwise its own.
+fn title_rate(o: &Opt, menu: bool) -> Option<f64> {
+    if o.locked || o.written().is_some() {
+        return None;
+    }
+    let own = o.title?;
+    Some(if menu { shiraz_fixes::menus::over(own).unwrap_or(own) } else { own })
+}
+
 /// Scales un-overridden draw-distance fields (`lod_scale`, `grass_lod`,
 /// and inverse `small_cull_threshold` for `< 1.0`) from their captured base `o.title`,
 /// or restores `o.title` when `scale` is `None`.
@@ -1245,7 +1268,9 @@ pub unsafe fn applying(block: *mut u8) {
         };
         match o.written() {
             None => {
-                if first
+                if o.def.key == "frame_rate" && o.title.is_some() && MENU_RATE_IN.load(Ordering::Acquire) {
+                    // The menus' limit, not the title's own.
+                } else if first
                     || o.title.is_none()
                     || !(scale_chosen && is_draw_scale_controlled(o.def.key))
                 {
@@ -1574,6 +1599,17 @@ pub unsafe fn asking(manager: usize, world_lod: *const f32) {
             }
         }
     }
+    if MENU_CHANGED.swap(false, Ordering::AcqRel) || live_frame_rate.is_some() {
+        let menu = MENU.load(Ordering::Acquire);
+        let rate = s.opts.iter().find(|o| o.def.key == "frame_rate").and_then(|o| Some((o.def.target, o.title, title_rate(o, menu)?)));
+        MENU_RATE_IN.store(rate.is_some_and(|(_, own, v)| own != Some(v)), Ordering::Release);
+        if let Some((target, _, v)) = rate {
+            // SAFETY: our copy, BLOCK_SIZE bytes.
+            unsafe { put(block, target, v) };
+            live_frame_rate = Some((None, Some(v)));
+            given.push(format!("frame_rate {v} ({})", if menu { "a menu is up" } else { "no menu is up" }));
+        }
+    }
     if recalc_draw_scale {
         let scale = draw_scale_value(&s.opts);
         // SAFETY: our copy, BLOCK_SIZE bytes.
@@ -1767,6 +1803,16 @@ mod tests {
         rate.running = parse(rate.def, "default").unwrap();
         assert_eq!(rate.written(), None);
         assert_eq!(rate.title, Some(40.0));
+        // Shiraz 3.9: menus have their own limit where the player chose none, and Benchmark mode keeps the title's.
+        assert_eq!([true, false].map(|menu| title_rate(rate, menu)), [Some(60.0), Some(40.0)]);
+        rate.title = Some(60.0);
+        assert_eq!(title_rate(rate, true), Some(60.0));
+        rate.title = Some(30.0);
+        rate.locked = true;
+        assert_eq!(title_rate(rate, true), None);
+        rate.locked = false;
+        rate.running = parse(rate.def, "40").unwrap();
+        assert_eq!(title_rate(rate, true), None);
     }
 
     #[test]
