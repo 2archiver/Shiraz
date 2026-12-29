@@ -160,6 +160,26 @@ fn reads_start_in_the_drives_order() {
     assert_eq!(order, [8000, 2000, 1000, 5000, 9000]);
 }
 
+/// What is asked for while the pause menu is on its way goes before the rest, in the drive's order and lot by lot in line (Shiraz).
+#[test]
+fn reads_for_the_menu_go_before_the_streets() {
+    let folder = Folder::new("menu");
+    let a = folder.file("a.bin", &bytes(100, 1)).file();
+    let mut there = [0; 64];
+    let left = Arc::new(Left::default());
+    let read = |at: u64, there: &mut [u8; 64]| Underway::new(read_from(Source::File(a, at), 10, Packing::None, there), left.clone());
+    let mut order = |in_order: bool| -> Vec<u64> {
+        let mut lanes = Lanes { order: in_order.then(Default::default), ..Lanes::default() };
+        lanes.add(URGENT, [9000, 1000, 5000].map(|at| read(at, &mut there)).into_iter());
+        lanes.add_soon(URGENT, vec![read(8000, &mut there), read(2000, &mut there)]);
+        lanes.add_soon(URGENT, vec![read(3000, &mut there)]);
+        lanes.add_first(URGENT, vec![read(7000, &mut there)]);
+        std::iter::from_fn(|| lanes.next()).map(|u| u.read.piece().unwrap().1).collect()
+    };
+    assert_eq!(order(false), [7000, 8000, 2000, 3000, 9000, 1000, 5000]);
+    assert_eq!(order(true), [7000, 2000, 3000, 8000, 9000, 1000, 5000]);
+}
+
 /// Pieces that were read together are as if each had been read by itself, also where one is damaged or the file ends too soon.
 #[test]
 fn pieces_read_together_end_up_in_their_places() {

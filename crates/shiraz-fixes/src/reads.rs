@@ -86,6 +86,7 @@ const EVERY: Duration = Duration::from_secs(60);
 static ON_THE_ROAD: AtomicU32 = AtomicU32::new(0);
 static READS: AtomicU64 = AtomicU64::new(0);
 static LATER: AtomicU64 = AtomicU64::new(0);
+static BEGUN: AtomicU64 = AtomicU64::new(0);
 static WAITED: AtomicU64 = AtomicU64::new(0);
 static LONGEST: AtomicU64 = AtomicU64::new(0);
 
@@ -108,8 +109,14 @@ pub fn stands() -> Option<Duration> {
     (waiting() > 0 && last > 0).then(|| since().elapsed().saturating_sub(Duration::from_millis(last)))
 }
 
+/// So many have begun since the start.
+pub fn begun() -> u64 {
+    BEGUN.load(Relaxed)
+}
+
 /// `reads` of them start now, the first of which was asked for `waited` ago.
 pub fn started(reads: u64, waited: Duration) {
+    BEGUN.fetch_add(reads, Relaxed);
     LAST.store(u64::try_from(since().elapsed().as_millis()).unwrap_or(0), Relaxed);
     if ON_THE_ROAD.load(Relaxed) == 0 {
         return;

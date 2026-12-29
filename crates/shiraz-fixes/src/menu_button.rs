@@ -5,9 +5,9 @@
 //!
 //! - From the press on until the menu is up, what the game asks its files for goes before what it had asked for already ([`opening`]): at that
 //!   moment there can be 2,000 reads of the city's in line.
-//! - A second press on that way sends the game back to the world, and whoever sees nothing happen presses again. So Menu does nothing then; B goes
-//!   back as ever.
-//! - If the game goes on by itself, without the player having pressed anything more, the button is pressed for him once more, twice at the most.
+//! - A second press on that way sends the game back to the world, and whoever sees nothing happen presses again. So Menu does nothing for three
+//!   seconds then; B goes back as ever.
+//! - If the game goes on by itself, without the player having pressed anything more, the button is pressed for him once more.
 //! - The log has a line for each press: when the game paused, when the menu was up, and what ended it.
 //!
 //! The game also stops the world by itself, for its files alone ([`crate::menus::waits_for_drive`]), and a first look at the logs took those stops for
@@ -15,6 +15,11 @@
 //!
 //! The menu is up once the game draws far less than it did in the world. (3.9 asked the menu's page, and it never said a word: every menu counted as on
 //! its way for ten seconds, and Menu did not close it for eight.)
+//!
+//! What 3.9 made of it on a full street (12-30, a GTX 1650 laptop, 1,400 reads waiting): the game gives a menu ten seconds to come, and after those it
+//! was pressed for the player twice more, with his own presses kept from the game. One press cost him half a minute of blur. So now it is once, and
+//! three seconds. While the picture is only blurred, with nothing of a menu on it, the game draws some 50 things, which counts as no menu yet
+//! ([`BLURRED`]).
 
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -28,11 +33,13 @@ const START_MENU: usize = 0x984_8C01;
 const PLAYER: usize = 0xAB5_6E38;
 
 /// A press more counts for nothing within this, or until the menu is up; before the game has paused, within the second.
-const DEAF: Duration = Duration::from_secs(6);
+const DEAF: Duration = Duration::from_secs(3);
 const TWICE: Duration = Duration::from_millis(700);
 /// The menu has less than this share of the world's draws, where the world has so many (in the logs 1,500 to 6,000, and the menu about 95). Where it has
 /// hardly any, the menu is up when the game has been paused for so long.
 const SHARE: f32 = 0.5;
+/// The draws of the blurred picture alone (49 to 52 in Native; a menu has 90 to 130 in both renderers).
+const BLURRED: std::ops::RangeInclusive<u32> = 30..=75;
 const WORLD: u32 = 250;
 const SOON: Duration = Duration::from_millis(800);
 /// The game takes the button within this, or does not (on the phone, in some scenes).
@@ -42,7 +49,7 @@ const LONG: Duration = Duration::from_secs(20);
 /// The world is back for so long before the button is pressed again, which is held for so long.
 const BACK: Duration = Duration::from_millis(200);
 const HOLD: Duration = Duration::from_millis(120);
-const AGAIN: u32 = 2;
+const AGAIN: u32 = 1;
 
 /// What a frame has.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -78,6 +85,9 @@ struct Told {
     end: End,
     /// The button is pressed again for him.
     again: bool,
+    /// What was read for it, and the draws of its last frame.
+    reads: u64,
+    draws: u32,
 }
 
 /// What [`frame`] says of the Menu button.
@@ -101,6 +111,8 @@ struct Press {
     more: bool,
     /// So many times it was pressed for him before.
     times: u32,
+    /// The reads that had begun at the press.
+    reads: u64,
 }
 
 #[derive(Debug, Default)]
@@ -121,6 +133,8 @@ struct Game {
     plays: bool,
     /// The draws of the last frame.
     draws: u32,
+    /// The reads that have begun since the start.
+    reads: u64,
 }
 
 impl Button {
@@ -130,7 +144,7 @@ impl Button {
             _ if !game.paused => false,
             None => false,
             Some(since) if press.draws < WORLD => now.saturating_duration_since(since) >= SOON,
-            Some(_) => (game.draws as f32) < press.draws as f32 * SHARE,
+            Some(_) => (game.draws as f32) < press.draws as f32 * SHARE && !BLURRED.contains(&game.draws),
         };
         let mut pressed = frame.menu && !self.was.menu;
         self.kept &= frame.menu;
@@ -146,7 +160,7 @@ impl Button {
     }
 
     fn follow(&mut self, frame: Frame, pressed: bool, game: Game, page: bool, now: Instant) -> (bool, Option<Told>) {
-        let Game { paused, plays, draws } = game;
+        let Game { paused, plays, draws, reads } = game;
         let other = frame.others & !self.was.others != 0;
         self.was = frame;
         let mut hold = false;
@@ -156,7 +170,7 @@ impl Button {
                 self.again = None;
             } else if now >= from {
                 self.again = None;
-                self.press = Some(Press { at: now, draws, on_a_pad: true, paused: None, page: None, more: false, times });
+                self.press = Some(Press { at: now, draws, on_a_pad: true, paused: None, page: None, more: false, times, reads });
                 return (true, None);
             }
         }
@@ -187,10 +201,10 @@ impl Button {
             if again {
                 self.again = Some((now + BACK, press.times + 1));
             }
-            return (false, Some(Told { paused: press.paused.map(ms), page: press.page.map(ms), ended: ms(now), end, again }));
+            return (false, Some(Told { paused: press.paused.map(ms), page: press.page.map(ms), ended: ms(now), end, again, reads: reads.saturating_sub(press.reads), draws }));
         }
         if pressed && !paused && plays {
-            self.press = Some(Press { at: now, draws, on_a_pad: frame.on_a_pad, paused: None, page: None, more: false, times: 0 });
+            self.press = Some(Press { at: now, draws, on_a_pad: frame.on_a_pad, paused: None, page: None, more: false, times: 0, reads });
         }
         (hold, None)
     }
@@ -248,21 +262,21 @@ pub fn frame(frame: Frame) -> Does {
         (paused, byte(START_MENU) == 0 && player != 0 && !super::look::a_page_is_up())
     };
     let reads = super::reads::waiting();
-    let game = Game { paused, plays, draws: DRAWS.load(Relaxed) };
+    let game = Game { paused, plays, draws: DRAWS.load(Relaxed), reads: super::reads::begun() };
     let (does, told, opening) = {
         let mut button = BUTTON.lock().unwrap_or_else(PoisonError::into_inner);
         let (does, told) = button.look(frame, game, Instant::now());
         (does, told, button.opening())
     };
     OPENING.store(opening.map_or(0, |at| u64::try_from(at.saturating_duration_since(since()).as_millis()).unwrap_or(0) + 1), Relaxed);
-    if let Some(Told { paused, page, ended, end, again }) = told {
+    if let Some(Told { paused, page, ended, end, again, reads: read, draws }) = told {
         let end = match end {
             End::Player => "the player went back, or it was open for long",
             End::Itself if page.is_some() => "the game went on by itself with the menu up",
             End::Itself => "the game went on by itself: the menu never came",
             End::NotTaken => "the game did not pause",
         };
-        tracing::info!(paused_ms = paused, menu_ms = page, ended_ms = ended, end, pressed_again = again, reads_waiting = reads, "menu button: pressed");
+        tracing::info!(paused_ms = paused, menu_ms = page, ended_ms = ended, end, pressed_again = again, reads = read, reads_waiting = reads, draws, "menu button: pressed");
     }
     does
 }
@@ -285,6 +299,9 @@ mod tests {
     const NONE: Frame = Frame { menu: false, on_a_pad: false, others: 0 };
     const MENU: Frame = Frame { menu: true, on_a_pad: true, others: 0 };
 
+    /// The world's.
+    const DRAWN: u32 = 3000;
+
     /// Frames of 50 ms: what is held, whether the game is paused and whether the menu is drawn. When the button was pressed for the player (its
     /// first frame), and what was told.
     fn through(parts: &[(Frame, bool, bool, u64)]) -> (Vec<u64>, Vec<Told>) {
@@ -292,7 +309,7 @@ mod tests {
         let (mut held, mut presses, mut told) = (false, Vec::new(), Vec::new());
         for &(frame, paused, page, ms) in parts {
             for _ in 0..ms / 50 {
-                let game = Game { paused, plays: true, draws: if page { 60 } else { 3000 } };
+                let game = Game { paused, plays: true, draws: if page { 95 } else if paused { 51 } else { 3000 }, reads: 0 };
                 let (does, said) = button.look(frame, game, began + Duration::from_millis(at));
                 if does.press && !held {
                     presses.push(at);
@@ -311,7 +328,7 @@ mod tests {
         let (presses, told) =
             through(&[(NONE, false, false, 500), (MENU, false, false, 100), (NONE, true, false, 400), (NONE, true, true, 9000), (back, true, true, 100), (NONE, false, false, 5000)]);
         assert!(presses.is_empty());
-        assert_eq!(told, [Told { paused: Some(100), page: Some(500), ended: 9600, end: End::Player, again: false }]);
+        assert_eq!(told, [Told { paused: Some(100), page: Some(500), ended: 9600, end: End::Player, again: false, reads: 0, draws: DRAWN }]);
     }
 
     #[test]
@@ -319,7 +336,7 @@ mod tests {
         // As it was seen: a press, five seconds of blur, and the game goes on. The second time it comes.
         let (presses, told) = through(&[(MENU, false, false, 100), (NONE, true, false, 5000), (NONE, false, false, 300), (NONE, true, false, 300), (NONE, true, true, 30_000), (NONE, false, false, 1000)]);
         assert_eq!(presses, [5300]);
-        assert_eq!(told[0], Told { paused: Some(100), page: None, ended: 5100, end: End::Itself, again: true });
+        assert_eq!(told[0], Told { paused: Some(100), page: None, ended: 5100, end: End::Itself, again: true, reads: 0, draws: DRAWN });
         assert_eq!((told.len(), told[1].page, told[1].end), (2, Some(400), End::Player));
     }
 
@@ -329,7 +346,7 @@ mod tests {
         let parts: Vec<_> = [(MENU, false, false, 100)].into_iter().chain(once).chain(once).chain(once).chain([(NONE, false, false, 5000)]).collect();
         let (presses, told) = through(&parts);
         assert_eq!((presses.len(), told.len()), (AGAIN as usize, 1 + AGAIN as usize));
-        assert!(!told[2].again);
+        assert!(!told[1].again);
     }
 
     #[test]
@@ -351,11 +368,11 @@ mod tests {
     fn a_press_the_game_does_not_take_is_told_and_no_more() {
         let (presses, told) = through(&[(MENU, false, false, 100), (NONE, false, false, 6000)]);
         assert!(presses.is_empty());
-        assert_eq!(told, [Told { paused: None, page: None, ended: 3000, end: End::NotTaken, again: false }]);
+        assert_eq!(told, [Told { paused: None, page: None, ended: 3000, end: End::NotTaken, again: false, reads: 0, draws: DRAWN }]);
         assert!(through(&[(NONE, true, false, 500), (MENU, true, true, 100), (NONE, false, false, 5000)]).1.is_empty(), "that closes one");
     }
 
-    const WORLDS: Game = Game { paused: false, plays: true, draws: 3000 };
+    const WORLDS: Game = Game { paused: false, plays: true, draws: 3000, reads: 0 };
 
     #[test]
     fn it_is_on_its_way_until_the_world_is_no_longer_drawn() {
@@ -366,7 +383,9 @@ mod tests {
         button.look(NONE, Game { paused: true, ..WORLDS }, now + BACK);
         button.look(NONE, Game { paused: true, draws: 2900, ..WORLDS }, now + BACK * 2);
         assert_eq!(button.opening(), Some(now), "it is paused, and the world is still drawn");
-        button.look(NONE, Game { paused: true, draws: 95, ..WORLDS }, now + BACK * 3);
+        button.look(NONE, Game { paused: true, draws: 51, ..WORLDS }, now + BACK * 3);
+        assert_eq!(button.opening(), Some(now), "the picture is blurred, and nothing is on it");
+        button.look(NONE, Game { paused: true, draws: 95, ..WORLDS }, now + BACK * 4);
         assert_eq!(button.opening(), None);
         // In a room with next to nothing in it time says it.
         let (mut button, room) = (Button::default(), Game { draws: 120, ..WORLDS });
@@ -390,7 +409,7 @@ mod tests {
         // A menu that never comes does not keep the button for ever; nor does a game that does not pause.
         let mut button = Button::default();
         let mut at = |ms: u64, frame: Frame, game: Game| button.look(frame, game, now + Duration::from_millis(ms)).0.keep;
-        assert!(!at(0, MENU, WORLDS) && !at(100, NONE, paused) && !at(6100, MENU, paused));
+        assert!(!at(0, MENU, WORLDS) && !at(100, NONE, paused) && at(2900, MENU, paused) && !at(3000, NONE, paused) && !at(3100, MENU, paused));
         let mut button = Button::default();
         let mut at = |ms: u64, frame: Frame, game: Game| button.look(frame, game, now + Duration::from_millis(ms)).0.keep;
         assert!(!at(0, MENU, WORLDS) && !at(100, NONE, WORLDS) && !at(900, MENU, WORLDS));

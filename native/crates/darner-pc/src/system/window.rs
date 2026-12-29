@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromRect, MonitorFromWindow,
+    DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromRect, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::Input::Ime::{
     CFS_POINT, COMPOSITIONFORM, GCS_RESULTSTR, IACE_DEFAULT, ImmAssociateContextEx, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow,
@@ -222,13 +222,66 @@ pub(crate) fn text_size() -> Option<(u32, u32)> {
 
 /// A screen: all of it, and what the taskbar leaves of it.
 fn screen(of: HWND, otherwise: u32) -> (HMONITOR, RECT, RECT) {
-    // SAFETY: plain questions; the answer goes into a structure that says its size.
+    // SAFETY: a plain question.
+    about(unsafe { MonitorFromWindow(of, otherwise) })
+}
+
+fn about(monitor: HMONITOR) -> (HMONITOR, RECT, RECT) {
+    // SAFETY: a plain question; the answer goes into a structure that says its size.
     unsafe {
-        let monitor = MonitorFromWindow(of, otherwise);
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(monitor, &mut info);
         (monitor, info.rcMonitor, info.rcWork)
+    }
+}
+
+/// Shiraz: the screen Windows calls `name` (`\\.\DISPLAY2`), if it is there.
+fn named(name: &str) -> Option<HMONITOR> {
+    struct Search<'a> {
+        name: &'a str,
+        found: Option<HMONITOR>,
+    }
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, search: LPARAM) -> i32 {
+        // SAFETY: the search below, which is there until all have been gone through; the answer goes into a structure that says its size.
+        unsafe {
+            let search = &mut *(search as *mut Search<'_>);
+            let mut info: MONITORINFOEXW = std::mem::zeroed();
+            info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+            let known = GetMonitorInfoW(monitor, (&raw mut info).cast()) != 0;
+            if known && String::from_utf16_lossy(&info.szDevice).trim_end_matches('\0').eq_ignore_ascii_case(search.name) {
+                search.found = Some(monitor);
+            }
+        }
+        search_goes_on(search)
+    }
+    fn search_goes_on(search: LPARAM) -> i32 {
+        // SAFETY: as above.
+        i32::from(unsafe { &*(search as *const Search<'_>) }.found.is_none())
+    }
+    let mut search = Search { name: name.trim(), found: None };
+    if search.name.is_empty() {
+        return None;
+    }
+    // SAFETY: Windows calls it with each screen, on this thread, before it comes back.
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(each), (&raw mut search) as LPARAM) };
+    search.found
+}
+
+/// Shiraz: the screen the window comes on: the one picked in the launcher (`SHIRAZ_MONITOR`, as in Default), else the main one.
+pub(crate) fn first_screen() -> (HMONITOR, RECT, RECT) {
+    let picked = std::env::var("SHIRAZ_MONITOR").unwrap_or_default();
+    match named(&picked) {
+        Some(monitor) => {
+            tracing::info!("window: it comes on the monitor picked in the launcher, {}", picked.trim());
+            about(monitor)
+        }
+        None => {
+            if !picked.trim().is_empty() {
+                tracing::warn!("window: the monitor picked in the launcher, {}, is not there: the main one", picked.trim());
+            }
+            screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY)
+        }
     }
 }
 
@@ -237,11 +290,11 @@ fn picture() -> [i32; 2] {
     [(packed >> 32) as i32, packed as u32 as i32]
 }
 
-fn ordinary_place(of: HWND) -> RECT {
+fn ordinary_place(on: &RECT) -> RECT {
     let mut frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     // SAFETY: a plain question.
     unsafe { AdjustWindowRectEx(&mut frame, ORDINARY, 0, 0) };
-    place(picture(), &screen(of, MONITOR_DEFAULTTOPRIMARY).2, size(&frame))
+    place(picture(), on, size(&frame))
 }
 
 fn move_to(window: HWND, r: &RECT, more: SET_WINDOW_POS_FLAGS) {
@@ -329,7 +382,7 @@ fn change(window: HWND, whole: bool) {
         // (The screen it was on may have gone since.)
         let before = lock(&BEFORE).take().filter(on_a_screen);
         style(ORDINARY);
-        move_to(window, &before.unwrap_or_else(|| ordinary_place(window)), SWP_FRAMECHANGED);
+        move_to(window, &before.unwrap_or_else(|| ordinary_place(&screen(window, MONITOR_DEFAULTTOPRIMARY).2)), SWP_FRAMECHANGED);
     }
     tracing::info!("window: {}", if whole { "it covers its screen" } else { "an ordinary one" });
     says_screen(window);
@@ -360,7 +413,8 @@ extern "system" fn create(
 ) -> HWND {
     shows(crate::render::meant_for([width as u32, height as u32]));
     let whole = BEGINS_WHOLE.load(Acquire);
-    let at = if whole { screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY).1 } else { ordinary_place(std::ptr::null_mut()) };
+    let (_, all, work) = first_screen();
+    let at = if whole { all } else { ordinary_place(&work) };
     let [w, h] = size(&at);
     let style = if whole { BARE } else { ORDINARY };
     // A frame that stands for five seconds (a load, a shader) is enough for Windows to put a window of its own over the game's ("not
@@ -617,6 +671,21 @@ mod tests {
         let all = screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY).1;
         assert!(on_a_screen(&rect(all.left + 10, all.top + 10, all.left + 700, all.top + 500)));
         assert!(!on_a_screen(&rect(-30_000, -30_000, -29_000, -29_500)));
+    }
+
+    #[test]
+    fn a_screen_is_found_by_its_name() {
+        let (main, all, _) = screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY);
+        // SAFETY: a plain question; the answer goes into a structure that says its size.
+        let name = unsafe {
+            let mut info: MONITORINFOEXW = std::mem::zeroed();
+            info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+            assert!(GetMonitorInfoW(main, (&raw mut info).cast()) != 0);
+            String::from_utf16_lossy(&info.szDevice).trim_end_matches('\0').to_owned()
+        };
+        assert_eq!(named(&format!(" {} ", name.to_lowercase())), Some(main));
+        assert_eq!(size(&about(main).1), size(&all));
+        assert_eq!((named(""), named(r"\\.\DISPLAY4711")), (None, None));
     }
 
     #[test]

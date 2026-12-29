@@ -115,14 +115,16 @@ pub(super) struct Underway {
     number: u64,
     /// Shiraz: a read-ahead would have had it ([`super::ahead`]).
     ahead: bool,
-    /// Shiraz: somebody stands still for it, or the pause menu is on its way: it is not passed over ([`Lanes::add_first`]).
+    /// Shiraz: somebody stands still for it: it is not passed over ([`Lanes::add_first`]).
     first: bool,
+    /// Shiraz: asked for while the pause menu is on its way ([`Lanes::add_soon`]).
+    soon: bool,
 }
 
 impl Underway {
     /// (The renderer is asked at once where it goes: what a texture is read into is known by its address only until all of it is there.)
     pub(super) fn new(read: Read, left: Arc<Left>) -> Underway {
-        Underway { landing: landing(read.to, read.bytes as usize), read, left, since: Instant::now(), number: 0, ahead: false, first: false }
+        Underway { landing: landing(read.to, read.bytes as usize), read, left, since: Instant::now(), number: 0, ahead: false, first: false, soon: false }
     }
 
     /// What it takes of the threads' time, more or less.
@@ -169,6 +171,20 @@ impl Lanes {
         for mut read in reads.into_iter().rev() {
             read.first = true;
             self.waiting[lane].push_front(read);
+        }
+    }
+
+    /// Shiraz: as [`Self::add`], but in front of all but those that are there so already: what the engine asks for while the pause menu is on its way.
+    /// Among each other they keep the drive's order. (3.9 put each lot in front of the one before, and took them as they stood: on a street full of
+    /// cars the drive's arm went to and fro for it, and the menu's ten seconds were over first.)
+    fn add_soon(&mut self, lane: usize, reads: Vec<Underway>) {
+        self.catch_up(lane);
+        let waiting = &mut self.waiting[lane];
+        let mut at = waiting.iter().take_while(|one| one.first || one.soon).count();
+        for mut read in reads {
+            read.soon = true;
+            waiting.insert(at, read);
+            at += 1;
         }
     }
 
@@ -256,8 +272,9 @@ impl Lanes {
         let waiting = &mut self.waiting[lane];
         let at = match &mut self.order {
             Some(order) if !waiting.front()?.first => {
-                let waited = waiting.front()?.since.elapsed();
-                order[lane].next(waiting.iter().map(|one| one.read.place()), waited, |_| true)
+                let (waited, soon) = (waiting.front()?.since.elapsed(), waiting.front()?.soon);
+                // (What is wanted soon is in front of the rest, and is done first.)
+                order[lane].next(waiting.iter().take_while(|one| one.soon == soon).map(|one| one.read.place()), waited, |_| true)
             }
             _ => 0,
         };
@@ -468,7 +485,13 @@ impl Reads {
         let waiting = {
             let mut lanes = lock(&self.lanes);
             // (Shiraz: while the pause menu is on its way, what the engine asks for goes before what it had asked for.)
-            if first_in_line || shiraz_fixes::menu_button::opening().is_some() { lanes.add_first(lane, reads) } else { lanes.add(lane, reads.into_iter()) }
+            if first_in_line {
+                lanes.add_first(lane, reads);
+            } else if shiraz_fixes::menu_button::opening().is_some() {
+                lanes.add_soon(lane, reads);
+            } else {
+                lanes.add(lane, reads.into_iter());
+            }
             // (Said before the lanes are free again, or an older number could stay.)
             shiraz_fixes::reads::wait(lanes.waiting());
             lanes.waiting()

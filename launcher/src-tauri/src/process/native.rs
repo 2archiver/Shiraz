@@ -131,6 +131,8 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
             "SHIRAZ_VERSION",
             crate::updater::shown_version(env!("CARGO_PKG_VERSION")),
         ),
+        // The monitor the game opens on, as the other renderer gets it (`compat::command`; empty: the main one).
+        ("SHIRAZ_MONITOR", config.launch.game_monitor.trim().to_owned()),
         // (Always set, so that one left in the environment does not turn it on.)
         (
             "SHIRAZ_BENCHMARK",

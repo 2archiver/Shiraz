@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, ScreenToClient,
+    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, ScreenToClient,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -234,11 +234,8 @@ fn make() -> Option<HWND> {
         };
         // (It may be there from the last time.)
         RegisterClassExW(&of);
-        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let mut screen: MONITORINFO = std::mem::zeroed();
-        screen.cbSize = size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(monitor, &mut screen);
-        let r = screen.rcWork;
+        // (Shiraz: where the game's window comes.)
+        let (_, _, r) = crate::system::window::first_screen();
         let (more, style) = (WS_EX_LAYERED | WS_EX_APPWINDOW, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX);
         // (How large everything is shown is the screen's: the window is there first, and then as large as that makes it.)
         let window = CreateWindowExW(more, class.as_ptr(), name.as_ptr(), style, r.left, r.top, 1, 1, null_mut(), null_mut(), module, null());
