@@ -26,7 +26,8 @@ pub fn set_people(asked: Option<f32>) {
 
 /// Cars, on the road and parked.
 pub fn set_cars(asked: Option<f32>) {
-    CARS.store(share(asked).to_bits(), Release);
+    // (Fewer while cars in view are kept: `shiraz_fixes::cars_in_view`.)
+    shiraz_fixes::cars_in_view::share(share(asked), |now| CARS.store(now.to_bits(), Release));
 }
 
 /// `$ours`: the engine's function (what it is given goes through untouched), and its number times `$by`.

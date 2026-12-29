@@ -54,7 +54,13 @@ pub fn command(root: &Path, config: &crate::config::Config, prepare: bool) -> an
             root.join(START).display()
         )
     })?;
-    let set = carried(config);
+    let mut set = carried(config);
+    if !config.launch.benchmark
+        && !prepare
+        && let Some(bindings) = super::compat::bindings_file(&config.paths, root)?
+    {
+        set.push(("DARNER_MNK_BINDINGS", bindings.to_string_lossy().into_owned()));
+    }
     if config.launch.benchmark {
         // A switch left in the player's environment (`setx`, a batch file) could loosen a gate or change the picture: none goes along.
         for name in std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|name| is_switch(name)) {
@@ -138,11 +144,50 @@ fn carried(config: &crate::config::Config) -> Vec<(&'static str, String)> {
         owned(config.launch.ultimate_edition, config.launch.vice_city_pack),
     ));
     all.extend(impulse(&config.launch));
+    all.extend(options(config));
     if let Some(cap) = config.launch.dstorage_cache_gb {
         all.push(("DARNER_DSTORAGE_CACHE_GB", cap.to_string()));
     }
     if config.launch.benchmark {
         all.extend(benchmark(&config.launch.console));
+    }
+    all
+}
+
+/// The launcher's other options that the native renderer has too, each by its variable. (Those in its settings file go there:
+/// [`crate::shared_settings`].) Where one is as it is by itself, nothing is said.
+fn options(config: &crate::config::Config) -> Vec<(&'static str, String)> {
+    use crate::config::PlayStationInput;
+    let launch = &config.launch;
+    let mut all: Vec<(&'static str, String)> = vec![
+        ("SHIRAZ_OVERLAY_THEME", super::compat::overlay_theme_env(&config.theme)),
+        ("DARNER_PERF_OVERLAY", if launch.perf_overlay { "1" } else { "0" }.into()),
+    ];
+    let mut say = |when: bool, name: &'static str, value: &str| {
+        if when {
+            all.push((name, value.to_owned()));
+        }
+    };
+    say(!launch.game_language.is_empty() && launch.game_language != "auto", "DARNER_GAME_LANGUAGE", &launch.game_language);
+    say(launch.vsync, "DARNER_VSYNC", "1");
+    say(!launch.allow_tearing, "DARNER_NO_TEARING", "1");
+    say(launch.gpu_crash_diagnostics, "DARNER_D3D12_DRED", "1");
+    match launch.ds_input {
+        PlayStationInput::Auto => {}
+        PlayStationInput::Native => say(true, "DARNER_DUALSENSE", "native"),
+        PlayStationInput::Sdl => say(true, "DARNER_DUALSENSE", "auto"),
+    }
+    say(!launch.ds_triggers, "DARNER_DS_TRIGGERS", "0");
+    say(!launch.ds_haptics, "DARNER_DS_HAPTICS", "0");
+    let strength = launch.ds_trigger_strength.as_str();
+    say(matches!(strength, "strong" | "medium" | "weak" | "off"), "DARNER_DS_TRIGGER_STRENGTH", strength);
+    say(launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty(), "DARNER_DS_LIGHTBAR", &launch.ds_lightbar);
+    // (Benchmark mode: the game as it is.)
+    say(launch.benchmark || launch.disable_native_mods, "DARNER_NO_MODS", "1");
+    if !launch.benchmark {
+        say(launch.weather_fix, "DARNER_WEATHER_FIX", "1");
+        say(launch.rain_fix, "DARNER_RAIN_FIX", "1");
+        say(launch.stream_budget.is_some(), "DARNER_STREAM_BUDGET_MB", &launch.stream_budget.unwrap_or(0).to_string());
     }
     all
 }
@@ -423,6 +468,46 @@ mod tests {
         for name in ["DARNER_CROWD_DENSITY", "DARNER_TRAFFIC_DENSITY", "DARNER_UPSCALER_SCALE", "DARNER_DRAW_DISTANCE", "SHIRAZ_MAX_FPS"] {
             assert_eq!(get(&all, name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn the_launchers_options_reach_the_native_renderer() {
+        let mut config = crate::config::Config::initial(Path::new("."));
+        let names = |config: &crate::config::Config| options(config).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        let usual = names(&config);
+        for name in ["DARNER_VSYNC", "DARNER_NO_TEARING", "DARNER_GAME_LANGUAGE", "DARNER_DUALSENSE", "DARNER_NO_MODS", "DARNER_STREAM_BUDGET_MB"] {
+            assert!(!usual.contains(&name), "{name}");
+        }
+        let launch = &mut config.launch;
+        (launch.vsync, launch.allow_tearing, launch.weather_fix, launch.rain_fix) = (true, false, true, true);
+        (launch.ds_triggers, launch.ds_haptics, launch.gpu_crash_diagnostics) = (false, false, true);
+        (launch.disable_native_mods, launch.stream_budget, launch.perf_overlay) = (true, Some(2000), true);
+        launch.ds_input = crate::config::PlayStationInput::Native;
+        launch.game_language = "de".into();
+        launch.ds_trigger_strength = "weak".into();
+        launch.ds_lightbar = "#ff0000".into();
+        let all = options(&config);
+        for (name, value) in [
+            ("DARNER_VSYNC", "1"),
+            ("DARNER_NO_TEARING", "1"),
+            ("DARNER_WEATHER_FIX", "1"),
+            ("DARNER_RAIN_FIX", "1"),
+            ("DARNER_DS_TRIGGERS", "0"),
+            ("DARNER_DS_HAPTICS", "0"),
+            ("DARNER_D3D12_DRED", "1"),
+            ("DARNER_NO_MODS", "1"),
+            ("DARNER_STREAM_BUDGET_MB", "2000"),
+            ("DARNER_PERF_OVERLAY", "1"),
+            ("DARNER_DUALSENSE", "native"),
+            ("DARNER_GAME_LANGUAGE", "de"),
+            ("DARNER_DS_TRIGGER_STRENGTH", "weak"),
+            ("DARNER_DS_LIGHTBAR", "#ff0000"),
+        ] {
+            assert_eq!(get(&all, name).as_deref(), Some(value), "{name}");
+        }
+        config.launch.benchmark = true;
+        let held = names(&config);
+        assert!(!held.contains(&"DARNER_RAIN_FIX") && !held.contains(&"DARNER_STREAM_BUDGET_MB") && held.contains(&"DARNER_NO_MODS"));
     }
 
     #[test]

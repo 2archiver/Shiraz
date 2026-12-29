@@ -343,6 +343,16 @@ pub(crate) fn next() -> Keys {
     if let Some(theirs) = crate::library::through(pad, keyboard).filter(|_| !out) {
         (pad, keyboard) = theirs;
     }
+    // Shiraz: the pause menu that does not come after a press is asked for once more.
+    let watched = shiraz_fixes::menu_button::Frame {
+        menu: pad.buttons & MENU != 0,
+        on_a_pad: pad.buttons & MENU != 0 && !typed.buttons & MENU != 0,
+        others: shiraz_fixes::menu_button::others(pad.buttons & !MENU, held.iter()),
+    };
+    if shiraz_fixes::menu_button::frame(watched) {
+        ours |= MENU;
+        pad.buttons |= MENU;
+    }
     {
         let mut shown = lock(&SHOWN);
         shown.next(pad);

@@ -6,7 +6,14 @@ pub(crate) use darner_loader as loader;
 
 #[path = "../../../../crates/shiraz-fixes/src/fixes/mod.rs"]
 mod fixes;
+#[path = "../../../../crates/shiraz-fixes/src/drive.rs"]
+pub mod drive;
+#[path = "../../../../crates/shiraz-fixes/src/menu_button.rs"]
+pub mod menu_button;
+#[path = "../../../../crates/shiraz-fixes/src/reads.rs"]
+pub mod reads;
 #[path = "../../../../crates/shiraz-fixes/src/menus.rs"]
 pub mod menus;
 
 pub use fixes::*;
+use fixes::{mem, place, switch};

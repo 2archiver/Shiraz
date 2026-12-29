@@ -12,6 +12,7 @@ mod process;
 mod runtimes;
 mod save_import;
 mod settings;
+mod shared_settings;
 mod storage;
 mod updater;
 
@@ -361,21 +362,55 @@ fn updater_runtime_install_keeps_operations_exclusive_and_settings_available() {
 }
 
 #[tauri::command]
-fn save_config(state: State<'_, Launcher>, config: Config) -> Reply<()> {
+fn save_config(state: State<'_, Launcher>, mut config: Config) -> Reply<()> {
     let _lock = settings_write(&state.settings_io)?;
-    reply(config.save(&state.base))
+    reply(config.save(&state.base))?;
+    let data_dir = config.paths.data_dir.clone();
+    bring_together(&mut config, &state.base, &data_dir, false);
+    Ok(())
+}
+
+/// Both renderers' settings alike ([`shared_settings`]). What stands in the way of that (a file somebody else has open) stands in the way of nothing
+/// else: the next time brings them together.
+fn bring_together(config: &mut Config, base: &Path, data_dir: &Path, create: bool) {
+    let Ok(data) = config::data_dir(data_dir) else { return };
+    let native = process::native_root(config).join("native");
+    let Some(theirs) = shared_settings::native_data(&native) else { return };
+    if let Err(error) = shared_settings::bring_together(config, base, &data, &theirs, create) {
+        eprintln!("the settings of both renderers were not brought together: {error:#}");
+    }
+}
+
+/// The settings as the launcher shows them, and those of its own options that the native renderer's F10 can change.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Loaded {
+    values: Values,
+    resolution: String,
+    skip_intro: bool,
+    mip_bias: Option<f32>,
 }
 
 #[tauri::command]
-fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
-    let _lock = state.settings_io.lock().unwrap();
-    reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))
+fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Loaded> {
+    let updating = state.settings_io.lock().unwrap();
+    let mut config = Config::load(&state.base).unwrap_or_else(|_| Config::initial(&state.base));
+    if !*updating {
+        bring_together(&mut config, &state.base, &data_dir, false);
+    }
+    let values = reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))?;
+    let launch = config.launch;
+    Ok(Loaded { values, resolution: launch.resolution, skip_intro: launch.skip_intro, mip_bias: launch.mip_bias })
 }
 
 #[tauri::command]
 fn save_settings(state: State<'_, Launcher>, data_dir: PathBuf, changes: Values) -> Reply<Values> {
     let _lock = settings_write(&state.settings_io)?;
-    reply(config::data_dir(&data_dir).and_then(|dir| settings::save(&dir, &changes)))
+    let saved = reply(config::data_dir(&data_dir).and_then(|dir| settings::save(&dir, &changes)))?;
+    if let Ok(mut config) = Config::load(&state.base) {
+        bring_together(&mut config, &state.base, &data_dir, false);
+    }
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -425,10 +460,15 @@ fn reset_bindings(
 fn start_process(
     app: AppHandle,
     state: State<'_, Launcher>,
-    config: Config,
+    mut config: Config,
     kind: process::Kind,
 ) -> Reply<()> {
     let (_operation, _settings) = begin_operation(&state, "Runtime installation is in progress")?;
+    if !state.runner.busy() {
+        let data_dir = config.paths.data_dir.clone();
+        let native = config.launch.renderer == config::NATIVE;
+        bring_together(&mut config, &state.base, &data_dir, native);
+    }
     reply(state.runner.start(app, &state.base, config, kind))
 }
 

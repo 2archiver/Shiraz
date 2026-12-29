@@ -198,7 +198,11 @@ pub unsafe fn install(hash: &str, base: usize, game: Game) -> Result<(), String>
         let store = store::Store::open(folder, *bytes);
         store.inspect_err(|why| tracing::warn!("files: textures are unpacked each time, for {} cannot be used: {why}", folder.display())).ok()
     });
-    reads::install(reading_threads(), store)?;
+    // Shiraz: on a hard disk the reads start in the order they lie there, as on Default (`SHIRAZ_DISK_ORDER=0`: in line).
+    let arm = shiraz_fixes::drive::of_folder(&game.folder);
+    let in_order = arm == Some(true) && !std::env::var("SHIRAZ_DISK_ORDER").is_ok_and(|v| matches!(v.trim(), "0" | "off"));
+    tracing::info!(hard_disk = ?arm, in_order, "files: the drive the game is on, and whether its reads start in the order they lie there (SHIRAZ_DISK_ORDER)");
+    reads::install(reading_threads(), store, in_order)?;
     let _ = SAYS.set(game.says);
     window::tell(game.messages);
     ending::stops(game.stop);

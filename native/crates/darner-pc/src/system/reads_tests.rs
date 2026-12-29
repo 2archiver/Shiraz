@@ -145,6 +145,21 @@ fn reads_waited_for_go_first() {
     assert_eq!(order, [5000, 6000, 0, 1000, 2000]);
 }
 
+/// On a hard disk they start in the order they lie there, but one that is waited for is never passed over (Shiraz).
+#[test]
+fn reads_start_in_the_drives_order() {
+    let folder = Folder::new("order");
+    let a = folder.file("a.bin", &bytes(100, 1)).file();
+    let mut there = [0; 64];
+    let left = Arc::new(Left::default());
+    let mut lanes = Lanes { order: Some(Default::default()), ..Lanes::default() };
+    let read = |at: u64, there: &mut [u8; 64]| Underway::new(read_from(Source::File(a, at), 10, Packing::None, there), left.clone());
+    lanes.add(URGENT, [9000, 1000, 5000].map(|at| read(at, &mut there)).into_iter());
+    lanes.add_first(URGENT, vec![read(8000, &mut there), read(2000, &mut there)]);
+    let order: Vec<u64> = std::iter::from_fn(|| lanes.next()).map(|u| u.read.piece().unwrap().1).collect();
+    assert_eq!(order, [8000, 2000, 1000, 5000, 9000]);
+}
+
 /// Pieces that were read together are as if each had been read by itself, also where one is damaged or the file ends too soon.
 #[test]
 fn pieces_read_together_end_up_in_their_places() {

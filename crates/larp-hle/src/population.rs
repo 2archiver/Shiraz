@@ -67,6 +67,13 @@ impl PopulationState {
         self.sync_targets();
     }
 
+    /// (The game makes fewer while cars in view are kept: `shiraz_fixes::cars_in_view`.)
+    fn traffic_to_game(now: f32) {
+        if let Some(t) = STATE.targets.get() {
+            t.traffic.store(now.to_bits(), Ordering::Release);
+        }
+    }
+
     fn sync_targets(&self) {
         if let Some(t) = self.targets.get() {
             t.crowd_cap.store(self.effective_crowd_cap().to_bits(), Ordering::Release);
@@ -116,6 +123,9 @@ impl PopulationState {
         let dens = clamp_scale(scale).to_bits();
         self.traffic_scale_bits.store(dens, Ordering::Release);
         self.sync_targets();
+        if std::ptr::eq(self, &STATE) {
+            shiraz_fixes::cars_in_view::share(self.effective_traffic(), Self::traffic_to_game);
+        }
     }
 
     fn traffic(&self) -> f32 {

@@ -18,6 +18,8 @@ darner-grips.workspace = true
 darner-loader.workspace = true
 # The encoder for the DualSense's speaker over Bluetooth.
 opus-pure.workspace = true
+# Watches the Menu button (`frame.rs`).
+shiraz-fixes.workspace = true
 tracing.workspace = true
 truekeys-controls.workspace = true
 truekeys-runtime.workspace = true

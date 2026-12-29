@@ -9,6 +9,7 @@
 //! Shiraz put them into one crate, made the order one place ([`install`]) and left out what changes the look.
 
 mod broken_halves;
+pub mod cars_in_view;
 mod child_guard;
 mod code;
 mod constant_room;
@@ -18,16 +19,16 @@ mod jobpool;
 mod late_mark;
 mod late_unsubscribe;
 mod list_search;
-mod mem;
+pub(crate) mod mem;
 mod missing_part;
-mod place;
+pub(crate) mod place;
 mod pool_take;
 mod record_sets;
 mod reset_pass;
 mod script_end;
 mod slot_pools;
 mod spare_jobs;
-mod switch;
+pub(crate) mod switch;
 mod tables;
 mod texture_room;
 
@@ -65,6 +66,8 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("broken_halves", broken_halves::install),
         ("missing_part", missing_part::install),
         ("script_end", script_end::install),
+        ("cars_in_view", cars_in_view::install),
+        ("menu_button", crate::menu_button::install),
     ];
     if has == Has::None {
         fixes.extend([

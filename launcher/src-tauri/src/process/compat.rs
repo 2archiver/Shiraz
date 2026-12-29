@@ -298,7 +298,46 @@ fn mark_mfg_menu_seen(root: &Path) {
     }
 }
 
-fn overlay_theme_env(theme: &config::Theme) -> String {
+/// The file with the player's key bindings, made with the usual ones if there is none: for both renderers.
+pub(super) fn bindings_file(paths: &config::Paths, root: &Path) -> Result<Option<PathBuf>> {
+    // A moved game folder can leave a stale, automatically saved path (#311).
+    // Only a missing file should fall back. Keep reporting invalid or inaccessible paths.
+    let saved_bindings = !paths.bindings.as_os_str().is_empty()
+        && paths
+            .bindings
+            .try_exists()
+            .context("Checking the key bindings file (Settings -> Keybinds)")?;
+    if saved_bindings {
+        config::validate_path("bindings", &paths.bindings)
+            .context("Key bindings file (Settings -> Keybinds)")?;
+    }
+    Ok(if saved_bindings {
+        Some(paths.bindings.clone())
+    } else {
+        // A stale saved path falls back just like an unset one (#311).
+        crate::bindings::write_resolved(
+            Path::new(""),
+            &paths.game_dir,
+            &paths.data_dir,
+            root,
+            None,
+            |file| {
+                if !file.is_file()
+                    && let Err(err) = crate::bindings::create_defaults(file)
+                {
+                    // A simultaneous editor save may have created it first.
+                    if !file.is_file() {
+                        return Err(err);
+                    }
+                }
+                Ok(file.to_owned())
+            },
+        )
+        .ok()
+    })
+}
+
+pub(super) fn overlay_theme_env(theme: &config::Theme) -> String {
     let mut parts = Vec::with_capacity(1 + theme.colors.len());
     parts.push(theme.preset.clone());
     for (key, value) in &theme.colors {
@@ -562,43 +601,9 @@ fn prepare_command_for_adapter(
             return Ok(child);
         }
     } else {
-        // A moved game folder can leave a stale, automatically saved path (#311).
-        // Only a missing file should fall back. Keep reporting invalid or inaccessible paths.
-        let saved_bindings = !paths.bindings.as_os_str().is_empty()
-            && paths
-                .bindings
-                .try_exists()
-                .context("Checking the key bindings file (Settings -> Keybinds)")?;
-        if saved_bindings {
-            config::validate_path("bindings", &paths.bindings)
-                .context("Key bindings file (Settings -> Keybinds)")?;
-        }
+        let bindings_file = bindings_file(paths, root)?;
         let data = config::data_dir(&paths.data_dir)?;
         child.env("LARP_DATA_DIR", data);
-        let bindings_file = if saved_bindings {
-            Some(paths.bindings.clone())
-        } else {
-            // A stale saved path falls back just like an unset one (#311).
-            crate::bindings::write_resolved(
-                Path::new(""),
-                &paths.game_dir,
-                &paths.data_dir,
-                root,
-                None,
-                |file| {
-                    if !file.is_file()
-                        && let Err(err) = crate::bindings::create_defaults(file)
-                    {
-                        // A simultaneous editor save may have created it first.
-                        if !file.is_file() {
-                            return Err(err);
-                        }
-                    }
-                    Ok(file.to_owned())
-                },
-            )
-            .ok()
-        };
         if let Some(bindings) = bindings_file {
             child.env("LARP_MNK_BINDINGS", bindings);
         }

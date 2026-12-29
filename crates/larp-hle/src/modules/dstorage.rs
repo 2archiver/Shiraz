@@ -550,7 +550,7 @@ struct Lanes {
     /// Threads currently waiting on `Scheduler::finished` (`queue` full / `close_lane`).
     finished_waiters: usize,
     /// Shiraz 2.1: where the last read that needed the disk started ([`order`]).
-    head: order::Place,
+    head: shiraz_fixes::reads::Sweep,
     /// Shiraz 2.2: spans being read in one go ([`merge`]); reads inside them wait.
     spans: Vec<merge::Range>,
     /// Shiraz 2.7.1: the last spans read ([`merge::RECENT`]); a read inside
@@ -736,7 +736,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 busy_primaries: 0,
                 burst_threshold: None,
                 finished_waiters: 0,
-                head: None,
+                head: Default::default(),
                 spans: Vec::new(),
                 read_lately: VecDeque::new(),
             }),
@@ -1151,13 +1151,16 @@ impl Lanes {
         // different lane. Serve fronts at the bypass bound first, breaking
         // ties by the same weighted order as ordinary work.
         let mut waiting = 0;
-        let ((can_bypass, _), winner, bytes) = self
+        let opening = shiraz_fixes::menu_button::opening();
+        let ((can_bypass, ..), winner, bytes) = self
             .lanes
             .iter()
             .filter_map(|(&id, l)| {
-                let (seq, req, ..) = l.reads.front()?;
+                let (seq, req, submitted, _) = l.reads.front()?;
                 waiting += l.reads.len();
-                let order = (l.bypasses < MAX_HOL_BYPASS, key(l, *seq));
+                // (Shiraz 3.9: while the pause menu is on its way, what the title asked for since then.)
+                let older = opening.is_some_and(|since| submitted.at < since);
+                let order = (l.bypasses < MAX_HOL_BYPASS, older, key(l, *seq));
                 Some((order, id, staging_bytes(req)))
             })
             .min_by_key(|&(k, ..)| k)?;
@@ -1225,13 +1228,14 @@ impl Lanes {
             let places = lane.reads.iter().map(|(_, r, ..)| place(&r.request));
             let reads = &lane.reads;
             let spans = &self.spans;
-            order::pick(places, front_age, self.head, |i| {
+            self.head.next(places, front_age, |i| {
                 fits(staging_bytes(&reads[i].1)) && !merge::inside(spans, place(&reads[i].1.request))
             })
         } else {
             0
         };
         let (seq, request, submitted, into) = lane.reads.remove(at)?;
+        shiraz_fixes::reads::started(1, submitted.at.elapsed());
         let span = if disk::on_hard_disk() && order::on() && merge::on() {
             range(&request.request).filter(|&first| !merge::read_lately(&self.read_lately, first)).and_then(|first| {
                 let others = lane.reads.iter().take(merge::look()).map(|(_, r, ..)| range(&r.request));
@@ -1245,9 +1249,6 @@ impl Lanes {
         }
         if at != 0 {
             DISK_ORDERED.fetch_add(1, Ordering::Relaxed);
-        }
-        if let Some(place) = place(&request.request) {
-            self.head = Some(place);
         }
         if lane.bypasses >= MAX_HOL_BYPASS {
             stats::capped_start();
@@ -1363,6 +1364,7 @@ impl Lanes {
             }
         }
         backlog::waiting(waiting, oldest);
+        shiraz_fixes::reads::wait(waiting);
         let enabled = larp_gpu::list::update_dstorage_pressure(waiting, oldest, urgent);
         (waiting, enabled)
     }
@@ -1441,7 +1443,7 @@ static DISK_ORDERED: AtomicU64 = AtomicU64::new(0);
 
 /// Where a read starts on disk ([`order`]): its file object and offset, or
 /// `None` for a memory source.
-fn place(request: &Request) -> order::Place {
+fn place(request: &Request) -> shiraz_fixes::reads::Place {
     request.file_source().map(|file| (file as usize, request.offset))
 }
 
@@ -2465,7 +2467,7 @@ mod queue_tests {
             busy_primaries: 0,
             burst_threshold: Some(4),
             finished_waiters: 0,
-            head: None,
+            head: Default::default(),
             spans: Vec::new(),
             read_lately: VecDeque::new(),
         }

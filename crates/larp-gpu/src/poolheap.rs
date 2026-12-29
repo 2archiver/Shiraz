@@ -927,6 +927,13 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
 /// 555 MB, on a card that was 2 GB over its budget all session. Both keep
 /// the focus fix's rule (no member loses console bytes outside the ones it
 /// shares). `SHIRAZ_ALIAS_STRICT_TILES=0` keeps the placed heaps.
+///
+/// Shiraz 3.9: not with the title's own upscaler. Its pool has other members
+/// (648 of them, where it is 644 with XeSS or FSR in its place), and focus in
+/// slow motion has blocks with it in strict tiles (3.8, a GTX 1650) and had
+/// none in placed heaps (1.8.1 to 2.1, the same 648). What the console keeps
+/// there that the tiles lose is not known, so it has the layout that was
+/// good: 1217 MB on that card for the tiles' 956.
 fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), pages: &[(usize, [usize; 2])], placement: u64, policy: &AliasPolicy) -> (Mode, Option<u64>) {
     if alias_tiled() {
         return (Mode::Tiled, None);
@@ -934,10 +941,20 @@ fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), pages: 
     if !alias_strict_tiles() {
         return (Mode::Placed, None);
     }
+    let own_upscaler = !crate::dlss::on();
     let bytes = |mode| match try_layout(members, range, pages, placement, policy, mode, None) {
         Err(Why::Dry(bytes)) => Some(bytes),
         _ => None,
     };
+    if keeps_placed(own_upscaler, strict_tiles_asked()) {
+        let placed = bytes(Mode::Placed);
+        tracing::info!(
+            placed_mb = placed.map(|b| b >> 20),
+            "alias pool: placed heaps, for the title runs its own upscaler: focus had blocks with it in strict tiles (Shiraz 3.9; \
+             SHIRAZ_ALIAS_STRICT_TILES=1 has them there too)"
+        );
+        return (Mode::Placed, placed);
+    }
     // Shiraz 3.9: both at once; the title's frame waits for this at a frame reset.
     let (strict, placed) = std::thread::scope(|s| {
         let strict = std::thread::Builder::new().spawn_scoped(s, || bytes(Mode::Strict));
@@ -957,6 +974,16 @@ fn choose_mode(members: &BTreeMap<usize, Member>, range: (usize, usize), pages: 
          the placed heaps)"
     );
     (mode, if mode == Mode::Strict { strict } else { placed })
+}
+
+/// Whether the pool stays in placed heaps whatever they take: with the title's own upscaler, unless the tiles are asked for.
+fn keeps_placed(own_upscaler: bool, tiles_asked: bool) -> bool {
+    own_upscaler && !tiles_asked
+}
+
+/// `SHIRAZ_ALIAS_STRICT_TILES=1`: strict tiles with the title's own upscaler too.
+fn strict_tiles_asked() -> bool {
+    std::env::var("SHIRAZ_ALIAS_STRICT_TILES").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
 }
 
 /// Whether the strict tiles are tried against the placed heaps
@@ -2012,6 +2039,13 @@ mod alias_policy_tests {
         }
         let shares = policy.sharing(&[26, 10, 28, 28], &mut pages, &by_page, tiled);
         (pages, shares)
+    }
+
+    #[test]
+    fn the_titles_own_upscaler_has_its_pool_in_placed_heaps() {
+        assert!(super::keeps_placed(true, false));
+        assert!(!super::keeps_placed(false, false), "XeSS and FSR: the smaller of the two");
+        assert!(!super::keeps_placed(true, true) && !super::keeps_placed(false, true));
     }
 
     #[test]

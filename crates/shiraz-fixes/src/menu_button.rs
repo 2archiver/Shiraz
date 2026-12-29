@@ -1,0 +1,365 @@
+//! Shiraz 3.9: the pause menu opens with the first press, for both renderers (`SHIRAZ_MENU_BUTTON`).
+//!
+//! Seen on every program that plays this build, on a hard disk: Menu is pressed, the game pauses and blurs its picture, and after some five seconds it
+//! goes on as if nothing had been: the menu's page never came. The map, with a button of its own, does better. What the game says of it is little: that
+//! it paused, and, through the two functions its pause page has for its coming and going, whether the page is there. So:
+//!
+//! - From the press on until the page is there, what the game asks its files for goes before what it had asked for already ([`opening`]): at that
+//!   moment there can be 2,000 reads of the city's in line.
+//! - If the game goes on by itself, without the player having pressed anything more, the button is pressed for him once more, twice at the most. What
+//!   the menu needs is in the PC's memory by then.
+//! - The log has a line for each press: when the game paused, when the page came, and what ended it.
+//!
+//! The two functions are found and known as Visix does it (`larp-hle/src/pausemenu.rs`, GPL-3.0-or-later; from Darner's, after Meritline by SumoNoir,
+//! MIT). The rest is Shiraz's.
+
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+/// The first page of the pause menu, and where a page has its number.
+const PAGE: u32 = 0xEC21_20BE;
+const PAGE_NUMBER: usize = 0x188;
+/// The pointers to its two functions, for its coming and its going, the functions, and how they begin.
+const POINTERS: [usize; 2] = [0x62F_6DA8, 0x62F_6DB0];
+const FUNCTIONS: [usize; 2] = [0x57E_5680, 0x57E_5970];
+const BEGIN: [[u8; 16]; 2] = [
+    [0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xCF, 0x8B, 0x89, 0x48, 0x01],
+    [0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0x01, 0x48, 0x8D, 0x7C, 0x24, 0x28, 0x48, 0x89],
+];
+/// Bytes that are not 0 while the game is paused, one that is not while the start menu is up, and the pointer to the player.
+const PAUSES: [usize; 3] = [0xABB_E2E0, 0xABB_E2E1, 0x744_6278];
+const START_MENU: usize = 0x984_8C01;
+const PLAYER: usize = 0xAB5_6E38;
+
+/// The game takes the button within this, or does not (on the phone, in some scenes).
+const TAKES: Duration = Duration::from_secs(3);
+/// It is given up on after so long: whatever ends it then is not what this is about.
+const LONG: Duration = Duration::from_secs(20);
+/// The world is back for so long before the button is pressed again, which is held for so long.
+const BACK: Duration = Duration::from_millis(200);
+const HOLD: Duration = Duration::from_millis(120);
+const AGAIN: u32 = 2;
+
+/// What a frame has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    /// Whether the Menu button (or its key) is held, on a pad or a keyboard, and whether it is on a pad.
+    pub menu: bool,
+    pub on_a_pad: bool,
+    /// Every other button and key that is held, as bits; which is which does not matter.
+    pub others: u64,
+}
+
+/// [`Frame::others`]: a pad's buttons and keys.
+pub fn others(buttons: u32, keys: impl Iterator<Item = u8>) -> u64 {
+    keys.fold(u64::from(buttons), |all, key| all | 1 << (32 + key % 32))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    /// He pressed something, or the page was there for long.
+    Player,
+    /// The page never came, or went at once.
+    Itself,
+    /// The game never paused.
+    NotTaken,
+}
+
+/// A press and what came of it, in milliseconds from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Told {
+    paused: Option<u64>,
+    page: Option<u64>,
+    ended: u64,
+    end: End,
+    /// The button is pressed again for him.
+    again: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    at: Instant,
+    on_a_pad: bool,
+    paused: Option<Instant>,
+    page: Option<Instant>,
+    /// The player pressed something since.
+    more: bool,
+    /// So many times it was pressed for him before.
+    times: u32,
+}
+
+#[derive(Debug, Default)]
+struct Button {
+    was: Frame,
+    press: Option<Press>,
+    /// To press again, from when on; so many times with it.
+    again: Option<(Instant, u32)>,
+}
+
+impl Button {
+    /// `paused`, `page`: whether the game is, and whether the menu's page is there; `plays`: there is a player and no start menu. Whether the button is
+    /// to be held for him, and a press that is over.
+    fn look(&mut self, frame: Frame, paused: bool, page: bool, plays: bool, now: Instant) -> (bool, Option<Told>) {
+        let pressed = frame.menu && !self.was.menu;
+        let other = frame.others & !self.was.others != 0;
+        self.was = frame;
+        let mut hold = false;
+        if let Some((from, times)) = self.again {
+            if pressed || other || paused || !plays {
+                // (He does it himself, or something else came.)
+                self.again = None;
+            } else if now >= from {
+                self.again = None;
+                self.press = Some(Press { at: now, on_a_pad: true, paused: None, page: None, more: false, times });
+                return (true, None);
+            }
+        }
+        if let Some(press) = &mut self.press {
+            hold = press.times > 0 && press.paused.is_none() && now.saturating_duration_since(press.at) < HOLD;
+            press.more |= pressed || other;
+            if paused {
+                press.paused.get_or_insert(now);
+            }
+            if page && press.paused.is_some() {
+                press.page.get_or_insert(now);
+            }
+            let press = *press;
+            let ms = |at: Instant| u64::try_from(at.saturating_duration_since(press.at).as_millis()).unwrap_or(u64::MAX);
+            let over = match press.paused {
+                None => (now.saturating_duration_since(press.at) >= TAKES).then_some(End::NotTaken),
+                Some(_) if paused => None,
+                Some(_) => {
+                    // (With a mouse "resume" can be pressed, which is not to be seen here: so once the page was there, only a pad's press counts.)
+                    let long = now.saturating_duration_since(press.at) >= LONG;
+                    let his = press.more || long || (press.page.is_some() && !press.on_a_pad);
+                    Some(if his { End::Player } else { End::Itself })
+                }
+            };
+            let Some(end) = over else { return (hold, None) };
+            self.press = None;
+            let again = end == End::Itself && press.times < AGAIN && plays;
+            if again {
+                self.again = Some((now + BACK, press.times + 1));
+            }
+            return (false, Some(Told { paused: press.paused.map(ms), page: press.page.map(ms), ended: ms(now), end, again }));
+        }
+        if pressed && !paused && plays {
+            self.press = Some(Press { at: now, on_a_pad: frame.on_a_pad, paused: None, page: None, more: false, times: 0 });
+        }
+        (hold, None)
+    }
+
+    /// The menu is on its way since then.
+    fn opening(&self) -> Option<Instant> {
+        self.press.filter(|press| press.page.is_none()).map(|press| press.at)
+    }
+}
+
+static BASE: AtomicUsize = AtomicUsize::new(0);
+static ORIGINALS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// Whether the page is there.
+static THERE: AtomicBool = AtomicBool::new(false);
+static BUTTON: Mutex<Button> = Mutex::new(Button { was: Frame { menu: false, on_a_pad: false, others: 0 }, press: None, again: None });
+/// Since when the menu is on its way, in milliseconds from [`since`] and one more; 0: it is not.
+static OPENING: AtomicU64 = AtomicU64::new(0);
+
+fn since() -> Instant {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    *BEGAN.get_or_init(Instant::now)
+}
+
+/// When Menu was pressed, while its page is not there yet: what the game asks for since then goes first. (For ten seconds at the most.)
+pub fn opening() -> Option<Instant> {
+    let ms = OPENING.load(Relaxed).checked_sub(1)?;
+    let at = since() + Duration::from_millis(ms);
+    (at.elapsed() < Duration::from_secs(10)).then_some(at)
+}
+
+type Page = unsafe extern "system" fn(*mut c_void, usize, usize, usize) -> usize;
+
+fn is_the_page(page: *mut c_void) -> bool {
+    let mut number = [0; 4];
+    super::mem::read((page as usize).wrapping_add(PAGE_NUMBER), &mut number) && u32::from_le_bytes(number) == PAGE
+}
+
+/// # Safety
+/// As the game calls the function in place of which this is.
+unsafe fn original(which: usize, page: *mut c_void, a: usize, b: usize, c: usize) -> usize {
+    // SAFETY: stored before the pointer was changed; the game's own arguments.
+    unsafe { std::mem::transmute::<usize, Page>(ORIGINALS[which].load(SeqCst))(page, a, b, c) }
+}
+
+unsafe extern "system" fn comes(page: *mut c_void, a: usize, b: usize, c: usize) -> usize {
+    // SAFETY: the game's call.
+    let done = unsafe { original(0, page, a, b, c) };
+    if is_the_page(page) {
+        THERE.store(true, Relaxed);
+    }
+    done
+}
+
+unsafe extern "system" fn goes(page: *mut c_void, a: usize, b: usize, c: usize) -> usize {
+    if is_the_page(page) {
+        THERE.store(false, Relaxed);
+    }
+    // SAFETY: the game's call.
+    unsafe { original(1, page, a, b, c) }
+}
+
+/// Once for each time the game reads the pads, on the thread it does. Whether Menu is to be held for the player in this frame.
+pub fn frame(frame: Frame) -> bool {
+    let base = BASE.load(Relaxed);
+    if base == 0 {
+        return false;
+    }
+    // SAFETY: bytes of the game's image, of the build they are known in (`install`).
+    let (paused, plays) = unsafe {
+        let byte = |at: usize| ((base + at) as *const u8).read_volatile();
+        let player = ((base + PLAYER) as *const u64).read_volatile();
+        (PAUSES.into_iter().any(|at| byte(at) != 0), byte(START_MENU) == 0 && player != 0)
+    };
+    let reads = super::reads::waiting();
+    let (hold, told, opening) = {
+        let mut button = BUTTON.lock().unwrap_or_else(PoisonError::into_inner);
+        let (hold, told) = button.look(frame, paused, THERE.load(Relaxed), plays, Instant::now());
+        (hold, told, button.opening())
+    };
+    OPENING.store(opening.map_or(0, |at| u64::try_from(at.saturating_duration_since(since()).as_millis()).unwrap_or(0) + 1), Relaxed);
+    if let Some(Told { paused, page, ended, end, again }) = told {
+        let end = match end {
+            End::Player => "the player went back, or it was open for long",
+            End::Itself if page.is_some() => "the game went on by itself with the menu up",
+            End::Itself => "the game went on by itself: the menu never came",
+            End::NotTaken => "the game did not pause",
+        };
+        tracing::info!(paused_ms = paused, menu_ms = page, ended_ms = ended, end, pressed_again = again, reads_waiting = reads, "menu button: pressed");
+    }
+    hold
+}
+
+/// Before the game runs.
+pub fn install(blake3_hex: &str, base: usize) {
+    if blake3_hex != super::BUILD || !super::switch::on_by_default("SHIRAZ_MENU_BUTTON") {
+        tracing::info!("menu button: as the game has it (SHIRAZ_MENU_BUTTON)");
+        return;
+    }
+    let _ = since();
+    let known = (0..2).all(|i| {
+        let (mut begins, mut pointer) = ([0; 16], [0; 8]);
+        super::mem::read(base + FUNCTIONS[i], &mut begins)
+            && super::mem::read(base + POINTERS[i], &mut pointer)
+            && begins == BEGIN[i]
+            && usize::from_le_bytes(pointer) == base + FUNCTIONS[i]
+    });
+    if !known {
+        tracing::warn!("menu button: the menu's page is not the one that is known; left as it is");
+        return;
+    }
+    for (i, ours) in [comes as Page, goes as Page].into_iter().enumerate() {
+        ORIGINALS[i].store(base + FUNCTIONS[i], SeqCst);
+        // SAFETY: a pointer of the image's, compared above; nothing of the game runs yet, and ours goes on to the function it was.
+        if let Err(e) = unsafe { super::place::patch(base + POINTERS[i], &(base + FUNCTIONS[i]).to_le_bytes()[..], &(ours as usize).to_le_bytes()) } {
+            // (Without its going the page would be there for good.)
+            tracing::warn!("menu button: {e}");
+            if i == 1 {
+                // SAFETY: as above, back to what it was.
+                let _ = unsafe { super::place::patch(base + POINTERS[0], &(comes as Page as usize).to_le_bytes()[..], &(base + FUNCTIONS[0]).to_le_bytes()) };
+            }
+            return;
+        }
+    }
+    BASE.store(base, SeqCst);
+    tracing::info!("hook: the pause menu's page is watched, and Menu pressed again where it does not come (SHIRAZ_MENU_BUTTON)");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONE: Frame = Frame { menu: false, on_a_pad: false, others: 0 };
+    const MENU: Frame = Frame { menu: true, on_a_pad: true, others: 0 };
+
+    /// Frames of 50 ms: what is held, whether the game is paused and whether the page is there. When the button was pressed for the player (its
+    /// first frame), and what was told.
+    fn through(parts: &[(Frame, bool, bool, u64)]) -> (Vec<u64>, Vec<Told>) {
+        let (mut button, began, mut at) = (Button::default(), Instant::now(), 0);
+        let (mut held, mut presses, mut told) = (false, Vec::new(), Vec::new());
+        for &(frame, paused, page, ms) in parts {
+            for _ in 0..ms / 50 {
+                let (hold, said) = button.look(frame, paused, page, true, began + Duration::from_millis(at));
+                if hold && !held {
+                    presses.push(at);
+                }
+                held = hold;
+                told.extend(said);
+                at += 50;
+            }
+        }
+        (presses, told)
+    }
+
+    #[test]
+    fn a_menu_that_comes_is_left_alone() {
+        let back = Frame { others: 2, ..NONE };
+        let (presses, told) =
+            through(&[(NONE, false, false, 500), (MENU, false, false, 100), (NONE, true, false, 400), (NONE, true, true, 9000), (back, true, true, 100), (NONE, false, false, 5000)]);
+        assert!(presses.is_empty());
+        assert_eq!(told, [Told { paused: Some(100), page: Some(500), ended: 9600, end: End::Player, again: false }]);
+    }
+
+    #[test]
+    fn one_that_never_comes_is_asked_for_again() {
+        // As it was seen: a press, five seconds of blur, and the game goes on. The second time it comes.
+        let (presses, told) = through(&[(MENU, false, false, 100), (NONE, true, false, 5000), (NONE, false, false, 300), (NONE, true, false, 300), (NONE, true, true, 30_000), (NONE, false, false, 1000)]);
+        assert_eq!(presses, [5300]);
+        assert_eq!(told[0], Told { paused: Some(100), page: None, ended: 5100, end: End::Itself, again: true });
+        assert_eq!((told.len(), told[1].page, told[1].end), (2, Some(400), End::Player));
+    }
+
+    #[test]
+    fn it_is_not_asked_for_for_ever() {
+        let once = [(NONE, true, false, 3000), (NONE, false, false, 400)];
+        let parts: Vec<_> = [(MENU, false, false, 100)].into_iter().chain(once).chain(once).chain(once).chain([(NONE, false, false, 5000)]).collect();
+        let (presses, told) = through(&parts);
+        assert_eq!((presses.len(), told.len()), (AGAIN as usize, 1 + AGAIN as usize));
+        assert!(!told[2].again);
+    }
+
+    #[test]
+    fn who_goes_back_himself_is_not_sent_into_the_menu() {
+        // He presses B, or Menu once more, while it is on its way.
+        for frame in [Frame { others: 2, ..NONE }, MENU] {
+            let (presses, told) = through(&[(MENU, false, false, 100), (NONE, true, false, 2000), (frame, true, false, 100), (NONE, false, false, 5000)]);
+            assert!(presses.is_empty() && told[0].end == End::Player);
+        }
+        // A key's press, and "resume" with the mouse.
+        let key = Frame { on_a_pad: false, ..MENU };
+        let (presses, told) = through(&[(key, false, false, 100), (NONE, true, true, 3000), (NONE, false, false, 5000)]);
+        assert!(presses.is_empty() && told[0].end == End::Player);
+        // And whoever does something as soon as the world is back has gone on.
+        let (presses, _) = through(&[(MENU, false, false, 100), (NONE, true, false, 5000), (NONE, false, false, 100), (Frame { others: 1, ..NONE }, false, false, 3000)]);
+        assert!(presses.is_empty());
+    }
+
+    #[test]
+    fn a_press_the_game_does_not_take_is_told_and_no_more() {
+        let (presses, told) = through(&[(MENU, false, false, 100), (NONE, false, false, 6000)]);
+        assert!(presses.is_empty());
+        assert_eq!(told, [Told { paused: None, page: None, ended: 3000, end: End::NotTaken, again: false }]);
+        assert!(through(&[(NONE, true, false, 500), (MENU, true, true, 100), (NONE, false, false, 5000)]).1.is_empty(), "that closes one");
+    }
+
+    #[test]
+    fn it_is_on_its_way_until_the_page_is_there() {
+        let (mut button, now) = (Button::default(), Instant::now());
+        assert_eq!(button.opening(), None);
+        button.look(MENU, false, false, true, now);
+        assert_eq!(button.opening(), Some(now));
+        button.look(NONE, true, false, true, now + BACK);
+        assert_eq!(button.opening(), Some(now));
+        button.look(NONE, true, true, true, now + TAKES);
+        assert_eq!(button.opening(), None);
+    }
+}

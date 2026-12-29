@@ -152,6 +152,7 @@ dependencies = [
  "darner-loader",
  "darner-pe",
  "opus-pure",
+ "shiraz-fixes",
  "tracing",
  "truekeys-controls",
  "truekeys-runtime",

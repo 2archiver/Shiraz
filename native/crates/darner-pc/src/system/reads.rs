@@ -15,6 +15,8 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentThread, INFINITE, SetThreadPriority, THREAD_PRIORITY, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL, WaitOnAddress, WakeByAddressAll,
 };
 
+use shiraz_fixes::reads::{Place, Sweep};
+
 use super::files::File;
 use super::store::{Key, Store};
 use crate::render::{Landing, landed, landing};
@@ -49,6 +51,12 @@ pub(super) struct Read {
 }
 
 impl Read {
+    /// Where on the drive it begins.
+    fn place(&self) -> Place {
+        let Source::File(file, at) = self.from else { return None };
+        Some((std::ptr::from_ref(file) as usize, at))
+    }
+
     /// Which bytes of which file it is, if one read of the drive may have them and others beside them. (Not a texture the console's way: that may be
     /// kept unpacked, and is large by itself.)
     fn piece(&self) -> Option<(&'static File, u64, u64)> {
@@ -107,12 +115,14 @@ pub(super) struct Underway {
     number: u64,
     /// Shiraz: a read-ahead would have had it ([`super::ahead`]).
     ahead: bool,
+    /// Shiraz: somebody stands still for it, or the pause menu is on its way: it is not passed over ([`Lanes::add_first`]).
+    first: bool,
 }
 
 impl Underway {
     /// (The renderer is asked at once where it goes: what a texture is read into is known by its address only until all of it is there.)
     pub(super) fn new(read: Read, left: Arc<Left>) -> Underway {
-        Underway { landing: landing(read.to, read.bytes as usize), read, left, since: Instant::now(), number: 0, ahead: false }
+        Underway { landing: landing(read.to, read.bytes as usize), read, left, since: Instant::now(), number: 0, ahead: false, first: false }
     }
 
     /// What it takes of the threads' time, more or less.
@@ -138,6 +148,8 @@ struct Lanes {
     sometime: usize,
     /// When something more urgent came last.
     pressed: Option<Instant>,
+    /// Shiraz: the order of each lane's reads on a hard disk; none: they start in line.
+    order: Option<[Sweep; 3]>,
 }
 
 impl Lanes {
@@ -154,7 +166,8 @@ impl Lanes {
     /// they are done ([`now`]), which would otherwise wait behind every streamed read already in line (up to some 2,000 on a hard disk).
     fn add_first(&mut self, lane: usize, reads: Vec<Underway>) {
         self.catch_up(lane);
-        for read in reads.into_iter().rev() {
+        for mut read in reads.into_iter().rev() {
+            read.first = true;
             self.waiting[lane].push_front(read);
         }
     }
@@ -240,7 +253,15 @@ impl Lanes {
 
     fn take_of(&mut self, may: impl Fn(usize) -> bool) -> Option<(usize, Underway)> {
         let lane = (0..3).filter(|&lane| !self.waiting[lane].is_empty() && may(lane)).min_by_key(|&lane| self.paid[lane])?;
-        let next = self.waiting[lane].pop_front()?;
+        let waiting = &mut self.waiting[lane];
+        let at = match &mut self.order {
+            Some(order) if !waiting.front()?.first => {
+                let waited = waiting.front()?.since.elapsed();
+                order[lane].next(waiting.iter().map(|one| one.read.place()), waited, |_| true)
+            }
+            _ => 0,
+        };
+        let next = waiting.remove(at)?;
         self.paid[lane] += next.cost() * Self::PRICE[lane];
         Some((lane, next))
     }
@@ -446,9 +467,11 @@ impl Reads {
         let n = reads.len();
         let waiting = {
             let mut lanes = lock(&self.lanes);
-            if first_in_line { lanes.add_first(lane, reads) } else { lanes.add(lane, reads.into_iter()) }
+            // (Shiraz: while the pause menu is on its way, what the engine asks for goes before what it had asked for.)
+            if first_in_line || shiraz_fixes::menu_button::opening().is_some() { lanes.add_first(lane, reads) } else { lanes.add(lane, reads.into_iter()) }
             lanes.waiting()
         };
+        shiraz_fixes::reads::wait(waiting);
         if n == 1 { self.more.notify_one() } else { self.more.notify_all() }
         if waiting >= self.help_from {
             self.help.notify_all();
@@ -474,6 +497,7 @@ impl Reads {
                     let wakes = if helps { &self.help } else { &self.more };
                     lanes = wakes.wait(lanes).unwrap_or_else(|e| e.into_inner());
                 };
+                shiraz_fixes::reads::wait(lanes.waiting());
                 let behind = if lanes.waiting() > self.enough { lanes.behind(lane, &next.read) } else { Vec::new() };
                 (lane, next, behind, lanes.spare())
             };
@@ -484,6 +508,7 @@ impl Reads {
                 }
             }
             let waited = next.since.elapsed();
+            shiraz_fixes::reads::started(1 + behind.len() as u64, waited);
             self.counts.waited.fetch_max(waited.as_micros() as u64, Relaxed);
             self.counts.late.fetch_add(if waited < LATE { 0 } else { 1 + behind.len() as u64 }, Relaxed);
             self.counts.helped.fetch_add(if helps { 1 + behind.len() as u64 } else { 0 }, Relaxed);
@@ -811,9 +836,11 @@ fn helpers(threads: usize) -> usize {
 
 /// Starts the threads, and [`helpers`]. Most of a read's time goes by waiting for the drive, so on a processor with few threads all of ours can
 /// wait at once while hundreds of reads do (a player's log, 6 cores: 3 threads busy nearly all the time, the longest wait 1.5 s).
-pub(super) fn install(threads: usize, store: Option<Store>) -> Result<(), String> {
+pub(super) fn install(threads: usize, store: Option<Store>, in_order: bool) -> Result<(), String> {
     let threads = threads.max(1);
-    if READS.set(Reads::new(threads, store)).is_err() {
+    let new = Reads::new(threads, store);
+    lock(&new.lanes).order = in_order.then(Default::default);
+    if READS.set(new).is_err() {
         return Err("the threads that read are there already".into());
     }
     for i in 0..threads + helpers(threads) {

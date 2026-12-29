@@ -428,8 +428,19 @@ function dlssFgStackState(): {
   return { checked: true, dlssReady, streamlineReady, mfgReady, missingIds }
 }
 
+/** The launcher's options and settings that the native renderer has nothing for. */
+const onlyDefault: ReadonlySet<string> = new Set([
+  'hidePipelineBanner', 'prepareMode', 'quickStart', 'driverCompiles', 'askEarly', 'adaptiveWorkers', 'thinThreads', 'useSpareRam',
+  'waitWorldShaders', 'hardwareRt', 'zeroDiscarded', 'reverseRebar', 'hideNotResponding', 'submitAhead', 'fineTimer', 'patchWaits',
+  'lazyPipelines', 'subrenderWorkers', 'dlssInt8', 'cardBudget', 'keptMipsMb', 'useMfgUnlocker', 'asyncCompute', 'ultrawide',
+  'gameMonitor', 'bounce_light',
+])
+
 /** Contextual dimming rules inspired by Downhill Revived (`when` + `offHint`). */
 function getFieldDimState(key: string): { disabled: boolean; offHint?: string } {
+  if (config.launch.renderer === 'native' && onlyDefault.has(key)) {
+    return { disabled: true, offHint: t('Only with the Default renderer.') }
+  }
   if (config.launch.dsInput === 'sdl' && ['dsTriggers', 'dsTriggerStrength', 'dsLightbar'].includes(key)) {
     return { disabled: true }
   }
@@ -3199,10 +3210,14 @@ async function refreshSettings(report = false): Promise<void> {
   if (savingCount > 0 || Object.keys(pendingSettingWrites).length > 0 || !config.paths.dataDir) return
   const request = ++settingsRequest
   try {
-    const snapshot = await invoke<Values>('load_settings', { dataDir: config.paths.dataDir })
+    const { values: snapshot, ...launch } =
+      await invoke<{ values: Values } & Pick<LaunchOptions, 'resolution' | 'skipIntro' | 'mipBias'>>('load_settings', { dataDir: config.paths.dataDir })
     if (request !== settingsRequest) return
-    const changed = JSON.stringify(snapshot) !== JSON.stringify(values)
+    // (These three the native renderer's F10 changes too.)
+    const before = { resolution: config.launch.resolution, skipIntro: config.launch.skipIntro, mipBias: config.launch.mipBias }
+    const changed = JSON.stringify([snapshot, launch]) !== JSON.stringify([values, before])
     values = snapshot
+    Object.assign(config.launch, launch)
     if (changed) {
       if (tab === 'Play') updateQuickGraphics()
       else if (tab === 'Settings' && settingsTab !== 'keybinds' && settingsTab !== 'game') refreshSettingsViewPreservingFocus()

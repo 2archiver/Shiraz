@@ -608,6 +608,19 @@ fn filter_menu_input(pad: &mut PadState, keys: &mut Vec<KeyState>, back: u32, cl
     }
 }
 
+/// Shiraz 3.9: the pause menu that does not come after a press is asked for once more (`shiraz_fixes::menu_button`).
+fn menu_watched(mut pad: PadState, keys: &[KeyState]) -> PadState {
+    use shiraz_fixes::menu_button::{Frame, frame, others};
+    const ESC: u8 = 0x1B;
+    let on_a_pad = pad.buttons & MENU != 0;
+    let pressed = keys.iter().map(|k| k.virtual_key);
+    let menu = on_a_pad || pressed.clone().any(|k| k == ESC);
+    if frame(Frame { menu, on_a_pad, others: others(pad.buttons & !MENU, pressed.filter(|&k| k != ESC)) }) {
+        pad.buttons |= MENU;
+    }
+    pad
+}
+
 /// While the settings menu takes the input the title gets a pad at rest and no keys.
 fn menu_input(
     mut pad: PadState,
@@ -1834,6 +1847,7 @@ impl Hub {
         };
         let chord = host_pad.buttons & (VIEW | MENU) == (VIEW | MENU) && menu_chord(&pads, hid_ps_pad);
         let (pad, keys) = menu_input(host_pad, banner_key(perf_key(keys)), back, chord);
+        let pad = menu_watched(pad, &keys);
         let events = self.state().poll(&self.devices, pad, keys);
         stats::polled();
         self.deliver(events);

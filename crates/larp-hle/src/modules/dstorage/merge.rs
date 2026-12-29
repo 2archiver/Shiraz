@@ -153,7 +153,7 @@ pub(super) fn remember(lately: &mut std::collections::VecDeque<Range>, span: Ran
 }
 
 /// Whether a read starting at `place` lies inside a span being read.
-pub(super) fn inside(spans: &[Range], place: super::order::Place) -> bool {
+pub(super) fn inside(spans: &[Range], place: shiraz_fixes::reads::Place) -> bool {
     place.is_some_and(|(file, offset)| spans.iter().any(|&(f, s, e)| f == file && offset >= s && offset < e))
 }
 
