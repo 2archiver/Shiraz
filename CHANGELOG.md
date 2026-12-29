@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: Shiraz 3.9: focus without blocks, sharper roads, one set of saves
+## 3.9 — Shiraz 3.9: focus without blocks, sharper roads, one set of saves
 
 **Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.
 
@@ -46,7 +46,7 @@
 
 After the update Native remakes about 740 shaders, once.
 
-**Still open:** the focus fix, the roads and the cars need a run on a 4 GB card to be sure. How much the freeze fixes help there does too, and a few seconds of stalls when a save first loads are still there in Default.
+**Still open:** these fixes pass the checks on Windows but haven't been played on a 4 GB card yet, so the focus fix, the roads, the cars and the freeze fixes need a run there. In Default the focus and road fixes can take a few hundred MB more of the card, and fps could drop where it's already full. One of Native's 1,161 renderer tests fails on the test PC's software graphics, as it does for 3.8. A few seconds of stalls when a save first loads are still there in Default.
 
 Thanks to Darner v2026.12.28.01, Mandy, LarpCity, qfv, Beer and Visix, whose fixes are in here. docs/CREDITS.md and UPSTREAMS.md name them, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
 

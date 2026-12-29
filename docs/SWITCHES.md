@@ -233,7 +233,7 @@ Most are from Mandy, so they keep their `DARNER_` names. All of this is on by it
 | `DARNER_STREAM_RAISE_EARLY=1`, `DARNER_OTHERS_MB=0` | Streaming budgets that follow what a small card really has free. |
 | `DARNER_PARTICLES_BOUND=0` | The most particles a card is given at once. |
 
-### After 3.8 (not released yet)
+### New in 3.9
 
 The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both), the others for Native unless the row says so, from Darner v2026.12.28.01 but for those that begin with `SHIRAZ_`.
 
