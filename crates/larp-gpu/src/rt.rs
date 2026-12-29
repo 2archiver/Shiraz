@@ -97,6 +97,8 @@
 //! instance array).
 
 pub(crate) mod first_level;
+#[cfg(test)]
+mod ray_order_tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};

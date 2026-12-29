@@ -12,7 +12,6 @@
 //! Nothing keeps a node while a thread sleeps on its lock. So the thread that looks reads nodes through the system, and a
 //! sleeper whose node is gone stays asleep: awake it would work on whatever lies there now.
 
-use std::ffi::c_void;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Mutex, MutexGuard};
@@ -80,8 +79,6 @@ impl Sleepers {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetCurrentThreadId() -> u32;
-    fn GetCurrentProcess() -> *mut c_void;
-    fn ReadProcessMemory(process: *mut c_void, from: *const c_void, to: *mut c_void, bytes: usize, read: *mut usize) -> i32;
 }
 
 /// In place of the title's calls of [`SLEEP`]: the same, with the thread on the list meanwhile.
@@ -98,10 +95,8 @@ pub(super) unsafe extern "system" fn sleeps(motion: &'static Motion, lock: *cons
 
 /// The eight bytes at `at`, or nothing where nothing is mapped.
 fn word(at: usize) -> Option<u64> {
-    let (mut word, mut read) = (0u64, 0);
-    // SAFETY: the system sees for itself whether it can read there, and `word` has room for what it writes.
-    let done = unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const c_void, (&raw mut word).cast(), 8, &mut read) };
-    (done != 0 && read == 8).then_some(word)
+    let mut bytes = [0u8; 8];
+    super::super::mem::read(at, &mut bytes).then(|| u64::from_ne_bytes(bytes))
 }
 
 /// What the lock holds now, or nothing once its node is gone: freed, or with something of another kind in its place.

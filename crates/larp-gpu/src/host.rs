@@ -2314,7 +2314,7 @@ impl DeviceFailure {
 
 fn host_for(usage: HostUse) -> Result<&'static Host, &'static str> {
     let host = initialize_guarded(&HOST, || {
-        let host = create(usage).inspect_err(|e| {
+        let host = create(usage, select_device).inspect_err(|e| {
             if usage == HostUse::Gameplay {
                 stop_without_device(&e.error);
             }
@@ -2404,6 +2404,31 @@ fn stop_without_device(e: &windows::core::Error) {
         }
     );
     std::process::exit(3);
+}
+
+/// The process's host on Windows' software card, for a test in a process of its own; `None`, said, where that card lacks
+/// what the layer needs.
+#[cfg(test)]
+pub(crate) fn software_host_for_test() -> Option<&'static Host> {
+    fn software(_: HostUse) -> Result<SelectedDevice, DeviceFailure> {
+        // SAFETY: plain creation; each interface comes from the one before it.
+        unsafe {
+            let adapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))?.EnumWarpAdapter::<IDXGIAdapter1>()?;
+            let mut device = None;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+            let device = device.expect("a device was made");
+            enhanced_barriers(&device)?;
+            let desc = adapter.GetDesc1()?;
+            Ok((device, adapter, desc))
+        }
+    }
+    match initialize_guarded(&HOST, || create(HostUse::ShaderPreparation, software)) {
+        Ok(host) => Some(host),
+        Err(e) => {
+            eprintln!("Windows' software card does not do for this test: {e}");
+            None
+        }
+    }
 }
 
 fn initialize_once<T>(
@@ -2871,7 +2896,7 @@ fn adapter_filter_rejects_software_and_accepts_both_hardware_vendors() {
     assert!(!hardware_adapter(&desc));
 }
 
-fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
+fn create(usage: HostUse, select: fn(HostUse) -> Result<SelectedDevice, DeviceFailure>) -> Result<Host, DeviceFailure> {
     // Before the device: vkd3d-proton reads its options when it is made.
     crate::pipeline::prepare_host();
     // And PIX's capture libraries hook its making.
@@ -2930,7 +2955,7 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
                 ),
             }
         }
-        let (device, selected, desc) = select_device(usage)?;
+        let (device, selected, desc) = select(usage)?;
         let adapter = selected.cast::<IDXGIAdapter3>().ok();
         let nvidia = desc.VendorId == 0x10de;
         let amd = desc.VendorId == 0x1002;

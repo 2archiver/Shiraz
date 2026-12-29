@@ -225,6 +225,12 @@ pub fn structure_freed(at: u64) -> bool {
     crate::rt::freed(at)
 }
 
+/// As if the title's calls were hooked, in a test's own process.
+#[cfg(test)]
+pub(crate) fn hooked_for_test() {
+    HOOKED.store(true, Ordering::Release);
+}
+
 /// The hooks are in place (`apps/larp` detoured the two memory functions, then wrote the
 /// title's imports); `console_prebuild` is what the prebuild's import was bound to, called when
 /// the host has no ray tracing. Before this, the detoured memory functions run as they were.
