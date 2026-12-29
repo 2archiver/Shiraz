@@ -1,0 +1,13 @@
+name: Measure the console
+on: { push: { branches: [claude/measure-console] } }
+permissions: { contents: read }
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: node scripts/measure/console.mjs .
+      - run: node scripts/measure/console.mjs .
