@@ -984,6 +984,10 @@ fn menus() {
         return;
     }
     watch.1 = Some(now);
+    // (Before the engine's first settings nobody knows what limit it has by itself.)
+    if !state().as_ref().is_some_and(|s| s.output.is_some()) {
+        return;
+    }
     let Some(on) = watch.0.get_or_insert_default().look(darner_input::screen(), crate::system::reads_waiting(), now) else { return };
     MENU.store(on, Relaxed);
     if let Some(s) = state().as_mut()

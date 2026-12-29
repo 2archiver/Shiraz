@@ -317,7 +317,7 @@ fn watch(base: usize, lines: bool) {
         // SAFETY: `base` is the mapped image of build 1.0.2.1 (`install_for`).
         let screen = screen_of(unsafe { read(base) });
         let at = Instant::now();
-        if let Some(on) = menus.as_mut().and_then(|m| m.look(screen.menu_name(), larp_gpu::screentimes::reads_waiting().0, at)) {
+        if let Some(on) = menus.as_mut().filter(|_| crate::settings::applied()).and_then(|m| m.look(screen.menu_name(), larp_gpu::screentimes::reads_waiting().0, at)) {
             crate::settings::menu(on);
         }
         if screen == Screen::World {

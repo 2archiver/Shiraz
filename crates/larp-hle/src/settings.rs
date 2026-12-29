@@ -1171,6 +1171,11 @@ static MENU: AtomicBool = AtomicBool::new(false);
 static MENU_CHANGED: AtomicBool = AtomicBool::new(false);
 static MENU_RATE_IN: AtomicBool = AtomicBool::new(false);
 
+/// The title has made its settings current once, so what it has by itself is known.
+pub fn applied() -> bool {
+    state().as_ref().is_some_and(|s| s.applied.is_some())
+}
+
 /// A menu came up (`true`) or went, from `crate::screentimes`. The frame limit follows at the settings manager's next update.
 pub fn menu(on: bool) {
     if MENU.swap(on, Ordering::AcqRel) != on {
