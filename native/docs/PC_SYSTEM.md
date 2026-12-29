@@ -245,6 +245,10 @@ keeps 200 back. With a third of an 8 GiB card that was 490 MiB instead of 829, a
 (The engine also has code that makes all textures smaller while they are over the rest, down to half in both directions, title+0x5497190. It does nothing
 here: a byte switches it on, title+0x7129388, which is nought and which nobody sets. In ten runs, twenty hours, their size was always the whole.)
 
+Shiraz: a card of 4 GB (less than 6) begins with half of what Windows gives, as in the Default renderer, and the four little categories (16 MiB and less: the
+map, the phone, menus, scripts) stay whole on any card. Such a card is full as soon as the world is there, so nothing ever grew past the third: in a log
+of a GTX 1650 textures had 309 of 339 MiB from the first minute to the last, and three categories of models were over their budgets all the time.
+
 So a third of the card is only where it begins (`system/aim.rs`). Once a second, while the card has 128 MiB left before it is near its limit (a tenth of
 it, 512 MiB at the least; textures that only stay for later count as room, and so do long free stretches in the heaps textures lie in) and the PC has 2 GiB of memory left, a category that is at its budget gets a
 sixteenth of the way to the console's. That begins when the world has been drawn for twelve seconds: while the game loads the card looks empty, and budgets

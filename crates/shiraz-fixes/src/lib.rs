@@ -10,8 +10,9 @@ pub mod menu_button;
 pub mod menus;
 pub mod playing;
 pub mod reads;
+pub mod settings_pages;
 pub mod slow_motion;
 pub mod warm;
 
 pub use fixes::*;
-use fixes::switch;
+use fixes::{mem, switch};

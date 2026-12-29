@@ -186,7 +186,7 @@ pub unsafe fn install(hash: &str, base: usize, game: Game) -> Result<(), String>
     BASE.store(base, Relaxed);
     let card = crate::render::card_memory();
     let may = crate::render::limit::of(card);
-    let small = small_card(may).filter(|_| game.stream_budget.is_none());
+    let small = small_card(may, crate::render::card_memory_used().map_or(0, |[_, given]| given)).filter(|_| game.stream_budget.is_none());
     let asked = streamed::Asked {
         target: game.stream_budget.or(small),
         taken: small.map_or(0, |_| aim::taken(others_hold(), card, may)),
@@ -232,9 +232,19 @@ fn reading_threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get() / 4).clamp(2, 6)
 }
 
-/// How much of the world the game should aim for at first with a card of so many bytes: for one with less than 10 GiB, a third of them.
-fn small_card(bytes: u64) -> Option<u64> {
-    (bytes != 0 && bytes < 10 << 30).then_some(bytes / 3)
+/// How much of the world the game should aim for at first with a card of `bytes`, of which Windows gives us `given`: for one with less than 10 GiB, a third
+/// of them.
+///
+/// Shiraz: for one with less than 6 GiB, half of what Windows gives, as on Default since 1.6.3. Such a card is full as soon as the world is there, so
+/// nothing ever grew past the third: 339 MiB for textures, of which the engine keeps 200 back, and the models over their budgets all the time. On
+/// Default a third had cars gone in front of the player and a motorcycle with nobody on it, until it had half.
+fn small_card(bytes: u64, given: u64) -> Option<u64> {
+    const FOUR: u64 = 6 << 30;
+    match bytes {
+        0 => None,
+        bytes if bytes < FOUR => Some(if given == 0 { bytes } else { bytes.min(given) } / 2),
+        bytes => (bytes < 10 << 30).then_some(bytes / 3),
+    }
 }
 
 /// Bytes of the card that other programs hold, for a card with little memory. Windows says at the start that nearly all of it is ours, and takes off what
@@ -327,5 +337,19 @@ mod owned_tests {
         // (No pattern: Darner's "everything" is no id.)
         assert!(owned_ids(Some("*")).is_empty() && owned_ids(Some("1")) == ["1"]);
         assert_eq!(owned_ids(Some(" 9pn4llbr8rch , ")), [ULTIMATE]);
+    }
+}
+
+#[cfg(test)]
+mod small_card_tests {
+    use super::small_card;
+
+    #[test]
+    fn a_card_of_four_gb_begins_with_half_of_what_windows_gives() {
+        const MIB: u64 = 1 << 20;
+        let of = |card: u64, given: u64| small_card(card * MIB, given * MIB).map(|b| b / MIB);
+        assert_eq!(of(3935, 3344), Some(1672));
+        assert_eq!(of(3935, 0), Some(1967), "Windows does not say");
+        assert_eq!([of(8188, 7188), of(16384, 15000), of(0, 0)], [Some(2729), None, None]);
     }
 }

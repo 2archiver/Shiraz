@@ -18,10 +18,12 @@ pub mod menu_button;
 pub mod playing;
 #[path = "../../../../crates/shiraz-fixes/src/reads.rs"]
 pub mod reads;
+#[path = "../../../../crates/shiraz-fixes/src/settings_pages.rs"]
+pub mod settings_pages;
 #[path = "../../../../crates/shiraz-fixes/src/slow_motion.rs"]
 pub mod slow_motion;
 #[path = "../../../../crates/shiraz-fixes/src/menus.rs"]
 pub mod menus;
 
 pub use fixes::*;
-use fixes::switch;
+use fixes::{mem, switch};

@@ -7,10 +7,14 @@
 - **The game waits for your hard drive less.** On a hard drive the game stops the world by itself until what's around you has loaded. Shiraz now remembers which parts of the game's files your last sessions used and reads them back into spare RAM, the newest first, while the drive has nothing else to do: at the start, in menus and while paused. No game file is copied, the memory stays free for everything else, and it's off on an SSD. How much it gains hasn't been measured yet.
 - **Those waits aren't taken for the pause menu any more.** Some of the "menus that never open" in our logs were the game waiting for the drive. They now have a line of their own in the log.
 - **Menu closes the menu at once.** In 3.9 a second press soon after the menu opened did nothing.
-- **The game's settings pages count as a menu.** 3.9 took them for play, so they kept the console's 30 fps limit. The city is still drawn behind them, which is what holds them back most.
+- **The game's settings pages without the city behind them.** The pause menu draws about 100 things a frame. Its settings pages drew the whole city again behind a page that covers it: 2,597 things a frame and 10 fps on a GTX 1650. The world stands still there, so Shiraz now leaves it as it is and draws only what a menu needs. If the camera moves while the game is paused, as in photo mode, everything is drawn as before. It hasn't run in the game yet; the log says how many milliseconds a frame takes with and without.
 - **A menu nobody touches cools down.** After 20 seconds without a press a menu goes back to 30 fps. The first touch brings 60 back.
-- **Cars stay in view: a second way in.** In a player's 3.9 log this fix never got to look at the cars. It now works without the camera's place or a certain kind of script call, and the log says how it goes.
+- **Cars that vanish in front of you: not solved yet.** 3.9's fix never got to look at the cars in either long log from a player, and nothing in them says why. It has fewer conditions now and a second way in, and it writes a line when it starts, each time it keeps a car and each time one goes anyway. Whether it works is for the next log to show.
 - **The log has its slow motion and road loading lines again.** They hung on the car fix and were silent with it.
+
+**Native**
+
+- **More room for cars and near roads on 4 GB cards.** Native gave the game a third of such a card for everything it loads, and Default gives it half since 1.6.3, because cars went missing at a third. Native has half now too, and the map, the phone and menus keep all of theirs. Not measured yet.
 
 ## 3.9 — Shiraz 3.9: focus without blocks, sharper roads, one set of saves
 

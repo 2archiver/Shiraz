@@ -50,6 +50,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Logs that stay small | No log file passes 24 MB: older runs go first, then the middle of the run. Lines that repeat come less often. | `crates/larp-core/src/small_log.rs` |
 | Shaders loaded in play | Windows' shader file is kept in the PC's memory, the driver's own compiling keeps to two threads while somebody plays, and what fades is drawn whole until its own pipeline is there. | `render/driver.rs`, `render/programs.rs` |
 | Cars in view | A car of the traffic that the player can see is marked as one to stay, by the game's own function, and goes back to the game's own rule as soon as it is out of view. | `fixes/cars_in_view.rs` |
+| Settings pages without the city | The pause menu's own frames say which stretches of a frame a menu has. While the game stands still behind its settings pages, the others are not recorded. The numbers' names are Darner's. | `settings_pages.rs` |
+| Files read ahead | What the last sessions read of the game's files comes back into Windows' file cache while the drive has nothing to do. | `warm.rs` |
 | Hard disk reads | Reads start in the order they lie on the drive, one that has waited too long first and then those near it, so that all get through sooner; the log says how long they wait. What a read is for cannot be told from it. | `crates/shiraz-fixes/src/reads.rs` |
 | Menu button | One press opens the menu and it stays open; a failed opening is tried again and noted in the log. | `crates/shiraz-fixes/src/menu_button.rs` |
 | Short presses | A pad's press that is over before the next frame still reaches the game. | `darner-input/src/short_press.rs` |

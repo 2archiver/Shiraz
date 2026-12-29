@@ -227,6 +227,11 @@ static CARS_OFF: AtomicBool = AtomicBool::new(false);
 static CALLS: AtomicU32 = AtomicU32::new(0);
 static NESTED: AtomicU32 = AtomicU32::new(0);
 static LOOKED: AtomicU32 = AtomicU32::new(0);
+/// The line that says it runs is out.
+static STARTED: AtomicBool = AtomicBool::new(false);
+static MINUTES: AtomicU32 = AtomicU32::new(0);
+/// Lines of one sort in five minutes, at the most.
+const LINES: u32 = 20;
 /// Why the last look could not be; and what the camera's place was taken from.
 static WHY: Mutex<&str> = Mutex::new("");
 static ROUND: AtomicBool = AtomicBool::new(false);
@@ -241,10 +246,13 @@ struct State {
     said: Option<Instant>,
     lines: u32,
     most: usize,
+    /// Cars that were kept from some moment on, and how many of those lines there were.
+    began: u32,
+    began_lines: u32,
     went: u32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { keeper: Keeper { kept: Vec::new(), seen: Vec::new() }, said: None, lines: 0, most: 0, went: 0 });
+static STATE: Mutex<State> = Mutex::new(State { keeper: Keeper { kept: Vec::new(), seen: Vec::new() }, said: None, lines: 0, most: 0, began: 0, began_lines: 0, went: 0 });
 
 pub(crate) fn value<const N: usize>(address: usize) -> Option<[u8; N]> {
     let mut bytes = [0; N];
@@ -382,6 +390,12 @@ fn tick(base: usize) {
     LOOKED.fetch_add(1, Relaxed);
     let players = pointer(base + PLAYERS).and_then(|p| p.checked_sub(pool.begins)).filter(|o| o % pool.each == 0).map(|o| (o / pool.each) as u32);
     let now = Instant::now();
+    // (With no car there yet it shows nothing: the menu has a pool too.)
+    if !pool.cars.is_empty() && !STARTED.swap(true, Relaxed) {
+        let traffic = pool.cars.iter().filter(|c| TRAFFIC.contains(&c.kind)).count();
+        let camera = if ROUND.load(Relaxed) { "cannot be read: all round the player counts as in view" } else { "is read" };
+        tracing::info!(cars = pool.cars.len(), traffic, places = pool.places, "cars in view: it runs from now on; the camera {camera}");
+    }
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let look = state.keeper.look(&pool.cars, pool.places, players, &camera, now);
     for &(slot, number, kind) in &look.changes {
@@ -392,23 +406,39 @@ fn tick(base: usize) {
             give(1, 0);
             return;
         }
+        if kind == STAYS {
+            state.began += 1;
+            state.began_lines += 1;
+            if state.began_lines <= LINES
+                && let Some(car) = pool.cars.iter().find(|c| c.slot == slot)
+            {
+                tracing::info!(metres = camera.distance(car.at).round(), was = car.kind, number = format_args!("{number:#x}"), "cars in view: keeps a car");
+            }
+        }
     }
     let kept = state.keeper.kept.len();
     give(pool.cars.iter().filter(|c| TRAFFIC.contains(&c.kind)).count().saturating_sub(look.changes.iter().filter(|c| c.2 == STAYS).count()), kept);
     state.most = state.most.max(kept);
     state.went += look.gone.len() as u32;
-    // A line for each car that went in view, few a minute; and how many were kept, every five.
+    // How many were kept, once a minute; and a line for each car that began to be, and for each that went in view, few in five minutes.
     let since = state.said.map_or(Duration::MAX, |said| now.saturating_duration_since(said));
-    if since >= Duration::from_secs(300) {
+    if since >= Duration::from_secs(60) {
         if state.said.is_some() {
             let traffic = f32::from_bits(GIVEN.load(Relaxed));
-            tracing::info!(most = state.most, went = state.went, places = pool.places, used = pool.cars.len(), traffic, "cars in view: kept at once at the most, and gone all the same, in 5 minutes");
+            tracing::info!(
+                now = kept, most = state.most, began = state.began, went = state.went, places = pool.places, used = pool.cars.len(), traffic,
+                "cars in view: kept now, at once at the most, begun to be kept, and gone all the same, in a minute"
+            );
         }
-        (state.said, state.lines, state.most, state.went) = (Some(now), 0, kept, 0);
+        MINUTES.fetch_add(1, Relaxed);
+        if MINUTES.load(Relaxed) % 5 == 1 {
+            (state.lines, state.began_lines) = (0, 0);
+        }
+        (state.said, state.most, state.began, state.went) = (Some(now), kept, 0, 0);
     }
     for gone in &look.gone {
         state.lines += 1;
-        if state.lines <= 20 {
+        if state.lines <= LINES {
             tracing::info!(metres = gone.distance.round(), kind = gone.kind, kept = gone.kept, used = pool.cars.len(), places = pool.places, "cars in view: one went (kept=false: the game took it before it was kept; true: something other than the traffic's clearing did)");
         }
     }
@@ -660,5 +690,79 @@ mod tests {
             // SAFETY: as above; nothing is called.
             assert!(unsafe { set_kind(function.wrapping_sub(SET_KIND) + 16, at, 5) }.is_err());
         }
+    }
+
+    /// The whole way, over memory laid out as the game's: a script's call, the pool, the camera, the game's function, and the kind back again.
+    #[test]
+    fn a_scripts_call_keeps_the_car_in_view_and_lets_it_go() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn VirtualAlloc(at: *const u8, bytes: usize, how: u32, protection: u32) -> *mut u8;
+        }
+        const IMAGE: usize = 0xac0_0000;
+        const EACH: usize = 0x1000;
+        // SAFETY: fresh memory, reserved and committed (0x3000), that may be written and run (0x40); it stays for the process's life.
+        let base = unsafe { VirtualAlloc(std::ptr::null(), IMAGE + 16 * EACH, 0x3000, 0x40) } as usize;
+        assert_ne!(base, 0);
+        let put = |at: usize, bytes: &[u8]| {
+            assert!(at >= base && at + bytes.len() <= base + IMAGE + 16 * EACH);
+            // SAFETY: inside that memory.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len()) }
+        };
+        let number = |at: usize, n: u32| put(at, &n.to_le_bytes());
+        let address = |at: usize, n: usize| put(at, &n.to_le_bytes());
+        let floats = |at: usize, all: [f32; 4]| all.iter().enumerate().for_each(|(i, f)| number(at + 4 * i, f.to_bits()));
+        // The game's function, as it is called: `car.kind = kind`.
+        put(base + SET_KIND, &[0x8B, 0x81, 0xE8, 0, 0, 0, 0x25, 0xFF, 0xFF, 0xC3, 0xFF, 0x83, 0xE2, 0x0F, 0xC1, 0xE2, 0x12, 0x09, 0xD0, 0x89, 0x81, 0xE8, 0, 0, 0, 0xC3]);
+        let (pool, flags, class, cars) = (base + 0x1000, base + 0x2000, base + 0x3000, base + IMAGE);
+        address(base + POOL, pool);
+        address(pool, cars);
+        number(pool + 8, EACH as u32);
+        number(pool + 12, 16);
+        address(pool + 0x28, flags);
+        address(class + SET_KIND_SLOT, base + SET_KIND);
+        // One ahead, and one behind.
+        for (slot, y) in [(3usize, 60f32), (4, -60.0)] {
+            let car = cars + slot * EACH;
+            number(flags + 4 * slot, 1);
+            address(car, class);
+            floats(car + PLACE, [0.0, y, 0.0, 0.0]);
+            number(car + NUMBER, 0x4_0000 + slot as u32);
+            number(car + KIND, 5 << KIND_SHIFT | 0x11);
+        }
+        let look = |ahead: f32| {
+            floats(base + CAMERA, [1.0, 0.0, 0.0, 0.0]);
+            floats(base + CAMERA + 16, [0.0, ahead, 0.0, 0.0]);
+            floats(base + CAMERA + 48, [0.0; 4]);
+            number(base + ANGLE, 50f32.to_bits());
+        };
+        let thread = base + 0x4000;
+        BASE.store(base, Relaxed);
+        let mut frame = 100;
+        let mut call = |nested: u32| {
+            frame += 1;
+            number(base + FRAME_NUMBER, frame);
+            number(thread + THREAD_CALLS, nested);
+            called(thread);
+        };
+        let kinds = || [3, 4].map(|slot| word(cars + slot * EACH + KIND).unwrap());
+        look(1.0);
+        call(1);
+        assert_eq!(kinds(), [5 << KIND_SHIFT | 0x11; 2], "not from within another script");
+        call(0);
+        assert_eq!(kinds(), [6 << KIND_SHIFT | 0x11, 5 << KIND_SHIFT | 0x11]);
+        assert!(STARTED.load(Relaxed) && told().contains("looked at 1 times"), "{}", told());
+        // He turns round: after two seconds the first is the game's again.
+        look(-1.0);
+        std::thread::sleep(ASIDE + Duration::from_millis(100));
+        call(0);
+        assert_eq!(kinds(), [5 << KIND_SHIFT | 0x11, 6 << KIND_SHIFT | 0x11]);
+        // Another function in the class's place: it stops for good.
+        address(class + SET_KIND_SLOT, base + SET_KIND + 16);
+        look(1.0);
+        std::thread::sleep(ASIDE + Duration::from_millis(100));
+        call(0);
+        assert!(told().starts_with("the cars are left to the game"), "{}", told());
+        assert_eq!(kinds(), [5 << KIND_SHIFT | 0x11, 6 << KIND_SHIFT | 0x11]);
     }
 }

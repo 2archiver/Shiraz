@@ -41,8 +41,16 @@ pub(super) fn beginning(target: u64, taken: u64, pool: u64) -> u64 {
     target.saturating_sub(taken).max((pool / 2).min(target))
 }
 
+/// What is no larger than this (the map, the phone, menus and scripts have it) stays whole while there is so much for all: on a full card nothing gives
+/// it back what it lost. (As on Default.)
+const LITTLE: u64 = 16 << 20;
+const ENOUGH: u64 = 1 << 30;
+
 /// A budget of the engine's for one kind, when it is to aim for `target` instead of the `pool` it has.
 pub(super) fn lowered(share: u64, target: u64, pool: u64) -> u64 {
+    if share <= LITTLE && target >= ENOUGH {
+        return share & !(PAGE as u64 - 1);
+    }
     ((u128::from(share) * u128::from(target) / u128::from(pool)) as u64) & !(PAGE as u64 - 1)
 }
 
@@ -120,6 +128,9 @@ mod tests {
         assert_eq!(lowered(MIB, MIB, 3 * MIB), 0x5_0000);
         assert_eq!(small().now[TEXTURES] / MIB, 691);
         assert_eq!(small().end(), Some(false));
+        assert_eq!(small().now[5..9], OWN[5..9], "the little ones stay whole");
+        // Half of what Windows gives of a card of 4 GB, as on Default.
+        assert_eq!(Aim::new(OWN, 1672 * MIB, POOL).now.map(|b| b / MIB), [432, 40, 42, 33, 42, 16, 8, 16, 1, 0]);
         assert_eq!(Aim::new(OWN, 5000 * MIB, POOL).now, OWN, "never more than the engine's own");
     }
 

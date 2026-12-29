@@ -127,7 +127,7 @@ pub fn look(screen: Option<&str>, now: Instant) {
         looks.said = true;
         let rate = rate.map_or_else(|| "cannot be read".into(), |rate| format!("{:.0} %", rate * 100.0));
         let place = if place.is_some() { "can" } else { "cannot" };
-        tracing::info!("looked at while the world is up: the rate of time {rate}; the player's place {place} be read; {}", crate::cars_in_view::told());
+        tracing::info!("looked at while the world is up: the rate of time {rate}; the player's place {place} be read; {}; {}", crate::cars_in_view::told(), crate::settings_pages::told());
     }
 }
 

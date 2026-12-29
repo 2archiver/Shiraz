@@ -85,6 +85,7 @@ pub fn run(
     let title = larp_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
     import_larp_saves(&cfg, title.id, &storage.with_file_name("saves"));
+    let title_folder = storage.parent().map(Path::to_owned);
     if let Some(title) = storage.parent() {
         shiraz_fixes::playing::hold(title);
         shiraz_fixes::warm::install(title);
@@ -390,6 +391,7 @@ pub fn run(
     crate::rage_opt::install(&hash, image.base(), image.info());
     // Shiraz 3.8: where the game stops itself or stands still, the same fixes as Native's (from Mandy). After every other change.
     shiraz_fixes::install(&hash, image.base(), shiraz_fixes::Has::None);
+    shiraz_fixes::settings_pages::install(&hash, image.base(), title_folder.as_deref());
     shiraz_fixes::slow_motion::told_by(larp_gpu::picture_line);
     let late = LateDlls {
         host: resolver.host.clone(),

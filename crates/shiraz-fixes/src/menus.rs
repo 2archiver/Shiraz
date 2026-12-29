@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 /// The name for the screen on which the game holds the world for its files, and nothing else.
 pub const WAITS_FOR_DRIVE: &str = "waits_for_drive";
 
-/// The names for the pages the game shows with no pause at all: its settings, opened from the pause menu, and what else that menu has. The city is drawn
-/// behind them as in play.
+/// The names for the pages of the pause menu's that show without a pause: its settings, and what else it has. (In a player's log the game was paused all
+/// the while its settings were up, and drew the city behind them: [`crate::settings_pages`].)
 pub const SETTINGS: &str = "settings_menu";
 pub const PAUSE_PAGE: &str = "pause_menu";
 /// The settings' name in the game's table of what its interface shows, as it has names: the find is DarlingLucia's (Praisser, GPL-3.0-or-later).

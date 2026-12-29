@@ -114,6 +114,8 @@ struct State {
 static STATE: OnceLock<State> = OnceLock::new();
 /// The engine's functions these stand in for.
 static RECORD: AtomicUsize = AtomicUsize::new(0);
+/// Where a job's record has the number of its kind.
+static KIND_AT: AtomicUsize = AtomicUsize::new(0);
 static MADE: AtomicUsize = AtomicUsize::new(0);
 
 /// A job that waits.
@@ -362,8 +364,13 @@ extern "system" fn lock_to_take(ring: usize) -> usize {
 
 /// In place of the engine's call of a job.
 extern "system" fn record(what: usize) -> u64 {
+    // Shiraz: not the city behind the engine's settings pages. (The kind's number is where `hooks` has it: the one build's record.)
+    // SAFETY: the engine's record of the job, which it is about to read.
+    let id = unsafe { ((what + KIND_AT.load(Relaxed)) as *const u32).read_unaligned() };
+    let stays = shiraz_fixes::settings_pages::records(id);
     // SAFETY: the function this stands in for, with its argument.
     let engines = || unsafe { std::mem::transmute::<usize, extern "system" fn(usize) -> u64>(RECORD.load(Acquire))(what) };
+    let engines = || if stays { engines() } else { 0 };
     // (The render thread has some of its own, which never were in the ring.)
     match (STATE.get(), TOOK.take()) {
         (Some(s), Some(took)) => s.record(took, engines),
@@ -376,6 +383,7 @@ extern "system" fn record(what: usize) -> u64 {
 pub(super) unsafe fn install(base: usize, hooks: &'static Hooks) -> Result<(), String> {
     const WHAT: &str = "the recording jobs' order";
     let phases = super::known(hooks.render_phases.as_ref(), WHAT)?;
+    KIND_AT.store(phases.id, Relaxed);
     let ring = &phases.ring;
     let on = std::env::var("DARNER_PC_JOB_ORDER").map_or(true, |v| v.trim() != "0");
     let to = i32::from_le_bytes(ring.take.bytes[1..].try_into().expect("four bytes"));

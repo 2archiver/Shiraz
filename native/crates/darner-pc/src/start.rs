@@ -253,6 +253,7 @@ fn set_up() -> Result<Option<usize>, String> {
     }
     // Shiraz: where the game stops itself or stands still, the same fixes as in the Default renderer (from Mandy). After every other change.
     shiraz_fixes::install(title::BUILD, base, shiraz_fixes::Has::DrawRoom);
+    shiraz_fixes::settings_pages::install(title::BUILD, base, at.shared_saves().as_deref().and_then(Path::parent).filter(|title| title.is_dir()));
     shiraz_fixes::slow_motion::told_by(|| format!("upscaler: {}; {}", render::upscaler::who().name(), render::generate::status()));
     let libraries = system::libraries();
     let programs: Vec<_> = std::iter::once((title::PROGRAM, &image)).chain(libraries.iter().map(|(name, library)| (&**name, library))).collect();

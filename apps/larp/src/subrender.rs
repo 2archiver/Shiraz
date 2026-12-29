@@ -1252,12 +1252,14 @@ extern "system" fn run_phases(list: usize, b: usize, c: usize, d: usize) -> u64 
     // SAFETY: the address the detour stored, of the function's moved start.
     let original: extern "system" fn(usize, usize, usize, usize) -> u64 = unsafe { std::mem::transmute(RUN_PHASES.load(Ordering::Acquire)) };
     let base = LPT_BASE.load(Ordering::Acquire);
-    let (split, split_3way, split_4way) = if base != 0 && lighting_split_installed() {
+    // (Shiraz: nothing is split of what is left out behind the title's settings pages.)
+    let whole = !shiraz_fixes::settings_pages::leaves();
+    let (split, split_3way, split_4way) = if whole && base != 0 && lighting_split_installed() {
         inject_lighting_split(list, base)
     } else {
         (false, false, false)
     };
-    let p11_split = if base != 0 && p11_split_installed() {
+    let p11_split = if whole && base != 0 && p11_split_installed() {
         inject_p11_split(list, base)
     } else {
         false

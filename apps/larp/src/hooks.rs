@@ -1271,11 +1271,15 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     // SAFETY: the address the detour stored, of the function's moved start.
     let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(PHASE_INVOKE.load(Ordering::Acquire)) };
     let record = || larp_hle::modules::placement::with_recording_priority(|| original(phase));
+    // SAFETY: the title's record of the phase, which it is about to read.
+    let id = unsafe { ((phase + PHASE_ID.load(Ordering::Relaxed)) as *const u32).read_unaligned() };
+    // Shiraz: not the city behind the title's settings pages.
+    if !shiraz_fixes::settings_pages::records(id) {
+        return 0;
+    }
     if !larp_tracy::ON {
         return record();
     }
-    // SAFETY: the title's record of the phase, which it is about to read.
-    let id = unsafe { ((phase + PHASE_ID.load(Ordering::Relaxed)) as *const u32).read_unaligned() };
     let names = PHASE_NAMES.get().and_then(|names| names.get(id as usize)).copied();
     let _zone = larp_tracy::Zone::named(names.map_or("title records a phase", |n| n.1));
     let before = larp_hle::cardzones::title_records(names.map(|n| n.0));
@@ -1284,17 +1288,16 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     result
 }
 
-/// Install the phase hook for profiling or opt-in recording priority.
+/// Install the phase hook: the title's settings pages without the city behind them
+/// (`shiraz_fixes::settings_pages`), profiling, and opt-in recording priority.
 /// Call before the title runs.
 pub fn render_phases(blake3_hex: &str, base: usize) {
     let priority = larp_hle::modules::placement::recording_priority_enabled();
-    if !larp_tracy::ON && !priority {
-        return;
-    }
     let Some(phases) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.render_phases) else {
         tracing::warn!(priority, "hook: no render phase hook for this build");
         return;
     };
+    PHASE_ID.store(phases.id, Ordering::Relaxed);
     if larp_tracy::ON {
         name_phases(phases);
     }
@@ -1309,7 +1312,6 @@ pub fn render_phases(blake3_hex: &str, base: usize) {
 
 /// Group profiler zones by the title's render phase.
 fn name_phases(phases: larp_game::hooks::RenderPhases) {
-    PHASE_ID.store(phases.id, Ordering::Relaxed);
     let _ = PHASE_NAMES.set(
         (0..256u32)
             .map(|id| -> (&'static str, &'static str) {
