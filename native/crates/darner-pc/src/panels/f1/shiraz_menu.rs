@@ -150,7 +150,8 @@ fn pick(index: usize) -> Pick {
 /// (its default is one of its choices, listed by name).
 fn hidden(opt: &Opt, index: usize) -> bool {
     if opt.def.target == Target::HudPlacement {
-        return index == 0;
+        // (The radar has an edge to go to only on a picture wider than 16:9.)
+        return index == 0 || (pick(index).is_some_and(|i| opt.def.choices[i].value == 1.0) && !crate::engine::budget::wide());
     }
     let rtx_only = |text: &str| text == "dlss" || (opt.def.key == "frame_generator" && text == "mvfg");
     matches!(opt.def.key, "upscaler" | "frame_generator") && pick(index).is_some_and(|i| rtx_only(opt.def.choices[i].text)) && !crate::render::dlss::offered()

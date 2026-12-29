@@ -2,4 +2,7 @@
 mod font;
 pub(crate) mod menu_look;
 pub(crate) mod panel;
+#[path = "../../../../../../crates/shiraz-fixes/src/palette.rs"]
+mod palette;
+#[path = "../../../../../../crates/shiraz-fixes/src/f9.rs"]
 pub(crate) mod perf_look;

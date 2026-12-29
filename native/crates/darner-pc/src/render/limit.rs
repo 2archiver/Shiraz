@@ -46,8 +46,12 @@ pub(crate) fn of(bytes: u64) -> u64 {
 
 /// What is left until textures go beside the card (below nought: what is over), with `used` bytes of a limit of `room`.
 pub(super) fn left([used, room]: [u64; 2]) -> i64 {
-    let line = room.saturating_sub((room / 10).max(FREE));
-    line as i64 - used as i64
+    line(room) as i64 - used as i64
+}
+
+/// What the game's memory on the card is to stay under, of a limit of `room` bytes.
+pub(crate) fn line(room: u64) -> u64 {
+    room.saturating_sub((room / 10).max(FREE))
 }
 
 /// Memory of the PC's own that only the card uses.

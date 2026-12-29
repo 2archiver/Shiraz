@@ -18,7 +18,7 @@
 mod font;
 pub mod perf;
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// The colour of a span of text.
@@ -248,240 +248,12 @@ impl Look {
     }
 }
 
-/// Theme palette for all in-game overlays (F9 performance HUD, F10 settings
-/// menu, and pipeline compilation banner). Mirrors the VODKA launcher's CSS
-/// design tokens (`launcher/src/theme.css`), defaulting to **Shiraz** (dark
-/// wine charcoal & red) and overridable via `LARP_OVERLAY_THEME`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OverlayPalette {
-    bg: [u8; 3],
-    bg_elevated: [u8; 3],
-    surface: [u8; 3],
-    surface_hover: [u8; 3],
-    border: [u8; 3],
-    border_strong: [u8; 3],
-    fg: [u8; 3],
-    fg_muted: [u8; 3],
-    fg_subtle: [u8; 3],
-    accent: [u8; 3],
-    ok: [u8; 3],
-    warn: [u8; 3],
-    danger: [u8; 3],
-}
-
-fn blend(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round().clamp(0.0, 255.0) as u8)
-}
-
-fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
-    let hex = value.trim().strip_prefix('#').unwrap_or(value.trim());
-    if hex.len() != 6 {
-        return None;
-    }
-    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
-    Some([r, g, b])
-}
-
-impl OverlayPalette {
-    const SHIRAZ: Self = Self {
-        bg: [0x0d, 0x0a, 0x0b],
-        bg_elevated: [0x15, 0x0f, 0x11],
-        surface: [0x1e, 0x15, 0x17],
-        surface_hover: [0x2a, 0x1c, 0x1f],
-        border: [0x30, 0x22, 0x26],
-        border_strong: [0x4d, 0x32, 0x39],
-        fg: [0xf6, 0xef, 0xf0],
-        fg_muted: [0xac, 0x97, 0x9c],
-        fg_subtle: [0x76, 0x63, 0x6a],
-        accent: [0xe5, 0x32, 0x3e],
-        ok: [0x4a, 0xde, 0x80],
-        warn: [0xfb, 0xbf, 0x24],
-        danger: [0xff, 0x8a, 0x65],
-    };
-
-    const EMBER: Self = Self {
-        bg: [0x0c, 0x0b, 0x0a],
-        bg_elevated: [0x14, 0x12, 0x10],
-        surface: [0x1c, 0x19, 0x17],
-        surface_hover: [0x26, 0x22, 0x1f],
-        border: [0x2a, 0x25, 0x22],
-        border_strong: [0x43, 0x3b, 0x35],
-        fg: [0xf5, 0xf2, 0xee],
-        fg_muted: [0xa8, 0x9f, 0x96],
-        fg_subtle: [0x73, 0x6a, 0x62],
-        accent: [0xf9, 0x73, 0x16],
-        ok: [0x4a, 0xde, 0x80],
-        warn: [0xfb, 0xbf, 0x24],
-        danger: [0xf8, 0x71, 0x71],
-    };
-
-    const OBSIDIAN: Self = Self {
-        bg: [0x0c, 0x0c, 0x0c],
-        bg_elevated: [0x12, 0x12, 0x12],
-        surface: [0x18, 0x18, 0x18],
-        surface_hover: [0x22, 0x22, 0x22],
-        border: [0x26, 0x26, 0x26],
-        border_strong: [0x3e, 0x3e, 0x3e],
-        fg: [0xf2, 0xf2, 0xf2],
-        fg_muted: [0xa3, 0xa3, 0xa3],
-        fg_subtle: [0x6e, 0x6e, 0x6e],
-        accent: [0xf5, 0xf5, 0xf5],
-        ok: [0x7f, 0xa6, 0x8a],
-        warn: [0xbf, 0xa0, 0x6c],
-        danger: [0xbf, 0x75, 0x75],
-    };
-
-    const PAPER: Self = Self {
-        bg: [0xf7, 0xf6, 0xf3],
-        bg_elevated: [0xfd, 0xfd, 0xfc],
-        surface: [0xef, 0xed, 0xe8],
-        surface_hover: [0xe5, 0xe2, 0xdb],
-        border: [0xde, 0xdb, 0xd4],
-        border_strong: [0xb5, 0xb0, 0xa6],
-        fg: [0x14, 0x14, 0x13],
-        fg_muted: [0x52, 0x50, 0x4c],
-        fg_subtle: [0x82, 0x7f, 0x78],
-        accent: [0x14, 0x14, 0x13],
-        ok: [0x3f, 0x6b, 0x4b],
-        warn: [0x8f, 0x6c, 0x2e],
-        danger: [0x94, 0x3d, 0x3d],
-    };
-
-    const ZINC: Self = Self {
-        bg: [0x18, 0x18, 0x1b],
-        bg_elevated: [0x1f, 0x1f, 0x23],
-        surface: [0x27, 0x27, 0x2c],
-        surface_hover: [0x31, 0x31, 0x38],
-        border: [0x32, 0x32, 0x3a],
-        border_strong: [0x4d, 0x4d, 0x59],
-        fg: [0xf4, 0xf4, 0xf6],
-        fg_muted: [0xa1, 0xa1, 0xaa],
-        fg_subtle: [0x71, 0x71, 0x7a],
-        accent: [0xf4, 0xf4, 0xf6],
-        ok: [0x7e, 0xa6, 0x8d],
-        warn: [0xc2, 0xa4, 0x6e],
-        danger: [0xc2, 0x78, 0x7c],
-    };
-
-    const CHALK: Self = Self {
-        bg: [0xe6, 0xe6, 0xe4],
-        bg_elevated: [0xf0, 0xf0, 0xee],
-        surface: [0xdc, 0xdc, 0xd9],
-        surface_hover: [0xd0, 0xd0, 0xcc],
-        border: [0xc4, 0xc4, 0xc0],
-        border_strong: [0x92, 0x92, 0x8d],
-        fg: [0x17, 0x17, 0x17],
-        fg_muted: [0x4a, 0x4a, 0x48],
-        fg_subtle: [0x72, 0x72, 0x6f],
-        accent: [0x1a, 0x1a, 0x1a],
-        ok: [0x38, 0x61, 0x44],
-        warn: [0x87, 0x64, 0x28],
-        danger: [0x8c, 0x38, 0x38],
-    };
-
-    const INK: Self = Self {
-        bg: [0x00, 0x00, 0x00],
-        bg_elevated: [0x08, 0x08, 0x08],
-        surface: [0x11, 0x11, 0x11],
-        surface_hover: [0x1d, 0x1d, 0x1d],
-        border: [0x2c, 0x2c, 0x2c],
-        border_strong: [0x68, 0x68, 0x68],
-        fg: [0xff, 0xff, 0xff],
-        fg_muted: [0xc2, 0xc2, 0xc2],
-        fg_subtle: [0x80, 0x80, 0x80],
-        accent: [0xff, 0xff, 0xff],
-        ok: [0xff, 0xff, 0xff],
-        warn: [0xb8, 0xb8, 0xb8],
-        danger: [0xff, 0xff, 0xff],
-    };
-
-    fn from_preset(name: &str) -> Option<Self> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "shiraz" => Some(Self::SHIRAZ),
-            "ember" => Some(Self::EMBER),
-            "obsidian" => Some(Self::OBSIDIAN),
-            "paper" => Some(Self::PAPER),
-            "zinc" => Some(Self::ZINC),
-            "chalk" => Some(Self::CHALK),
-            "ink" => Some(Self::INK),
-            _ => None,
-        }
-    }
-
-    fn parse(spec: &str) -> Self {
-        let mut p = Self::SHIRAZ;
-        for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some((key, val)) = part.split_once('=') {
-                if key.eq_ignore_ascii_case("preset") {
-                    if let Some(preset) = Self::from_preset(val) {
-                        p = preset;
-                    }
-                    continue;
-                }
-                let Some(rgb) = parse_hex_rgb(val) else { continue };
-                match key.trim().to_ascii_lowercase().as_str() {
-                    "bg" => p.bg = rgb,
-                    "bg-elevated" => p.bg_elevated = rgb,
-                    "surface" => p.surface = rgb,
-                    "surface-hover" => p.surface_hover = rgb,
-                    "border" => p.border = rgb,
-                    "border-strong" => p.border_strong = rgb,
-                    "fg" => p.fg = rgb,
-                    "fg-muted" => p.fg_muted = rgb,
-                    "fg-subtle" => p.fg_subtle = rgb,
-                    "accent" => p.accent = rgb,
-                    "ok" => p.ok = rgb,
-                    "warn" => p.warn = rgb,
-                    "danger" => p.danger = rgb,
-                    _ => {}
-                }
-            } else if let Some(preset) = Self::from_preset(part) {
-                p = preset;
-            }
-        }
-        p
-    }
-
-    fn selected_band(&self) -> [u8; 3] {
-        blend(self.surface, self.accent, 0.20)
-    }
-
-    fn text(&self) -> [u8; 3] {
-        blend(self.fg, self.fg_muted, 0.12)
-    }
-}
-
-fn palette() -> &'static OverlayPalette {
-    static PALETTE: OnceLock<OverlayPalette> = OnceLock::new();
-    PALETTE.get_or_init(|| {
-        std::env::var("LARP_OVERLAY_THEME")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::SHIRAZ)
-    })
-}
+#[path = "../../shiraz-fixes/src/palette.rs"]
+mod colours;
+use colours::{blend, palette};
 
 pub(crate) fn accent_rgb() -> [u8; 3] {
     palette().accent
-}
-
-pub(crate) fn ok_rgb() -> [u8; 3] {
-    palette().ok
-}
-
-pub(crate) fn free_rgb() -> [u8; 3] {
-    palette().border_strong
-}
-
-pub(crate) fn other_rgb() -> [u8; 3] {
-    palette().fg_subtle
-}
-
-pub(crate) fn unnamed_rgb() -> [u8; 3] {
-    palette().surface_hover
 }
 
 fn tone(t: Tone) -> [u8; 3] {
@@ -873,18 +645,7 @@ mod copy {
     }
 
     /// Between the corner's panel and the output's edges, before scaling.
-    const CORNER_INSET: u32 = 16;
-
-    /// Account for monitor DPI and stretching the back buffer into the
-    /// window. Keep the original eighths at 100%. Sixteenths give exact
-    /// 75% and 125% steps at 96 DPI.
-    fn scale_for(dpi: u32, client_height: u32, back_height: u32, percent: u32) -> f32 {
-        const AT_96_DPI: f32 = 0.75;
-        let stretch = if client_height > 0 { back_height as f32 / client_height as f32 } else { 1.0 };
-        let asked = percent as f32 / 100.0;
-        let steps = if percent == 100 { 8.0 } else { 16.0 };
-        ((dpi as f32 / 96.0 * AT_96_DPI * stretch * asked * steps).round() / steps).clamp(0.5, 4.0)
-    }
+    const CORNER_INSET: u32 = super::perf::f9::INSET;
 
     static DRAWN: [Mutex<Option<Drawn>>; 3] = [const { Mutex::new(None) }; 3];
 
@@ -903,36 +664,17 @@ mod copy {
         fit_corner(panel, output, dpi, client_height)
     }
 
+    /// (Only F9 can shrink.)
     fn fit_corner(panel: &Panel, output: Output, dpi: u32, client_height: u32) -> Option<Look> {
+        use super::perf::f9;
         let Output { width, height, panel_percent, .. } = output;
-        let at = |percent| scale_for(dpi, client_height, height, percent);
-        let mut look = Look::corner(at(panel_percent.unwrap_or(100)));
-        let (w, h) = size(panel, &look);
-        let fits = |look: Look| {
-            look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height
-        };
-        if fits(look) {
-            return Some(look);
+        let size = |scale| size(panel, &Look::corner(scale));
+        if let Some(percent) = panel_percent {
+            return f9::fitted(size, dpi, client_height, [width, height], percent).map(Look::corner);
         }
-
-        // Only F9 can shrink. Try smaller presets first, then take smaller
-        // steps for tall panels on small outputs at high desktop DPI.
-        let requested = panel_percent?;
-        for percent in [150, 125, 100, 75] {
-            if percent < requested {
-                look = Look::corner(at(percent));
-                if fits(look) {
-                    return Some(look);
-                }
-            }
-        }
-        while look.scale > 0.5 {
-            look.scale -= 1.0 / 16.0;
-            if fits(look) {
-                return Some(look);
-            }
-        }
-        None
+        let look = Look::corner(f9::scale(dpi, client_height, height, 100));
+        let (w, h) = size(look.scale);
+        (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(look)
     }
 
     fn prepare(
@@ -1053,7 +795,7 @@ mod copy {
         };
         if matches!(place, Place::Corner) {
             // Where the F9 panel is, for the dynamic HUD placements.
-            crate::hud_layout::note_fps_panel((x, y, f.Width, f.Height), (width, height));
+            crate::hud_layout::note_fps_panel([x, y, f.Width, f.Height], [width, height]);
         }
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
@@ -1082,13 +824,13 @@ mod copy {
         #[test]
         fn panel_scale_preserves_default_rounding_and_accounts_for_desktop_scale() {
             for (percent, expected) in [(75, 0.5625), (100, 0.75), (125, 0.9375), (150, 1.125), (200, 1.5)] {
-                assert_eq!(scale_for(96, 1080, 1080, percent), expected);
+                assert_eq!(super::super::perf::f9::scale(96, 1080, 1080, percent), expected);
             }
-            assert_eq!(scale_for(120, 1080, 1080, 100), 1.0);
-            assert_eq!(scale_for(144, 2160, 2160, 200), 2.25);
-            assert_eq!(scale_for(144, 2160, 1080, 200), 1.125);
-            assert_eq!(scale_for(96, 2160, 720, 75), 0.5);
-            assert_eq!(scale_for(96, 0, 720, 100), 0.75);
+            assert_eq!(super::super::perf::f9::scale(120, 1080, 1080, 100), 1.0);
+            assert_eq!(super::super::perf::f9::scale(144, 2160, 2160, 200), 2.25);
+            assert_eq!(super::super::perf::f9::scale(144, 2160, 1080, 200), 1.125);
+            assert_eq!(super::super::perf::f9::scale(96, 2160, 720, 75), 0.5);
+            assert_eq!(super::super::perf::f9::scale(96, 0, 720, 100), 0.75);
         }
 
         #[test]
@@ -1184,18 +926,4 @@ mod theme_tests {
         assert_eq!(slider_column(&panel, (800, 600), [0.5; 2], true), None);
     }
 
-    #[test]
-    fn overlay_palette_parses_presets_and_token_overrides() {
-        assert_eq!(OverlayPalette::parse("ember"), OverlayPalette::EMBER);
-        assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
-        assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
-        assert_eq!(OverlayPalette::parse("shiraz"), OverlayPalette::SHIRAZ);
-        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::SHIRAZ);
-
-        let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
-        assert_eq!(custom.bg, [0x10, 0x10, 0x10]);
-        assert_eq!(custom.accent, [0xff, 0x55, 0x00]);
-        assert_eq!(custom.ok, [0x00, 0xff, 0x88]);
-        assert_eq!(custom.fg, OverlayPalette::OBSIDIAN.fg);
-    }
 }

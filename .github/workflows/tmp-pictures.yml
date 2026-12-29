@@ -1,0 +1,61 @@
+name: Shaders and pictures
+
+on:
+  push:
+    branches: ['claude/shiraz-3.9']
+    paths: ['.github/workflows/tmp-pictures.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    env:
+      SHIRAZ_PICTURES: ${{ github.workspace }}\pictures
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile the interface's shaders
+        run: |
+          $dxc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe' | Sort-Object FullName | Select-Object -Last 1
+          Write-Host $dxc.FullName
+          Get-ChildItem $dxc.DirectoryName -Filter dx*.dll | Format-Table Name, Length
+          cd native\crates\darner-pc\shaders
+          foreach ($s in @('vs_6_6 corner', 'vs_6_6 laid_corner', 'ps_6_6 texel', 'ps_6_6 pane')) {
+            $profile, $entry = $s -split ' '
+            & $dxc.FullName -T $profile -E $entry -Fo "screen_$entry.dxil" screen.hlsl
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python ..\..\..\..\scripts\tests\files-to-log.py screen_laid_corner.dxil screen_texel.dxil
+      - name: Pictures of Native
+        working-directory: native
+        run: |
+          cargo test --locked -p darner-pc --lib -- --include-ignored --test-threads=1 only_the_health_bar_makes_room pictures_of_f9_and_f10
+          $e = $LASTEXITCODE
+          python ..\scripts\tests\files-to-log.py $env:SHIRAZ_PICTURES
+          exit $e
+  default:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    env:
+      SHIRAZ_PICTURES: ${{ github.workspace }}\pictures
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pictures of Default
+        run: |
+          cargo test --locked -p larp-gpu --lib -- --include-ignored --test-threads=1 only_the_health_bar_makes_room pictures_of_f9
+          $e = $LASTEXITCODE
+          cargo test --locked -p larp-hle --lib -- --ignored --test-threads=1 pictures_of
+          python scripts\tests\files-to-log.py $env:SHIRAZ_PICTURES
+          exit $e

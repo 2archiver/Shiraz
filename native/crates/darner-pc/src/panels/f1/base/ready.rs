@@ -52,7 +52,6 @@ pub(in crate::panels::f1) fn has_here(row: &str) -> Option<&'static str> {
 /// Why an option of the settings cannot be changed.
 fn of_option(key: &str) -> &'static str {
     match key {
-        "hud_placement" => "The picture is not wider than 16:9, so the interface is at its edges already.",
         "hud_scale" => "At 3840x2160 the game draws the interface into the picture itself, so it cannot be scaled.",
         _ => LATER,
     }

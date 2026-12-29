@@ -413,6 +413,7 @@ impl Panels {
         }
         if figures == 0 {
             (self.painted[1], self.overlay) = (None, Default::default());
+            render::laid::panel_away();
         }
         if !limits {
             self.painted[3] = None;

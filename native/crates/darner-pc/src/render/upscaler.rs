@@ -135,6 +135,11 @@ pub(crate) fn drawn_part() -> f32 {
     (*held(&TAKEN)).map_or(1.0, |taken| f32::from_bits(taken.part))
 }
 
+/// Whether one of ours does it, or is to: until the engine has asked nobody knows better.
+pub(crate) fn ours() -> bool {
+    taken_now().is_none_or(|who| who != Who::Own)
+}
+
 /// Who does it now.
 pub(crate) fn who() -> Who {
     taken().who

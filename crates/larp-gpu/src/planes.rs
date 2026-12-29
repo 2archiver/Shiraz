@@ -34,15 +34,22 @@ cbuffer Params : register(b0) {
     float paper_white_nits;
     uint flags;
     float exposure_mul;
+    float moved_x;
+    float moved_y;
 };
 struct Corner {
     float4 at : SV_Position;
     float2 uv : TEXCOORD0;
+    // The health bar's rows that are in the interface (health_bar.hlsl).
+    nointerpolation uint rows : TEXCOORD1;
 };
 Corner corner(uint i : SV_VertexID) {
     Corner c;
     c.uv = float2(float(i & 1), float(i >> 1)) * 2.0;
     c.at = float4(c.uv.x * 2.0 - 1.0, 1.0 - c.uv.y * 2.0, 0.0, 1.0);
+    c.rows = 0;
+    if (moved_x + moved_y > 0.0)
+        c.rows = hb_rows(plane, stretch);
     return c;
 }
 float3 pq_to_linear(float3 pq) {
@@ -57,7 +64,7 @@ float3 linear_to_pq(float3 nits) {
     return pow((0.8359375 + 18.8515625 * p) / (1.0 + 18.6875 * p), 78.84375);
 }
 float4 texel(Corner c) : SV_Target {
-    float4 col = plane.Sample(stretch, c.uv);
+    float4 col = hb_sample(plane, stretch, c.uv, c.rows, float2(moved_x, moved_y));
     // flags & 2: SDR UI plane over HDR10 PQ back buffer (un-premultiply before sRGB->PQ, then re-premultiply)
     if ((flags & 2u) != 0u) {
         float alpha = saturate(col.a);
@@ -85,6 +92,11 @@ float4 texel(Corner c) : SV_Target {
     return col;
 }
 "#;
+
+/// The whole of the shaders' text.
+fn source() -> String {
+    format!("{}\n{SOURCE}", crate::hud_layout::HLSL)
+}
 
 /// Views of planes, in a heap of ours used as a ring: a view lasts until
 /// its list has run, and a present records one for each plane it draws.
@@ -136,7 +148,7 @@ impl Pass {
                 Anonymous: D3D12_ROOT_PARAMETER_0 {
                     DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE { NumDescriptorRanges: 1, pDescriptorRanges: &range },
                 },
-                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             },
             D3D12_ROOT_PARAMETER {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
@@ -144,10 +156,10 @@ impl Pass {
                     Constants: D3D12_ROOT_CONSTANTS {
                         ShaderRegister: 0,
                         RegisterSpace: 0,
-                        Num32BitValues: 3,
+                        Num32BitValues: 5,
                     },
                 },
-                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             },
         ];
         let sampler = D3D12_STATIC_SAMPLER_DESC {
@@ -159,7 +171,7 @@ impl Pass {
             MaxLOD: f32::MAX,
             ShaderRegister: 0,
             RegisterSpace: 0,
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             ..Default::default()
         };
         let desc = D3D12_ROOT_SIGNATURE_DESC {
@@ -216,8 +228,9 @@ impl Pass {
 
     fn make(&self, device: &ID3D12Device, format: DXGI_FORMAT, blend: bool) -> windows::core::Result<ID3D12PipelineState> {
         use windows::core::s;
-        let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-        let ps = crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1"))?;
+        let source = source();
+        let vs = crate::host::compile(&source, s!("corner"), s!("vs_5_1"))?;
+        let ps = crate::host::compile(&source, s!("texel"), s!("ps_5_1"))?;
         let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
         let mut blending = D3D12_BLEND_DESC::default();
         blending.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
@@ -292,46 +305,67 @@ fn draw(
     exposure_mul: f32,
 ) -> bool {
     let Some(pass) = pass(&host.device) else { return false };
-    let Some(pipeline) = pass.pipeline(&host.device, format, blend) else { return false };
-    let slot = pass.next.fetch_add(1, Ordering::Relaxed) % VIEWS;
-    let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
-        Format: viewed,
-        ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
-        Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-        Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
-            Texture2D: D3D12_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1, ..Default::default() },
-        },
-    };
-    let cpu = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: pass.cpu + (slot * pass.step) as usize };
-    let gpu = D3D12_GPU_DESCRIPTOR_HANDLE { ptr: pass.gpu + u64::from(slot * pass.step) };
+    let hdr = crate::hdr::hdr_active();
+    let flags: u32 = if hdr && blend { 2 } else if hdr { 1 } else { 0 };
+    // (Only the interface is drawn with blending, and only of it anything moves.)
+    let [right, down] = if blend { crate::hud_layout::moved() } else { [0.0; 2] };
+    let constants = [crate::hdr::paper_white().to_bits(), flags, exposure_mul.to_bits(), right.to_bits(), down.to_bits()];
     let target = host.rtv(0, Some(back), None);
-    // SAFETY: an open list; a slot of our heap; live resources and objects
-    // (the pass's own live as long as the process).
-    unsafe {
-        host.device.CreateShaderResourceView(plane, Some(&view), cpu);
-        crate::shows::wrote(cpu, Some(plane), "as a pass's view of a plane");
-        list.SetDescriptorHeaps(&[Some(pass.views.clone())]);
-        list.SetGraphicsRootSignature(&pass.root);
-        list.SetPipelineState(&pipeline);
-        list.SetGraphicsRootDescriptorTable(0, gpu);
-        let hdr = crate::hdr::hdr_active();
-        let flags: u32 = if hdr && blend { 2 } else if hdr { 1 } else { 0 };
-        let constants = [crate::hdr::paper_white().to_bits(), flags, exposure_mul.to_bits()];
-        list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
-        list.OMSetRenderTargets(1, Some(&target), false, None);
-        list.RSSetViewports(&[D3D12_VIEWPORT {
-            TopLeftX: 0.0,
-            TopLeftY: 0.0,
-            Width: size[0] as f32,
-            Height: size[1] as f32,
-            MinDepth: 0.0,
-            MaxDepth: 1.0,
-        }]);
-        list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: size[0] as i32, bottom: size[1] as i32 }]);
-        list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
-        list.DrawInstanced(3, 1, 0, 0);
+    pass.record(&host.device, list, target, size, format, plane, viewed, blend, constants)
+}
+
+impl Pass {
+    /// The draw of [`draw`] into `target`.
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &self,
+        device: &ID3D12Device,
+        list: &ID3D12GraphicsCommandList,
+        target: D3D12_CPU_DESCRIPTOR_HANDLE,
+        size: [u32; 2],
+        format: DXGI_FORMAT,
+        plane: &ID3D12Resource,
+        viewed: DXGI_FORMAT,
+        blend: bool,
+        constants: [u32; 5],
+    ) -> bool {
+        let Some(pipeline) = self.pipeline(device, format, blend) else { return false };
+        let slot = self.next.fetch_add(1, Ordering::Relaxed) % VIEWS;
+        let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: viewed,
+            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: D3D12_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1, ..Default::default() },
+            },
+        };
+        let cpu = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: self.cpu + (slot * self.step) as usize };
+        let gpu = D3D12_GPU_DESCRIPTOR_HANDLE { ptr: self.gpu + u64::from(slot * self.step) };
+        // SAFETY: an open list; a slot of our heap; live resources and objects
+        // (the pass's own live as long as the process).
+        unsafe {
+            device.CreateShaderResourceView(plane, Some(&view), cpu);
+            crate::shows::wrote(cpu, Some(plane), "as a pass's view of a plane");
+            list.SetDescriptorHeaps(&[Some(self.views.clone())]);
+            list.SetGraphicsRootSignature(&self.root);
+            list.SetPipelineState(&pipeline);
+            list.SetGraphicsRootDescriptorTable(0, gpu);
+            list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
+            list.OMSetRenderTargets(1, Some(&target), false, None);
+            list.RSSetViewports(&[D3D12_VIEWPORT {
+                TopLeftX: 0.0,
+                TopLeftY: 0.0,
+                Width: size[0] as f32,
+                Height: size[1] as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            }]);
+            list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: size[0] as i32, bottom: size[1] as i32 }]);
+            list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
+            list.DrawInstanced(3, 1, 0, 0);
+        }
+        true
     }
-    true
 }
 
 /// Shiraz's brightness slider at present: where an offset is set
@@ -439,4 +473,182 @@ fn scratch(device: &ID3D12Device, back: &ID3D12Resource) -> Option<ID3D12Resourc
     }
     kept.now = Some((made.clone(), desc.Width, desc.Height, desc.Format.0));
     Some(made)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hud_layout::health_bar::{moved, scene};
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+    use windows::Win32::Graphics::Dxgi::*;
+    use windows::core::Interface;
+
+    /// The runner's software card, and what a picture needs on it.
+    struct Card {
+        device: ID3D12Device,
+        queue: ID3D12CommandQueue,
+    }
+
+    impl Card {
+        fn get() -> Option<Card> {
+            // SAFETY: a device of its own on WARP, and its queue.
+            unsafe {
+                let factory = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+                let adapter: IDXGIAdapter = factory.EnumWarpAdapter().ok()?;
+                let mut device: Option<ID3D12Device> = None;
+                D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
+                let device = device?;
+                let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).ok()?;
+                Some(Card { device, queue })
+            }
+        }
+
+        fn made(&self, heap: D3D12_HEAP_TYPE, desc: D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES) -> ID3D12Resource {
+            let mut made = None;
+            // SAFETY: a committed resource on a live device.
+            unsafe {
+                let heap = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+                self.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made).unwrap();
+            }
+            made.unwrap()
+        }
+
+        fn buffer(&self, heap: D3D12_HEAP_TYPE, bytes: u64, state: D3D12_RESOURCE_STATES) -> ID3D12Resource {
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Width: bytes,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                ..Default::default()
+            };
+            self.made(heap, desc, state)
+        }
+
+        fn texture(&self, [width, height]: [u32; 2], flags: D3D12_RESOURCE_FLAGS, state: D3D12_RESOURCE_STATES) -> ID3D12Resource {
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: width.into(),
+                Height: height,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Flags: flags,
+                ..Default::default()
+            };
+            self.made(D3D12_HEAP_TYPE_DEFAULT, desc, state)
+        }
+
+        /// What `put` records, done when this returns.
+        fn run(&self, put: impl FnOnce(&ID3D12GraphicsCommandList)) {
+            // SAFETY: a list of its own, run and waited for before anything it names goes.
+            unsafe {
+                let allocator: ID3D12CommandAllocator = self.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+                let list: ID3D12GraphicsCommandList = self.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+                put(&list);
+                list.Close().unwrap();
+                self.queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+                let fence: ID3D12Fence = self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+                self.queue.Signal(&fence, 1).unwrap();
+                // (With no event it returns when the fence is there.)
+                fence.SetEventOnCompletion(1, windows::Win32::Foundation::HANDLE::default()).unwrap();
+            }
+        }
+    }
+
+    /// Where a copy takes a texture, or the rows of a buffer that hold one.
+    fn place(r: &ID3D12Resource, rows: Option<[u32; 2]>) -> D3D12_TEXTURE_COPY_LOCATION {
+        let (kind, what) = match rows {
+            None => (D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 }),
+            Some([width, height]) => {
+                let rows = D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT_R8G8B8A8_UNORM, Width: width, Height: height, Depth: 1, RowPitch: pitch(width) };
+                let what = D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: 0, Footprint: rows } };
+                (D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, what)
+            }
+        };
+        // SAFETY: a borrowed pointer nobody releases.
+        D3D12_TEXTURE_COPY_LOCATION { pResource: unsafe { std::mem::transmute_copy(r) }, Type: kind, Anonymous: what }
+    }
+
+    fn pitch(width: u32) -> u32 {
+        (4 * width).next_multiple_of(256)
+    }
+
+    /// While F9's panel would cover them, the health bar's rows are below it, and nothing else of the interface moves: no radar, no text, no page
+    /// whose title or clock stands in the bar's place.
+    #[test]
+    fn only_the_health_bar_makes_room_for_f9() {
+        let Some(card) = Card::get() else { return };
+        let pass = Pass::new(&card.device).unwrap();
+        let read = D3D12_RESOURCE_STATE_COPY_DEST;
+        for shows in scene::ALL {
+            let [width, height] = scene::PLANE;
+            let from = card.buffer(D3D12_HEAP_TYPE_UPLOAD, u64::from(pitch(width) * height), D3D12_RESOURCE_STATE_GENERIC_READ);
+            let plane = card.texture(scene::PLANE, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON);
+            // SAFETY: rows inside the mapped buffer.
+            unsafe {
+                let mut p = std::ptr::null_mut();
+                from.Map(0, None, Some(&mut p)).unwrap();
+                for y in 0..height {
+                    for x in 0..width {
+                        p.cast::<u8>().add((pitch(width) * y + 4 * x) as usize).cast::<u32>().write(scene::texel(shows, x, y));
+                    }
+                }
+            }
+            // (A texture in no state is copied into, and read by shaders in the next list, without a barrier.)
+            card.run(|l| unsafe { l.CopyTextureRegion(&place(&plane, None), 0, 0, 0, &place(&from, Some(scene::PLANE)), None) });
+            let look = |name: &str, [right, down]: [f32; 2]| {
+                let [width, height] = scene::OUTPUT;
+                let back = card.texture(scene::OUTPUT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                let bytes = u64::from(pitch(width) * height);
+                let into = card.buffer(D3D12_HEAP_TYPE_READBACK, bytes, read);
+                // SAFETY: a heap of one view, alive until the list has run.
+                let heap: ID3D12DescriptorHeap = unsafe {
+                    card.device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1, ..Default::default() })
+                }
+                .unwrap();
+                // SAFETY: the view of a live target in it.
+                let target = unsafe {
+                    let target = heap.GetCPUDescriptorHandleForHeapStart();
+                    card.device.CreateRenderTargetView(&back, None, target);
+                    target
+                };
+                let constants = [80.0f32.to_bits(), 0, 1.0f32.to_bits(), right.to_bits(), down.to_bits()];
+                let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                // SAFETY: live resources, in the states the list takes them in.
+                card.run(|l| unsafe {
+                    l.ClearRenderTargetView(target, &[0.0, 0.0, 0.0, 1.0], None);
+                    assert!(pass.record(&card.device, l, target, scene::OUTPUT, format, &plane, format, true, constants));
+                    l.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
+                        Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                        Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                            Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                                pResource: std::mem::transmute_copy(&back),
+                                Subresource: 0,
+                                StateBefore: D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                StateAfter: D3D12_RESOURCE_STATE_COPY_SOURCE,
+                            }),
+                        },
+                        ..Default::default()
+                    }]);
+                    l.CopyTextureRegion(&place(&into, Some(scene::OUTPUT)), 0, 0, 0, &place(&back, None), None);
+                });
+                // SAFETY: the mapped buffer's bytes, copied out.
+                let rows = unsafe {
+                    let mut p = std::ptr::null_mut();
+                    into.Map(0, None, Some(&mut p)).unwrap();
+                    std::slice::from_raw_parts(p.cast::<u32>(), bytes as usize / 4).to_vec()
+                };
+                let pixel = move |x: u32, y: u32| rows[(pitch(width) / 4 * y + x) as usize];
+                scene::picture("default", shows, name, &pixel);
+                pixel
+            };
+            let before = look("f9-off", [0.0; 2]);
+            let after = look("f9-on", moved(2.0, false, scene::PANEL, scene::OUTPUT).unwrap());
+            scene::check(shows, before, after);
+        }
+    }
 }

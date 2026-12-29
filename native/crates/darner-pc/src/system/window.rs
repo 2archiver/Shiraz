@@ -208,6 +208,18 @@ fn frame_of(window: HWND) -> Option<[i32; 2]> {
     known.then(|| [size(&all)[0] - size(&inside)[0], size(&all)[1] - size(&inside)[1]])
 }
 
+/// How large the desktop's text is on the screen the game's window is on (DPI), and how high the window is inside.
+pub(crate) fn text_size() -> Option<(u32, u32)> {
+    let window = WINDOW.load(Acquire) as HWND;
+    if window.is_null() {
+        return None;
+    }
+    let mut inside = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    // SAFETY: plain questions about the game's window.
+    let (dpi, known) = unsafe { (windows_sys::Win32::UI::HiDpi::GetDpiForWindow(window), GetClientRect(window, &mut inside) != 0) };
+    (dpi > 0 && known && inside.bottom > 0).then_some((dpi, inside.bottom as u32))
+}
+
 /// A screen: all of it, and what the taskbar leaves of it.
 fn screen(of: HWND, otherwise: u32) -> (HMONITOR, RECT, RECT) {
     // SAFETY: plain questions; the answer goes into a structure that says its size.

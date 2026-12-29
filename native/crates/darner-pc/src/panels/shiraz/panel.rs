@@ -118,59 +118,19 @@ impl Look {
     }
 }
 
-/// Theme palette for all in-game overlays (F9 performance HUD, F10 settings
-/// menu, and pipeline compilation banner). Mirrors the VODKA launcher's CSS
-/// design tokens (`launcher/src/theme.css`), defaulting to **Shiraz** (dark
-/// wine charcoal & red).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OverlayPalette {
-    bg: [u8; 3],
-    bg_elevated: [u8; 3],
-    surface: [u8; 3],
-    surface_hover: [u8; 3],
-    border: [u8; 3],
-    border_strong: [u8; 3],
-    fg: [u8; 3],
-    fg_muted: [u8; 3],
-    fg_subtle: [u8; 3],
-    accent: [u8; 3],
-    ok: [u8; 3],
-    warn: [u8; 3],
-    danger: [u8; 3],
+use super::palette::palette;
+
+/// The colours of the performance panel's figures that have one of their own.
+pub(crate) struct Colours {
+    pub(crate) shown: [u8; 3],
+    pub(crate) free: [u8; 3],
+    pub(crate) other: [u8; 3],
+    pub(crate) unnamed: [u8; 3],
 }
 
-fn blend(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round().clamp(0.0, 255.0) as u8)
-}
-
-impl OverlayPalette {
-    const SHIRAZ: Self = Self {
-        bg: [0x0d, 0x0a, 0x0b],
-        bg_elevated: [0x15, 0x0f, 0x11],
-        surface: [0x1e, 0x15, 0x17],
-        surface_hover: [0x2a, 0x1c, 0x1f],
-        border: [0x30, 0x22, 0x26],
-        border_strong: [0x4d, 0x32, 0x39],
-        fg: [0xf6, 0xef, 0xf0],
-        fg_muted: [0xac, 0x97, 0x9c],
-        fg_subtle: [0x76, 0x63, 0x6a],
-        accent: [0xe5, 0x32, 0x3e],
-        ok: [0x4a, 0xde, 0x80],
-        warn: [0xfb, 0xbf, 0x24],
-        danger: [0xff, 0x8a, 0x65],
-    };
-
-    fn selected_band(&self) -> [u8; 3] {
-        blend(self.surface, self.accent, 0.20)
-    }
-
-    fn text(&self) -> [u8; 3] {
-        blend(self.fg, self.fg_muted, 0.12)
-    }
-}
-
-fn palette() -> &'static OverlayPalette {
-    &OverlayPalette::SHIRAZ
+pub(crate) fn colours() -> Colours {
+    let p = palette();
+    Colours { shown: p.ok, free: p.border_strong, other: p.fg_subtle, unnamed: p.surface_hover }
 }
 
 /// The theme's accent, for what is drawn beside a panel.
@@ -418,6 +378,11 @@ pub(crate) fn menu_pixels(panel: &Panel, width: u32, height: u32) -> Option<(u32
     let s = scale(panel, width, height).max(1);
     let picture = raster(panel, Look::menu(s));
     Some((picture.width, picture.height, picture.pixels.into_iter().map(|[r, g, b]| [r, g, b, 255]).collect()))
+}
+
+/// The size of a corner panel (F9) before scaling, for `scale`.
+pub(crate) fn corner_size(panel: &Panel, scale: f32) -> (u32, u32) {
+    size(panel, &Look::corner(scale))
 }
 
 /// A corner panel (F9) at `scale` (pixels of the picture for one), as RGBA.

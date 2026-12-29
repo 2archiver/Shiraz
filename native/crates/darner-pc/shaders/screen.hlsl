@@ -1,6 +1,9 @@
 // What the window shows (src/render/screen.rs): the engine's picture, and its interface over it.
 //
+//   (health_bar.hlsl lies in crates/shiraz-fixes/src, as the Default renderer has it too.)
+//
 //   dxc -T vs_6_6 -E corner -Fo screen_corner.dxil screen.hlsl
+//   dxc -T vs_6_6 -E laid_corner -Fo screen_laid_corner.dxil screen.hlsl
 //   dxc -T ps_6_6 -E texel -Fo screen_texel.dxil screen.hlsl
 //   dxc -T ps_6_6 -E pane -Fo screen_pane.dxil screen.hlsl
 //
@@ -23,16 +26,38 @@ cbuffer C : register(b0) {
     float beside;
     // How much lighter its dark parts get, on an ordinary screen (from Darner's planes.rs, GPL-3.0-or-later).
     float lift;
-    float unused;
+    // How far the health bar's rows go right (and `down`) while F9's panel would cover them, in shares of the interface's height.
+    float right;
     // What its red, green and blue are multiplied by besides, for how warm it is (`Wanted::tint`); 1 each: they stay as they are.
     float3 tint;
+    float down;
 };
 SamplerState stretch : register(s0);
 
+#include "../../../../crates/shiraz-fixes/src/health_bar.hlsl"
+
 static const uint COVERED = 1, UNDER_IS_PLAIN = 2, OVER_IS_PLAIN = 4;
 
+// For a panel, which has other constants.
 float4 corner(uint i : SV_VertexID) : SV_Position {
     return float4(float2(i & 1, i >> 1) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+struct Corner {
+    float4 at : SV_Position;
+    // The health bar's rows that are in the interface.
+    nointerpolation uint rows : ROWS;
+};
+
+Corner laid_corner(uint i : SV_VertexID) {
+    Corner c;
+    c.at = corner(i);
+    c.rows = 0;
+    if ((what & COVERED) && right + down > 0.0) {
+        Texture2D<float4> laid = ResourceDescriptorHeap[over];
+        c.rows = hb_rows(laid, stretch);
+    }
+    return c;
 }
 
 float3 pq(float3 nits) {
@@ -64,11 +89,11 @@ bool in_corner(float2 p) {
 }
 
 // The interface at a place of the picture (0 to 1).
-float4 interface_at(Texture2D<float4> laid, float2 p) {
+float4 interface_at(Texture2D<float4> laid, float2 p, uint rows) {
     float2 own = p;
     if (fit != 1.0)
         own.x = (p.x - (1.0 - fit) * 0.5) / fit;
-    float4 c = own.x < 0.0 || own.x > 1.0 ? 0.0 : laid.SampleLevel(stretch, own, 0.0);
+    float4 c = own.x < 0.0 || own.x > 1.0 ? 0.0 : hb_sample(laid, stretch, own, rows, float2(right, down));
     if (radar > 0.0) {
         if (in_corner(own))
             c = 0.0;
@@ -106,8 +131,8 @@ float3 mean(Texture2D<float4> picture, float2 p, bool bright) {
     return bright ? pq(sum) : pow(sum, 1.0 / 2.2);
 }
 
-float4 texel(float4 pixel : SV_Position) : SV_Target {
-    float2 at = pixel.xy - origin;
+float4 texel(Corner pixel) : SV_Target {
+    float2 at = pixel.at.xy - origin;
     if (any(at < 0.0) || any(at >= size))
         return float4(0.0, 0.0, 0.0, 1.0);
     Texture2D<float4> picture = ResourceDescriptorHeap[under];
@@ -126,7 +151,7 @@ float4 texel(float4 pixel : SV_Position) : SV_Target {
         // (Two pixels of the black are under the interface's edge.)
         if (abs(at.x / size.x - 0.5) * 2.0 > fit - 4.0 / size.x && min(at.y, size.y - at.y) < beside * size.y)
             c.rgb = 0.0;
-        float4 i = interface_at(laid, at / size);
+        float4 i = interface_at(laid, at / size, pixel.rows);
         if (what & OVER_IS_PLAIN)
             i = brought(i, white);
         c.rgb = c.rgb * (1.0 - i.a) + i.rgb;

@@ -56,8 +56,8 @@ fn texture(gpu: &Gpu, all: &Textures, object: usize, [width, height]: [u32; 2], 
 }
 
 fn fill(gpu: &Gpu, into: &ID3D12Resource, [width, height]: [u32; 2], format: u32, texel: impl Fn(u32, u32) -> u32) {
-    const PITCH: u32 = 256;
-    let from = committed(&gpu.device, D3D12_HEAP_TYPE_UPLOAD, u64::from(PITCH * height), D3D12_RESOURCE_FLAG_NONE);
+    let pitch = (4 * width).next_multiple_of(256);
+    let from = committed(&gpu.device, D3D12_HEAP_TYPE_UPLOAD, u64::from(pitch * height), D3D12_RESOURCE_FLAG_NONE);
     let place = |r: &ID3D12Resource, kind, what| D3D12_TEXTURE_COPY_LOCATION {
         // SAFETY: a borrowed pointer nobody releases.
         pResource: unsafe { std::mem::transmute_copy(r) },
@@ -70,12 +70,12 @@ fn fill(gpu: &Gpu, into: &ID3D12Resource, [width, height]: [u32; 2], format: u32
         from.Map(0, None, Some(&mut p)).unwrap();
         for y in 0..height {
             for x in 0..width {
-                p.cast::<u8>().add((PITCH * y + 4 * x) as usize).cast::<u32>().write(texel(x, y));
+                p.cast::<u8>().add((pitch * y + 4 * x) as usize).cast::<u32>().write(texel(x, y));
             }
         }
         let rows = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
             Offset: 0,
-            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: 1, RowPitch: PITCH },
+            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: 1, RowPitch: pitch },
         };
         let to = place(into, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 });
         let of = place(&from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: rows });
@@ -312,7 +312,7 @@ fn drawn_on(gpu: &Gpu, pass: &mut Pass, canvas: Canvas, format: DXGI_FORMAT, whi
     }
 }
 
-const PLAIN: Wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: true };
+const PLAIN: Wanted = Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale: 1.0, at_edge: false, radar: true, moved: [0.0; 2] };
 
 /// The radar's corner gets smaller, larger or goes to the edge; the rest of the interface stays where it is.
 #[test]
@@ -364,6 +364,31 @@ fn the_radar_has_a_size_and_a_place_of_its_own() {
 }
 
 /// A window of another shape has black beside the picture, which stays as it is, and the interface lies on it as before.
+/// Shiraz: while F9's panel would cover them, the health bar's rows are below it, and nothing else of the interface moves: no radar, no text, no
+/// page whose title or clock stands in the bar's place.
+#[test]
+fn only_the_health_bar_makes_room_for_f9() {
+    use crate::render::laid::health_bar::scene::{self, OUTPUT, PLANE};
+    let Some(gpu) = Gpu::get() else { return };
+    let textures = Textures::new(&gpu.device).unwrap();
+    let under = texture(&gpu, &textures, 0x100, OUTPUT, 28, |_, _| 0xff00_0000);
+    let mut pass = Pass::new(&gpu.device).unwrap();
+    for (n, shows) in scene::ALL.into_iter().enumerate() {
+        let over = texture(&gpu, &textures, 0x200 + 0x100 * n, PLANE, 28, |x, y| scene::texel(shows, x, y));
+        let mut look = |name: &str, wanted: fn() -> Wanted| {
+            pass.wanted = wanted;
+            let shot = drawn(&gpu, &mut pass, OUTPUT, DXGI_FORMAT_R8G8B8A8_UNORM, 0.0, &under, false, Some(&over));
+            scene::picture("native", shows, name, |x, y| at(&shot, x, y));
+            shot
+        };
+        let before = look("f9-off", || PLAIN);
+        let after = look("f9-on", || Wanted { moved: crate::render::laid::health_bar::moved(2.0, false, scene::PANEL, OUTPUT).unwrap(), ..PLAIN });
+        scene::check(shows, |x, y| at(&before, x, y), |x, y| at(&after, x, y));
+    }
+    let said = gpu.complaints();
+    assert!(said.is_empty(), "{}", said.join(" | "));
+}
+
 #[test]
 fn a_canvas_has_black_around_the_picture() {
     let Some(gpu) = Gpu::get() else { return };

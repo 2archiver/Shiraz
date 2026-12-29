@@ -16990,7 +16990,7 @@ impl Meter {
         crate::skinstat::line(frames);
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
-        crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
+        crate::overlay::perf::second(card_clock_line(frames, ms), frames);
         crate::hostmem::second();
         crate::heaps::second();
         crate::heapfeed::line(frames);

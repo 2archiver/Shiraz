@@ -48,7 +48,8 @@ pub enum Target {
     Exposure,
     /// How warm the finished picture is under the interface: -1 (blue) to 1 (yellow).
     Warmth,
-    /// Where the radar lies on a picture wider than the interface: 0 in the interface's corner, 1 in the picture's.
+    /// Shiraz: where the health bar's rows go while F9 shows, as in the Default renderer (0 nowhere, 2 to 5: `crates/shiraz-fixes/src/health_bar.rs`).
+    /// 1: the radar at the edge of a picture wider than the interface.
     HudPlacement,
     /// How large the radar is: 0.5 to 1.5 of its usual size.
     HudScale,
@@ -176,7 +177,7 @@ impl Target {
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("0.0 EV"),
             Target::Warmth => Some("0%"),
-            Target::HudPlacement => Some("centered"),
+            Target::HudPlacement => Some("off"),
             Target::HudScale => Some("100%"),
             Target::RayReconstruction | Target::Fsr4Int8 => Some("off"),
             Target::DlssPreset => Some("m, k at native"),
@@ -679,8 +680,6 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
     let of: &[&str] = match key {
         "upscaler" => &["dittosr"],
         "frame_generator" => &["mvfg"],
-        // (Shiraz: the Default renderer moves the game's numbers clear of its F9 panel with these. Here the option is about the radar on wide screens.)
-        "hud_placement" => &["off", "dynamic screen edges down", "dynamic screen edges right", "Dyn FPS 1 Down/FPS 2 Right", "Dyn FPS 1 Right/FPS 2 Down"],
         _ => &[],
     };
     of.iter().any(|v| v.eq_ignore_ascii_case(value))
@@ -690,6 +689,7 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
 /// before 1.7) is not here: FSR's frame generation, 2x on any card, takes its place, as the nearest that runs on the same cards, and not DLSS.
 pub fn carried_value(key: &str, value: &str) -> Option<&'static str> {
     match key {
+        "hud_placement" if value.trim().eq_ignore_ascii_case("centered") => Some("off"),
         "frame_generator" if ["flow", "neural"].iter().any(|v| v.eq_ignore_ascii_case(value.trim())) => Some("fsr"),
         _ => None,
     }
@@ -906,9 +906,16 @@ pub const SETTINGS: &[Setting] = &[
         key: "hud_placement",
         page: Page::Picture,
         label: "HUD placement",
-        about: "Experimental: where the radar is on a picture wider than 16:9, beside the rest of the interface or at the screen's edge.",
+        about: "Moves the health bar below or beside the F9 panel while it shows (FPS 1: its small size, FPS 2: its full one). Screen edges: the radar at the edge of a picture wider than 16:9.",
         target: Target::HudPlacement,
-        choices: &[c("centered", 0.0), c("screen edges", 1.0)],
+        choices: &[
+            c("off", 0.0),
+            c("dynamic screen edges down", 2.0),
+            c("dynamic screen edges right", 3.0),
+            c("Dyn FPS 1 Down/FPS 2 Right", 4.0),
+            c("Dyn FPS 1 Right/FPS 2 Down", 5.0),
+            c("screen edges", 1.0),
+        ],
         when: When::Now,
         env: Some("DARNER_HUD_PLACEMENT"),
     },

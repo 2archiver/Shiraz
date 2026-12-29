@@ -109,7 +109,9 @@ const PICTURE_REST: D3D12_RESOURCE_STATES =
 
 /// The state our copies of the planes over the picture are in between the
 /// lists that use them: the one they are drawn from.
-const OVER_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+/// (Both kinds of shader read them: `planes` looks for the health bar before the first pixel.)
+const OVER_REST: D3D12_RESOURCE_STATES =
+    D3D12_RESOURCE_STATES(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0);
 
 /// Evaluations that fail in a row before a generator is given up for the
 /// run.

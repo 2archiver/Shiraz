@@ -46,6 +46,30 @@ pub(super) fn drawn_into(shape: &Shape) {
     }
 }
 
+#[path = "../../../../../crates/shiraz-fixes/src/health_bar.rs"]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) mod health_bar;
+
+/// Shiraz: the value of "HUD placement" (`health_bar.rs`), the bits of it; and how far the health bar's rows move while F9 shows (two `f32`s).
+static ROWS_GO: AtomicU64 = AtomicU64::new(0);
+static MOVED: AtomicU64 = AtomicU64::new(0);
+
+/// Where the health bar's rows go while F9's panel would cover them.
+pub(crate) fn set_rows_go(value: f64) {
+    ROWS_GO.store(value.to_bits(), Relaxed);
+}
+
+/// F9's panel (`full`: all of it) is at `panel` (left, top, width, height) of a picture of the size `picture`.
+pub(crate) fn panel_at(full: bool, panel: [u32; 4], picture: [u32; 2]) {
+    let [x, y] = health_bar::moved(f64::from_bits(ROWS_GO.load(Relaxed)), full, panel, picture).unwrap_or([0.0; 2]);
+    MOVED.store(u64::from(x.to_bits()) | u64::from(y.to_bits()) << 32, Relaxed);
+}
+
+/// F9's panel is gone.
+pub(crate) fn panel_away() {
+    MOVED.store(0, Relaxed);
+}
+
 fn is_radar(width: u32, height: u32, format: u32) -> bool {
     (width, height) == (994, 624) && matches!(format, 87 | 90 | 91)
 }
@@ -70,6 +94,8 @@ pub(super) struct Wanted {
     /// There is a radar.
     pub(super) radar: bool,
     pub(super) lift: f32,
+    /// How far the health bar's rows are moved to the right and down, in shares of the interface's height (`health_bar.hlsl`).
+    pub(super) moved: [f32; 2],
 }
 
 impl Wanted {
@@ -84,6 +110,10 @@ impl Wanted {
             at_edge: AT_EDGE.load(Relaxed),
             lift: f32::from_bits(LIFT.load(Relaxed)),
             radar: drew != 0 && frames::so_far() <= drew + LATELY,
+            moved: {
+                let packed = MOVED.load(Relaxed);
+                [packed as u32, (packed >> 32) as u32].map(f32::from_bits)
+            },
         }
     }
 
@@ -133,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_radar_moves_only_if_it_is_there_and_somebody_wants_it() {
-        let w = |scale, at_edge, radar| Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale, at_edge, radar };
+        let w = |scale, at_edge, radar| Wanted { exposure: 0.0, warmth: 0.0, lift: 0.0, scale, at_edge, radar, moved: [0.0; 2] };
         let (own, usual, ultra) = ([3840, 2160], [2560, 1440], [3440, 1440]);
         assert_eq!(w(1.0, false, true).places(usual, own), [1.0, 0.0, 0.0]);
         assert_eq!(w(1.0, true, true).places(usual, own), [1.0, 0.0, 0.0], "the edges are the same");

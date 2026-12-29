@@ -334,43 +334,55 @@ pub(super) struct Overlay {
     failed: bool,
 }
 
-/// What the renderer has on the card, by the names of the panel's rows.
-fn pools(kept: &Kept) -> Vec<(&'static str, u64)> {
-    use crate::panels::shiraz::perf_look::{BUFFERS, DRAWN, FILES, FREE, LATER};
-    vec![(FILES, kept.files), (LATER, kept.later), (DRAWN, kept.drawn), (BUFFERS, kept.buffers), (FREE, kept.free)]
+/// What the renderer's memory on the card is for, in the colours the Default renderer has for the like of it.
+fn pools(kept: &Kept) -> Vec<(&'static str, u64, [u8; 3])> {
+    vec![
+        ("streamed textures", kept.files, [0xf9, 0x73, 0x16]),
+        ("kept for later", kept.later, [0x38, 0xbd, 0xf8]),
+        ("render targets", kept.drawn, [0xfb, 0xbf, 0x24]),
+        ("buffers, geometry", kept.buffers, [0xc0, 0x84, 0xfc]),
+        ("heaps' free space", kept.free, crate::panels::shiraz::panel::colours().free),
+    ]
 }
 
-/// Shiraz's performance panel (F9) with these figures, in the picture's top left corner as in 3.5: all of it, or the short one.
-fn shiraz_pane(numbers: &Figures, all: bool, picture: [u32; 2]) -> Arc<Pane> {
+/// Shiraz's performance panel (F9) with these figures, in the picture's top left corner, as in the Default renderer: all of it, or the short one.
+fn shiraz_pane(numbers: &Figures, all: bool, picture: [u32; 2]) -> Option<Arc<Pane>> {
     use crate::panels::shiraz::{panel, perf_look};
     let [width, height] = picture;
+    let upscaled = render::upscaler::ours();
     let part = render::upscaler::drawn_part().clamp(0.05, 1.0);
     let drawn = |n: u32| ((n as f32 * part).round() as u32).max(1);
     let view = perf_look::PerfView {
         full: all,
         frame_ms: numbers.frame,
         shown: numbers.shown,
-        render: (width > 0 && height > 0).then(|| [drawn(width), drawn(height), width, height]),
+        render: (upscaled && width > 0 && height > 0).then(|| [drawn(width), drawn(height), width, height]),
+        upscaled,
         last: numbers.last.clone(),
         slow: numbers.slow.filter(|_| numbers.last.len() >= ENOUGH),
         card_busy: numbers.card,
         cpu: numbers.processor,
         ram: numbers.memory.map(|[game, _]| game),
         vram: numbers.card_memory,
+        target: numbers.card_memory.filter(|_| all).map(|[_, may]| render::limit::line(may)),
         card_size: render::figures::card_size().filter(|_| all),
         thread: numbers.thread,
         draws: numbers.draws,
         pools: if all { pools(&render::figures::kept()) } else { Vec::new() },
         shared: render::figures::memory().filter(|_| all).map(|[_, shared]| shared),
+        more: Vec::new(),
         pipelines: all.then(|| render::figures::counted().pipelines),
         compiling: numbers.waiting,
     };
-    let scale = (0.75 * height as f32 / 1080.0 * settings::panel_scale()).max(0.5);
-    let (w, h, pixels) = panel::corner_pixels(&perf_look::panel(&view), scale);
+    let panel = perf_look::panel(&view);
+    let (dpi, client) = crate::system::window::text_size().unwrap_or((96, height));
+    let percent = (settings::panel_scale() * 100.0).round() as u32;
+    let scale = perf_look::fitted(|scale| panel::corner_size(&panel, scale), dpi, client, picture, percent)?;
+    let (w, h, pixels) = panel::corner_pixels(&panel, scale);
     let texels = pixels.iter().map(|&[r, g, b, a]| u32::from(b) | u32::from(g) << 8 | u32::from(r) << 16 | u32::from(a) << 24).collect();
-    let margin = (14 * height).div_ceil(941);
-    let at = [margin.min(width.saturating_sub(w)), margin.min(height.saturating_sub(h))];
-    Arc::new(Pane { at, size: [w, h], texels })
+    let inset = (perf_look::INSET as f32 * scale).round() as u32;
+    render::laid::panel_at(all, [inset, inset, w, h], picture);
+    Some(Arc::new(Pane { at: [inset; 2], size: [w, h], texels }))
 }
 
 impl Overlay {
@@ -378,7 +390,7 @@ impl Overlay {
     pub(super) fn pane(&mut self, numbers: &Figures, all: bool, picture: [u32; 2], now: Instant) -> Option<Arc<Pane>> {
         // Shiraz: its own panel, as 3.5 had it ([`crate::panels::shiraz::perf_look`]).
         let _ = now;
-        Some(shiraz_pane(numbers, all, picture))
+        shiraz_pane(numbers, all, picture)
     }
 
     #[allow(dead_code, reason = "the panel this renderer came with, which Shiraz does not show")]

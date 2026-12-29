@@ -43,6 +43,7 @@ const BUFFERS: u32 = 3;
 /// Lists of a present the card may not be through with. The next one waits.
 const IN_THE_AIR: usize = 8;
 const CORNER: &[u8] = include_bytes!("../../shaders/screen_corner.dxil");
+const LAID_CORNER: &[u8] = include_bytes!("../../shaders/screen_laid_corner.dxil");
 const TEXEL: &[u8] = include_bytes!("../../shaders/screen_texel.dxil");
 const PANE: &[u8] = include_bytes!("../../shaders/screen_pane.dxil");
 
@@ -1141,14 +1142,14 @@ impl Pass {
         let parameters = [
             D3D12_ROOT_PARAMETER1 {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
-                Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS { Num32BitValues: 19, ..Default::default() } },
-                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+                Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS { Num32BitValues: 20, ..Default::default() } },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             },
             // A panel's texels.
             D3D12_ROOT_PARAMETER1 {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
                 Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1::default() },
-                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             },
         ];
         let stretch = [D3D12_STATIC_SAMPLER_DESC {
@@ -1157,7 +1158,7 @@ impl Pass {
             AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
             AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
             MaxLOD: D3D12_FLOAT32_MAX,
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             ..Default::default()
         }];
         let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
@@ -1200,7 +1201,7 @@ impl Pass {
         let code = |c: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: c.as_ptr().cast(), BytecodeLength: c.len() };
         let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
             pRootSignature: ManuallyDrop::new(Some(self.signature.clone())),
-            VS: code(CORNER),
+            VS: code(if pane { CORNER } else { LAID_CORNER }),
             PS: code(if pane { PANE } else { TEXEL }),
             SampleMask: u32::MAX,
             RasterizerState: D3D12_RASTERIZER_DESC { FillMode: D3D12_FILL_MODE_SOLID, CullMode: D3D12_CULL_MODE_NONE, ..Default::default() },
@@ -1325,13 +1326,15 @@ impl Pass {
             let [width, height] = size.map(|n| (n as f32).to_bits());
             let [red, green, blue] = wanted.tint(bright).map(f32::to_bits);
             let lift = wanted.lift.to_bits();
+            // (On a canvas with black beside it the interface lies in the middle: only down is what it is in the picture then.)
+            let [right, down] = wanted.moved.map(f32::to_bits);
             #[rustfmt::skip]
             let constants = [
                 slot, slot + 1, what, laid.white.to_bits(),
                 width, height, wanted.times().to_bits(), fit,
                 radar, edge, left, top,
-                by.to_bits(), beside.to_bits(), lift, 0,
-                red, green, blue,
+                by.to_bits(), beside.to_bits(), lift, right,
+                red, green, blue, down,
             ];
             list.SetDescriptorHeaps(&[Some(self.views.clone())]);
             list.SetGraphicsRootSignature(&self.signature);

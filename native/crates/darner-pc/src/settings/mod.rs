@@ -393,7 +393,10 @@ fn tell(o: &Opt) {
     let value = o.value();
     match o.def.target {
         Target::DisplayMode => crate::system::window::covers(value != Some(0.0)),
-        Target::HudPlacement => crate::render::laid::set_radar_at_edge(value == Some(1.0)),
+        Target::HudPlacement => {
+            crate::render::laid::set_radar_at_edge(value == Some(1.0));
+            crate::render::laid::set_rows_go(value.unwrap_or(0.0));
+        }
         Target::HudScale => crate::render::laid::set_radar_scale(value.unwrap_or(1.0) as f32),
         Target::Exposure => crate::render::laid::set_exposure(value.unwrap_or(0.0) as f32),
         Target::Warmth => crate::render::laid::set_warmth(value.unwrap_or(0.0) as f32),
@@ -536,8 +539,6 @@ pub(crate) fn shown() -> Vec<Shown> {
 /// It changes nothing in a picture of this size.
 fn in_vain(target: Target, (width, height): (u32, u32)) -> bool {
     match target {
-        // (The interface is as wide as such a picture.)
-        Target::HudPlacement => u64::from(width) * 9 <= u64::from(height) * 16,
         // (It has no picture of its own then: [`interface`].)
         Target::HudScale => (width, height) == (3840, 2160),
         // (On a card that has none of it.)
@@ -1241,6 +1242,7 @@ mod tests {
             ("hud_scale", "75%", Some(0.75)),
             ("hud_scale", "2", None),
             ("hud_placement", "Screen Edges", Some(1.0)),
+            ("hud_placement", "dynamic screen edges down", Some(2.0)),
             ("frame_generation", "1", Some(1.0)),
             ("frame_generation", "4", Some(3.0)),
             ("frame_generation", "6x", Some(5.0)),
@@ -1329,7 +1331,7 @@ mod tests {
         let mut all = opts("lod_scale = 2\ndraw_scale = 50%\n");
         assert_eq!((opt(&mut all, "object_detail_distance").value(), opt(&mut all, "draw_distance").value()), (Some(2.0), Some(0.5)));
         assert!(!anothers_key("who") && anothers_key("language"));
-        assert!(anothers_key("rain_fix") && anothers_value("hud_placement", "dynamic screen edges down") && !anothers_value("hud_placement", "screen edges"));
+        assert!(anothers_key("rain_fix") && carried_value("hud_placement", "centered") == Some("off") && !anothers_value("hud_placement", "dynamic screen edges down"));
     }
 
     #[test]
@@ -1612,7 +1614,7 @@ mod tests {
         let something = ["dark_edges", "reflex", "hdr", "ray_reconstruction", "neural_rendering", "neural_rendering_scale", "frame_generation", "frame_generator", "sync_interval", "scaling_mode", "pace"];
         assert!(something.iter().all(|key| !hidden.contains(key)), "{hidden:?}");
         assert!(choose("no such thing", None).is_err());
-        assert!(in_vain(Target::HudPlacement, (2560, 1440)) && !in_vain(Target::HudPlacement, (3440, 1440)));
+        assert!(!in_vain(Target::HudPlacement, (1920, 1080)));
         assert!(in_vain(Target::HudScale, (3840, 2160)) && !in_vain(Target::HudScale, (2560, 1440)));
     }
 
