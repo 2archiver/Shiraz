@@ -46,6 +46,7 @@ use super::formats::{Formats, plain};
 use super::pack::{Code, Pack};
 use super::plan::{Plan, Source};
 use super::slow::{self, On};
+use shiraz_fixes::mesh_room;
 use super::{joined, rectangles, rootsig, sampler_places, values};
 
 /// shaders/quad_mask.hlsl, as its header says how.
@@ -592,7 +593,7 @@ impl Pipelines {
         let s = &*self.shared;
         let compiled = s.compiled.as_ref().ok_or("there is no place to keep pipelines")?;
         let recipe = s.recipe(of, quad)?.1;
-        let (_, _, name, _) = recipe.code(&s.pack, s.broken.get()).map_err(|why| format!("{}: {why}", recipe.programs))?;
+        let name = recipe.code(&s.pack, s.broken.get()).map_err(|why| format!("{}: {why}", recipe.programs))?.name;
         Ok((recipe.missing(name, compiled, s.finished.get(), s.broken.get()), name))
     }
 
@@ -609,14 +610,15 @@ impl Pipelines {
         let s = &*self.shared;
         let recipe = s.recipe(of, quad)?.1;
         let (first, pixel) = recipe.programs.code(&s.pack)?;
-        let name = recipe.name_with(&first, pixel.as_deref());
+        let less = recipe.may_have_less(&first, pixel.as_deref());
+        let name = recipe.name_with(&first, pixel.as_deref(), less);
         let given = match from {
             Some(from) => from.get(&name).cloned(),
             None => s.compiled.as_ref().and_then(|kept| kept.get(name)),
         };
         let began = Instant::now();
         let state = match library {
-            None => recipe.make_of(&s.device, &first, pixel.as_deref(), given.as_deref())?,
+            None => recipe.make_of(&s.device, &first, pixel.as_deref(), less, given.as_deref())?,
             Some(library) => {
                 let called = windows::core::HSTRING::from(format!("{name:032x}"));
                 // SAFETY: a description that is whole while this is asked.
@@ -1120,6 +1122,22 @@ impl std::ops::Deref for Taken {
     }
 }
 
+/// The programs a pipeline is made of, and what it is kept under.
+struct Chosen {
+    first: Code,
+    pixel: Option<Taken>,
+    name: Name,
+    /// Without what nobody reads ([`mesh_room`]).
+    less: bool,
+    /// Another form of the first program, in the place of one this driver cannot compile.
+    own: bool,
+}
+
+/// Who made the card. (Before there is one, and in tests: as if it were NVIDIA's.)
+fn vendor() -> u32 {
+    card::get().map_or(mesh_room::NVIDIA, |card| card.vendor)
+}
+
 /// What a pipeline state is made of.
 struct Recipe {
     signature: ID3D12RootSignature,
@@ -1141,19 +1159,19 @@ impl Recipe {
             if self.is_left_out() {
                 return Err("AMD's driver does not come back from it on this card, so it is left out".into());
             }
-            let (first, pixel, name, is) = self.code(pack, broken)?;
+            let Chosen { first, pixel, name, less, own: is } = self.code(pack, broken)?;
             own.set(is);
             if self.lasting && broken.is_some_and(|b| b.has(name)) {
                 return Err(format!("this driver's compiler crashes on it, so it is left out ({name:032x})"));
             }
-            let Some(compiled) = compiled.filter(|_| self.lasting) else { return Ok((self.make_of(device, &first, pixel.as_deref(), None)?, false)) };
+            let Some(compiled) = compiled.filter(|_| self.lasting) else { return Ok((self.make_of(device, &first, pixel.as_deref(), less, None)?, false)) };
             if let Some(blob) = compiled.get(name) {
-                if let Ok(state) = self.make_of(device, &first, pixel.as_deref(), Some(&blob)) {
+                if let Ok(state) = self.make_of(device, &first, pixel.as_deref(), less, Some(&blob)) {
                     return Ok((state, true));
                 }
                 compiled.refused();
             }
-            let made = self.compile(device, &first, pixel.as_deref(), compiled, broken, name);
+            let made = self.compile(device, &first, pixel.as_deref(), less, compiled, broken, name);
             if made.is_err() && !is {
                 self.refused(device, pack, broken, name);
             }
@@ -1176,17 +1194,30 @@ impl Recipe {
 
     /// What it is made of, and the name it is kept under. In the place of one this driver cannot compile it is another form of the program (then
     /// `true`): of one of ours ([`super::renewed`]) the pack's own, else the plain one, if the pack has it.
-    fn code(&self, pack: &Pack, broken: Option<&Broken>) -> Result<(Code, Option<Taken>, Name, bool), String> {
+    fn code(&self, pack: &Pack, broken: Option<&Broken>) -> Result<Chosen, String> {
         let (first, pixel) = self.programs.code(pack)?;
-        let name = self.name_with(&first, pixel.as_deref());
-        if self.lasting && broken.is_some_and(|b| b.has(name)) {
-            let of = &self.programs.first;
-            if let Some(own) = pack.own(of.hash, of.stage, &first).or_else(|| pack.plain(of.hash, of.stage)) {
-                let name = self.name_with(&own, pixel.as_deref());
-                return Ok((own, pixel, name, true));
+        let cannot = |name| self.lasting && broken.is_some_and(|b| b.has(name));
+        // (What this driver cannot compile with less it gets whole.)
+        if self.may_have_less(&first, pixel.as_deref()) {
+            let name = self.name_with(&first, pixel.as_deref(), true);
+            if !cannot(name) {
+                return Ok(Chosen { first, pixel, name, less: true, own: false });
             }
         }
-        Ok((first, pixel, name, false))
+        let name = self.name_with(&first, pixel.as_deref(), false);
+        if cannot(name) {
+            let of = &self.programs.first;
+            if let Some(own) = pack.own(of.hash, of.stage, &first).or_else(|| pack.plain(of.hash, of.stage)) {
+                let name = self.name_with(&own, pixel.as_deref(), false);
+                return Ok(Chosen { first: own, pixel, name, less: false, own: true });
+            }
+        }
+        Ok(Chosen { first, pixel, name, less: false, own: false })
+    }
+
+    /// Whether the two are to be made without what the mesh program hands on and nobody reads ([`mesh_room`]).
+    fn may_have_less(&self, first: &[u8], pixel: Option<&[u8]>) -> bool {
+        self.programs.first.stage == Stage::Mesh && pixel.is_some_and(|pixel| mesh_room::may(vendor(), first, pixel))
     }
 
     /// See [`left_out`].
@@ -1196,7 +1227,7 @@ impl Recipe {
 
     /// Whether it would be that other form now.
     fn is_own(&self, pack: &Pack, broken: Option<&Broken>) -> bool {
-        self.code(pack, broken).is_ok_and(|(.., own)| own)
+        self.code(pack, broken).is_ok_and(|c| c.own)
     }
 
     /// `finished`: none where nobody knows what Windows has; then what is kept is all there is.
@@ -1216,7 +1247,7 @@ impl Recipe {
         let (device, finished) = (&s.device, s.finished.get());
         let own = Cell::new(false);
         let mut keep = || {
-            let (first, pixel, name, is) = self.code(&s.pack, s.broken.get())?;
+            let Chosen { first, pixel, name, less, own: is } = self.code(&s.pack, s.broken.get())?;
             own.set(is);
             let missing = self.missing(name, compiled, finished, s.broken.get());
             if matches!(missing, Missing::Nothing | Missing::Never) {
@@ -1225,8 +1256,8 @@ impl Recipe {
             begins(name, &self.programs);
             // (One that waits to be written cannot be read yet: it has only just been compiled.)
             let half = if missing == Missing::Rest { compiled.get(name) } else { None };
-            if half.is_none_or(|half| self.make_of(device, &first, pixel.as_deref(), Some(&half)).is_err()) {
-                let made = self.compile(device, &first, pixel.as_deref(), compiled, s.broken.get(), name);
+            if half.is_none_or(|half| self.make_of(device, &first, pixel.as_deref(), less, Some(&half)).is_err()) {
+                let made = self.compile(device, &first, pixel.as_deref(), less, compiled, s.broken.get(), name);
                 if made.is_err() && !is {
                     self.refused(device, &s.pack, s.broken.get(), name);
                 }
@@ -1243,10 +1274,11 @@ impl Recipe {
         format!("{}: {why}", self.programs)
     }
 
-    fn compile(&self, device: &ID3D12Device2, first: &[u8], pixel: Option<&[u8]>, compiled: &Compiled, broken: Option<&Broken>, name: Name) -> Result<ID3D12PipelineState, String> {
+    #[allow(clippy::too_many_arguments)]
+    fn compile(&self, device: &ID3D12Device2, first: &[u8], pixel: Option<&[u8]>, less: bool, compiled: &Compiled, broken: Option<&Broken>, name: Name) -> Result<ID3D12PipelineState, String> {
         let began = Instant::now();
         let _now = broken.map(|broken| broken.compiling(name, &self.programs));
-        let state = self.make_of(device, first, pixel, None).inspect_err(|why| {
+        let state = self.make_of(device, first, pixel, less, None).inspect_err(|why| {
             // SAFETY: a plain query. (A device that is gone refuses everything.)
             if let Some(broken) = broken.filter(|_| began.elapsed() > too_long() && unsafe { device.GetDeviceRemovedReason() }.is_ok()) {
                 tracing::warn!("PC renderer: the driver gave up on this pipeline after {:.0} s, so it is not tried again: {name:032x} {}: {why}", began.elapsed().as_secs_f64(), self.programs);
@@ -1259,20 +1291,35 @@ impl Recipe {
         Ok(state)
     }
 
-    fn name_with(&self, first: &[u8], pixel: Option<&[u8]>) -> Name {
+    fn name_with(&self, first: &[u8], pixel: Option<&[u8]>, less: bool) -> Name {
         let name = compiled::name(self.name, mark(first));
         let name = pixel.map_or(name, |p| compiled::name(name, mark(p)));
+        // (What is left out of the two follows from them, and need not be worked out to know the name.)
+        let name = if less { compiled::name(name, mesh_room::VERSION) } else { name };
         // (The stage between them is ours, and may change from one version of this program to the next.)
         let between = if self.rectangles == Rectangles::GeometryStage { rectangles::stage(first).ok() } else { None };
         between.map_or(name, |stage| compiled::name(name, mark(stage)))
     }
 
-    /// The pipeline state with these two codes for the programs, and what the driver made of it before, if that is known.
-    fn make_of(&self, device: &ID3D12Device2, first: &[u8], pixel: Option<&[u8]>, before: Option<&[u8]>) -> Result<ID3D12PipelineState, String> {
+    /// The pipeline state with these two codes for the programs, and what the driver made of it before, if that is known. `less`: without what the
+    /// mesh program hands on and nobody reads, if the driver takes it so; else as they are.
+    fn make_of(&self, device: &ID3D12Device2, first: &[u8], pixel: Option<&[u8]>, less: bool, before: Option<&[u8]>) -> Result<ID3D12PipelineState, String> {
         #[cfg(test)]
         super::broken::tests::crash_on_purpose(&self.programs);
         // SAFETY: a description that is whole while this is asked.
-        self.described(first, pixel, before, |desc| unsafe { device.CreatePipelineState(desc) })
+        let make = |first: &[u8], pixel: Option<&[u8]>| self.described(first, pixel, before, |desc| unsafe { device.CreatePipelineState(desc) });
+        if less && let Some(pair) = pixel.and_then(|pixel| mesh_room::trim(vendor(), first, pixel)) {
+            match make(&pair[0], Some(&pair[1])) {
+                Err(why) if before.is_none() => {
+                    mesh_room::refused();
+                    tracing::warn!("PC renderer: {} is made as it is, for without what nobody reads: {why}", self.programs);
+                }
+                // (What is kept under the name may be of the two as they are, if the driver took no other; or it is out of date.)
+                Err(_) => {}
+                made => return made,
+            }
+        }
+        make(first, pixel)
     }
 
     /// Has `make` make it by its description.
@@ -2090,7 +2137,7 @@ pub(crate) mod tests {
         let names: Vec<Name> = [1, 2].map(|m| {
             let idle = Pipelines::new(&device, pack.clone(), 0).unwrap();
             let recipe = idle.shared.recipe(&with_mask(m), false).unwrap().1;
-            recipe.name_with(&pack.find(V_TRIANGLE, Stage::Vertex).unwrap().code, None)
+            recipe.name_with(&pack.find(V_TRIANGLE, Stage::Vertex).unwrap().code, None, false)
         }).to_vec();
         let (first, second) = (files.get(names[0]).expect("the first"), files.get(names[1]).expect("the second"));
         files.put(names[0], second);
@@ -2123,7 +2170,7 @@ pub(crate) mod tests {
             let made = idle.get(&described(V_TRIANGLE, Some(P_TAKING), target), false);
             let recipe = made.recipe.as_ref().unwrap();
             let [first, pixel] = [(V_TRIANGLE, Stage::Vertex), (P_TAKING, Stage::Pixel)].map(|(h, stage)| pack.find(h, stage).unwrap().code);
-            assert!(recipe.make_of(&idle.shared.device, &first, Some(&pixel), None).unwrap_err().contains("refuses it"));
+            assert!(recipe.make_of(&idle.shared.device, &first, Some(&pixel), false, None).unwrap_err().contains("refuses it"));
         }
     }
 
@@ -2210,10 +2257,10 @@ pub(crate) mod tests {
         let of = Pipeline { compute: Some(RENEWED), mesh: None, vertex: None, pixel: None, graphics: None };
         let recipe = pipelines.shared.recipe(&of, false).unwrap().1;
         let broken = pipelines.broken().unwrap();
-        let (code, _, name, is) = recipe.code(&pack, Some(broken)).unwrap();
+        let Chosen { first: code, name, own: is, .. } = recipe.code(&pack, Some(broken)).unwrap();
         assert!(*code == *ours && !is);
         broken.add(name, "compute 0e90505eff274aa4");
-        let (code, _, other, is) = recipe.code(&pack, Some(broken)).unwrap();
+        let Chosen { first: code, name: other, own: is, .. } = recipe.code(&pack, Some(broken)).unwrap();
         assert!(*code == *own && other != name && is && recipe.is_own(&pack, Some(broken)));
         assert_eq!(pipelines.missing(&of, false).unwrap(), (Missing::Whole, other), "it is one to be made");
         // That one on the list, too: there is nothing behind it.
@@ -2244,7 +2291,7 @@ pub(crate) mod tests {
         let made = pipelines.get(&of, false);
         assert!(made.wait(Duration::from_secs(20)).is_some(), "{:?}", made.failed());
         let recipe = pipelines.shared.recipe(&of, false).unwrap().1;
-        let (code, .., is) = recipe.code(&pack, pipelines.broken()).unwrap();
+        let Chosen { first: code, own: is, .. } = recipe.code(&pack, pipelines.broken()).unwrap();
         assert!(*code == *plain && is && pipelines.stats().failed == 0);
         drop((made, pipelines));
         // Before play, and from the next start on: the usual one is not asked for again.
@@ -2254,7 +2301,7 @@ pub(crate) mod tests {
                 std::fs::create_dir_all(&at).unwrap();
             }
             let pipelines = open(0);
-            assert_eq!(recipe.code(&pack, pipelines.broken()).unwrap().3, list);
+            assert_eq!(recipe.code(&pack, pipelines.broken()).unwrap().own, list);
             pipelines.keep(&of, false).unwrap();
             assert!(recipe.is_own(&pack, pipelines.broken()) && pipelines.missing(&of, false).unwrap().0 != Missing::Never);
         }
@@ -2579,7 +2626,7 @@ pub(crate) mod tests {
                     let recipe = made.recipe.as_ref().unwrap();
                     let (Pixel::Of(pixel), first) = (&recipe.programs.pixel, &recipe.programs.first) else { panic!() };
                     let ours = values::misfit(&values::handed_on(&first.code).unwrap(), &values::taken(&pixel.code).unwrap(), is_mesh);
-                    made.finish(recipe.make_of(&idle.shared.device, &first.code, Some(&pixel.code), None));
+                    made.finish(recipe.make_of(&idle.shared.device, &first.code, Some(&pixel.code), false, None));
                     let it = format!("{takes}, behind {}: we say {ours:?}, D3D12 {:?}", if is_mesh { "a mesh program" } else { "a vertex program" }, made.failed());
                     assert_eq!((ours.is_none(), made.state().is_some()), (want.is_some(), want.is_some()), "{it}");
                     if let Some(want) = want {
@@ -2589,6 +2636,73 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// A mesh program hands on more than its pixel program reads: without the rest the picture is the same, on the card and in software; and what
+    /// a run made of such a pair the next one finds under its name.
+    #[test]
+    fn a_pair_without_what_nobody_reads_draws_the_same() {
+        const HANDED: &str = "struct V { float4 at : SV_Position; float4 a : A; float4 b : B; float3 c : C; float2 d : D; nointerpolation uint2 id : ID; float4 e : E; };";
+        // (With more than eight groups at a time nobody would look at it: 128 corners.)
+        let mesh = format!(
+            "{HANDED} [outputtopology(\"triangle\")] [numthreads(1, 1, 1)] void main(uint g : SV_GroupID, out vertices V v[128], out indices uint3 t[128]) {{
+                SetMeshOutputCounts(3, 1); t[0] = uint3(0, 1, 2);
+                for (uint n = 0; n < 3; ++n) {{
+                    V o; float x = n == 2 ? 3 : -1, y = n == 1 ? -3 : 1;
+                    o.at = float4(x, y, 0.5, 1); o.a = float4(x, y, x * y, g); o.b = float4(y, x, 0.25 * x, 7); o.c = float3(x + y, x - y, 0.125 * y);
+                    o.d = float2(0.5 * y, 0.25 * x); o.id = uint2(9, 5); o.e = float4(8, x, 6, y); v[n] = o; }} }}"
+        );
+        // One that reads some of it, here and there and by a branch, and one that reads a corner's own values.
+        let pixels = [
+            ("ps_6_1", "V v", "0.5 + 0.1 * v.a.y + 0.05 * v.b.z + 0.02 * v.d.x + 0.01 * (v.id.y == 5 ? v.e.w : v.c.x)"),
+            ("ps_6_1", "V v, float3 w : SV_Barycentrics", "0.4 + 0.1 * (w.x * v.b.y + w.y) + 0.05 * v.c.z + 0.01 * v.id.y"),
+        ];
+        let sources = pixels.map(|(profile, takes, value)| (profile, format!("{HANDED} float main({takes}) : SV_Depth {{ return {value}; }}")));
+        let (Some(card), Some(mesh)) = (device(), compiled("ms_6_5", &mesh)) else { return };
+        let mut programs = vec![(2, 4, 0, Data::of(MESH).written(), mesh)];
+        programs.extend(sources.iter().zip(10..).map(|((profile, source), hash)| (hash, 2, 0, Data::of(PIXEL).written(), compiled(profile, source).unwrap())));
+        let pack = Arc::new(pack("less", &programs));
+        for device in [card, software_device()] {
+            let card = Card::new(device.clone());
+            let idle = Pipelines::new(&device, pack.clone(), 0).unwrap();
+            for hash in [10, 11u64] {
+                let p = Pipeline { compute: None, mesh: Some(2), vertex: None, pixel: Some(hash), graphics: Some(depth_alone()) };
+                let pictures = [false, true].map(|less| {
+                    let made = idle.get(&Pipeline { graphics: Some(Graphics { sample_mask: if less { u32::MAX } else { 0xffff }, ..depth_alone() }), ..p.clone() }, false);
+                    let recipe = made.recipe.as_ref().unwrap();
+                    let c = recipe.code(&pack, None).unwrap();
+                    assert!(c.less && c.name != recipe.name_with(&c.first, c.pixel.as_deref(), false));
+                    if less {
+                        let pair = mesh_room::trim(mesh_room::NVIDIA, &c.first, c.pixel.as_deref().unwrap()).expect("less of it");
+                        assert!(values::misfit(&values::handed_on(&pair[0]).unwrap(), &values::taken(&pair[1]).unwrap(), true).is_none());
+                        assert!(values::handed_on(&pair[0]).unwrap().len() < values::handed_on(&c.first).unwrap().len());
+                        // (By itself, so that a refusal is seen.)
+                        // SAFETY: a description that is whole while this is asked.
+                        made.finish(recipe.described(&pair[0], Some(&pair[1]), None, |desc| unsafe { idle.shared.device.CreatePipelineState(desc) }));
+                    } else {
+                        made.finish(recipe.make_of(&idle.shared.device, &c.first, c.pixel.as_deref(), false, None));
+                    }
+                    assert_eq!(made.failed(), None);
+                    card.draw(&made, true, |from| panic!("{from:?}"))
+                });
+                let different = pictures[0].iter().flatten().map(|d| d.to_bits()).collect::<std::collections::BTreeSet<_>>().len();
+                assert!(different > 4, "a picture that would show it: {:?}", pictures[0]);
+                assert_eq!(pictures[0], pictures[1], "pixel program {hash}");
+            }
+        }
+        // One whose compile brings the driver down is made whole from then on.
+        let at = std::env::temp_dir().join(format!("darner_pc_less_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        let device = software_device();
+        let broken = Broken::open(&at, &super::super::compiled::card(&device).expect("the card"));
+        let p = Pipeline { compute: None, mesh: Some(2), vertex: None, pixel: Some(10), graphics: Some(depth_alone()) };
+        let recipe = Pipelines::new(&device, pack.clone(), 0).unwrap().shared.recipe(&p, false).unwrap().1;
+        let name = recipe.code(&pack, Some(&broken)).unwrap().name;
+        broken.add(name, "a mesh program");
+        let c = recipe.code(&pack, Some(&broken)).unwrap();
+        assert!(c.less == !recipe.lasting && !c.own && (c.name != name || !recipe.lasting));
+        let _ = std::fs::remove_dir_all(&at);
     }
 
     /// The program we embed is signed, takes the position alone and at the row the finished programs hand it on.
@@ -2736,7 +2850,7 @@ pub(crate) mod tests {
                 let made = pipelines.get(&p, quad);
                 let recipe = made.recipe.as_ref().unwrap();
                 let (first, pixel) = (pack.find(p.mesh.unwrap(), Stage::Mesh).unwrap(), pack.find(p.pixel.unwrap(), stage).unwrap());
-                if recipe.make_of(&pipelines.shared.device, &first.code, Some(&pixel.code), None).is_ok() {
+                if recipe.make_of(&pipelines.shared.device, &first.code, Some(&pixel.code), false, None).is_ok() {
                     taken.push(recipe.programs.to_string());
                 }
             }
@@ -2836,7 +2950,7 @@ pub(crate) mod tests {
             let (usual, plain) = (pack.program(hash, stage).unwrap().code, pack.plain(hash, stage).unwrap());
             let took = [&usual, &plain].map(|code| {
                 let began = Instant::now();
-                let made = recipe.make_of(&pipelines.shared.device, code, None, None);
+                let made = recipe.make_of(&pipelines.shared.device, code, None, false, None);
                 wrong.extend(made.err().map(|why| format!("{hash:016x}: {why}")));
                 began.elapsed().as_millis()
             });

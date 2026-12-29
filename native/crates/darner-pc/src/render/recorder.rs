@@ -1222,7 +1222,9 @@ impl Recorder {
             if waits_for_windows(self.hashes()[2], work) {
                 self.tracker.memory();
             }
-            self.tracker.emit(&list);
+            if self.emit_apart(&list) {
+                self.mark_draw();
+            }
             let counted = if listing::on() { listing::count(&list) } else { None };
             let mut drawn = true;
             let began = slow::begins();
@@ -1378,7 +1380,10 @@ impl Recorder {
             if sums_exposure(self.hashes()[0]) {
                 self.tracker.memory();
             }
-            self.tracker.emit(&list);
+            if self.emit_apart(&list) {
+                let names = self.program.as_ref().map(|(_, p)| p.names()).unwrap_or_default();
+                self.mark(object as u64, || names.clone());
+            }
             let role = self.role();
             if role == Some(Role::Misses) && self.misses_nothing(pipe) {
                 self.reflect_nothing(&list, pipe);
@@ -1433,6 +1438,17 @@ impl Recorder {
             }
             self.smooth(pipe);
         }
+    }
+
+    /// The barriers before a draw or a dispatch. In the few frames that are looked at, what the card needs for changes of textures' layouts is counted
+    /// for itself and not for the work behind it (`true`: that has to be said again).
+    fn emit_apart(&mut self, list: &ID3D12GraphicsCommandList7) -> bool {
+        let apart = self.tracker.changes() && clock::running().is_some();
+        if apart {
+            self.mark(clock::LAYOUTS, || "changes of layouts".into());
+        }
+        self.tracker.emit(list);
+        apart
     }
 
     /// The work of a draw begins: into these targets, and by these programs if that is asked for.

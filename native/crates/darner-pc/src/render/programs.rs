@@ -363,7 +363,7 @@ impl Programs {
         format!(
             "pipelines: {} objects of the engine's ({} not understood), {} made in {:.0} ms of threads (longest {:.0} ms), {} of them from disk in {:.0} ms, {} gone again ({} \
              may stay), {} waiting, {} failed; \
-             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for; {} draws of what fades were whole until that form was there; {}",
+             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for; {} draws of what fades were whole until that form was there; {}; {}",
             n(&c.objects),
             n(&c.unknown),
             s.made,
@@ -384,6 +384,7 @@ impl Programs {
             self.drawn.as_ref().map_or(0, Drawn::len),
             n(&c.beside),
             n(&c.whole),
+            shiraz_fixes::mesh_room::line(),
             super::driver::line()
         )
     }

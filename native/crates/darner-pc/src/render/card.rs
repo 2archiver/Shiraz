@@ -146,6 +146,8 @@ pub(super) struct Card {
     pub(super) device: ID3D12Device,
     pub(super) graphics: ID3D12CommandQueue,
     pub(super) memory: u64,
+    /// Who made it.
+    pub(super) vendor: u32,
     /// That is the PC's own ([`shares_memory`]).
     shares: bool,
     /// (Kept, so that the samplers keep their places.)
@@ -476,7 +478,7 @@ pub(super) fn make() -> Result<(), String> {
         if shares {
             tracing::info!("PC renderer: the card shares the PC's memory: {} MiB of it count as the card's", memory >> 20);
         }
-        let _ = CARD.set(Card { device, graphics, memory, shares, _samplers: samplers });
+        let _ = CARD.set(Card { device, graphics, memory, vendor: said.VendorId, shares, _samplers: samplers });
         return Ok(());
     }
     Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })

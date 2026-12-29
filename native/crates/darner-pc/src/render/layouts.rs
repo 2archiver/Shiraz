@@ -625,6 +625,12 @@ impl Tracker {
     }
 
     /// Puts the barriers that wait into the list.
+    /// Whether the next [`Self::emit`] changes layouts.
+    #[inline]
+    pub(crate) fn changes(&self) -> bool {
+        !self.pending.changes.is_empty()
+    }
+
     pub(crate) fn emit(&mut self, list: &ID3D12GraphicsCommandList7) {
         if settles() {
             self.settle();

@@ -26,6 +26,8 @@ pub mod settings_pages;
 pub mod slow_motion;
 #[path = "../../../../crates/shiraz-fixes/src/texture_band.rs"]
 pub mod texture_band;
+#[path = "../../../../crates/shiraz-fixes/src/mesh_room.rs"]
+pub mod mesh_room;
 #[path = "../../../../crates/shiraz-fixes/src/menus.rs"]
 pub mod menus;
 

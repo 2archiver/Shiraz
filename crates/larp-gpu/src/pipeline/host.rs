@@ -1110,6 +1110,16 @@ impl HostPipeline {
             return refuse("graphics state not kept (plain description)", shaders);
         }
         let host = host()?;
+        // Shiraz: without what the mesh program hands on and no pixel program reads (`shiraz_fixes::mesh_room`). `whole`: the pair as it was, should
+        // the driver refuse the one with less.
+        let mut whole = None;
+        if mesh.is_some()
+            && let [Some(ms), Some(ps)] = &dxils[..]
+            && let Some(less) = shiraz_fixes::mesh_room::trim(if larp_shader::emit::host_nvidia() { shiraz_fixes::mesh_room::NVIDIA } else { 0 }, ms, ps)
+        {
+            let less = less.iter().map(|bytes| Some(Arc::from(&bytes[..]))).collect();
+            whole = Some(std::mem::replace(&mut dxils, less));
+        }
         let any_stage_stores = stages
             .iter()
             .enumerate()
@@ -1631,15 +1641,13 @@ impl HostPipeline {
             combined.extend_from_slice(&places);
             Cow::Owned(combined)
         };
-        let code = |i: usize| {
-            dxils.get(i).and_then(|o| o.as_deref()).map_or(
-                D3D12_SHADER_BYTECODE::default(),
-                |bytes| D3D12_SHADER_BYTECODE {
-                    pShaderBytecode: bytes.as_ptr().cast(),
-                    BytecodeLength: bytes.len(),
-                },
-            )
+        let bytecode = |code: Option<&[u8]>| {
+            code.map_or(D3D12_SHADER_BYTECODE::default(), |bytes| D3D12_SHADER_BYTECODE {
+                pShaderBytecode: bytes.as_ptr().cast(),
+                BytecodeLength: bytes.len(),
+            })
         };
+        let code = |i: usize| bytecode(dxils.get(i).and_then(|o| o.as_deref()));
         if compute.is_some() {
             let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 // SAFETY: a borrowed pointer the description never releases.
@@ -1725,17 +1733,23 @@ impl HostPipeline {
         };
         if mesh.is_some() {
             // "triangles": the stream names its topology (`mesh_pipeline`).
-            let name = super::blobs::name(
-                "mesh triangles",
-                &root_blob,
-                &[code_bytes(&code(0)), code_bytes(&code(1))],
-                &state,
-            );
-            // Before the host compiles it: a crash in the driver's compiler
-            // leaves this line without the "made" line after it.
-            tracing::trace!(?shaders, "host pipeline: creating");
-            let pso = match mesh_pipeline(&host.device, &root, code(0), code(1), g, sample_mask, depth_bounds, &name) {
-                Ok(pso) => pso,
+            let make = |ms: D3D12_SHADER_BYTECODE, ps: D3D12_SHADER_BYTECODE| {
+                let name = super::blobs::name("mesh triangles", &root_blob, &[code_bytes(&ms), code_bytes(&ps)], &state);
+                // Before the host compiles it: a crash in the driver's compiler
+                // leaves this line without the "made" line after it.
+                tracing::trace!(?shaders, "host pipeline: creating");
+                mesh_pipeline(&host.device, &root, ms, ps, g, sample_mask, depth_bounds, &name).map(|pso| (name, pso))
+            };
+            let mut made = make(code(0), code(1));
+            if let (Err(why), Some(whole)) = (&made, &whole)
+                && !super::blobs::passed_over()
+            {
+                shiraz_fixes::mesh_room::refused();
+                tracing::warn!(?shaders, %why, "host pipeline: made as it is, for the driver refuses it without what nobody reads");
+                made = make(bytecode(whole[0].as_deref()), bytecode(whole[1].as_deref()));
+            }
+            let (name, pso) = match made {
+                Ok(made) => made,
                 Err(e) => return rejected("mesh", e),
             };
             tracing::trace!(?shaders, "host mesh pipeline: made");

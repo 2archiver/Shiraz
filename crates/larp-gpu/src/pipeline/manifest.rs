@@ -842,7 +842,8 @@ fn module_bytes(path: &Path) -> std::io::Result<[u8; 32]> {
 /// Whether the variable `key` may change what a pipeline is described as.
 fn affects_blobs(key: &OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
-    (key.starts_with("LARP_") || key.starts_with("VKD3D_"))
+    // Shiraz: which mesh programs are made with less (`shiraz_fixes::mesh_room`).
+    (key.starts_with("LARP_") || key.starts_with("VKD3D_") || key == "SHIRAZ_MESH_ROOM")
         // translation_settings_for already hashes the selected pass mask.
         // For example, RX 9070 auto and an explicit "on" emit the same DXIL.
         && key != "LARP_AMD_FAST_FP"

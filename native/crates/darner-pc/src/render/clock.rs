@@ -30,10 +30,10 @@ const NAMED: [usize; 2] = [36, 14];
 const EVERY: u64 = 3600;
 const LOOKED_AT: u64 = 8;
 const LATER: u64 = 12;
-/// The same three for that. (Room for the longest lists here too: 4 MiB with the lists' number.)
-const MARKS_THEN: usize = 1024;
+/// The same three for that. (Room for the longest lists here too: 8 MiB with the lists' number.)
+const MARKS_THEN: usize = 2048;
 const LISTS_THEN: usize = 512;
-const NAMED_THEN: [usize; 2] = [16, 6];
+const NAMED_THEN: [usize; 2] = [24, 6];
 
 /// The end of a list: what goes back to its layout between lists.
 pub(crate) const HOME: u64 = 1;
@@ -42,6 +42,8 @@ pub(crate) const CLEARS: u64 = 3;
 pub(crate) const ASIDE: u64 = 4;
 pub(crate) const STRUCTURES: u64 = 5;
 pub(crate) const ROWS: u64 = 6;
+/// Shiraz: textures go from one layout to another before some work ([`super::recorder`]).
+pub(crate) const LAYOUTS: u64 = 7;
 
 /// Shiraz: what stood on a queue between a list and the one before it, where the card's time between them goes. (Before a list's first mark lies what it
 /// does before its first draw or dispatch, its barriers too: that counts for what stood before it.) The highest of them counts.
@@ -90,6 +92,20 @@ struct Queue {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What sort of work a kind of this name is: draws by how many colours they write and whether with a depth, dispatches as one sort, others by themselves.
+fn sort_of(name: &str) -> String {
+    if name.starts_with("cs=") {
+        return "dispatches".into();
+    }
+    let Some((_, to)) = name.strip_prefix("draws ").and_then(|n| n.split_once("to [")) else { return name.into() };
+    let colours = to.matches(":Target").count();
+    match (colours, to.contains(":Depth")) {
+        (0, true) => "draws of depth alone".into(),
+        (n, true) => format!("draws to {n} with a depth"),
+        (n, false) => format!("draws to {n}"),
+    }
 }
 
 impl Clock {
@@ -201,6 +217,18 @@ impl Clock {
                 let between: Vec<String> =
                     BETWEEN.iter().zip(&q.between).filter(|(_, b)| b.1 > 0).map(|(what, b)| format!("{:.2} ms {what} ({:.1}x)", ms(b.0), b.1 as f64 / frames)).collect();
                 text.push_str(&format!(" between its lists {};", between.join(", ")));
+            }
+            // (Shiraz: the kinds that are not named have half of a frame between them. So all of them are told by their sorts first.)
+            let mut sorts: HashMap<String, (u64, usize)> = HashMap::new();
+            for (ticks, _, kind) in &kinds {
+                let sort = sorts.entry(names.get(kind).map_or_else(|| "?".into(), |n| sort_of(n))).or_default();
+                (sort.0, sort.1) = (sort.0 + ticks, sort.1 + 1);
+            }
+            let mut sorts: Vec<_> = sorts.into_iter().collect();
+            sorts.sort_by(|a, b| b.1.0.cmp(&a.1.0).then_with(|| a.0.cmp(&b.0)));
+            if sorts.len() > 1 {
+                let all: Vec<String> = sorts.iter().map(|(name, (ticks, kinds))| format!("{:.2} ms {name} ({kinds})", ms(*ticks))).collect();
+                text.push_str(&format!(" by sort (how many kinds): {};", all.join(", ")));
             }
             for (ticks, count, kind) in &kinds[..shown] {
                 let name = names.get(kind).map_or("?", |n| n.as_str());
@@ -395,6 +423,21 @@ mod tests {
         assert!(lock(&clock.names).is_empty());
         let said = gpu.complaints();
         assert!(said.is_empty(), "{}", said.join(" | "));
+    }
+
+    #[test]
+    fn kinds_of_work_are_told_by_their_sort() {
+        let sorts = [
+            ("cs=34fb51b8a0312e82", "dispatches"),
+            ("draws  to [tex4:Target tex5:Target tex9:Depth tex9:Depth]", "draws to 2 with a depth"),
+            ("draws ms=1 ps=2 to [tex4:Target tex9:DepthRead]", "draws to 1 with a depth"),
+            ("draws  to [tex9:Depth]", "draws of depth alone"),
+            ("draws  to [tex4:Target]", "draws to 1"),
+            ("changes of layouts", "changes of layouts"),
+        ];
+        for (name, sort) in sorts {
+            assert_eq!(sort_of(name), sort);
+        }
     }
 
     #[test]

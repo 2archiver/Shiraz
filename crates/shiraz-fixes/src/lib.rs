@@ -9,6 +9,7 @@ pub mod held_reads;
 pub mod look;
 pub mod menu_button;
 pub mod menus;
+pub mod mesh_room;
 pub mod playing;
 pub mod reads;
 pub mod settings_pages;

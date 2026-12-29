@@ -4508,6 +4508,7 @@ fn say_drained() {
                 super::TRANSLATION_NS[1].load(Ordering::Relaxed) / 1_000_000_000,
             "host pipelines: all made"
         );
+        tracing::info!("host pipelines: {}", shiraz_fixes::mesh_room::line());
     }
 }
 
