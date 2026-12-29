@@ -41,7 +41,7 @@
 **Launcher**
 
 - The Play page says which renderer Play will start.
-- The two video memory settings are gone, and so is the tip that recommended FSR Quality with 2x frames. Shiraz looks after the memory itself.
+- The two video memory settings are gone, and so is the tip that recommended FSR Quality with 2x frames. Shiraz looks after the memory itself. Native's row for it in F10 is out too.
 - The Console page keeps up with the game and keeps its last lines when you press Stop.
 
 After the update Native remakes about 740 shaders, once.

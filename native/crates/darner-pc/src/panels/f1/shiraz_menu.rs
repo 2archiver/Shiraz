@@ -62,9 +62,10 @@ fn nav() -> MutexGuard<'static, Nav> {
 }
 
 /// Whether a row has a place in Shiraz's menu: the native renderer does something with its option, it isn't given at the launch alone, and it isn't
-/// for a ray tracing card or DLSS 5 alone.
+/// for a ray tracing card or DLSS 5 alone. Memory of the card is Shiraz's own business and has no row either.
 fn shown(opt: &Opt) -> bool {
-    opt.ready && !(opt.def.key.starts_with("frame_warp") && !crate::render::dlss::offered())
+    let rtx = ["frame_warp", "neural_rendering"].iter().any(|k| opt.def.key.starts_with(k));
+    opt.ready && opt.def.key != "nvapi_cvv" && !(rtx && !crate::render::dlss::offered())
 }
 
 /// 3.5's Controls page, by the native controls' keys (`super::extra::STARTS`), each with 3.5's name where it means what 3.5's row did. Not here,

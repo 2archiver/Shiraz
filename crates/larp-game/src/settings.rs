@@ -110,7 +110,7 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler => Some("the title's own on ray tracing cards of 8 GB and up (Series S), else FSR where its runtime is, else XeSS"),
+            Target::Upscaler => Some("auto"),
             Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("off"),
@@ -121,7 +121,7 @@ impl Target {
             Target::FrameWarp => Some("off"),
             Target::FrameWarpReach => Some("1.9"),
             Target::FrameGeneration => Some("off"),
-            Target::FrameGenerator => Some("FSR where its runtime is, else optical flow"),
+            Target::FrameGenerator => Some("auto"),
             Target::TextureDetail => Some("full"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
