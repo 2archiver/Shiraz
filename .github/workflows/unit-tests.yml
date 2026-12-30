@@ -50,19 +50,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Shiraz 3.9: XeSS and its frame generation in memory of Shiraz's (`crates/larp-gpu/src/intelmem.rs`), with Intel's
       # own files, those the launcher downloads (`launcher/src-tauri/src/runtimes.rs`: the same address and SHA-256).
-      - name: XeSS works in Shiraz's memory
-        if: github.event_name == 'push'
-        env:
-          SHIRAZ_TEST_XESS: 1
-          LARP_XESS_PATH: ${{ runner.temp }}\xess-sdk\bin
-          LARP_XESS_FG: 2
-        run: |
-          $zip = "$env:RUNNER_TEMP\xess-sdk.zip"
-          Invoke-WebRequest -UseBasicParsing https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip -OutFile $zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '88b8a373f30e33f3558a77a93e634f11b8132fc3047ea1a8edeead32b8471990') { Write-Host 'not the file it should be'; exit 1 }
-          Expand-Archive $zip "$env:RUNNER_TEMP\xess-sdk"
-          cargo test --locked -p larp-gpu --lib -- --nocapture --test-threads=1 works_in_our_memory
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # The whole of Default's renderer on Windows' software card, in a process of its own.
       - name: A mesh program and its vertex program draw the same
         env:
@@ -75,6 +62,19 @@ jobs:
           dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0 /norestart /quiet
           Write-Host "Graphics Tools: $LASTEXITCODE"
           cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture draw::vertices_test::a_mesh_program_and_its_vertex_program_draw_the_same
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: XeSS works in Shiraz's memory
+        if: github.event_name == 'push'
+        env:
+          SHIRAZ_TEST_XESS: 1
+          LARP_XESS_PATH: ${{ runner.temp }}\xess-sdk\bin
+          LARP_XESS_FG: 2
+        run: |
+          $zip = "$env:RUNNER_TEMP\xess-sdk.zip"
+          Invoke-WebRequest -UseBasicParsing https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '88b8a373f30e33f3558a77a93e634f11b8132fc3047ea1a8edeead32b8471990') { Write-Host 'not the file it should be'; exit 1 }
+          Expand-Archive $zip "$env:RUNNER_TEMP\xess-sdk"
+          cargo test --locked -p larp-gpu --lib -- --nocapture --test-threads=1 works_in_our_memory
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # The user looks at every F9 and F10 screen before a release. Default's here, Native's in native.yml.
       - name: Pictures of the F9 and F10 screens

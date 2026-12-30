@@ -120,6 +120,10 @@ fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) 
     let list = host.new_list().unwrap();
     let mut state = Box::<State>::default();
     state.reset(pipeline);
+    // (The title sets its heaps before it draws anything.)
+    static HEAPS: std::sync::OnceLock<[usize; 2]> = std::sync::OnceLock::new();
+    let heaps = HEAPS.get_or_init(|| crate::descriptor::heaps_of_a_title().map(|heap| heap as usize));
+    state.set_heaps(&heaps.map(|heap| heap as This));
     if wrote {
         list.bump_indirect_epoch();
     }

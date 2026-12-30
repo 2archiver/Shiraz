@@ -2082,6 +2082,18 @@ pub(crate) extern "system" fn create_heap(
     object::hand_out(DESCRIPTOR_HEAP, heap, iid, &HEAP_IIDS, out)
 }
 
+/// Two heaps as the title makes them, one for views and one for samplers, for tests of draws.
+#[cfg(test)]
+pub(crate) fn heaps_of_a_title() -> [This; 2] {
+    [(VIEWS_KIND, 1024), (SAMPLERS, 64)].map(|(kind, count)| {
+        // (Behind the description a title may say where its descriptors are to be.)
+        let desc = [HeapDesc { kind, count, flags: SHADER_VISIBLE, nodes: 0 }, HeapDesc { kind: 0, count: 0, flags: 0, nodes: 0 }];
+        let mut heap: This = std::ptr::null_mut();
+        assert_eq!(create_heap(std::ptr::null_mut(), desc.as_ptr(), &HEAP_IIDS[0], &raw mut heap), 0);
+        heap
+    })
+}
+
 extern "system" fn query(this: This, iid: *const Iid, out: *mut This) -> HRESULT {
     let found = object::is(iid, &HEAP_IIDS).then_some(this);
     object::answer(DESCRIPTOR_HEAP, iid, found, out)
