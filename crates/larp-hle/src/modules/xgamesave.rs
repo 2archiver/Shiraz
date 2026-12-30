@@ -413,19 +413,22 @@ fn commit(
     }
 }
 
+/// So many names are tried for one.
+const STAGINGS: u64 = 16;
+
 /// A folder of its own for a version on its way. One left over from before that somebody (a virus scanner, a backup) still holds open is no reason to lose
 /// a save: the next name is taken then, and nothing is ever written into an old one, whose files may be links into the last save. (LarpCity 4ba40b1ec,
 /// GPL-3.0-or-later.)
 fn staging(dir: &Path, number: u64) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let mut last = std::io::ErrorKind::AlreadyExists.into();
-    for n in 0..16 {
+    for n in 0..STAGINGS {
         let staged = dir.join(format!("v{}.new", number.saturating_add(n)));
-        let _ = std::fs::remove_dir_all(&staged);
+        let held = std::fs::remove_dir_all(&staged).err().filter(|e| e.kind() != std::io::ErrorKind::NotFound);
         match std::fs::create_dir(&staged) {
             Ok(()) => return Ok(staged),
             // (Windows says "access denied" for one that goes once its last holder lets go.)
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied) => last = e,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied) => last = held.unwrap_or(e),
             Err(e) => return Err(e),
         }
     }
