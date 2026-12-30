@@ -738,8 +738,10 @@ fn twin_texture(
         None
     };
     TWINS[0].fetch_add(1, Relaxed);
+    let colour = std::sync::Arc::new(HostTexture::own(texture, UNORDERED_ACCESS));
+    std::iter::once(&colour).chain(&plane).for_each(crate::resting::twin);
     Some(std::sync::Arc::new(Twin {
-        colour: std::sync::Arc::new(HostTexture::own(texture, UNORDERED_ACCESS)),
+        colour,
         through,
         plane,
         #[cfg(feature = "diagnostics")]
@@ -1330,6 +1332,8 @@ pub(crate) struct HostTexture {
     /// in, which holds the views' reads and the copies out of it). None
     /// for a title texture's host copy.
     rest: Option<u32>,
+    /// Shiraz 4.1: when a list last named it, and what became of its rank (`crate::resting`).
+    pub(crate) rank: crate::resting::Rank,
 }
 
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
@@ -1781,6 +1785,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
     }
     COPIES_MADE.fetch_add(1, Relaxed);
     let host = std::sync::Arc::new(host);
+    crate::resting::picture(&host);
     // A texture of the title's events: filled whole from title memory
     // now (what its last event left there), ahead of the next
     // submission, and fed from then on. Under the lock: a thread that
@@ -2079,6 +2084,20 @@ impl HostTexture {
             casts: Box::default(),
             cast_viewed: std::sync::atomic::AtomicBool::new(false),
             rest: None,
+            rank: Default::default(),
+        }
+    }
+
+    /// The bytes the host gives it.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Shiraz 4.1: a list names it (`crate::resting`).
+    #[inline]
+    pub(crate) fn used_now(&self) {
+        if self.rank.used() {
+            crate::resting::back(self);
         }
     }
 

@@ -71,7 +71,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL};
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_LOW,
+    D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_LOW, D3D12_RESIDENCY_PRIORITY_NORMAL,
     ID3D12Device, ID3D12Device1, ID3D12Heap, ID3D12Pageable, ID3D12Resource,
 };
 use windows::core::Interface;
@@ -95,6 +95,8 @@ pub(crate) enum Priority {
     Last,
     Critical,
     Elevated,
+    /// Shiraz 4.1: as Windows ranks what is only read (`crate::resting`).
+    Normal,
     Low,
 }
 
@@ -123,6 +125,7 @@ impl Priority {
                     PRIORITY_ELEVATED_DEFAULT
                 }
             }
+            Self::Normal => D3D12_RESIDENCY_PRIORITY_NORMAL,
             Self::Low => D3D12_RESIDENCY_PRIORITY_LOW,
         }
     }
@@ -306,7 +309,7 @@ fn count(priority: Priority) {
     let tier = match priority {
         Priority::Last | Priority::Critical => 2,
         Priority::Elevated => 3,
-        Priority::Low => 4,
+        Priority::Normal | Priority::Low => 4,
     };
     RESIDENCY_COUNTERS[tier].fetch_add(1, Ordering::Relaxed);
 }

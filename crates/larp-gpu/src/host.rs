@@ -14019,6 +14019,7 @@ impl HostList {
         {
             return false;
         }
+        copy.used_now();
         if copy.rest().is_some() {
             self.own_use(copy, wanted);
         }
@@ -14117,6 +14118,7 @@ impl HostList {
     /// texture for the order between the host queues ([`Touch`]), as
     /// written where the entry says so.
     pub(crate) fn stated(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, sub: [u32; 6], layout: u32, written: bool) {
+        copy.used_now();
         self.mark_dirty(DIRTY_NAMED | DIRTY_ENTRIES);
         {
             let mut named = self.named.lock().unwrap_or_else(|e| e.into_inner());
@@ -14227,6 +14229,7 @@ impl HostList {
     /// The list's commands name the twin of a depth texture (a view of it,
     /// a copy): held until the list is reset, whatever the title releases.
     pub(crate) fn holds_twin(&self, twin: &std::sync::Arc<crate::resource::Twin>) {
+        std::iter::once(&twin.colour).chain(&twin.plane).for_each(|t| t.used_now());
         self.mark_dirty(DIRTY_TWINS);
         self.twins.lock().unwrap_or_else(|e| e.into_inner()).entry(std::sync::Arc::as_ptr(twin) as usize).or_insert_with(|| twin.clone());
     }
@@ -14330,6 +14333,8 @@ impl HostList {
         twin: &std::sync::Arc<crate::resource::Twin>,
         sub: [u32; 6],
     ) {
+        // (Shaders write it next, whether there is something to copy first or not.)
+        std::iter::once(&twin.colour).chain(&twin.plane).for_each(|t| t.used_now());
         if self.twin_copy(depth, twin, sub, true) {
             #[cfg(feature = "diagnostics")]
             crate::barriers::stats::add(crate::barriers::stats::TWINS_IN, 1);
@@ -16844,6 +16849,7 @@ impl Meter {
         let drawn_now = crate::draw::drawn();
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
         shiraz_fixes::menu_button::drawn(u32::try_from(frame_draws).unwrap_or(u32::MAX));
+        crate::resting::frame(frame_draws);
         let thresh = hitch_threshold_us();
         let [copies, back] = if thresh != 0 {
             [

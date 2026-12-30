@@ -623,6 +623,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         copies = %{ let [o, p, c, m] = crate::shadow::copies_by_kind(); format!("objects {} (in the PC's memory {}), big buffers {}, mapped {}, big ones the card still reads from the PC's memory {}, windows there {} ({})", mb(o), mb(p), mb(c), mb(m), mb(placeline::left()), mb(crate::shadow::windows_in_pc()[1]), crate::shadow::windows_in_pc()[0]) },
         // Shiraz 4.1: the copies of what the GPU owns, and the sizes of the largest (`crate::shadow::owned_line`).
         gpus_own = %crate::shadow::owned_line(),
+        // Shiraz 4.1: pictures that lost their rank because nothing uses them (`crate::resting`).
+        at_rest = %crate::resting::line(),
         // Shiraz 2.6: how full the Geometry pool's chunks are (`crate::pieces::occupancy`).
         geometry = %{
             let [n, live, held, own, resting] = crate::pieces::occupancy();
