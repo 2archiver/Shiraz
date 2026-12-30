@@ -16,12 +16,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 /// The mouse's buttons, as virtual keys.
 pub(crate) const MOUSE: Keys = Keys([1 << 1 | 1 << 2 | 1 << 4 | 1 << 5 | 1 << 6, 0, 0, 0]);
 /// The keys the game may be given: of Shift, Ctrl and Alt the side, never the key without one. F1, F3, F7, F9 and F10 are not among them, which are
-/// the program's own (the settings, the figures' panel, first person, that panel's sizes, the settings again).
+/// the program's own (the settings, the figures' panel, first person, that panel's sizes, the settings again). And none of those Windows names after a
+/// pad's buttons (0xC3 to 0xDA, and 0x88 to 0x8F for moving in menus): what a pad presses is no keyboard's, and the prompts changed to the keyboard
+/// while it was played with. (After clancy-larp `4dd41feb` and Mandy `133ef09b4`, GPL-3.0-or-later.)
 pub(crate) const GAME_KEYS: Keys = {
     let mut keys = MOUSE;
     let mut vk = 0x08;
     while vk < 0xFF {
-        if !matches!(vk, 0x10..=0x12 | 0x70 | 0x72 | 0x76 | 0x78 | 0x79) {
+        if !matches!(vk, 0x10..=0x12 | 0x70 | 0x72 | 0x76 | 0x78 | 0x79 | 0x88..=0x8F | 0xC3..=0xDA) {
             keys.insert(vk);
         }
         vk += 1;
@@ -518,7 +520,14 @@ mod tests {
         for vk in [0, 3, 7, 0x10, 0x11, 0x12, 0x70, 0x72, 0x76, 0x78, 0x79, 0xFF] {
             assert!(!GAME_KEYS.has(vk));
         }
-        assert_eq!(GAME_KEYS.iter().count(), 5 + 247 - 8);
+        assert_eq!(GAME_KEYS.iter().count(), 5 + 247 - 8 - 32);
+    }
+
+    #[test]
+    fn a_pads_buttons_are_no_keys() {
+        assert!((0x88..=0x8F).chain(0xC3..=0xDA).all(|vk| !GAME_KEYS.has(vk)));
+        // Their neighbours are: F24, Num Lock, the key above Tab, the two named after a country's keyboard, the bracket.
+        assert!([0x87, 0x90, 0xC0, 0xC1, 0xC2, 0xDB].iter().all(|&vk| GAME_KEYS.has(vk)));
     }
 
     #[test]

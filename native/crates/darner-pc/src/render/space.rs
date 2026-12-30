@@ -156,6 +156,10 @@ const MEM_TOP_DOWN: u32 = 0x10_0000;
 const LOWEST: u64 = 256 << 20;
 /// How much of them we ask for, the first that is to be had.
 const SECOND: [u64; 5] = [1 << 30, 768 << 20, 512 << 20, 256 << 20, 128 << 20];
+/// And where none of these is. The least holds what the start cannot do without: the tables' 64 MiB and the 8 of the views' copies.
+const SECOND_SHORT: [u64; 3] = [96 << 20, 80 << 20, 72 << 20];
+/// Where they begin at the earliest when nothing is to be had from [`LOWEST`] on.
+const LAST_LOWEST: u64 = 64 << 20;
 /// So many granules of them, or an eighth where there are few, are never second addresses: memory of ours lies there that is taken late
 /// ([`Space::near`]), above all the copies of the constants that got none ([`super::kept`]). In a long game the others do run out.
 const ASIDE: u32 = (64 << 20) / GRANULE as u32;
@@ -560,8 +564,13 @@ pub(crate) fn keep_low() {
 fn second() -> Option<Second> {
     let taken = TAKEN.lock().unwrap_or_else(|e| e.into_inner()).take();
     let found = taken.or_else(low_addresses);
-    if found.is_none() {
-        tracing::error!("PC renderer: no low addresses are to be had: {}", who_has(LOWEST, SHORT));
+    match &found {
+        None => tracing::error!("PC renderer: no low addresses are to be had: {}", who_has(LAST_LOWEST, SHORT)),
+        Some(s) if s.from < LOWEST || aside(s.granules) == 0 => {
+            let (at, mib) = (format_args!("{:#x}", s.from).to_string(), u64::from(s.granules) * GRANULE >> 20);
+            tracing::warn!(at, mib, "PC renderer: few low addresses are to be had in one piece: {}", who_has(LAST_LOWEST, SHORT));
+        }
+        Some(_) => {}
     }
     found
 }
@@ -606,10 +615,36 @@ fn who_has(from: u64, to: u64) -> String {
     format!("{} MiB of {} are free, {} in one piece; {count} others have the rest: {}", free / MIB, (to - from) / MIB, most / MIB, largest.join(", "))
 }
 
+/// How many of so many granules are kept aside for memory of ours that is taken late ([`ASIDE`]): none where the start needs nearly all.
+fn aside(granules: u32) -> u32 {
+    if u64::from(granules) * GRANULE < SECOND[SECOND.len() - 1] { 0 } else { ASIDE.min(granules / 8) }
+}
+
+#[cfg(test)]
+#[test]
+fn the_shortest_piece_of_low_addresses_holds_what_the_start_needs() {
+    // The tables ([`super::start`]) and the copies of the views ([`super::views`]), in either order.
+    let (tables, copies) = ((64 << 20) / GRANULE, (8 << 20) / GRANULE);
+    for order in [[tables, copies], [copies, tables]] {
+        for bytes in SECOND.into_iter().chain(SECOND_SHORT) {
+            let granules = (bytes / GRANULE) as u32;
+            // (No stretch of the process's: it begins nowhere.)
+            let mut second = Second::new(0, granules, aside(granules));
+            assert!(order.into_iter().all(|count| second.for_ours(count).is_some()), "{} MiB, {order:?}", bytes >> 20);
+        }
+    }
+    assert!(SECOND.is_sorted_by(|a, b| a > b) && SECOND_SHORT.is_sorted_by(|a, b| a > b) && SECOND_SHORT[0] < SECOND[SECOND.len() - 1]);
+}
+
 fn low_addresses() -> Option<Second> {
-    for bytes in SECOND {
+    // (Below [`LOWEST`] lies what the engine asks 32-bit addresses for: that is taken only where there is no piece of any use above. Without low
+    // addresses there is no picture at all. After Vodka Continued `436d603c`, GPL-3.0-or-later, for a PC whose low addresses are in many pieces.)
+    let ways = [(LOWEST, &SECOND[..]), (LOWEST, &SECOND_SHORT[..]), (LAST_LOWEST, &SECOND[..]), (LAST_LOWEST, &SECOND_SHORT[..])];
+    // (Of tests many have a space at a time: they wait for a long piece, [`second`].)
+    let ways = if cfg!(test) { &ways[..1] } else { &ways[..] };
+    for (from, bytes) in ways.iter().flat_map(|(from, all)| all.iter().map(move |&bytes| (*from, bytes))) {
         let mut within =
-            MEM_ADDRESS_REQUIREMENTS { LowestStartingAddress: LOWEST as *mut _, HighestEndingAddress: (SHORT - 1) as *mut _, Alignment: 0 };
+            MEM_ADDRESS_REQUIREMENTS { LowestStartingAddress: from as *mut _, HighestEndingAddress: (SHORT - 1) as *mut _, Alignment: 0 };
         let mut parameter = MEM_EXTENDED_PARAMETER::default();
         parameter.Anonymous1._bitfield = MemExtendedParameterAddressRequirements.0 as u64;
         parameter.Anonymous2.Pointer = (&raw mut within).cast();
@@ -618,7 +653,7 @@ fn low_addresses() -> Option<Second> {
         if at != 0 {
             // (Reservations begin on granules.)
             let granules = (bytes / GRANULE) as u32;
-            return Some(Second::new(at, granules, ASIDE.min(granules / 8)));
+            return Some(Second::new(at, granules, aside(granules)));
         }
     }
     None

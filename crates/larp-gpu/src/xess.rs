@@ -509,6 +509,22 @@ pub(crate) struct Dispatch {
     pub reset: bool,
 }
 
+/// The jitter as the library takes it: half a pixel to either side at most, its
+/// sign kept, and none where it is no number. (After Mandy `cb1b7d8d8`,
+/// GPL-3.0-or-later.)
+fn bounded(jitter: [f32; 2]) -> [f32; 2] {
+    jitter.map(|j| if j.is_finite() { j.clamp(-0.5, 0.5) } else { 0.0 })
+}
+
+#[cfg(test)]
+#[test]
+fn the_jitter_stays_within_half_a_pixel_and_keeps_its_sign() {
+    assert_eq!(bounded([-0.25, 0.375]), [-0.25, 0.375]);
+    assert_eq!(bounded([0.5, -0.5]), [0.5, -0.5]);
+    assert_eq!(bounded([-0.75, 30.0]), [-0.5, 0.5]);
+    assert_eq!(bounded([f32::NAN, f32::INFINITY]), [0.0; 2]);
+}
+
 /// The jitter as passed: the title's, or flipped (`LARP_XESS_JITTER=negate`).
 fn negate_jitter() -> bool {
     static NEGATE: OnceLock<bool> = OnceLock::new();
@@ -639,7 +655,7 @@ pub(crate) fn dispatch(
         unsafe { (api.exposure_multiplier)(runtime.handle, multiplier) };
         s.exposure_multiplier = multiplier;
     }
-    let jitter = if negate_jitter() { [-d.jitter[0], -d.jitter[1]] } else { d.jitter };
+    let jitter = bounded(if negate_jitter() { [-d.jitter[0], -d.jitter[1]] } else { d.jitter });
     let exposure_texture = if flags & EXPOSURE_SCALE_TEXTURE != 0 {
         match exposure {
             Some(e) => e.as_raw(),

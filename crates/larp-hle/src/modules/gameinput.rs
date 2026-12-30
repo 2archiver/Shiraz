@@ -2807,9 +2807,11 @@ mod host {
         if !focused() {
             return Vec::new();
         }
-        // Left/right modifier keys only, as devices report them; no mouse buttons (below 0x08).
+        // Left/right modifier keys only, as devices report them; no mouse buttons (below 0x08), and none of the
+        // names Windows has for a pad's buttons (0xC3 to 0xDA, 0x88 to 0x8F for menus): a pad's presses are no
+        // keyboard's. (After Mandy `133ef09b4`, GPL-3.0-or-later.)
         let held = (0x08..=0xFE_u8)
-            .filter(|vk| !(0x10..=0x12).contains(vk))
+            .filter(|vk| !matches!(vk, 0x10..=0x12 | 0x88..=0x8F | 0xC3..=0xDA))
             // SAFETY: plain queries.
             .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0);
         key_states(held)

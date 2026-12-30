@@ -611,7 +611,8 @@ impl Proxy {
             let constants = Constants {
                 view: single(&view.from_world),
                 projection: single(&view.to_clip),
-                jitter: said.jitter,
+                // (Half a pixel to either side at most, as the library takes it: Mandy `cb1b7d8d8`, GPL-3.0-or-later.)
+                jitter: said.jitter.map(|j| if j.is_finite() { j.clamp(-0.5, 0.5) } else { 0.0 }),
                 vectors_scale: said.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v }),
                 // (What it had before a pause is of another time.)
                 reset: (said.reset || !now.on).into(),

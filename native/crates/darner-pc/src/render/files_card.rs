@@ -3,7 +3,7 @@
 //!
 //! Nobody writes to such a texture once it can be seen. So it lies in the layout COMMON for good: the copying queue writes it there and every
 //! program reads it there, without a barrier. Its memory is a stretch of a heap, in steps of 4 KiB for small textures and of 64 KiB for all
-//! others. A stretch is looked for from the first heap on, so that the last ones run empty and can go. When much of the heaps is free and none is
+//! others. The fullest heap with a stretch that is long enough gets a texture, so that the emptier ones run empty and can go. When much of the heaps is free and none is
 //! empty, the textures of the emptiest move into the others ([`Card::choose`]): a texture is the same one wherever it lies ([`Tex`], [`Made`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -260,10 +260,22 @@ struct Weighed {
     bytes: [u64; 2],
 }
 
-/// Whether there is a stretch for each of these in the heaps `others`, dealt out as [`Card::take`] does. (That enough is free in all says little: it
-/// may lie in short stretches. What finds none gets a new heap, which is the emptiest then and is chosen next, and so on for good.)
-fn all_fit(sizes: &[u64], mut others: Vec<Stretches>) -> bool {
-    sizes.iter().all(|&bytes| others.iter_mut().any(|s| s.take(bytes).is_some()))
+/// The heap a texture goes into: of those with a stretch that is long enough for it the fullest, of two as full the first. (The first one with room took
+/// it before. Then the emptiest of them filled up again as fast as the others were emptied into it.)
+fn fullest<'a>(heaps: impl Iterator<Item = (usize, u64, &'a Stretches)>, bytes: u64) -> Option<usize> {
+    heaps.filter(|(_, _, s)| s.by_length.last().is_some_and(|&(longest, _)| longest >= bytes)).max_by_key(|&(n, used, _)| (used, std::cmp::Reverse(n))).map(|(n, ..)| n)
+}
+
+/// Whether there is a stretch for each of these in the heaps `others` (how much is used of each, and what is free), dealt out as [`Card::take`] does.
+/// What they get is gone from `others` then. (That enough is free in all says little: it may lie in short stretches. What finds none gets a new heap,
+/// which is the emptiest then and is chosen next, and so on for good. And several heaps may be at it at a time: what is promised to one, no other can
+/// have. After awwab12 in Vodka Continued, `ab9a2d7e`, GPL-3.0-or-later.)
+fn all_fit(sizes: &[u64], others: &mut [(u64, Stretches)]) -> bool {
+    sizes.iter().all(|&bytes| {
+        let Some(n) = fullest(others.iter().enumerate().map(|(n, (used, s))| (n, *used, s)), bytes) else { return false };
+        others[n].0 += bytes;
+        others[n].1.take(bytes).is_some()
+    })
 }
 
 #[cfg(test)]
@@ -280,10 +292,30 @@ fn a_heap_is_emptied_only_into_stretches_that_are_long_enough() {
         s
     };
     // Two of 128 have room together in two stretches, not in four of 64; and one stretch serves two that fit in it.
-    assert!(all_fit(&[128, 128], vec![of(&[128]), of(&[128])]));
-    assert!(!all_fit(&[128, 128], vec![of(&[64, 64]), of(&[64, 64])]));
-    assert!(all_fit(&[128, 128], vec![of(&[256])]) && !all_fit(&[128, 128, 1], vec![of(&[256])]));
-    assert!(all_fit(&[], vec![]));
+    let fit = |sizes: &[u64], others: Vec<Stretches>| all_fit(sizes, &mut others.into_iter().map(|s| (1, s)).collect::<Vec<_>>());
+    assert!(fit(&[128, 128], vec![of(&[128]), of(&[128])]));
+    assert!(!fit(&[128, 128], vec![of(&[64, 64]), of(&[64, 64])]));
+    assert!(fit(&[128, 128], vec![of(&[256])]) && !fit(&[128, 128, 1], vec![of(&[256])]));
+    assert!(fit(&[], vec![]));
+}
+
+#[cfg(test)]
+#[test]
+fn the_fullest_heap_gets_a_texture_and_what_is_promised_is_gone() {
+    let with = |used: u64, free: u64| {
+        let mut s = Stretches::of(used + free);
+        assert_eq!(s.take(used), Some(0));
+        (used, s)
+    };
+    let mut heaps = [with(4, 12), with(10, 6), with(13, 3)];
+    let pick = |heaps: &[(u64, Stretches)], bytes| fullest(heaps.iter().enumerate().map(|(n, (used, s))| (n, *used, s)), bytes);
+    assert_eq!([3, 4, 6, 7, 13].map(|bytes| pick(&heaps, bytes)), [Some(2), Some(1), Some(1), Some(0), None]);
+    // Four go into the second, so six no longer do: they need the first.
+    assert!(all_fit(&[4], &mut heaps));
+    assert_eq!((heaps[1].0, pick(&heaps, 6)), (14, Some(0)));
+    assert!(!all_fit(&[6, 7], &mut heaps));
+    // Of two as full the first.
+    assert_eq!(pick(&[with(4, 4), with(4, 4)], 4), Some(0));
 }
 
 /// How far the textures are with new heaps for those Windows moved out ([`Card::fetch_back`]).
@@ -979,24 +1011,22 @@ impl Card {
             // (What is free on the card costs nothing more. What is beside it is for when no more is to be had there.)
             let full = goes == Goes::Anywhere && limit::beside() && self.left.load(Relaxed) < size as i64;
             for beside in [false, true].into_iter().take(1 + usize::from(full)) {
-                for (n, h) in heaps[kind].iter_mut().enumerate() {
-                    if let Some(h) = h
-                        && h.beside == beside
-                        && h.closing.is_none()
-                        && (h.used > 0 || !together)
-                        && (h.hot == hot || h.used == 0)
-                        && since.is_none_or(|s| h.born >= s)
-                        && let Some(at) = h.stretches.take(bytes)
-                    {
-                        if h.hot != hot {
-                            h.hot = hot;
-                            self.ranks(&h.heap, hot);
-                        }
-                        h.empty = None;
-                        h.used += bytes;
-                        h.of.insert(at, of.clone());
-                        return Ok(Some((h.heap.clone(), Place { kind, heap: n, at, bytes, ready: h.ready })));
+                let may = |h: &&Heap| {
+                    h.beside == beside && h.closing.is_none() && (h.used > 0 || !together) && (h.hot == hot || h.used == 0) && since.is_none_or(|s| h.born >= s)
+                };
+                let open = heaps[kind].iter().enumerate().filter_map(|(n, h)| h.as_ref().filter(may).map(|h| (n, h.used, &h.stretches)));
+                if let Some(n) = fullest(open, bytes)
+                    && let Some(h) = &mut heaps[kind][n]
+                    && let Some(at) = h.stretches.take(bytes)
+                {
+                    if h.hot != hot {
+                        h.hot = hot;
+                        self.ranks(&h.heap, hot);
                     }
+                    h.empty = None;
+                    h.used += bytes;
+                    h.of.insert(at, of.clone());
+                    return Ok(Some((h.heap.clone(), Place { kind, heap: n, at, bytes, ready: h.ready })));
                 }
             }
             if std::mem::take(&mut gives_way) {
@@ -1284,8 +1314,12 @@ impl Card {
             some.sort_unstable();
             let chosen = some.into_iter().map(|(_, n)| n).find(|&n| {
                 let hot = heaps[n].as_ref().is_some_and(|h| h.hot);
-                let others = heaps.iter().enumerate().filter(|&(o, _)| o != n).filter_map(|(_, h)| h.as_ref().filter(|h| open(h) && h.used > 0 && h.hot == hot).map(|h| h.stretches.clone()));
-                heaps[n].as_ref().is_some_and(|h| all_fit(&h.taken(), others.collect()))
+                let others = heaps.iter().enumerate().filter(|&(o, _)| o != n).filter_map(|(_, h)| h.as_ref().filter(|h| open(h) && h.used > 0 && h.hot == hot));
+                let mut others: Vec<_> = others.map(|h| (h.used, h.stretches.clone())).collect();
+                // (Those that are at it already get theirs first.)
+                let mut sizes: Vec<u64> = heaps.iter().flatten().filter(|h| h.closing.is_some() && !h.beside && h.hot == hot).flat_map(Heap::taken).collect();
+                sizes.extend(heaps[n].iter().flat_map(Heap::taken));
+                all_fit(&sizes, &mut others)
             });
             if let Some(h) = chosen.and_then(|n| heaps[n].as_mut()) {
                 h.closing = Some(Instant::now());
@@ -2678,10 +2712,11 @@ mod tests {
             s.give(8, 3);
             s
         };
-        assert!(!all_fit(&[4], vec![torn(), torn()]));
-        assert!(all_fit(&[3, 3, 3, 3], vec![torn(), torn()]));
-        assert!(!all_fit(&[3, 3, 3, 3, 1], vec![torn(), torn()]));
-        assert!(all_fit(&[], Vec::new()) && !all_fit(&[1], Vec::new()));
+        let fit = |sizes: &[u64], others: Vec<Stretches>| all_fit(sizes, &mut others.into_iter().map(|s| (1, s)).collect::<Vec<_>>());
+        assert!(!fit(&[4], vec![torn(), torn()]));
+        assert!(fit(&[3, 3, 3, 3], vec![torn(), torn()]));
+        assert!(!fit(&[3, 3, 3, 3, 1], vec![torn(), torn()]));
+        assert!(fit(&[], Vec::new()) && !fit(&[1], Vec::new()));
     }
 
     fn settle(card: &Card, worker: &mut Worker) -> Vec<u64> {
