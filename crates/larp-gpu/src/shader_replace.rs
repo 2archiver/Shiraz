@@ -2129,13 +2129,15 @@ mod tests {
     fn a_tuavs_sidecar_declares_table_uavs() {
         let text = "# outputs\n0 1 16 tex2d\n1 1 17 tex2du # packed\n\n2 0 3 tex3d\n3 1 20 tex2darray\n";
         assert_eq!(super::tuavs_of(text), Ok(vec![(0, 1, 16, 2), (1, 1, 17, 0x82), (2, 0, 3, 4), (3, 1, 20, 7)]));
+        // (Shiraz: and typed buffers, as numbers or as integers.)
+        assert_eq!(super::tuavs_of("0 0 60 bufu\n1 0 61 buf\n"), Ok(vec![(0, 0, 60, 0x8a), (1, 0, 61, 10)]));
         for bad in [
             "",
             "# nothing\n",
             "0 1 16",
             "0 1 16 raw",
             "0 1 16 texcube",
-            "0 1 16 buf",
+            "0 1 16 rawu",
             "256 1 16 tex2d",
             "0 1 16 tex2d\n0 1 17 tex2d",
             "u0 1 16 tex2d",
