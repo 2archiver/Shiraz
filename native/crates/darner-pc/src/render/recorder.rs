@@ -179,6 +179,12 @@ pub(crate) trait Lists: Send + Sync {
     /// Runs `f` when there is no list that was begun and that the card is not through with; none is begun meanwhile. An error: it did not come to
     /// that soon; so many were not sent yet, and so many the card had.
     fn still(&self, f: &mut dyn FnMut()) -> Result<(), [usize; 2]>;
+    /// Shiraz 4.1: the same for what can wait until another frame. It is over at once while a list is not sent yet (whoever records it may need another
+    /// one first); else whoever wants to begin one waits until the card is through, for `most` at the longest.
+    fn quiet(&self, most: Duration, f: &mut dyn FnMut()) -> Result<(), [usize; 2]> {
+        _ = most;
+        self.still(f)
+    }
     /// Whether the card is through with every list that was begun before `when`, and none of those is still being recorded.
     fn through(&self, when: Instant) -> bool;
 }
@@ -245,6 +251,8 @@ counts! {
     clears,
     /// Those of a depth or stencil through a view that only tests it: nothing is cleared.
     kept,
+    /// Shiraz 4.1: those to noughts of textures nothing was done with yet: they are not made for that.
+    noughts,
     copies,
     lists,
     wasted,
@@ -449,6 +457,18 @@ impl Renderer {
         }
     }
 
+    /// Shiraz 4.1: the engine comes to the end of a frame, and has begun none of the lists of that end. On a card that is short of memory what lies
+    /// scattered over nearly empty heaps moves together here ([`super::space::denser`]).
+    pub(crate) fn before_the_end(&self) {
+        let Some(most) = self.space.wants_denser(super::card::short(), crate::settings::menu_is_up()) else { return };
+        let began = Instant::now();
+        match self.lists.quiet(most, &mut || self.space.make_denser(began.elapsed())) {
+            Err([0, _]) => self.space.not_denser(began.elapsed()),
+            // (Done; or a list is being recorded: at the next frame's end.)
+            _ => {}
+        }
+    }
+
     /// The engine ended a frame. What is given back by the number of frames goes on if it counts ([`super::ends`]).
     pub(crate) fn frame(&self) {
         super::card::look();
@@ -472,7 +492,7 @@ impl Renderer {
         whys.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
         whys.truncate(16);
         format!(
-            "recorded: {} draws, {} dispatches ({} of both with arguments of the card's), {} clears ({} of a depth that is only tested: kept), {} copies in {} lists ({} with nothing in them); left out {} ({} of them because the engine has no pipeline for them yet, {} of these dispatches; {} draws waited for one) and {} by \
+            "recorded: {} draws, {} dispatches ({} of both with arguments of the card's), {} clears ({} of a depth that is only tested: kept; {} more to noughts of textures without memory), {} copies in {} lists ({} with nothing in them); left out {} ({} of them because the engine has no pipeline for them yet, {} of these dispatches; {} draws waited for one) and {} by \
              their quad mask; {} tables of {} words, {} ready ones ({} copied); {} runs of views copied, {} in place, {} copied before in the frame; {} entries of ready tables written; {} constants copied for a list ({} KiB); pieces: at most {} a frame, {} too \
              many; {whys:?}",
             n(&c.draws),
@@ -480,6 +500,7 @@ impl Renderer {
             n(&c.indirect),
             n(&c.clears),
             n(&c.kept),
+            n(&c.noughts),
             n(&c.copies),
             n(&c.lists),
             n(&c.wasted),

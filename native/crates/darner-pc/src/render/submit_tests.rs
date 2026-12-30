@@ -506,3 +506,84 @@ fn a_thread_follows_the_queues() {
     println!("{:.0} us for a batch there and back", began.elapsed().as_micros() as f64 / 200.0);
     b.quiet();
 }
+
+const QUIET: Duration = Duration::from_millis(100);
+
+/// Shiraz 4.1, after Tequila's (Ememas07, GPL-3.0): what can wait is over at once while a list is not sent, and else keeps others from beginning one until the card is through and it is done.
+#[test]
+fn nobody_begins_a_list_while_it_is_to_be_quiet() {
+    let Some(b) = Bench::new() else { return };
+    b.put(&[7, 0]);
+    let list = b.copy(false, 0, 1);
+    let began = Instant::now();
+    assert_eq!(b.s.quiet(QUIET, &mut || panic!("a list is not sent")), Err([1, 0]));
+    assert!(began.elapsed() < UNSENT);
+    // Sent, and behind a word that somebody writes in a while.
+    let word = Box::leak(Box::new(AtomicU64::new(0)));
+    let done: Arc<Word> = Arc::default();
+    b.s.go(0, vec![Order::Wait { address: word.as_ptr() as u64, value: 1 }, list]);
+    b.s.signal(0, &done, 1);
+    let went = Arc::new(AtomicBool::new(false));
+    let (s, over) = (b.s.clone(), went.clone());
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        // (It has to wait for the other one to be over.)
+        let open = s.open(false).unwrap();
+        (over.load(Acquire), open)
+    });
+    let s = b.s.clone();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(QUIET / 2);
+        word.store(1, Relaxed);
+        s.told(word.as_ptr() as u64, 1);
+        while done.now() == 0 {
+            s.land();
+        }
+    });
+    let how = b.s.quiet(QUIET, &mut || {
+        std::thread::sleep(Duration::from_millis(20));
+        went.store(true, Release);
+    });
+    assert_eq!(how, Ok(()));
+    writer.join().unwrap();
+    let (after, open) = other.join().unwrap();
+    assert!(after, "a list was begun meanwhile");
+    b.s.waste(open);
+    assert_eq!(b.s.quiet(QUIET, &mut || {}), Ok(()));
+}
+
+/// A card that is far behind does not keep others from beginning a list for longer than that.
+#[test]
+fn a_card_that_is_behind_holds_nobody_for_long() {
+    let Some(b) = Bench::new() else { return };
+    b.put(&[7, 0]);
+    let word = Box::leak(Box::new(AtomicU64::new(0)));
+    let done: Arc<Word> = Arc::default();
+    let list = b.copy(false, 0, 1);
+    b.s.go(0, vec![Order::Wait { address: word.as_ptr() as u64, value: 1 }, list]);
+    b.s.signal(0, &done, 1);
+    let s = b.s.clone();
+    let other = std::thread::spawn(move || {
+        while !s.held.load(Relaxed) {
+            std::thread::yield_now();
+        }
+        let began = Instant::now();
+        let open = s.open(false).unwrap();
+        (began.elapsed(), open)
+    });
+    let began = Instant::now();
+    let how = b.s.quiet(QUIET, &mut || panic!("the card is not through"));
+    let took = began.elapsed();
+    let (waited, open) = other.join().unwrap();
+    // The word is written only now. (Before anything is said of the times: else the card would wait for it for good.)
+    word.store(1, Relaxed);
+    b.s.told(word.as_ptr() as u64, 1);
+    while done.now() == 0 {
+        b.s.land();
+    }
+    b.s.waste(open);
+    assert_eq!(how, Err([0, 1]));
+    // (With some for a busy PC.)
+    let most = Duration::from_millis(150);
+    assert!((QUIET..most).contains(&took) && (QUIET / 2..most).contains(&waited), "{took:?}, the other one {waited:?}");
+}

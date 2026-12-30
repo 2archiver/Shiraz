@@ -217,6 +217,9 @@ pub(crate) struct Submission {
     /// Who puts memory behind addresses our lists use: the queues wait for it.
     mapper: Arc<Mapper>,
     pairs: Mutex<Vec<Pair>>,
+    /// Shiraz 4.1: nobody may begin a list ([`Lists::quiet`]; changed under the pairs' lock), and who waits for the end of that.
+    held: AtomicBool,
+    begins: Condvar,
     /// Pairs nobody uses, by kind: as the card left them, and begun anew.
     free: [Mutex<Vec<usize>>; 2],
     ready: [Mutex<Vec<usize>>; 2],
@@ -245,6 +248,8 @@ impl Submission {
             device: device.cast().map_err(err("a device that waits for several fences"))?,
             mapper,
             pairs: Mutex::default(),
+            held: AtomicBool::new(false),
+            begins: Condvar::new(),
             free: Default::default(),
             ready: Default::default(),
             more: Default::default(),
@@ -573,7 +578,7 @@ impl Lists for Submission {
             }
         };
         if let Some(number) = number {
-            let p = &mut lock(&self.pairs)[number];
+            let p = &mut self.to_begin()[number];
             (p.begun, p.since) = (true, Instant::now());
             return Ok(Open { list: p.list.clone(), number, name: 0, marks: Vec::new(), crumbs: Vec::new() });
         }
@@ -584,7 +589,7 @@ impl Lists for Submission {
             let list: ID3D12GraphicsCommandList = self.device.CreateCommandList(0, kind_of, &allocator, None).map_err(err("a list"))?;
             (allocator, list.cast::<ID3D12GraphicsCommandList7>().map_err(err("a list that knows barriers"))?)
         };
-        let mut pairs = lock(&self.pairs);
+        let mut pairs = self.to_begin();
         pairs.push(Pair { allocator, list: list.clone(), kind, begun: true, sent: false, since: Instant::now() });
         Ok(Open { list, number: pairs.len() - 1, name: 0, marks: Vec::new(), crumbs: Vec::new() })
     }
@@ -621,6 +626,49 @@ impl Lists for Submission {
             // (The thread that follows the queues gives them back.)
             std::thread::sleep(Duration::from_micros(200));
         }
+    }
+
+    fn quiet(&self, most: Duration, f: &mut dyn FnMut()) -> Result<(), [usize; 2]> {
+        /// (Also when `f` does not come back.)
+        struct Held<'a>(&'a Submission);
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                let _pairs = lock(&self.0.pairs);
+                self.0.held.store(false, Relaxed);
+                self.0.begins.notify_all();
+            }
+        }
+        let begun = |pairs: &[Pair]| pairs.iter().filter(|p| p.begun).fold([0, 0], |[unsent, sent], p| if p.sent { [unsent, sent + 1] } else { [unsent + 1, sent] });
+        let _held = {
+            let pairs = lock(&self.pairs);
+            let [unsent, sent] = begun(&pairs);
+            if unsent != 0 {
+                return Err([unsent, sent]);
+            }
+            self.held.store(true, Relaxed);
+            drop(pairs);
+            Held(self)
+        };
+        let began = Instant::now();
+        loop {
+            // (Nobody begins one, so the lock need not be held meanwhile: the thread that follows the queues wants it.)
+            let [_, sent] = begun(&lock(&self.pairs));
+            if sent == 0 {
+                f();
+                return Ok(());
+            }
+            if began.elapsed() >= most {
+                return Err([0, sent]);
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+}
+
+impl Submission {
+    /// The pairs, for whoever begins one ([`Lists::quiet`]).
+    fn to_begin(&self) -> MutexGuard<'_, Vec<Pair>> {
+        self.begins.wait_while(lock(&self.pairs), |_| self.held.load(Relaxed)).unwrap_or_else(|e| e.into_inner())
     }
 }
 

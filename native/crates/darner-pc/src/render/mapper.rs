@@ -32,6 +32,15 @@ pub(super) struct Row {
     pub(super) tiles: u32,
 }
 
+/// Shiraz 4.1: bytes of one heap and where they go in another ([`Mapper::copy_tiles`]).
+pub(super) struct Copied {
+    pub(super) from: ID3D12Resource,
+    pub(super) at: u64,
+    pub(super) to: ID3D12Resource,
+    pub(super) into: u64,
+    pub(super) len: u64,
+}
+
 /// So long others may come with the first, before the thread goes to the queue with them, unless lists are submitted ([`Pending::wanted`]).
 const GATHER: Duration = Duration::from_micros(200);
 
@@ -300,9 +309,14 @@ impl Mapper {
     /// Tells the queue of what it does not know yet.
     pub(super) fn tell(&self) -> Result<(), String> {
         let _one = self.telling.lock().unwrap_or_else(|e| e.into_inner());
+        self.tell_locked(false)
+    }
+
+    /// (With [`Self::telling`]. `also`: there is something else on the queue already that the signal is to stand behind, so it is given in any case.)
+    fn tell_locked(&self, also: bool) -> Result<(), String> {
         let (asked, value) = {
             let mut p = self.pending();
-            if p.rows.is_empty() {
+            if p.rows.is_empty() && !also {
                 return Ok(());
             }
             p.value += 1;
@@ -371,6 +385,32 @@ impl Mapper {
                 std::thread::sleep(Duration::from_secs(5));
             }
         }
+    }
+
+    /// Shiraz 4.1: copies stretches between heaps on the mapping queue: behind all that was mapped and written so far, and before what is mapped from now
+    /// on. What it returns has to live until [`Self::settle`] is through. (After Tequila's `together.rs` by Ememas07, GPL-3.0, with the correction of Visix
+    /// 13b6207: rows that come in meanwhile go to the queue before the signal that stands for them.)
+    pub(super) fn copy_tiles(&self, copies: &[Copied]) -> Result<(ID3D12CommandAllocator, ID3D12GraphicsCommandList), String> {
+        if let Some(c) = &self.carrier {
+            c.sent(|own| self.mapped(own))?;
+            c.settle();
+        }
+        let _one = self.telling.lock().unwrap_or_else(|e| e.into_inner());
+        self.tell_locked(false)?;
+        // SAFETY: plain creations and copies inside the callers' buffers, which they keep.
+        let made = unsafe {
+            let mut device: Option<ID3D12Device> = None;
+            self.queue.GetDevice(&mut device).map_err(err("the mapping queue's device"))?;
+            let device = device.ok_or("the mapping queue has no device")?;
+            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY).map_err(err("memory for tiles that move"))?;
+            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, &allocator, None).map_err(err("a list for tiles that move"))?;
+            copies.iter().for_each(|c| list.CopyBufferRegion(&c.to, c.into, &c.from, c.at, c.len));
+            list.Close().map_err(err("tiles that move"))?;
+            self.queue.ExecuteCommandLists(&[Some(list.cast().map_err(err("tiles that move"))?)]);
+            (allocator, list)
+        };
+        self.tell_locked(true)?;
+        Ok(made)
     }
 
     /// How far the card is. (One that is gone says it is through with everything.)

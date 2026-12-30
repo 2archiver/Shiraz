@@ -1055,6 +1055,7 @@ extern "system" fn query_ends(ctx: usize, q: usize, i: u32) {
 /// The frame is over: the engine has it shown.
 extern "system" fn frame_ends() -> u64 {
     listening("the frame's end", |s| {
+        s.r.before_the_end();
         let ctx = s.frame_end.context();
         // SAFETY: the engine's thread at the end of its frame, with the context it goes on to use itself.
         with(ctx, false, "the frame's end", |r| unsafe {

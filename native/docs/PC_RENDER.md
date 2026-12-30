@@ -178,6 +178,10 @@ six frames after the last one went (frames that count, see below). It is card me
   nothing: they read as noughts, and no stray read finds memory that is somebody else's or nobody's. The field that structures for rays lie in
   does the same with blocks of 2 MiB (`field.rs`). (Until 12-22 nothing went back: at 2560x1440 a trip from the street to the beach left 3.5 GB of
   heaps for 1.4 GB of buffers and 1.6 GB for 0.2 GB of structures, the card's 12 GB ran over, and the game went at 3 to 5 frames a second.)
+* **What lies scattered moves together** (Shiraz 4.1, `space/denser.rs`). One granule keeps its heap, so on a card that is short of memory the granules of the
+  emptiest heaps move into the holes of the others at a frame's end: nobody may begin a list, the card runs dry, the mapping queue copies them, the windows
+  show the new places, and the heaps go some frames later. While the world is played 128 MiB of heaps have to go for it and three minutes lie between two
+  times, behind a menu 24 MiB are enough. The log's `space:` line counts it; `SHIRAZ_DENSER=0`: never.
 * **The reserve goes by the card.** With at most 10 GiB, or while the card is short of memory, 16 MiB of free granules are kept ready, wherever they lie,
   and no empty heap stays while more than 20 are free; else it is 32 MiB, and up to 48 in empty heaps. (In a simulation of two recorded runs: some 30 MiB
   back.) Short begins with less than 768 MiB left and ends with 1 GiB. `DARNER_PC_RENDER_RESERVE_IN_HOLES=0`: the same reserve on every card.

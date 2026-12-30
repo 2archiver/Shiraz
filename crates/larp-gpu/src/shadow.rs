@@ -1969,6 +1969,23 @@ pub(crate) fn taken_copies() -> [u64; 2] {
     std::array::from_fn(|i| TAKEN_LIVE[i].load(Ordering::Relaxed))
 }
 
+/// Shiraz 4.1, for the card memory summary: what the GPU owns lies on the card at its full size whether it is used or not (some 400 MB on a card with 4 GB, of
+/// which nothing said what it is). The bytes and the number of such copies, and the sizes of the largest with how many there are of each.
+pub(crate) fn owned_line() -> String {
+    let [count, bytes, _] = std::array::from_fn(|i| OWNED_LIVE[i].load(Ordering::Relaxed));
+    let mut sizes: BTreeMap<u64, u32> = BTreeMap::new();
+    for entry in buffers().iter() {
+        if let Some(s) = &entry.1.shadow
+            && s.owned()
+            && s.len >= 4 << 20
+        {
+            *sizes.entry(s.len >> 20).or_default() += 1;
+        }
+    }
+    let largest: Vec<String> = sizes.iter().rev().take(12).map(|(mb, n)| format!("{n}x {mb}")).collect();
+    format!("{} in {count} (the largest: {})", bytes >> 20, largest.join(", "))
+}
+
 /// Copies of buffer objects of `crate::bufobj` ([`Shadow::uploaded_copy`]): how
 /// many, and their buffers' bytes in the card's memory. Not among
 /// [`OWNED_LIVE`].

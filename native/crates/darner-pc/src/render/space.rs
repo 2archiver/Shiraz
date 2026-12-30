@@ -37,7 +37,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -56,6 +56,8 @@ use super::slow::{self, On};
 use super::views::Mapped;
 use crate::d3d::err;
 use crate::system::pieces;
+
+mod denser;
 
 /// Title addresses lie below this, as all of a program's do. (The title's own heaps lie where Windows puts them: terabytes up.)
 pub(crate) const SPAN: u64 = 1 << 47;
@@ -267,6 +269,8 @@ struct Backing {
     empty: VecDeque<(u64, u32, Instant)>,
     /// Heaps nothing leads to any more once the queue has come so far.
     gone: VecDeque<(u64, Heap)>,
+    /// Heaps whose granules moved into others ([`denser`]), and in which frame.
+    moved_out: VecDeque<(u64, Heap)>,
     /// What each place in the windows shows that was ever mapped: heap and tile.
     shown: HashMap<Place, (u32, u32)>,
     /// Tiles with nothing in them: heap and number.
@@ -466,6 +470,9 @@ pub(crate) struct Space {
     second_from: u64,
     frame: AtomicU64,
     arena: OnceLock<Arena>,
+    /// Whoever writes through [`Space::write`] shares it: granules move ([`denser`]) only while nobody does.
+    moving: RwLock<()>,
+    turn: Mutex<denser::Turn>,
     pub(crate) counts: Counts,
 }
 
@@ -767,6 +774,7 @@ impl Space {
                 vacant: BTreeSet::new(),
                 empty: VecDeque::new(),
                 gone: VecDeque::new(),
+                moved_out: VecDeque::new(),
                 shown: HashMap::new(),
                 free: BTreeSet::new(),
                 beside: BTreeSet::new(),
@@ -785,6 +793,8 @@ impl Space {
             pages_on_card: !cfg!(test) && frames_on_card(copies, std::env::var("DARNER_PC_RENDER_PAGES_ON_CARD").ok().as_deref()),
             frame: AtomicU64::new(0),
             arena: OnceLock::new(),
+            moving: RwLock::new(()),
+            turn: Mutex::default(),
             counts: Counts::default(),
         })
     }
@@ -1539,6 +1549,11 @@ impl Space {
                 self.counts.given_back.fetch_add(GRANULE, Relaxed);
             }
         }
+        while b.moved_out.front().is_some_and(|(since, _)| since + FRAMES <= now) {
+            let sent = self.mapper.sent();
+            let heap = b.moved_out.pop_front().expect("just seen").1;
+            b.gone.push_back((sent, heap));
+        }
         self.heaps_go(&mut b, now);
         if self.worker.load(Acquire) {
             let to_do = self.wants_more(&b) || b.gone.front().is_some_and(|(sent, _)| *sent <= self.mapper.done());
@@ -2237,6 +2252,7 @@ impl Space {
     /// # Safety
     /// `from` is readable for `len` bytes.
     pub(crate) unsafe fn write(&self, address: u64, from: *const u8, len: u64) -> Result<(), String> {
+        let _stays = self.moving.read().unwrap_or_else(|e| e.into_inner());
         self.back(address, len)?;
         let mut done = 0u64;
         while done < len {
@@ -2333,7 +2349,7 @@ impl Space {
             c.begun.load(Relaxed),
             c.begun_nought.load(Relaxed),
             c.ranked_idle.load(Relaxed)
-        )
+        ) + &self.denser_line()
             + &self.arena.get().map_or(String::new(), |b| {
                 let cached = b.cached.as_ref().map_or(String::new(), |c| format!(", the last {} MiB with a copy {}: {}", c.len() >> 20, if self.frames_on_card { "beside the card and another on it" } else { "on the card" }, c.line()));
                 format!("; the frames' data: {} MiB of the card's and {} MiB of ordinary memory{cached}", b.on_card >> 20, (b.len - b.on_card) >> 20)

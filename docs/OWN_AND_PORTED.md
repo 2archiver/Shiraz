@@ -87,6 +87,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | After 4.0: three of the sun's shadow programs in Default (`ab5455fc`, `be6ce5d8`, `922e1d0e`) | Tequila (0.7.2, and the two of every second pixel from before its `ba9b1267`) | The title's own edge, not Tequila's averaged one. The words of the mask are read as integers. |
 | Pictures the frame no longer uses | Mandy `475b59b8d` | In place of Shiraz's first version; `SHIRAZ_NATIVE_STALE_AWAY` still turns it off. |
 | Buffer heaps of 4 MiB, less in reserve | Mandy `27f063eba`, `9546fef0c` | With Shiraz's order, the fullest heap first. What no hole takes goes beside the card only on cards of 5 to 8 GB. |
+| After 4.0: buffer memory packed together on a full card | Tequila (Ememas07 `df9a9679`, `547263fb`), read in Visix `3991679`, `13b6207` (GPL-3.0-or-later) | The copying of tiles is theirs. When it is worth it, how much at once, menus before play and the wait for a quiet card are Shiraz's, with tests of their own. |
+| After 4.0: no memory for pictures that are only wiped | Vodka Continued `5cb024cd` (GPL-3.0-or-later) | Close to the source, with a count in the log. |
 | Memory, processor work, crash and picture fixes of 3.8 | Mandy, about 45 changes, named in the commits | Fitted to Shiraz's own handling of finished textures and heaps. A changed pack is remade once, only the programs that changed. |
 | Pipelines the game makes only while playing; a heap is emptied only where all of it fits | Vodka Continued `23176d0`, #631 | Joined to Shiraz's own list of what fades; the check counts only textures somebody still has. |
 | Six compute programs | LarpCity v1.4-rc.4 (five) and VODKA (one), as Shiraz 3.5 used them | Made into native's pack in place of the converted ones. |

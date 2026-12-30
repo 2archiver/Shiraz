@@ -66,6 +66,15 @@ unsafe fn read(record: u64, depth: bool) -> Option<Shows> {
     }
 }
 
+/// Shiraz 4.1: the API object of the texture the engine's target view object `view` shows. (Vodka Continued 5cb024cd, GPL-3.0-or-later.)
+///
+/// # Safety
+/// As for [`read`], of a view object of the engine's.
+pub(crate) unsafe fn object(view: usize, depth: bool) -> Option<usize> {
+    // SAFETY: the caller's.
+    unsafe { read(get::<u64>(view + 0x20), depth) }.map(|s| s.object)
+}
+
 /// A target view of ours. (It does not keep its texture alive: every recorder has hundreds of these, for longer than the engine has the textures.)
 pub(crate) struct Target {
     shows: Shows,

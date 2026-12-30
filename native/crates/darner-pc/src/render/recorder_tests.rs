@@ -1312,6 +1312,54 @@ fn clears_copies_and_queries_do_what_the_engine_asks() {
     d.set(at::DEPTH, deep);
     d.raise(engine::TARGETS);
 
+    // Textures nothing was done with yet do not get memory to be cleared to noughts, together or one alone; with another value they do.
+    // (Vodka Continued 5cb024cd.)
+    {
+        let (one, one_api, _) = d.texture(28, TARGET, 1, false, 0);
+        let (two, two_api, _) = d.texture(20, DEPTH, 1, false, 0);
+        put(two + 0x12, 2u16);
+        let views = (d.onto(one, one_api, false, None), d.onto(two, two_api, true, None));
+        put(tracker + 0x84 + 0xc0, [0f32; 4]);
+        put(of_depth + 0x84, 0f32);
+        put(of_depth + 0x88, 0u8);
+        d.set(at::TARGETS, [views.0, 0]);
+        d.set(at::DEPTH, views.1);
+        d.raise(engine::TARGETS);
+        // SAFETY: as above.
+        unsafe { (d.rec.clear(1, true, true), d.rec.clear(1, false, false), d.rec.clear(0, true, true)) };
+        assert_eq!((d.count(|c| &c.clears), d.count(|c| &c.noughts)), (2, 3));
+        assert!(d.r.textures.get(one_api).is_none() && d.r.textures.get(two_api).is_none());
+        put(of_depth + 0x88, 7u8);
+        // SAFETY: as above.
+        unsafe { d.rec.clear(1, true, true) };
+        assert_eq!((d.count(|c| &c.clears), d.count(|c| &c.noughts)), (3, 3));
+        assert!(d.r.textures.get(one_api).is_some() && d.r.textures.get(two_api).is_some());
+        // What is there already is cleared to noughts as well.
+        // SAFETY: as above.
+        unsafe { d.rec.clear(1, false, false) };
+        assert_eq!((d.count(|c| &c.clears), d.count(|c| &c.noughts)), (4, 3));
+        // One that is made for something else has noughts in it.
+        let (three, three_api, _) = d.texture(28, TARGET, 1, false, 0);
+        let view = d.onto(three, three_api, false, None);
+        d.set(at::TARGETS, [view, 0]);
+        d.set(at::DEPTH, 0usize);
+        d.raise(engine::TARGETS);
+        // SAFETY: as above.
+        unsafe { d.rec.clear(1, false, false) };
+        assert!(d.r.textures.get(three_api).is_none());
+        let (rows, ..) = d.texture(28, 0, 1, true, FAR + (3 << 20));
+        d.write(FAR + (3 << 20), &[7; 128]);
+        let (to, from) = (d.end(0, rows, [0; 2], [0; 6], 0), d.end(0, three, [0; 2], [0; 6], 0));
+        d.copy(to, from);
+        assert_eq!(d.memory(FAR + (3 << 20), 8), [0; 8]);
+        put(tracker + 0x84 + 0xc0, [0.2f32, 0.4, 0.6, 1.0]);
+        put(of_depth + 0x84, 1f32);
+        put(of_depth + 0x88, 1u8);
+        d.set(at::TARGETS, [onto, 0]);
+        d.set(at::DEPTH, deep);
+        d.raise(engine::TARGETS);
+    }
+
     // The answers of the draws in front of and behind that depth, by a query object of the engine's: its answers' buffer, its heap, its
     // count and kind (how many pixels), its places with three of them in use.
     let q = d.m.take(0x70);
@@ -1442,7 +1490,7 @@ fn clears_copies_and_queries_do_what_the_engine_asks() {
     unsafe { d.rec.copy_item(item) };
     assert_eq!(d.memory(RESULTS + 0x100, 3), there[..3]);
     (0..=8).for_each(|_| d.r.frame());
-    assert_eq!(d.count(|c| &c.copies), 13, "{}", d.r.line());
+    assert_eq!(d.count(|c| &c.copies), 14, "{}", d.r.line());
     d.rec.segment();
     d.quiet();
 }

@@ -976,6 +976,11 @@ fn settled(picked: Option<Duration>, frames: u64) -> bool {
 /// A menu of the game's is up, and the engine has heard or is about to hear of the limit for menus ([`shiraz_fixes::menus`]).
 static MENU: AtomicBool = AtomicBool::new(false);
 
+/// Shiraz: a menu of the game's is up. (What makes one frame longer is not seen then.)
+pub(crate) fn menu_is_up() -> bool {
+    MENU.load(Relaxed)
+}
+
 /// What the engine has instead of its own value while a menu is up.
 fn in_a_menu(key: &str, own: f64) -> Option<f64> {
     (key == "frame_rate" && MENU.load(Relaxed)).then(|| shiraz_fixes::menus::over(own)).flatten()
