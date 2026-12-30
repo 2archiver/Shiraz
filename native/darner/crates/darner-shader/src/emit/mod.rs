@@ -102,6 +102,8 @@ mod bitcode;
 /// Typed buffer accesses run on the host GPU (normalized codes, d16 data).
 #[cfg(test)]
 mod buffer_tests;
+#[cfg(test)]
+mod shapes_tests;
 pub(crate) mod by_hash;
 pub use by_hash::{code_key, rules_for};
 pub mod sites;
@@ -143,7 +145,9 @@ pub use shader::{
 USER_FRAMES, USER_QUAD_MASK, USER_REFLECTION_FRAME, USER_REFLECTION_RESOLVE, USER_POSTFX_STRIPS, USER_RAW_SHIFTS, USER_ZERO,
     USER_VIEW_ADDRESS, USER_VIEW_BIAS, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, heap_view_slot, set_view_heap_limit, set_view_title_limit, view_heap_limit, view_title_limit,
 };
-pub use shader::{LOOP_REPORT_ENTRIES, loop_report_read, loop_report_slot, set_loop_report};
+pub use shader::{
+    LOOP_REPORT_ENTRIES, loop_report_read, loop_report_slot, set_loop_report, take_vertex_pair, take_vertex_pair_result, with_vertex_pair,
+};
 
 /// The loop limit without an override: 2^20.
 pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;

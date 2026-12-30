@@ -29,6 +29,7 @@ use super::engine::{self, Engine, Pipe, Roots, at, block};
 use super::fast::{Map, Rows};
 use super::kept::Kept;
 use super::clock;
+use super::corners::{self, Corners, Draw, Form, Front};
 use super::crash;
 use super::layouts::{Bound, Range, Tracker};
 use super::listing;
@@ -75,6 +76,8 @@ pub(crate) struct Open {
     pub(crate) marks: Vec<u64>,
     /// What its markers stand for, while the runtime keeps its commands ([`crash`]).
     pub(crate) crumbs: Vec<crash::Crumb>,
+    /// A closed list that runs right in front of this one ([`super::corners`]).
+    pub(crate) ahead: Option<Box<Open>>,
 }
 
 /// The list a call records into, while it does so: a draw asks for it twice, and need not count that it has it. The list itself stays with the lists' keeper,
@@ -206,6 +209,7 @@ pub(crate) struct Renderer {
     /// Indirect arguments: draws, indexed draws, dispatches, mesh draws.
     signatures: [ID3D12CommandSignature; 4],
     nothing: Mapped,
+    corners: Option<Corners>,
     pub(crate) kept: Kept,
     pub(crate) rays: Rays,
     estimate: Estimate,
@@ -339,6 +343,11 @@ impl Renderer {
             ],
             pieces: Blocks::new((views.tables.bytes - WORDS) / PIECE),
             nothing: Mapped::new(device, NOTHING)?,
+            corners: match programs.pipelines.pack().has_vertices() {
+                true => Corners::new(device).inspect_err(|why| tracing::warn!(why, "PC renderer: mesh programs stay mesh programs")).ok(),
+                false => None,
+            }
+            .inspect(|_| shiraz_fixes::shapes::measures(super::receipt::on())),
             kept: Kept::new(space.clone()),
             rays: Rays::new(device, space.mapper())?,
             estimate: Estimate::default(),
@@ -483,6 +492,20 @@ impl Renderer {
         self.textures.frame();
         self.views.frame();
         self.rays.frame();
+        if let Some(corners) = &self.corners {
+            corners.frame();
+        }
+    }
+
+    /// Shiraz: a frame ended. Whether shapes are worth being drawn as vertex programs here is measured, once ([`shiraz_fixes::shapes`]).
+    pub(crate) fn measures_shapes(self: &Arc<Self>) {
+        if self.corners.is_none() || !shiraz_fixes::shapes::frame(Instant::now(), !super::frames::somebody_plays()) {
+            return;
+        }
+        let r = self.clone();
+        if std::thread::Builder::new().name("pc-meshes".into()).spawn(move || shiraz_fixes::shapes::fetched(r.programs.fetches_meshes())).is_err() {
+            shiraz_fixes::shapes::fetched(false);
+        }
     }
 
     pub(crate) fn line(&self) -> String {
@@ -527,7 +550,7 @@ impl Renderer {
             n(&c.changes),
             n(&c.entered),
             n(&c.handed)
-        ) + &format!("; {} constants of programs, {} of them where the list had them", n(&c.constants), n(&c.constants_kept))
+        ) + &format!("; {} constants of programs, {} of them where the list had them", n(&c.constants), n(&c.constants_kept)) + &self.corners.as_ref().map_or(String::new(), Corners::line)
     }
 }
 
@@ -792,6 +815,15 @@ pub(crate) struct Recorder {
     /// Switches ([`counts_lists`], [`keeps_constants`]).
     counts_lists: bool,
     keeps_constants: bool,
+    /// Draws of this list with vertex programs in the place of mesh programs ([`super::corners`]).
+    front: Front,
+    /// This list wrote memory that a following vertex-form draw's front list may read.
+    wrote: bool,
+    /// Whether the current draw needs `first_words` / `first_views` captured for its numbers compute program.
+    wanted: bool,
+    first_words: [u32; corners::WORDS],
+    first_views: [u32; corners::VIEWS],
+    first_addrs: [u64; corners::ADDRS],
 }
 
 /// The buffer the card says in what jobs have to do ([`Recorder::empty_job`]), mapped for good.
@@ -894,6 +926,12 @@ impl Recorder {
             too_long: false,
             counts_lists: counts_lists(),
             keeps_constants: keeps_constants(),
+            front: Front::default(),
+            wrote: false,
+            wanted: false,
+            first_words: [0; corners::WORDS],
+            first_views: [NULL; corners::VIEWS],
+            first_addrs: [0; corners::ADDRS],
         })
     }
 
@@ -1010,6 +1048,8 @@ impl Recorder {
         }
         self.worked = false;
         self.materials = Default::default();
+        self.front.clear();
+        self.wrote = false;
         self.calls = 0;
         self.sets = Default::default();
         self.fixed = Fixed::default();
@@ -1068,6 +1108,13 @@ impl Recorder {
                 r.why(&format!("a list that does not close: {e}"));
                 r.lists.waste(open);
                 return;
+            }
+            if self.front.len() != 0 {
+                open.ahead = self.list_ahead();
+                if open.ahead.is_none() {
+                    r.lists.waste(open);
+                    return;
+                }
             }
             self.tally.lists += 1;
             crash::sent(&mut open);
@@ -1247,29 +1294,38 @@ impl Recorder {
             self.barriers();
             let r = self.shared();
             let list = self.list();
-            let Some(made) = self.graphics_program(bits) else {
+            let Some((mut made, mut quad, mut form)) = self.graphics_program(bits, work) else {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(Pipe::Graphics, "LEFT OUT (no pipeline)", None, None, None);
                 return;
             };
+            // Divide before bind_targets so the outgoing compute-only list does not wastefully transition
+            // render targets to Target/Depth and immediately back to Home without drawing into them.
+            if !matches!(form, Form::Itself) && self.wrote && !self.divide() {
+                return;
+            }
+            let list = self.list();
             if let Err(why) = self.bind_targets(&list) {
                 r.why(&why);
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(Pipe::Graphics, "LEFT OUT (targets)", None, None, None);
                 return;
             }
-            let (mut made, mut quad) = made;
             if (self.skin.is_some() || rr::on()) && self.skin_turns() {
                 // (Ours went between: this draw begins a list of its own, which knows nothing yet.)
-                let again = if self.begin() { self.graphics_program(bits) } else { None };
+                let again = if self.begin() { self.graphics_program(bits, work) } else { None };
                 let bound = again.is_some() && self.bind_targets(&self.list()).is_ok();
                 let Some(again) = again.filter(|_| bound) else {
                     r.counts.left_out.fetch_add(1, Relaxed);
                     return;
                 };
-                (made, quad) = again;
+                (made, quad, form) = again;
             }
             let list = self.list();
+            self.wanted = matches!(form, Form::Vertices(_));
+            if self.wanted {
+                (self.first_words, self.first_views, self.first_addrs) = ([0; corners::WORDS], [NULL; corners::VIEWS], [r.nothing.va; corners::ADDRS]);
+            }
             self.mark_draw();
             let role = self.role();
             let mut fixed = self.fixed_state(&list, made, work);
@@ -1298,6 +1354,8 @@ impl Recorder {
             match work {
                 Work::Vertices { count, instances, first } => list.DrawInstanced(count, instances, first, 0),
                 Work::Indices { count, instances, first, base } => list.DrawIndexedInstanced(count, instances, first, base, 0),
+                Work::Groups { count } if matches!(form, Form::Quarters) => list.DispatchMesh(4, count, 1),
+                Work::Groups { .. } | Work::Indirect { .. } if !matches!(form, Form::Itself) => drawn = self.draw_instead(&list, work, form),
                 Work::Groups { count } => {
                     if count > super::receipt::MOST_GROUPS {
                         super::receipt::OVER_LIMIT.one();
@@ -1455,6 +1513,7 @@ impl Recorder {
                 let names = self.program.as_ref().map(|(_, p)| p.names()).unwrap_or_default();
                 self.mark(object as u64, || names.clone());
             }
+            self.wrote = true;
             let role = self.role();
             if role == Some(Role::Misses) && self.misses_nothing(pipe) {
                 self.reflect_nothing(&list, pipe);
@@ -1804,7 +1863,7 @@ impl Recorder {
     }
 
     /// The pipeline of the next draw, and its quad mask. (For how long: see [`Self::program_of`].)
-    unsafe fn graphics_program<'a>(&mut self, bits: u64) -> Option<(&'a Made, u32)> {
+    unsafe fn graphics_program<'a>(&mut self, bits: u64, work: Work) -> Option<(&'a Made, u32, Form<'a>)> {
         // SAFETY: the caller's.
         unsafe {
             let r = self.shared();
@@ -1830,9 +1889,139 @@ impl Recorder {
                 r.counts.masked.fetch_add(1, Relaxed);
                 return None;
             }
-            let made = r.programs.ready(p, quad.is_some())?;
-            Some((made, quad.unwrap_or(0xf)))
+            let (made, form) = self.as_vertices(p, work, quad.is_some()).or_else(|| r.programs.ready(p, quad.is_some()).map(|m| (&**m, Form::Itself)))?;
+            Some((made, quad.unwrap_or(0xf), form))
         }
+    }
+
+    /// What a mesh draw is drawn with instead ([`super::corners`]), if this one can be.
+    fn as_vertices<'a>(&mut self, program: &'a Program, work: Work, quad: bool) -> Option<(&'a Made, Form<'a>)> {
+        let r = self.shared();
+        let corners = r.corners.as_ref()?;
+        if !program.has_vertex_form() || shiraz_fixes::shapes::as_meshes() && r.programs.has_mesh(program, quad) {
+            return None;
+        }
+        let why = 'why: {
+            match work {
+                _ if self.compute_queue => break 'why corners::Kept::Other,
+                Work::Indirect { kind: 3, .. } => {}
+                Work::Groups { count } if count <= corners.max_groups() => {}
+                Work::Groups { .. } => break 'why corners::Kept::Groups,
+                _ => break 'why corners::Kept::Other,
+            }
+            if corners.off() {
+                break 'why corners::Kept::Ring;
+            }
+            if !self.wrote && (corners.full(&self.front) || !corners.reserve(&mut self.front)) {
+                self.wrote = true;
+            }
+            if self.wrote && !self.asking.is_empty() {
+                break 'why corners::Kept::Query;
+            }
+            let Some((made, form)) = r.programs.vertex(program, quad) else { break 'why corners::Kept::Pipeline };
+            if matches!(form, Form::Vertices(_)) && made.plan.stages.first().is_some_and(|s| s.words.as_ref().is_some_and(|w| w.count as usize > corners::WORDS)) {
+                break 'why corners::Kept::Words;
+            }
+            return Some((made, form));
+        };
+        corners.kept(why);
+        None
+    }
+
+    /// Ends this list and begins another so the front list for a vertex-form draw runs behind what this list wrote.
+    unsafe fn divide(&mut self) -> bool {
+        self.end();
+        // SAFETY: the caller's.
+        if !unsafe { self.begin() } {
+            return false;
+        }
+        if let Some(corners) = &self.shared().corners {
+            corners.counts.divided.fetch_add(1, Relaxed);
+        }
+        true
+    }
+
+    /// Draws groups of the card's with a vertex program or a mesh program in quarters ([`super::corners`]).
+    unsafe fn draw_instead(&mut self, list: &ID3D12GraphicsCommandList7, work: Work, form: Form<'_>) -> bool {
+        const TRIANGLES: i32 = 4;
+        let r = self.shared();
+        let Some(corners) = r.corners.as_ref() else { return false };
+        let (base, at) = match work {
+            Work::Indirect { address, .. } => {
+                let from = r.space.title_address(address);
+                self.reach("arguments of the card's", from, 12);
+                let Some((_, at)) = r.space.place(from) else {
+                    r.why("arguments of the card's outside the space");
+                    return false;
+                };
+                (r.space.va(from) - at, at as u32)
+            }
+            Work::Groups { count } => {
+                let (place, to) = self.room(12, 4);
+                // SAFETY: so much room.
+                unsafe { to.cast::<[u32; 3]>().write_unaligned([count, 1, 1]) };
+                (r.views.tables.va, place as u32)
+            }
+            _ => return false,
+        };
+        let program = if let Form::Vertices(numbers) = form { std::ptr::from_ref(numbers) } else { std::ptr::null() };
+        let draw = Draw { base, at, program, words: self.first_words, views: self.first_views, addrs: self.first_addrs };
+        if program.is_null() {
+            // SAFETY: the caller's.
+            unsafe { corners.draw(list, &r.signatures[3], &mut self.front, draw) };
+            self.tally.indirect += 1;
+            return true;
+        }
+        let (va, bytes) = corners.numbers();
+        // SAFETY: the caller's; plain settings on a list of ours, and memory of the pool.
+        unsafe {
+            if self.fixed.topology != Some(TRIANGLES) {
+                self.fixed.topology = Some(TRIANGLES);
+                list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(TRIANGLES));
+            }
+            if self.fixed.index != Some((va, bytes, true)) {
+                self.fixed.index = Some((va, bytes, true));
+                list.IASetIndexBuffer(Some(&D3D12_INDEX_BUFFER_VIEW { BufferLocation: va, SizeInBytes: bytes, Format: DXGI_FORMAT_R32_UINT }));
+            }
+            corners.draw(list, &r.signatures[1], &mut self.front, draw);
+        }
+        self.tally.indirect += 1;
+        true
+    }
+
+    /// The list in front of this one: arguments and numbers of corners for its draws with vertex programs.
+    fn list_ahead(&mut self) -> Option<Box<Open>> {
+        let r = self.shared();
+        let corners = r.corners.as_ref()?;
+        let mut open = match r.lists.open(false) {
+            Ok(open) => open,
+            Err(why) => {
+                r.why(&why);
+                return None;
+            }
+        };
+        if let Some(clock) = clock::running() {
+            clock.mark(&mut open, clock::CORNERS, || "numbers of corners for vertex programs".into());
+        }
+        let mut front = std::mem::take(&mut self.front);
+        // SAFETY: a fresh list of ours, recorded on this thread; heaps, signatures and memory that live as long as we do.
+        let closed = unsafe {
+            open.list.SetDescriptorHeaps(&r.views.heaps());
+            corners.record(&open.list, &mut front, &r.views, &r.signatures[2], |bytes| {
+                let (at, to) = self.room(bytes, 16);
+                (r.views.tables.va + at, to)
+            });
+            clock::closes(&mut open);
+            open.list.Close()
+        };
+        front.clear();
+        self.front = front;
+        if let Err(e) = closed {
+            r.why(&format!("a list of numbers of corners that does not close: {e}"));
+            r.lists.waste(open);
+            return None;
+        }
+        Some(Box::new(open))
     }
 
     /// Binds the context's targets, in their layouts.
@@ -2568,7 +2757,11 @@ impl Recorder {
                     None => 0,
                 };
                 shifts |= ((va % 16 / 4) as u32) << (2 * v.shift_index);
-                self.set(list, n, v.param, Kind::Shader, if va == 0 { nothing } else { va & !15 });
+                let bound = if va == 0 { nothing } else { va & !15 };
+                if self.wanted && stage.stage == super::desc::Stage::Vertex && v.shift_index == 0 {
+                    self.first_addrs[2] = bound;
+                }
+                self.set(list, n, v.param, Kind::Shader, bound);
             }
             for v in &stage.structures {
                 let at = roots.table_at(v.slot).map_or(0, |i| self.structure_of(n, i, v.entry));
@@ -2584,8 +2777,10 @@ impl Recorder {
             for v in &stage.cbvs {
                 self.tally.constants += 1;
                 let place = roots.table_at(v.slot).filter(|_| self.keeps_constants);
+                // (The program for the corners' numbers wants this one's address too: [`super::corners`].)
+                let named = self.wanted && stage.stage == super::desc::Stage::Vertex && v.register == 128;
                 // (Another table, list or signature: another stamp, or nothing valid.)
-                if let Some(i) = place
+                if let Some(i) = place.filter(|_| !named)
                     && let Some(stamp) = self.lasts(n, i, v.entry)
                     && self.sets[n].valid & 1 << v.param != 0
                     && self.sets[n].from[v.param as usize] == (stamp, v.entry)
@@ -2608,7 +2803,11 @@ impl Recorder {
                         r.why_of("a program's constants that are nowhere", || format!("entry {} of table {}: {:?} says {}", v.entry, v.slot, c.map(|c| (c.slot, c.short)), r.of_record(c.map_or(0, |c| c.record))));
                     }
                 }
-                self.set(list, n, v.param, Kind::Constants, if va == 0 { nothing } else { va });
+                let bound = if va == 0 { nothing } else { va };
+                if named {
+                    self.first_addrs[3] = bound;
+                }
+                self.set(list, n, v.param, Kind::Constants, bound);
                 if va != 0
                     && let Some(stamp) = place.and_then(|i| self.lasts(n, i, v.entry))
                 {
@@ -2626,16 +2825,31 @@ impl Recorder {
                         self.reach("a root address", address, 4);
                         va = r.space.va(address);
                     }
-                    self.set(list, n, v.param, kind, if va == 0 { nothing } else { va });
+                    let bound = if va == 0 { nothing } else { va };
+                    if self.wanted && stage.stage == super::desc::Stage::Vertex && matches!(kind, Kind::Shader) {
+                        match v.slot {
+                            2 => self.first_addrs[0] = bound,
+                            3 => self.first_addrs[1] = bound,
+                            _ => {}
+                        }
+                    }
+                    self.set(list, n, v.param, kind, bound);
                 }
             }
             if !stage.root_cbvs.is_empty() {
                 r.why("a root constant view of the title's");
                 stage.root_cbvs.iter().for_each(|v| self.set(list, n, v.param, Kind::Constants, nothing));
             }
-            for run in stage.srvs.iter().chain(&stage.uavs) {
+            for (is_uav, run) in stage.srvs.iter().map(|r| (false, r)).chain(stage.uavs.iter().map(|r| (true, r))) {
                 let (slot, of_run) = self.run(n, roots, run);
                 shifts |= of_run;
+                if !is_uav && self.wanted && stage.stage == super::desc::Stage::Vertex {
+                    for &(place, _) in &run.views {
+                        if let Some(to) = self.first_views.get_mut((run.first + place) as usize) {
+                            *to = slot + place;
+                        }
+                    }
+                }
                 self.set(list, n, run.param, Kind::Views, r.views.card(slot).ptr);
             }
             for s in &stage.samplers {
@@ -2673,6 +2887,9 @@ impl Recorder {
                 if let Some(to) = words.get_mut(i as usize) {
                     *to = word;
                 }
+            }
+            if self.wanted && stage.stage == super::desc::Stage::Vertex {
+                self.first_words.copy_from_slice(&words[..corners::WORDS]);
             }
             let words = &words[..(w.count as usize).min(64)];
             match w.at {

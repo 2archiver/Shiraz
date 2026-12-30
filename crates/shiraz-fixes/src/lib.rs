@@ -17,8 +17,10 @@ pub mod playing;
 pub mod reads;
 pub mod saving;
 pub mod settings_pages;
+pub mod shapes;
 pub mod slow_motion;
 pub mod texture_band;
+mod trial;
 pub mod warm;
 pub mod xess_queue;
 

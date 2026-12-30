@@ -41,6 +41,9 @@ const LANES: &str = "lanes1";
 const REPORTS: &str = "report1";
 /// Shiraz: the word that says the lights past the sixteenth of a tile are taken (`darner_pack`'s `LIGHTS`, among those it always makes anew).
 const LIGHTS: &str = "lights1 stops1";
+/// Shiraz: the word that says the mesh programs have the vertex programs they once were with them (`render/corners.rs`); on NVIDIA's cards, which draw with
+/// those. A pack without them has its mesh programs made again, and only those.
+const SHAPES: &str = " shapes1";
 /// The programs that could not be made, each with its reason.
 const MISSING: &str = "render.pack.missing.txt";
 /// Microsoft's runtime the program asks Windows for (`D3D12SDKVersion` 620, `D3D12SDKPath` `.\D3D12\`), and where Shiraz carries it.
@@ -128,7 +131,8 @@ fn start(given: &Path, only_ready: bool) -> Result<i32> {
     }
     // (With our own programs' sum: a Shiraz with other ones makes the pack again, once.)
     // (And the converter's fixes Shiraz made since, by name: a pack without one has the programs it changes made again, and only those.)
-    pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x} {LANES} {REPORTS} {LIGHTS}", darner_pack::ours_digest()), made_for)?;
+    let shapes = if made_for.nvidia { SHAPES } else { "" };
+    pack(&game_dir, &folder, &format!("{build} {kind} ours {:016x} {LANES} {REPORTS} {LIGHTS}{shapes}", darner_pack::ours_digest()), made_for)?;
     program(&game, &folder)?;
     // Shiraz 3.8: what the game is known to create, for the preparation and for play without one. (Without the list everything still runs, only
     // with what it compiles while playing: no reason not to start.)

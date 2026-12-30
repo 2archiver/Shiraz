@@ -61,6 +61,7 @@ pub struct RootView {
 /// The constant view at an entry of a table, as a root constant view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableCbv {
+    pub register: u8,
     pub slot: u8,
     pub entry: u32,
     pub param: u32,
@@ -103,6 +104,7 @@ pub struct TableView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub param: u32,
+    pub first: u32,
     pub count: u32,
     pub views: Vec<(u32, TableView)>,
     pub is_half: Vec<bool>,

@@ -314,6 +314,7 @@ pub(crate) mod flags {
     pub const SAMPLER_HEAP: u64 = 1 << 31;
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Types {
     pub void: Ty,
     pub i1: Ty,
@@ -396,6 +397,23 @@ pub(crate) enum Class {
     Sampler = 3,
 }
 
+/// Extra bindings emitted by synthetic stages (e.g. `space 7` for `mesh_vertex` corners).
+#[derive(Clone, Copy)]
+pub(crate) enum ExtraKind {
+    Cbv,
+    SrvRaw,
+    UavRaw,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ExtraBinding {
+    pub kind: ExtraKind,
+    pub space: u32,
+    pub register: u32,
+    pub size: u32,
+}
+
+#[derive(Clone)]
 pub(crate) struct Shader {
     pub m: Module,
     pub t: Types,
@@ -430,6 +448,7 @@ pub(crate) struct Shader {
     pub table_srvs: Vec<Tabled>,
     pub table_uavs: Vec<Tabled>,
     pub table_samplers: Vec<Tabled>,
+    pub extra_bindings: Vec<ExtraBinding>,
     pub flags: u64,
     /// Every UAV heap handle is rasterizer ordered (`by_hash::ORDERED_VIEWS`).
     pub ordered_views: bool,
@@ -443,9 +462,34 @@ pub(crate) struct Shader {
     pub wave_size: Option<u32>,
     /// Thread-group shared memory, in dwords.
     pub lds_dwords: u32,
-    lds: Option<V>,
-    main: V,
+    pub(crate) lds: Option<V>,
+    pub(crate) main: V,
     pub entry: usize,
+}
+
+thread_local! {
+    static WANT_VERTEX_PAIR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static VERTEX_PAIR: std::cell::RefCell<Option<Result<(Vec<u8>, Vec<u8>, bool), &'static str>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` while requesting [`super::bitcode::mesh_vertex::split_with_reason`] for any translated mesh shader.
+pub fn with_vertex_pair<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    WANT_VERTEX_PAIR.with(|w| {
+        let was = w.replace(on);
+        let out = f();
+        w.set(was);
+        out
+    })
+}
+
+/// Takes the `(vertex_dxil, corners_dxil)` pair produced by the last mesh translation on this thread.
+pub fn take_vertex_pair() -> Option<(Vec<u8>, Vec<u8>)> {
+    VERTEX_PAIR.with(|p| p.borrow_mut().take()).and_then(Result::ok).map(|(v, c, _)| (v, c))
+}
+
+/// Takes the full result `(vertex_dxil, corners_dxil, one_piece)` or refusal reason from the last mesh translation.
+pub fn take_vertex_pair_result() -> Option<Result<(Vec<u8>, Vec<u8>, bool), &'static str>> {
+    VERTEX_PAIR.with(|p| p.borrow_mut().take())
 }
 
 impl Shader {
@@ -530,6 +574,7 @@ impl Shader {
             table_srvs: Vec::new(),
             table_uavs: Vec::new(),
             table_samplers: Vec::new(),
+            extra_bindings: Vec::new(),
             flags: 0,
             ordered_views: false,
             kills: false,
@@ -1106,27 +1151,37 @@ impl Shader {
             }
             #[cfg(test)]
             TEST_FLAGS.set(self.flags);
-            let used = self.m.usage();
-            // (A skip is a wave operation the lowering knew nothing of.)
-            if used.wave_ops {
-                self.flags |= flags::WAVE_OPS;
-            }
-            for (flag, used) in [
-                (flags::WAVE_OPS, used.wave_ops),
-                (flags::INT64, used.int64),
-                (flags::TYPED_UAV_LOADS, used.typed_uav_loads),
-                (flags::RESOURCE_HEAP, used.heap_views),
-                (flags::SAMPLER_HEAP, used.heap_samplers),
-                (flags::ATOMIC_TYPED64 | flags::ATOMIC_HEAP64, used.atomic64),
-            ] {
-                if !used {
-                    self.flags &= !flag;
-                }
+        }
+        if self.mesh.is_some() && WANT_VERTEX_PAIR.with(|w| w.get()) {
+            let pair = super::bitcode::mesh_vertex::split_with_reason(&self);
+            VERTEX_PAIR.with(|p| *p.borrow_mut() = Some(pair));
+        }
+        self.finish_container()
+    }
+
+    /// Emits metadata, signatures, PSV0, and the signed DXIL container for `self`.
+    pub(crate) fn finish_container(mut self) -> Vec<u8> {
+        let used = self.m.usage();
+        // (A skip is a wave operation the lowering knew nothing of.)
+        if used.wave_ops {
+            self.flags |= flags::WAVE_OPS;
+        }
+        for (flag, used) in [
+            (flags::WAVE_OPS, used.wave_ops),
+            (flags::INT64, used.int64),
+            (flags::TYPED_UAV_LOADS, used.typed_uav_loads),
+            (flags::RESOURCE_HEAP, used.heap_views),
+            (flags::SAMPLER_HEAP, used.heap_samplers),
+            (flags::ATOMIC_TYPED64 | flags::ATOMIC_HEAP64, used.atomic64),
+        ] {
+            if !used {
+                self.flags &= !flag;
             }
             if self.pixel && self.flags & flags::BARYCENTRICS != 0 && super::host_sparing_barycentrics() {
                 self.forget_barycentrics();
             }
         }
+        let ud_size = (self.user_data * 4).next_multiple_of(16);
         let mut resources = None;
         let mut bindings = Vec::new();
         let i32c = |s: &mut Self, v: u32| {
@@ -1141,6 +1196,7 @@ impl Shader {
             || !self.table_srvs.is_empty()
             || !self.table_uavs.is_empty()
             || !self.table_samplers.is_empty()
+            || !self.extra_bindings.is_empty()
         {
             let empty = self.m.md_str("");
             let mut cbvs = None;
@@ -1191,11 +1247,36 @@ impl Shader {
                     dxil_kind: 13,
                 });
             }
+            for eb in self.extra_bindings.clone() {
+                if matches!(eb.kind, ExtraKind::Cbv) {
+                    let ty = self.m.named_struct("Slot", vec![self.t.i32]);
+                    let p = self.m.ptr(ty);
+                    let u = self.m.undef(p);
+                    let ops = vec![
+                        Some(i32c(&mut self, cbv_list.len() as u32)),
+                        Some(self.m.md_value(u)),
+                        Some(empty),
+                        Some(i32c(&mut self, eb.space)),
+                        Some(i32c(&mut self, eb.register)),
+                        Some(i32c(&mut self, 1)),
+                        Some(i32c(&mut self, eb.size)),
+                        None,
+                    ];
+                    cbv_list.push(Some(self.m.md_node(ops)));
+                    bindings.push(Binding {
+                        kind: 2,
+                        space: eb.space,
+                        register: eb.register,
+                        dxil_kind: 13,
+                    });
+                }
+            }
             if !cbv_list.is_empty() {
                 cbvs = Some(self.m.md_node(cbv_list));
             }
             let mut srvs = None;
-            if !self.root_srvs.is_empty() || !self.table_srvs.is_empty() {
+            let has_extra_srv = self.extra_bindings.iter().any(|e| matches!(e.kind, ExtraKind::SrvRaw));
+            if !self.root_srvs.is_empty() || !self.table_srvs.is_empty() || has_extra_srv {
                 let ty = self
                     .m
                     .named_struct("struct.ByteAddressBuffer", vec![self.t.i32]);
@@ -1255,10 +1336,33 @@ impl Shader {
                         dxil_kind: shape,
                     });
                 }
+                for eb in self.extra_bindings.clone() {
+                    if matches!(eb.kind, ExtraKind::SrvRaw) {
+                        let ops = vec![
+                            Some(i32c(&mut self, list.len() as u32)),
+                            Some(self.m.md_value(u)),
+                            Some(empty),
+                            Some(i32c(&mut self, eb.space)),
+                            Some(i32c(&mut self, eb.register)),
+                            Some(i32c(&mut self, 1)),
+                            Some(i32c(&mut self, 11)),
+                            Some(i32c(&mut self, 0)),
+                            None,
+                        ];
+                        list.push(Some(self.m.md_node(ops)));
+                        bindings.push(Binding {
+                            kind: 4,
+                            space: eb.space,
+                            register: eb.register,
+                            dxil_kind: 11,
+                        });
+                    }
+                }
                 srvs = Some(self.m.md_node(list));
             }
             let mut uavs = None;
-            if !self.root_uavs.is_empty() || !self.table_uavs.is_empty() {
+            let has_extra_uav = self.extra_bindings.iter().any(|e| matches!(e.kind, ExtraKind::UavRaw));
+            if !self.root_uavs.is_empty() || !self.table_uavs.is_empty() || has_extra_uav {
                 let ty = self
                     .m
                     .named_struct("struct.RWByteAddressBuffer", vec![self.t.i32]);
@@ -1322,6 +1426,30 @@ impl Shader {
                         register: u32::from(t.register),
                         dxil_kind: shape,
                     });
+                }
+                for eb in self.extra_bindings.clone() {
+                    if matches!(eb.kind, ExtraKind::UavRaw) {
+                        let ops = vec![
+                            Some(i32c(&mut self, list.len() as u32)),
+                            Some(self.m.md_value(u)),
+                            Some(empty),
+                            Some(i32c(&mut self, eb.space)),
+                            Some(i32c(&mut self, eb.register)),
+                            Some(i32c(&mut self, 1)),
+                            Some(i32c(&mut self, 11)),
+                            Some(no),
+                            Some(no),
+                            Some(no),
+                            None,
+                        ];
+                        list.push(Some(self.m.md_node(ops)));
+                        bindings.push(Binding {
+                            kind: 7,
+                            space: eb.space,
+                            register: eb.register,
+                            dxil_kind: 11,
+                        });
+                    }
                 }
                 uavs = Some(self.m.md_node(list));
             }

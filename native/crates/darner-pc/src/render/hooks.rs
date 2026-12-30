@@ -1070,6 +1070,7 @@ extern "system" fn frame_ends() -> u64 {
             s.sheets.lock().unwrap_or_else(|e| e.into_inner()).frame(r);
         });
         s.r.frame();
+        s.r.measures_shapes();
         super::frames::ends(s.r.counts.draws.load(Relaxed));
         super::receipt::frame_ends(&s.r, &s.lists, s.device);
         super::many::OURS.frame(s.r.counts.dispatches.load(Relaxed));

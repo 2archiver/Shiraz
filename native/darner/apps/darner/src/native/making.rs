@@ -57,8 +57,9 @@ pub(super) const STEPS: [Step; 1] = [
     // NVIDIA's: the twenty-nine compute programs that count in a buffer they also read by its format, the thirty-four that write and read the
     // lists of lighting tiles, the pixel program that writes the light grid, and the shadow mask builders, which go by one answer for both halves of
     // a console wave; and our own programs, among them now the one that gathers the indirect light on NVIDIA's cards too, for the leaves at night. Every
-    // other is taken from the file before.)
-    Step { file: "render.pack", tag: b"HUSTLER2", version: 4, nvidia: 5, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make) },
+    // other is taken from the file before. 6 on NVIDIA's: a mesh program that can be drawn as the vertex program it once was has that one and the
+    // program for its corners with it (`render/corners.rs`): the mesh programs are made again, all else is taken from the file before.)
+    Step { file: "render.pack", tag: b"HUSTLER2", version: 4, nvidia: 6, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make) },
 ];
 
 /// The raw forms of the programs behind the reflections, for players who want those (`rr_raw`): the program does without. The other pack stays as it

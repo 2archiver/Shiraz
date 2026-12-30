@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
-use super::super::bindings::tests::{COMPUTE, Data, PIXEL, TABLE, VERTEX};
+use super::super::bindings::tests::{COMPUTE, Data, MESH, PIXEL, TABLE, VERTEX};
 use super::super::decode::{BufferView, Form};
 use super::super::files::Files;
 use super::super::pack::tests::pack;
@@ -56,10 +56,15 @@ impl Lists for AtOnce {
             let list: ID3D12GraphicsCommandList = self.gpu.device.CreateCommandList(0, kind, &a, None).unwrap();
             let number = self.next.fetch_add(1, Relaxed);
             self.open.lock().unwrap().insert(number, (a, Instant::now()));
-            Ok(Open { list: list.cast().unwrap(), number, name: 0, marks: Vec::new(), crumbs: Vec::new() })
+            Ok(Open { list: list.cast().unwrap(), number, name: 0, marks: Vec::new(), crumbs: Vec::new(), ahead: None })
         }
     }
     fn send(&self, open: Open, token: usize) {
+        if let Some(ahead) = &open.ahead {
+            let allocator = self.open.lock().unwrap().remove(&ahead.number);
+            self.gpu.execute(&ahead.list);
+            drop(allocator);
+        }
         let allocator = self.open.lock().unwrap().remove(&open.number);
         listing::ran(open.name, 0);
         self.gpu.execute(&open.list);
@@ -224,7 +229,7 @@ impl Desk {
         let views = Views::new(&gpu.device, space.clone(), textures.clone(), tables, files).expect("views");
         let descriptions: Vec<Arc<[u8]>> = objects.iter().map(description).collect();
         let programs = Programs::new(
-            Pipelines::new(&gpu.device, Arc::new(pack(name, programs)), 2).expect("pipelines"),
+            Pipelines::new(&gpu.device, Arc::new(pack(name, programs).with_vertices(corners::Vertices::of_for("1", || false))), 2).expect("pipelines"),
             // (The objects are numbers from one.)
             Box::new(move |o| descriptions.get(o.checked_sub(1)?).cloned()),
             Duration::from_secs(20),
@@ -1857,4 +1862,305 @@ fn rows_that_are_left_are_not_copied_until_the_game_asks() {
     asked::mark(other, place + (64 << 10));
     d.r.views.made(other, place + (64 << 10), true);
     assert!(!asked::marked(other));
+}
+
+// Mesh programs drawn as vertex programs. (The first test and its programs are SlopFactory's, GPL-3.0-or-later.)
+
+/// A mesh program, the vertex program it was made from, and the one that writes its numbers: triangles in a grid of 16 by 4 for each of four
+/// groups, as many of them as the mesh program's view says, at the depth its constants say.
+const GRID: &str = "
+    cbuffer W : register(b0) { uint4 w[8]; };
+    Buffer<uint> counts : register(t0, space2);
+    struct V { float4 at : SV_Position; float4 colour : TEXCOORD0; };
+    V corner(uint group, uint n) {
+        uint k = n / 3, c = n % 3;
+        float2 p = float2(k % 16 + (c == 1 ? 1 : 0), k / 16 + group * 4 + (c == 2 ? 1 : 0));
+        V v; v.at = float4(p / float2(8, 8) * float2(1, -1) + float2(-1, 1), asfloat(w[0].x), 1); v.colour = float4(k / 48.0, group / 4.0, asfloat(w[0].x), 1); return v; }";
+const AS_MESH: &str = "
+    [outputtopology(\"triangle\")] [numthreads(128, 1, 1)]
+    void main(uint3 g : SV_GroupID, uint t : SV_GroupIndex, out vertices V v[128], out indices uint3 i[128]) {
+        uint n = counts[g.x];
+        SetMeshOutputCounts(128, n);
+        v[t] = corner(g.x, t);
+        if (t < n) i[t] = uint3(3 * t, 3 * t + 1, 3 * t + 2); }";
+/// The same in quarters, of 11 triangles each.
+const AS_QUARTERS: &str = "
+    [outputtopology(\"triangle\")] [numthreads(33, 1, 1)]
+    void main(uint3 g : SV_GroupID, uint t : SV_GroupIndex, out vertices V v[33], out indices uint3 i[11]) {
+        uint n = clamp(int(counts[g.y]) - int(11 * g.x), 0, 11);
+        SetMeshOutputCounts(33, n);
+        v[t] = corner(g.y, 33 * g.x + t);
+        if (t < n) i[t] = uint3(3 * t, 3 * t + 1, 3 * t + 2); }";
+const AS_VERTEX: &str = "V main(uint id : SV_VertexID) { return corner(id >> 7, id & 127); }";
+const NUMBERS_OF: &str = "
+    ByteAddressBuffer slots : register(t0, space7);
+    RWByteAddressBuffer to : register(u0, space7);
+    cbuffer B : register(b1, space7) { uint slot; };
+    [numthreads(128, 1, 1)] void main(uint3 g : SV_GroupID, uint t : SV_GroupIndex) {
+        uint3 c = t < counts[g.x] ? g.x * 128 + uint3(3 * t, 3 * t + 1, 3 * t + 2) : 0;
+        to.Store3(4 * (slots.Load(32 * slot + 8) + 384 * g.x + 3 * t), c); }";
+const THREE: &str = "
+    struct P { float4 a : SV_Target0; float4 b : SV_Target1; float4 c : SV_Target2; };
+    P main(float4 at : SV_Position, float4 colour : TEXCOORD0) { P p; p.a = colour; p.b = colour.yxzw; p.c = colour.zyxw; return p; }";
+/// The culling's part: it writes the arguments of the draws.
+const ARGUMENTS_OF: &str = "
+    RWByteAddressBuffer o : register(u4, space1);
+    [numthreads(1, 1, 1)] void main() { o.Store3(256, uint3(4, 1, 1)); }";
+
+impl Desk {
+    /// The texels of a target.
+    fn texels(&self, object: usize) -> Vec<u8> {
+        let tex = self.r.textures.get(object).expect("a texture of ours");
+        let (mut at, mut bytes) = (D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default(), 0);
+        // SAFETY: questions about a live texture; a copy of it (at home: no list is open) into a buffer of that size.
+        unsafe {
+            self.gpu.device.GetCopyableFootprints(&tex.resource.GetDesc(), 0, 1, 0, Some(&mut at), None, None, Some(&mut bytes));
+            let to = crate::render::testgpu::committed(&self.gpu.device, D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_FLAG_NONE);
+            let from = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::ManuallyDrop::new(Some(tex.resource.clone())),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+            };
+            let into = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::ManuallyDrop::new(Some(to.clone())),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: at },
+            };
+            self.gpu.run(|l| l.CopyTextureRegion(&into, 0, 0, 0, &from, None));
+            let [mut from, mut into] = [from, into];
+            std::mem::ManuallyDrop::drop(&mut from.pResource);
+            std::mem::ManuallyDrop::drop(&mut into.pResource);
+            let mut p = std::ptr::null_mut();
+            to.Map(0, None, Some(&mut p)).expect("mapped");
+            std::slice::from_raw_parts(p.cast::<u8>(), bytes as usize).to_vec()
+        }
+    }
+}
+
+/// The same draws with a mesh program and with the vertex program and numbers of corners make the same pictures, also behind a dispatch of
+/// the same list that writes their arguments: there the list is divided, once. Also draws whose count of groups the processor knows, and more
+/// of them than one list in front takes. And so does the mesh program in quarters.
+#[test]
+fn a_vertex_program_draws_what_the_mesh_program_did() {
+    let with = |main: &str| format!("{GRID}{main}");
+    let sources = [("ms_6_5", with(AS_MESH)), ("vs_6_0", with(AS_VERTEX)), ("cs_6_6", with(NUMBERS_OF)), ("ps_6_0", THREE.into()), ("cs_6_0", ARGUMENTS_OF.into()), ("ms_6_5", with(AS_QUARTERS))];
+    let code: Vec<_> = sources.iter().map_while(|(profile, source)| compiled(profile, source)).collect();
+    let Ok([mesh, vertex, numbers, pixel, arguments, quarters]) = <[Vec<u8>; 6]>::try_from(code) else { return };
+    let of = |stage| Data { words: vec![[0, u32::from(CONSTANTS), FROM_CONSTANTS, 0]], srvs: vec![[0, u32::from(TABLE_A), 0, 10]], ..Data::of(stage) }.written();
+    let programs = [
+        // (0x61 has no other form: it stays a mesh program.)
+        (0x61, 4, 0, of(MESH), mesh.clone()),
+        (0x62, 4, 0, of(MESH), mesh.clone()),
+        (0x65, 4, 0, of(MESH), mesh),
+        (0x65, 4, 4, vec![], quarters),
+        // (The form of the pack's for both: the vertex program, and the one for numbers.)
+        (0x62, 1, 4, vec![], vertex),
+        (0x62, 3, 4, vec![], numbers),
+        (0x63, 2, 0, Data::of(PIXEL).written(), pixel),
+        (0x64, 3, 0, Data { roots: [vec![], vec![], vec![ROOT_UAV]], ..Data::of(COMPUTE) }.written(), arguments),
+    ];
+    let grid = |mesh: u64| Object {
+        programs: vec![(7, mesh), (1, 0x63)],
+        parts: vec![
+            (10, words(&[3, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0])),
+            (14, words(&[3])),
+            (15, words(&[28, 28, 28, 0, 0, 0, 0, 0, 3])),
+            (16, words(&[40])),
+            (21, words(&[1, 1, 8, 0, 0xffff, 1, 1, 1, 8, 1, 1, 1, 8, 1, 0])),
+        ],
+    };
+    let objects = [grid(0x61), grid(0x62), Object { programs: vec![(5, 0x64)], parts: vec![] }, grid(0x65)];
+    let Some(mut d) = Desk::new("vertices", &programs, &objects) else { return };
+    let pipelines: Vec<usize> = [1usize, 2, 4]
+        .into_iter()
+        .map(|object| {
+            let p = d.m.take(0x40);
+            put(p + 0x1d, 0x80u8);
+            put(p + 0x38, object);
+            p
+        })
+        .collect();
+    let of_draws = d.layout(1, &[(4, 0)], &[], &[]);
+    let layout = d.m.take(0x90);
+    put(layout + 0x30, of_draws);
+    put(layout + 0x50, [TABLE_A, 0xff, 0xff, 0xff]);
+    put(layout + 0x56, [CONSTANTS, 1]);
+    d.set(at::LAYOUT, layout);
+    let no_tables = d.layout(1, &[], &[], &[]);
+    let culling = d.m.take(0x130);
+    put(culling + 0xe8, no_tables);
+    put(culling + 0x108, [0xffu8, 0xff, 0xff, 0xff]);
+    put(culling + 0x112, [ROOT_UAV, 1]);
+    put(culling + 0x120, 3usize);
+    d.set(at::PROGRAM, culling);
+    d.set(Pipe::Compute.values().3, RESULTS);
+    // Two views of counts of triangles, for two draws.
+    let counts = |address| BufferView { unordered: false, form: Form::Typed { format: 42, texel: 4 }, address, count: 4, shift: 0, stride: 0 };
+    assert!(d.r.views.buffer(7, &counts(HIGH + 0x3000)) && d.r.views.buffer(8, &counts(HIGH + 0x3100)));
+    d.write(HIGH + 0x3000, &[42, 0, 17, 5]);
+    d.write(HIGH + 0x3100, &[3, 33, 0, 42]);
+    d.write(HIGH + 0x600, &[4, 1, 1]);
+    let shape = |format, flags| [3, 0, 0, 0, 64, 0, 64, 1 | 1 << 16, format, 1, 0, 0, flags, 0u32];
+    // Sets of three targets and depth.
+    let sets: Vec<([usize; 3], usize, [usize; 3], usize)> = (0..5)
+        .map(|_| {
+            let colours = [28; 3].map(|f| api::plain(shape(f, TARGET), 0));
+            let depth = api::plain(shape(40, DEPTH), 0);
+            (colours, depth, colours.map(|c| d.onto(0, c, false, None)), d.onto(0, depth, true, None))
+        })
+        .collect();
+    d.set(at::VIEWPORT, [0f32, 0.0, 64.0, 64.0, 0.0, 1.0]);
+    d.set(at::SCISSOR, [0i32, 0, 64, 64]);
+    let constants = Pipe::Graphics.values().1;
+    // SAFETY: the context is as the engine leaves it before each draw, and this is its thread.
+    let draws = |d: &mut Desk, set: usize, program: usize, work: Work| unsafe {
+        d.set(at::TARGETS, sets[set].2);
+        d.set(at::TARGET_COUNT, 3u32);
+        d.set(at::DEPTH, sets[set].3);
+        d.set(at::PIPELINE, pipelines[program]);
+        d.raise(engine::PIPELINE | engine::TARGETS);
+        // (The second lies half over the first's left half.)
+        for (depth, view, rows) in [(0.25f32, 7, 64), (0.75, 8, 32)] {
+            d.bind(0, 4, d.record(view));
+            d.raise(engine::table_bits(0));
+            d.set(constants, [depth.to_bits()]);
+            d.set(at::SCISSOR, [0i32, 0, rows, 64]);
+            d.rec.draw(work);
+        }
+    };
+    let vertices = |d: &Desk| {
+        let c = &d.r.corners.as_ref().expect("given").counts;
+        [&c.drawn, &c.fronts, &c.divided].map(|v| v.load(Relaxed))
+    };
+    let pictures = |d: &Desk, set: usize| {
+        let (colours, depth, ..) = sets[set];
+        colours.iter().chain([&depth]).map(|&o| d.texels(o)).collect::<Vec<_>>()
+    };
+
+    let [shared, written] = [HIGH + 0x600, RESULTS + 0x100].map(|address| Work::Indirect { kind: 3, address });
+
+    draws(&mut d, 0, 0, shared);
+    draws(&mut d, 1, 1, shared);
+    d.rec.end();
+    assert_eq!(vertices(&d), [2, 1, 0], "{}", d.r.line());
+    let want = pictures(&d, 0);
+    assert!(want.iter().all(|p| p.iter().any(|&b| b != 0)), "nothing was drawn");
+    assert!(want == pictures(&d, 1), "another picture");
+
+    // The arguments are written by a dispatch in the draws' own list.
+    // SAFETY: as above.
+    unsafe { d.rec.dispatch([1, 1, 1], None) };
+    draws(&mut d, 2, 0, written);
+    assert_eq!(vertices(&d), [2, 1, 0]);
+    draws(&mut d, 3, 1, written);
+    d.rec.end();
+    assert_eq!(vertices(&d), [4, 2, 1], "{}", d.r.line());
+    assert!(want == pictures(&d, 2) && want == pictures(&d, 3), "another picture behind a dispatch");
+
+    // Nothing was written since: a list is not divided again. Behind another dispatch it is.
+    // SAFETY: as above.
+    unsafe { d.rec.dispatch([1, 1, 1], None) };
+    draws(&mut d, 3, 1, written);
+    draws(&mut d, 3, 1, written);
+    d.rec.end();
+    assert_eq!(vertices(&d), [8, 3, 2], "{}", d.r.line());
+    assert!(want == pictures(&d, 3));
+
+    // A count the processor knows: the same picture from either program.
+    draws(&mut d, 4, 0, Work::Groups { count: 4 });
+    draws(&mut d, 2, 1, Work::Groups { count: 4 });
+    d.rec.end();
+    assert_eq!(vertices(&d), [10, 4, 2], "{}", d.r.line());
+    assert!(want == pictures(&d, 4) && want == pictures(&d, 2), "another picture with a known count");
+    // One draw more than a list in front takes: the list ends, and there are two.
+    draws(&mut d, 1, 1, Work::Groups { count: 4 });
+    // SAFETY: as above.
+    (2..=corners::DRAWS).for_each(|_| unsafe { d.rec.draw(Work::Groups { count: 4 }) });
+    d.rec.end();
+    let [drawn, fronts, divided] = vertices(&d);
+    assert_eq!([drawn, fronts, divided], [11 + corners::DRAWS as u64, 6, 3], "{}", d.r.line());
+    assert!(want == pictures(&d, 1));
+
+    // In quarters, with arguments that are there, arguments of the same list's dispatch, and a count the processor knows.
+    draws(&mut d, 2, 2, shared);
+    d.rec.end();
+    assert_eq!(vertices(&d), [drawn + 2, fronts + 1, divided], "{}", d.r.line());
+    // SAFETY: as above.
+    unsafe { d.rec.dispatch([1, 1, 1], None) };
+    draws(&mut d, 3, 2, written);
+    d.rec.end();
+    assert_eq!(vertices(&d), [drawn + 4, fronts + 2, divided + 1], "{}", d.r.line());
+    draws(&mut d, 4, 2, Work::Groups { count: 4 });
+    // (Beside a vertex program in one list.)
+    draws(&mut d, 1, 1, shared);
+    draws(&mut d, 1, 2, shared);
+    d.rec.end();
+    assert_eq!(vertices(&d), [drawn + 8, fronts + 3, divided + 1], "{}", d.r.line());
+    assert!((1..5).all(|set| want == pictures(&d, set)), "another picture in quarters");
+    d.rec.segment();
+    d.r.frame();
+    d.quiet();
+}
+
+/// What the converter makes of a console mesh program, a strip over the target's left half (`darner-shader`'s `shapes_tests` writes the three down): the
+/// same pictures from the mesh program and from the vertex program with its corners, all of it and half its triangles at another place.
+#[test]
+fn a_converted_mesh_program_and_its_vertex_program_draw_the_same() {
+    const FLAT: &str = "float4 main(float4 at : SV_Position) : SV_Target { return float4(at.xy / 64, 1, 1); }";
+    let Some(pixel) = compiled("ps_6_0", FLAT) else { return };
+    let of = || Data { words: vec![[0, u32::from(CONSTANTS), FROM_CONSTANTS, 0], [1, u32::from(CONSTANTS), FROM_CONSTANTS, 1]], ..Data::of(MESH) }.written();
+    let mesh = include_bytes!("testdata/strip.mesh.dxil").to_vec();
+    let programs = [
+        (0x71, 4, 0, of(), mesh.clone()),
+        (0x72, 4, 0, of(), mesh),
+        (0x72, 1, 4, vec![], include_bytes!("testdata/strip.vertex.dxil").to_vec()),
+        (0x72, 3, 4, vec![], include_bytes!("testdata/strip.corners.dxil").to_vec()),
+        (0x73, 2, 0, Data::of(PIXEL).written(), pixel),
+    ];
+    let objects = [0x71, 0x72].map(|mesh| Object {
+        programs: vec![(7, mesh), (1, 0x73)],
+        parts: vec![
+            (10, words(&[3, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0])),
+            (14, words(&[3])),
+            (15, words(&[28, 0, 0, 0, 0, 0, 0, 0, 1])),
+        ],
+    });
+    let Some(mut d) = Desk::new("strips", &programs, &objects) else { return };
+    let layout = d.m.take(0x90);
+    let no_tables = d.layout(1, &[], &[], &[]);
+    put(layout + 0x30, no_tables);
+    put(layout + 0x50, [0xffu8, 0xff, 0xff, 0xff]);
+    put(layout + 0x56, [CONSTANTS, 2]);
+    d.set(at::LAYOUT, layout);
+    d.set(at::VIEWPORT, [0f32, 0.0, 64.0, 64.0, 0.0, 1.0]);
+    d.set(at::SCISSOR, [0i32, 0, 64, 64]);
+    let constants = Pipe::Graphics.values().1;
+    let mut picture = |object: usize, right: f32, triangles: u32| {
+        let colour = api::plain([3, 0, 0, 0, 64, 0, 64, 1 | 1 << 16, 28, 1, 0, 0, TARGET, 0u32], 0);
+        let onto = d.onto(0, colour, false, None);
+        let p = d.m.take(0x40);
+        put(p + 0x1d, 0x80u8);
+        put(p + 0x38, object);
+        d.set(at::TARGETS, onto);
+        d.set(at::TARGET_COUNT, 1u32);
+        d.set(at::PIPELINE, p);
+        d.raise(engine::PIPELINE | engine::TARGETS);
+        d.set(constants, [right.to_bits(), triangles]);
+        // SAFETY: the context is as the engine leaves it before each draw, and this is its thread.
+        unsafe { d.rec.draw(Work::Groups { count: 1 }) };
+        d.rec.end();
+        d.texels(colour)
+    };
+    let mut covered = Vec::new();
+    for (right, triangles) in [(0.0, 62), (0.75, 31)] {
+        let [mesh, vertex] = [1, 2].map(|object| picture(object, right, triangles));
+        // (The third part of a texel is one wherever something was drawn.)
+        covered.push(mesh.chunks(4).filter(|p| p[2] == 0xff).count());
+        assert!(mesh == vertex, "another picture at {right} with {triangles}");
+    }
+    // Half the target's 64 x 64, but for the two half triangles at its ends; and about a half of that.
+    assert!((1900..=2048).contains(&covered[0]) && (900..=1100).contains(&covered[1]), "{covered:?}");
+    assert_eq!(d.r.corners.as_ref().expect("given").counts.drawn.load(Relaxed), 2, "{}", d.r.line());
+    d.r.frame();
+    d.quiet();
 }

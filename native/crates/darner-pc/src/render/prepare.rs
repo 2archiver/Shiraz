@@ -837,6 +837,23 @@ impl ByGame {
     }
 }
 
+/// Shiraz: the pipelines draws take, in the place of those of mesh programs that are drawn as vertex programs ([`super::corners`]): the vertex pipeline,
+/// and before the first that wants it the one that writes the corners' numbers.
+fn as_drawn(pipelines: &Pipelines, wanted: Vec<(u8, Wanted)>) -> Vec<(u8, Wanted)> {
+    let mut written = HashSet::new();
+    let mut out = Vec::with_capacity(wanted.len());
+    for (kind, (of, quad)) in wanted {
+        match pipelines.vertex_forms_of(&of) {
+            Some(forms) => {
+                out.extend(forms.writes.filter(|w| written.insert(w.compute)).map(|w| (kind, (w, false))));
+                out.push((kind, (forms.draws, quad)));
+            }
+            None => out.push((kind, (of, quad))),
+        }
+    }
+    out
+}
+
 /// Compiles everything that is missing. This is all such a process does; behind [`super::card`].
 pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String> {
     filling::watch(Memory::is_too_much);
@@ -854,7 +871,7 @@ pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String>
         _ => How::First(FIRST),
     };
     let finished = finished(device, own.as_deref());
-    let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into)).with_more(&places.more());
+    let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into)).with_more(&places.more()).with_vertices(super::corners::Vertices::asked());
     // (Beside the game, which loads from the same drive, that comes last. What the game has read of it is in memory.)
     // SAFETY: this thread's own priority.
     let quiet = |mode| if beside { _ = unsafe { SetThreadPriority(GetCurrentThread(), mode) } };
@@ -976,6 +993,7 @@ fn all(
         How::Beside(_) => wanted.iter_mut().for_each(|(kind, (of, _))| *kind = if of.compute.is_some() { 0 } else { *kind + 1 }),
         _ => {}
     }
+    let wanted = as_drawn(&pipelines, wanted);
     // (Shiraz: what a draw has something as good for already comes last: nobody waits for it.)
     let waits_for_nobody = |i: usize| match how {
         How::Beside(there) => pipelines.stands_in(&wanted[i].1.0, wanted[i].1.1).is_some_and(|name| there.contains(&name)),

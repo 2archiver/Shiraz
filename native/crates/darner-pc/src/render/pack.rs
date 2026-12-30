@@ -18,6 +18,7 @@
 //! list, and the picture was black. So where a program does not read, or the card refuses it, its digest is looked at, and a word beside the
 //! file ([`DAMAGED`]) has `darner.exe` make it anew.
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fs::File;
 use std::ops::Deref;
 use std::os::windows::io::AsRawHandle;
@@ -33,7 +34,9 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 use super::bindings::Bindings;
+use super::corners::Vertices;
 use super::desc::Stage;
+use super::joined;
 
 const TAG: &[u8; 8] = b"HUSTLER2";
 const HEAD: usize = 16;
@@ -46,6 +49,8 @@ const USUAL: u8 = 0;
 const JOINED: u8 = 2;
 /// A program for a driver that refuses its usual form.
 const PLAIN: u8 = 3;
+/// A mesh program as the vertex program it once was ([`super::corners`]), and its compute program for numbers.
+const VERTICES: u8 = 4;
 
 /// The end of the name of the file beside a pack that came to harm (`apps/darner`'s `making.rs` looks for it).
 const DAMAGED: &str = "damaged";
@@ -153,6 +158,9 @@ pub struct Pack {
     map: Arc<Map>,
     /// The programs of the two forms, by rising key.
     programs: Vec<Entry>,
+    /// Which mesh programs are drawn as vertex programs, and for those the pack has, the hash their program for numbers goes by.
+    vertices: Vertices,
+    numbers: HashMap<u64, u64>,
     /// See [`Self::with_others`].
     others: Option<PathBuf>,
     /// See [`Self::with_raw`].
@@ -189,7 +197,79 @@ impl Pack {
     pub fn open(path: &Path) -> Result<Self, String> {
         let map = Map::of(path)?;
         let programs = index(map.bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(Self { map: Arc::new(map), programs, others: None, raw: None, more: None, is_raw: false, file: path.to_owned(), damaged: AtomicBool::new(false) })
+        let mut pack = Self {
+            map: Arc::new(map),
+            programs,
+            vertices: Vertices::default(),
+            numbers: HashMap::new(),
+            others: None,
+            raw: None,
+            more: None,
+            is_raw: false,
+            file: path.to_owned(),
+            damaged: AtomicBool::new(false),
+        };
+        let mut first = HashMap::new();
+        for e in pack.programs.iter().filter(|e| e.form == VERTICES && e.stage == Stage::Compute) {
+            let mesh = pack.has(e.hash, Stage::Mesh) || pack.entry((e.hash, Stage::Mesh, JOINED)).is_some();
+            if mesh && pack.entry((e.hash, Stage::Vertex, VERTICES)).is_some() {
+                pack.numbers.insert(e.hash, *first.entry((e.at, e.code)).or_insert(e.hash));
+            }
+        }
+        Ok(pack)
+    }
+
+    /// Takes the vertex programs of `vertices` instead of all the pack has.
+    pub(crate) fn with_vertices(self, vertices: Vertices) -> Self {
+        Self { vertices, ..self }
+    }
+
+    /// Whether any mesh program may be drawn as a vertex program.
+    pub(super) fn has_vertices(&self) -> bool {
+        match &self.vertices {
+            Vertices::Packed(_) => !self.numbers.is_empty(),
+            Vertices::Folder(_) => true,
+            Vertices::Off => false,
+        }
+    }
+
+    /// Mesh program `mesh` (or the joined form under this key) can be drawn as a vertex program: the program that writes its numbers goes by
+    /// this hash ([`Self::numbers_program`]).
+    pub(super) fn numbers(&self, mesh: u64) -> Option<u64> {
+        match &self.vertices {
+            Vertices::Packed(without) => {
+                let left_out = without.contains(&mesh) || joined::mesh_of(mesh).is_some_and(|of| without.contains(&of));
+                self.numbers.get(&mesh).copied().filter(|_| !left_out)
+            }
+            Vertices::Folder(folder) => ["vertex", "corners"].iter().all(|k| folder.join(format!("{mesh:016x}.{k}.dxil")).is_file()).then_some(mesh),
+            Vertices::Off => None,
+        }
+    }
+
+    /// The program for numbers of corners that goes by `hash`.
+    pub(super) fn numbers_program(&self, hash: u64) -> Option<Code> {
+        match &self.vertices {
+            Vertices::Folder(folder) => whole(&folder.join(format!("{hash:016x}.corners.dxil"))),
+            _ => self.entry((hash, Stage::Compute, VERTICES)).map(|e| self.code(e)),
+        }
+    }
+
+    /// The vertex program that mesh program `hash` was.
+    fn vertex_of(&self, hash: u64) -> Option<Code> {
+        match &self.vertices {
+            Vertices::Folder(folder) => whole(&folder.join(format!("{hash:016x}.vertex.dxil"))),
+            _ => self.entry((hash, Stage::Vertex, VERTICES)).map(|e| self.code(e)),
+        }
+    }
+
+    /// Mesh program `hash` in quarters ([`super::corners`]).
+    pub(super) fn quarters(&self, hash: u64) -> Option<Code> {
+        match &self.vertices {
+            Vertices::Packed(without) if without.contains(&hash) => None,
+            Vertices::Packed(_) => self.entry((hash, Stage::Mesh, VERTICES)).map(|e| self.code(e)),
+            Vertices::Folder(folder) => whole(&folder.join(format!("{hash:016x}.quarters.dxil"))),
+            Vertices::Off => None,
+        }
     }
 
     /// With the programs of `file` as the raw forms of its own ([`raw_of`]), if it is there: `darner.exe` makes one for players who want raw
@@ -269,6 +349,13 @@ impl Pack {
 
     /// [`Self::find`] with the reason.
     pub fn program(&self, hash: u64, stage: Stage) -> Result<Program, String> {
+        // (A mesh program as a vertex program: with the bindings of the mesh program.)
+        if stage == Stage::Vertex
+            && !self.has(hash, stage)
+            && let Some(code) = self.vertex_of(hash)
+        {
+            return Ok(Program { code, bindings: self.program(joined::mesh_of(hash).unwrap_or(hash), Stage::Mesh)?.bindings });
+        }
         if let Some(raw) = self.raw.as_ref().filter(|raw| raw.has(raw_of(hash), stage)) {
             return raw.program(raw_of(hash), stage);
         }
@@ -354,6 +441,12 @@ impl Pack {
     }
 }
 
+/// All of a file as the code of a program.
+fn whole(file: &Path) -> Option<Code> {
+    let map = Map::of(file).ok()?;
+    Some(Code { at: 0, len: map.len, map: Arc::new(map) })
+}
+
 /// The stage's name in a message.
 pub(super) fn name(stage: Stage) -> &'static str {
     match stage {
@@ -388,7 +481,7 @@ fn index(file: &[u8]) -> Result<Vec<Entry>, String> {
         let Some(&stage) = STAGES.get(usize::from(stage)) else {
             return Err(format!("program {hash:016x} of stage number {stage}"));
         };
-        if [USUAL, JOINED, PLAIN].contains(&form) {
+        if [USUAL, JOINED, PLAIN, VERTICES].contains(&form) {
             let mark = *file[e + 24..].first_chunk().expect("inside a row");
             out.push(Entry { hash, stage, form, at: at as usize, bindings, code, mark, read: OnceLock::new() });
         }

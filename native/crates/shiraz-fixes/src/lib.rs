@@ -30,6 +30,10 @@ pub mod reads;
 pub mod saving;
 #[path = "../../../../crates/shiraz-fixes/src/settings_pages.rs"]
 pub mod settings_pages;
+#[path = "../../../../crates/shiraz-fixes/src/shapes.rs"]
+pub mod shapes;
+#[path = "../../../../crates/shiraz-fixes/src/trial.rs"]
+mod trial;
 #[path = "../../../../crates/shiraz-fixes/src/slow_motion.rs"]
 pub mod slow_motion;
 #[path = "../../../../crates/shiraz-fixes/src/texture_band.rs"]

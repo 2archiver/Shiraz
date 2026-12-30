@@ -269,29 +269,7 @@ impl Submission {
         let mut g = lock(&card.going);
         for order in orders {
             match order {
-                Order::Run(open) => {
-                    let kind = {
-                        let pair = &mut lock(&self.pairs)[open.number];
-                        pair.sent = true;
-                        pair.kind
-                    };
-                    match open.list.cast::<ID3D12CommandList>() {
-                        Ok(list) if kind == card.kind => {
-                            super::listing::ran(open.name, which);
-                            super::neural::ran(open.name);
-                            super::generate::ran(open.name);
-                            labels::went("run", which, open.name, 0);
-                            g.group.push(Some(list));
-                            let mut behind = std::mem::take(&mut g.behind);
-                            if which == 0 && PRESENTED.swap(false, Relaxed) {
-                                behind = clock::AFTER_PRESENT;
-                            }
-                            g.ran.push((open.number, open.marks, behind));
-                            self.counts.ran[which].fetch_add(1, Relaxed);
-                        }
-                        _ => self.lost(open, &self.counts.wrong),
-                    }
-                }
+                Order::Run(open) => self.run_open(which, card, &mut g, open),
                 Order::Wait { address, value } => {
                     self.flush(which, &mut g);
                     labels::went("waits", which, address, value);
@@ -505,7 +483,37 @@ impl Submission {
     }
 
     /// A list of ours that will not run.
-    fn lost(&self, open: Open, how: &AtomicU64) {
+    fn run_open(&self, which: usize, card: &Card, g: &mut Going, mut open: Open) {
+        if let Some(ahead) = open.ahead.take() {
+            self.run_open(which, card, g, *ahead);
+        }
+        let kind = {
+            let pair = &mut lock(&self.pairs)[open.number];
+            pair.sent = true;
+            pair.kind
+        };
+        match open.list.cast::<ID3D12CommandList>() {
+            Ok(list) if kind == card.kind => {
+                super::listing::ran(open.name, which);
+                super::neural::ran(open.name);
+                super::generate::ran(open.name);
+                labels::went("run", which, open.name, 0);
+                g.group.push(Some(list));
+                let mut behind = std::mem::take(&mut g.behind);
+                if which == 0 && PRESENTED.swap(false, Relaxed) {
+                    behind = clock::AFTER_PRESENT;
+                }
+                g.ran.push((open.number, open.marks, behind));
+                self.counts.ran[which].fetch_add(1, Relaxed);
+            }
+            _ => self.lost(open, &self.counts.wrong),
+        }
+    }
+
+    fn lost(&self, mut open: Open, how: &AtomicU64) {
+        if let Some(ahead) = open.ahead.take() {
+            self.give_back_open(*ahead);
+        }
         how.fetch_add(1, Relaxed);
         self.give_back(open.number);
     }
@@ -515,6 +523,13 @@ impl Submission {
     pub(super) fn not_run(&self) -> [u64; 2] {
         let c = &self.counts;
         [c.nowhere.load(Relaxed) + c.wrong.load(Relaxed), c.stale.load(Relaxed)]
+    }
+
+    fn give_back_open(&self, mut open: Open) {
+        if let Some(ahead) = open.ahead.take() {
+            self.give_back_open(*ahead);
+        }
+        self.give_back(open.number);
     }
 
     /// What the engine's list had in it when it began anew.
@@ -580,7 +595,7 @@ impl Lists for Submission {
         if let Some(number) = number {
             let p = &mut self.to_begin()[number];
             (p.begun, p.since) = (true, Instant::now());
-            return Ok(Open { list: p.list.clone(), number, name: 0, marks: Vec::new(), crumbs: Vec::new() });
+            return Ok(Open { list: p.list.clone(), number, name: 0, marks: Vec::new(), crumbs: Vec::new(), ahead: None });
         }
         let kind_of = [D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COMPUTE][kind];
         // SAFETY: plain creations.
@@ -591,7 +606,7 @@ impl Lists for Submission {
         };
         let mut pairs = self.to_begin();
         pairs.push(Pair { allocator, list: list.clone(), kind, begun: true, sent: false, since: Instant::now() });
-        Ok(Open { list, number: pairs.len() - 1, name: 0, marks: Vec::new(), crumbs: Vec::new() })
+        Ok(Open { list, number: pairs.len() - 1, name: 0, marks: Vec::new(), crumbs: Vec::new(), ahead: None })
     }
 
     fn send(&self, open: Open, token: usize) {
@@ -604,7 +619,7 @@ impl Lists for Submission {
 
     fn waste(&self, open: Open) {
         super::rings::wasted(open.number);
-        self.give_back(open.number);
+        self.give_back_open(open);
     }
 
     fn still(&self, f: &mut dyn FnMut()) -> Result<(), [usize; 2]> {

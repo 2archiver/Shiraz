@@ -31,6 +31,7 @@ pub(crate) mod canvas;
 mod card;
 pub(crate) mod clock;
 pub(crate) mod compiled;
+mod corners;
 mod crash;
 pub(crate) use crash::after_loss as watch_the_card;
 pub(crate) mod cvv;

@@ -56,7 +56,7 @@ pub fn build(stages: &[(Stage, &Bindings)], inputs: bool) -> Result<Signature, S
         }
     }
     for (plan, &(stage, b)) in plans.iter_mut().zip(stages) {
-        plan.cbvs = b.cbvs.iter().map(|c| TableCbv { slot: c.slot, entry: c.entry, param: params.view(stage, D3D12_ROOT_PARAMETER_TYPE_CBV, c.register) }).collect();
+        plan.cbvs = b.cbvs.iter().map(|c| TableCbv { register: c.register, slot: c.slot, entry: c.entry, param: params.view(stage, D3D12_ROOT_PARAMETER_TYPE_CBV, c.register) }).collect();
         plan.root_cbvs = params.root_views(stage, D3D12_ROOT_PARAMETER_TYPE_CBV, &b.root_cbvs);
     }
     for (plan, &(stage, b)) in plans.iter_mut().zip(stages) {
@@ -248,7 +248,7 @@ impl Params {
         let count = u32::from(views[views.len() - 1].0) - first + 1;
         let views: Vec<(u32, TableView)> = views.iter().map(|&(register, view)| (u32::from(register) - first, view)).collect();
         let is_half = views.iter().map(|(_, view)| halves.binary_search(&(view.slot, view.entry)).is_ok()).collect();
-        Run { param: self.table(stage, kind, first, count), count, views, is_half }
+        Run { param: self.table(stage, kind, first, count), first, count, views, is_half }
     }
 
     /// The shared table. Its descriptors stay as they are; with that alone a driver may take the view of a buffer for a plain address, and a

@@ -359,6 +359,7 @@ impl Recorder {
             // SAFETY: runs inside live buffers.
             unsafe { list.CopyBufferRegion(a, a_at, b, b_at, run) };
             self.worked = true;
+            self.wrote = true;
             (to, from, len) = (to + run, from + run, len - run);
         }
         // (What reads them waits for the copy.)
@@ -610,6 +611,7 @@ impl Recorder {
                 let run = len.min(r.space.room(address));
                 list.CopyBufferRegion(buffer, place, &m.resource, at, run);
                 self.worked = true;
+                self.wrote = true;
                 (address, at, len) = (address + run, at + run, len - run);
             }
             self.tracker.memory();

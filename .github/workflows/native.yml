@@ -45,6 +45,9 @@ jobs:
           # The Benchmark mode receipt (its gates, and how many rewrites it says there are).
           cargo test --locked --release -p darner-pc --lib receipt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Mesh programs taken apart into vertex programs (the validator looks at them).
+          cargo test --locked --release -p darner-shader --lib shapes_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --release -p darner-core -p darner-formats -p darner-pe -p darner-deflate -p darner-archive -p darner-pack -p darner-game -p shiraz-native-start -- --skip bcpack::parity::cache_identity_matches_the_reference
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

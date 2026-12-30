@@ -112,6 +112,9 @@ pub const JOINED: u8 = 2;
 /// A program of [`REFUSED`] without the pack's own clean-up (`emit::without_lean`), for a driver that refuses its usual form. Its code alone: what
 /// it binds stands with that.
 pub const PLAIN: u8 = 3;
+/// A mesh program split into a vertex program ([`Stage::Vertex`]) and a compute program ([`Stage::Compute`]) that fills the corner index ring
+/// (`render/corners.rs`). What the vertex program binds stands with its mesh program's usual form.
+pub const VERTICES: u8 = 4;
 
 /// The 32 forms of the pass that gathers the light of lamps. Some older drivers of NVIDIA's refuse all of them on RTX 30 and 40 cards, at every start
 /// (0x8007000E after a fifth of a second; Windows' word for it is memory, of which there is enough). The same drivers take them from Darner's classic
@@ -144,6 +147,8 @@ pub struct Went {
     pub joined: usize,
     /// Plain forms.
     pub plain: usize,
+    /// Mesh programs (usual and joined) that also have a vertex + corners pair ([`VERTICES`]).
+    pub vertices: usize,
     /// Of all, those a start before this one had made.
     pub kept: usize,
     /// Of all, those the pack of the version before had, which come out the same.
@@ -341,7 +346,7 @@ pub fn has_raw(hash: u64) -> bool {
 /// PC's may hands on the position alone; [`joined`] makes its others. `behind_mesh`: a pixel program that may stand behind a mesh program
 /// ([`behind_meshes`]). ([`set_card`] first.)
 pub fn program(hash: u64, container: &[u8], behind_mesh: bool) -> Vec<Result<Made, Missing>> {
-    form(hash, container, false, behind_mesh)
+    form(hash, container, false, behind_mesh, false)
 }
 
 /// The raw form of a program that has one ([`has_raw`]).
@@ -349,7 +354,7 @@ pub fn raw_program(hash: u64, container: &[u8]) -> Vec<Result<Made, Missing>> {
     if !has_raw(hash) {
         return vec![Err(Missing { hash, stage: None, why: "it has no raw form".to_owned() })];
     }
-    form(hash, container, true, false)
+    form(hash, container, true, false, false)
 }
 
 /// Our own code for a program, in the form that takes its things from root tables where the translation beside it has all that form was written for, else
@@ -367,7 +372,7 @@ fn put_own(
     own.put_into(heap()?)
 }
 
-fn form(hash: u64, container: &[u8], raw: bool, behind_mesh: bool) -> Vec<Result<Made, Missing>> {
+fn form(hash: u64, container: &[u8], raw: bool, behind_mesh: bool, want_vertices: bool) -> Vec<Result<Made, Missing>> {
     let native = match guarded(|| native(container)) {
         Ok(native) => native,
         Err(why) => return vec![Err(Missing { hash, stage: None, why })],
@@ -402,7 +407,17 @@ fn form(hash: u64, container: &[u8], raw: bool, behind_mesh: bool) -> Vec<Result
     };
     match native.stage {
         HwStage::Vs => vec![whole(Stage::Vertex)],
-        HwStage::Ms => vec![whole(Stage::Mesh)],
+        HwStage::Ms => {
+            let _ = emit::take_vertex_pair();
+            let mesh = emit::with_vertex_pair(want_vertices && !raw, || whole(Stage::Mesh));
+            let pair = if want_vertices && !raw && mesh.as_ref().is_ok_and(|m| !m.ours) { emit::take_vertex_pair() } else { let _ = emit::take_vertex_pair(); None };
+            let mut out = vec![mesh];
+            if let Some((vertex, corners)) = pair {
+                out.push(Ok(Made { hash, stage: Stage::Vertex, bindings: Vec::new(), code: vertex, ours: false, form: VERTICES }));
+                out.push(Ok(Made { hash, stage: Stage::Compute, bindings: Vec::new(), code: corners, ours: false, form: VERTICES }));
+            }
+            out
+        }
         HwStage::Cs => vec![whole(Stage::Compute)],
         _ => vec![whole(Stage::Pixel), whole(Stage::Quad)],
     }
@@ -451,20 +466,24 @@ struct Half<'a> {
 }
 
 impl Half<'_> {
-    fn made(&self) -> Result<Made, Missing> {
+    fn made(&self, want_vertices: bool) -> (Result<Made, Missing>, Option<(Vec<u8>, Vec<u8>)>) {
+        let want = want_vertices && self.stage == Stage::Mesh;
+        let _ = emit::take_vertex_pair();
         let made = || -> Result<Made, String> {
             let container = self.of.container;
             let usual = self.of.binds.iter().find(|b| b.0 == self.stage).ok_or("its usual form is missing")?;
             let native = guarded(|| native(container))?;
             let translate = || if self.stage == Stage::Quad { emit::translate_quad_masked(container) } else { emit::translate(container) };
             let bound = || emit::with_unknown_rows(self.stage != Stage::Mesh, || bound(true, translate));
-            let host = handed::with(self.reads.to_vec(), || guarded(|| bound().map_err(|e| e.to_string())))?;
+            let host = handed::with(self.reads.to_vec(), || emit::with_vertex_pair(want, || guarded(|| bound().map_err(|e| e.to_string()))))?;
             if bindings::written(&host, &native, &[])? != usual.1 {
                 return Err("it binds something else than the usual form".to_owned());
             }
             Ok(Made { hash: self.hash, stage: self.stage, bindings: Vec::new(), code: host.dxil, ours: false, form: JOINED })
         };
-        made().map_err(|why| Missing { hash: self.hash, stage: Some(self.stage), why: format!("half of a pair: {why}") })
+        let res = made().map_err(|why| Missing { hash: self.hash, stage: Some(self.stage), why: format!("half of a pair: {why}") });
+        let pair = if want && res.is_ok() { emit::take_vertex_pair() } else { let _ = emit::take_vertex_pair(); None };
+        (res, pair)
     }
 }
 
@@ -562,6 +581,8 @@ struct Pack {
     journal: File,
     at: u64,
     list: BTreeMap<(u64, Stage, u8), Entry>,
+    /// Deduplicates identical `corners` compute blobs (`(mark, code_len) -> file offset`) so `render/pack.rs` shares one compute PSO.
+    corners: HashMap<([u8; 24], u32), u64>,
 }
 
 impl Pack {
@@ -572,12 +593,23 @@ impl Pack {
         let mut rows = Vec::new();
         journal.read_to_end(&mut rows)?;
         let len = file.metadata()?.len();
-        let (mut at, mut whole, mut list) = (HEAD + ENTRY * ROOM, 0, BTreeMap::new());
+        let (mut at, mut whole, mut list, mut corners) = (HEAD + ENTRY * ROOM, 0, BTreeMap::new(), HashMap::new());
         file.seek(SeekFrom::Start(at.min(len)))?;
         let mut bytes = Vec::new();
         for row in rows.as_chunks::<{ ENTRY as usize }>().0 {
             let Some((key, entry)) = Entry::read(row) else { break };
             let size = u64::from(entry.bindings) + u64::from(entry.code);
+            let is_corners = key.2 == VERTICES && key.1 == Stage::Compute && entry.bindings == 0;
+            if is_corners && entry.at < at {
+                if corners.get(&(entry.mark, entry.code)) != Some(&entry.at) {
+                    break;
+                }
+                whole += ENTRY;
+                if list.contains_key(&(key.0, Stage::Mesh, USUAL)) {
+                    list.insert(key, entry);
+                }
+                continue;
+            }
             if entry.at != at || at + size > len {
                 break;
             }
@@ -588,16 +620,35 @@ impl Pack {
                 break;
             }
             (at, whole) = (at + size, whole + ENTRY);
+            if is_corners {
+                corners.entry((entry.mark, entry.code)).or_insert(entry.at);
+            }
             // (Pairs are made again: they are numbered in one go. So are the few plain forms.)
-            if key.2 == USUAL {
+            if key.2 == USUAL || (key.2 == VERTICES && list.contains_key(&(key.0, Stage::Mesh, USUAL))) {
                 list.insert(key, entry);
             }
+        }
+        // Drop any half-written VERTICES pair if the run stopped between writing Vertex and Compute.
+        let orphan: Vec<_> = list
+            .keys()
+            .copied()
+            .filter(|&(h, st, form)| {
+                form == VERTICES
+                    && match st {
+                        Stage::Vertex => !list.contains_key(&(h, Stage::Compute, VERTICES)),
+                        Stage::Compute => !list.contains_key(&(h, Stage::Vertex, VERTICES)),
+                        _ => true,
+                    }
+            })
+            .collect();
+        for key in orphan {
+            list.remove(&key);
         }
         file.set_len(at)?;
         journal.set_len(whole)?;
         file.seek(SeekFrom::Start(at))?;
         journal.seek(SeekFrom::Start(whole))?;
-        Ok(Self { path, file, journal, at, list })
+        Ok(Self { path, file, journal, at, list, corners })
     }
 
     /// What was made of program `hash` before, if all of it was.
@@ -621,12 +672,24 @@ impl Pack {
         if self.list.len() as u64 == ROOM {
             return Err(std::io::Error::other("more programs than its list has room for"));
         }
-        let entry = Entry { code: m.code.len() as u32, at: self.at, bindings: m.bindings.len() as u32, mark: mark(&m.bindings, &m.code) };
+        let digest = mark(&m.bindings, &m.code);
+        let code_len = m.code.len() as u32;
+        let is_corners = m.form == VERTICES && m.stage == Stage::Compute && m.bindings.is_empty();
         let key = (hash, m.stage, m.form);
+        if is_corners && let Some(&at) = self.corners.get(&(digest, code_len)) {
+            let entry = Entry { code: code_len, at, bindings: 0, mark: digest };
+            self.journal.write_all(&entry.bytes(key))?;
+            self.list.insert(key, entry);
+            return Ok(());
+        }
+        let entry = Entry { code: code_len, at: self.at, bindings: m.bindings.len() as u32, mark: digest };
         self.file.write_all(&m.bindings)?;
         self.file.write_all(&m.code)?;
         self.journal.write_all(&entry.bytes(key))?;
         self.list.insert(key, entry);
+        if is_corners {
+            self.corners.insert((digest, code_len), self.at);
+        }
         self.at += (m.bindings.len() + m.code.len()) as u64;
         Ok(())
     }
@@ -660,6 +723,7 @@ fn whole_of(of: impl Fn(Stage) -> Option<Entry>) -> Option<Vec<(Stage, Entry)>> 
 struct Before {
     file: Mutex<File>,
     list: HashMap<(u64, Stage), Entry>,
+    vertices: HashMap<(u64, Stage), Entry>,
 }
 
 impl Before {
@@ -674,27 +738,44 @@ impl Before {
         }
         let mut rows = vec![0; (count * ENTRY) as usize];
         file.read_exact(&mut rows)?;
-        let rows = rows.as_chunks::<{ ENTRY as usize }>().0.iter().filter_map(Entry::read);
         let fits = |e: &Entry| e.at.checked_add(u64::from(e.bindings) + u64::from(e.code)).is_some_and(|end| end <= len);
-        let list = rows.filter(|(key, e)| key.2 == USUAL && fits(e)).map(|((hash, stage, _), e)| ((hash, stage), e)).collect();
-        Ok(Self { file: Mutex::new(file), list })
+        let (mut list, mut vertices) = (HashMap::new(), HashMap::new());
+        for (key, e) in rows.as_chunks::<{ ENTRY as usize }>().0.iter().filter_map(Entry::read) {
+            if !fits(&e) {
+                continue;
+            }
+            match key.2 {
+                USUAL => drop(list.insert((key.0, key.1), e)),
+                VERTICES => drop(vertices.insert((key.0, key.1), e)),
+                _ => {}
+            }
+        }
+        Ok(Self { file: Mutex::new(file), list, vertices })
     }
 
     /// Program `hash` as it stands there, if it is whole and would come out the same.
-    fn has(&self, hash: u64) -> Option<Vec<Made>> {
+    fn has(&self, hash: u64, want_vertices: bool) -> Option<Vec<Made>> {
         // (Ours are only copied: always as this version has them.)
         let there = whole_of(|stage| self.list.get(&(hash, stage)).copied()).filter(|_| !ours::has(hash) && !anew(hash))?;
-        there.into_iter().map(|(stage, entry)| self.one(hash, stage, entry)).collect()
+        let mut out: Vec<Made> = there.iter().map(|&(stage, entry)| self.one(hash, stage, USUAL, entry)).collect::<Option<_>>()?;
+        if want_vertices && there.len() == 1 && there[0].0 == Stage::Mesh {
+            // Re-translate mesh shaders when upgrading from a pack without VERTICES entries.
+            let v = *self.vertices.get(&(hash, Stage::Vertex))?;
+            let c = *self.vertices.get(&(hash, Stage::Compute))?;
+            out.push(self.one(hash, Stage::Vertex, VERTICES, v)?);
+            out.push(self.one(hash, Stage::Compute, VERTICES, c)?);
+        }
+        Some(out)
     }
 
-    fn one(&self, hash: u64, stage: Stage, entry: Entry) -> Option<Made> {
+    fn one(&self, hash: u64, stage: Stage, form: u8, entry: Entry) -> Option<Made> {
         let mut bindings = vec![0; entry.bindings as usize + entry.code as usize];
         {
             let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
             file.seek(SeekFrom::Start(entry.at)).and_then(|_| file.read_exact(&mut bindings)).ok()?;
         }
         let code = bindings.split_off(entry.bindings as usize);
-        (mark(&bindings, &code) == entry.mark).then_some(Made { hash, stage, bindings, code, ours: false, form: USUAL })
+        (mark(&bindings, &code) == entry.mark).then_some(Made { hash, stage, bindings, code, ours: false, form })
     }
 }
 
@@ -714,11 +795,14 @@ struct State<'c> {
 pub type Check<'a> = &'a (dyn Fn(&Made) -> Result<(), String> + Sync);
 
 impl State<'_> {
-    fn add(&mut self, made: Result<Made, Missing>, is_kept: bool) {
+    fn add(&mut self, made: Result<Made, Missing>, is_kept: bool) -> Option<u64> {
         let m = match made {
-            Ok(_) if self.failed.is_some() => return,
+            Ok(_) if self.failed.is_some() => return None,
             Ok(m) => m,
-            Err(missing) => return self.went.missing.push(missing),
+            Err(missing) => {
+                self.went.missing.push(missing);
+                return None;
+            }
         };
         let mut key = m.hash;
         if m.form == JOINED && m.stage == Stage::Mesh {
@@ -729,13 +813,15 @@ impl State<'_> {
         }
         if !is_kept && let Err(e) = self.pack.put(key, &m) {
             self.failed = Some(e);
-            return;
+            return None;
         }
         self.went.made[m.stage as usize] += usize::from(m.form == USUAL);
         self.went.joined += usize::from(m.form == JOINED);
         self.went.plain += usize::from(m.form == PLAIN);
+        self.went.vertices += usize::from(m.form == VERTICES && m.stage == Stage::Vertex);
         self.went.ours += usize::from(m.ours);
-        self.went.kept += usize::from(is_kept);
+        self.went.kept += usize::from(is_kept && m.form == USUAL);
+        Some(key)
     }
 }
 
@@ -835,9 +921,12 @@ pub fn make_redoing<C: AsRef<[u8]> + Sync>(
     } else {
         HashSet::new()
     };
-    let taken = |hash| before.as_ref().filter(|_| !anew_too.contains(&hash)).and_then(|before| before.has(hash));
+    let want_vertices = card.nvidia;
+    let taken = |hash| before.as_ref().filter(|_| !anew_too.contains(&hash)).and_then(|before| before.has(hash, want_vertices));
     let refused: &[u64] = if card.nvidia { &REFUSED } else { &[] };
-    make_of(containers, card, &taken, refused, work, out, threads, check, tell, &|hash, container| program(hash, container, behind.contains(&hash)))
+    make_of(containers, card, want_vertices, &taken, refused, work, out, threads, check, tell, &|hash, container| {
+        form(hash, container, false, behind.contains(&hash), want_vertices)
+    })
 }
 
 /// Shiraz: whether GFX10 code may loop: a branch to itself or back, or a jump through a register (which may go back). Code that cannot be read
@@ -877,10 +966,11 @@ pub fn make_others<C: AsRef<[u8]> + Sync>(
     check: Check<'_>,
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
+    let want_vertices = card.nvidia;
     let refused: &[u64] = if card.nvidia { &REFUSED } else { &[] };
     let pixel = |container: &[u8]| guarded(|| native(container)).is_ok_and(|native| native.stage == HwStage::Ps);
-    make_of(containers, card, &|_| None, refused, work, out, threads, check, tell, &|hash, container| {
-        program(hash, container, card.nvidia && pixel(container))
+    make_of(containers, card, want_vertices, &|_| None, refused, work, out, threads, check, tell, &|hash, container| {
+        form(hash, container, false, card.nvidia && pixel(container), want_vertices)
     })
 }
 
@@ -894,13 +984,14 @@ pub fn make_raw<C: AsRef<[u8]> + Sync>(
     check: Check<'_>,
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
-    make_of(containers, card, &|_| None, &[], work, out, threads, check, tell, &raw_program)
+    make_of(containers, card, false, &|_| None, &[], work, out, threads, check, tell, &raw_program)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn make_of<C: AsRef<[u8]> + Sync>(
     containers: &[(u64, C)],
     card: Card,
+    want_vertices: bool,
     taken: &(dyn Fn(u64) -> Option<Vec<Made>> + Sync),
     refused: &[u64],
     work: &Path,
@@ -938,10 +1029,10 @@ fn make_of<C: AsRef<[u8]> + Sync>(
         };
         let is_kept = kept.is_some();
         let taken = if is_kept { None } else { taken(hash) };
-        let taken_of_it = taken.as_ref().map_or(0, Vec::len);
+        let taken_of_it = taken.as_ref().map_or(0, |v| v.iter().filter(|m| m.form == USUAL).count());
         let made = kept.or(taken).map_or_else(|| of_container(hash, container).into_iter().map(|m| checked(m, check)).collect(), |there| there.into_iter().map(Ok).collect::<Vec<_>>());
         // (Ours are the whole program and stand in no pair that needs this.)
-        let good = || made.iter().filter_map(|m| m.as_ref().ok());
+        let good = || made.iter().filter_map(|m| m.as_ref().ok()).filter(|m| m.form == USUAL);
         let plain = good().next().filter(|m| !m.ours && refused.contains(&hash)).map(|m| checked(plain(hash, container, m), check));
         let first = good().next().filter(|m| !m.ours);
         let pixel = first.filter(|m| m.stage == Stage::Pixel);
@@ -958,8 +1049,11 @@ fn make_of<C: AsRef<[u8]> + Sync>(
             _ => {}
         }
         state.went.taken += taken_of_it;
-        made.into_iter().for_each(|m| state.add(m, is_kept));
-        plain.into_iter().for_each(|m| state.add(m, false));
+        if is_kept && state.pack.list.contains_key(&(hash, Stage::Vertex, VERTICES)) {
+            state.went.vertices += 1;
+        }
+        made.into_iter().for_each(|m| { state.add(m, is_kept); });
+        plain.into_iter().for_each(|m| { state.add(m, false); });
     };
     let mut all = each(containers.len(), threads, &program, &|done| tell(done as u64, total));
 
@@ -973,8 +1067,22 @@ fn make_of<C: AsRef<[u8]> + Sync>(
         hold().went.missing.extend(missing);
         let half = |n: usize| {
             let half: &Half<'_> = &halves[n];
-            let made = checked(half.made(), check);
-            hold().add(made, false);
+            let (made, pair) = half.made(want_vertices);
+            let made = checked(made, check);
+            let pair = pair.and_then(|(v, c)| {
+                let vm = Made { hash: half.hash, stage: Stage::Vertex, bindings: Vec::new(), code: v, ours: false, form: VERTICES };
+                let cm = Made { hash: half.hash, stage: Stage::Compute, bindings: Vec::new(), code: c, ours: false, form: VERTICES };
+                (check(&vm).is_ok() && check(&cm).is_ok()).then_some((vm, cm))
+            });
+            let mut state = hold();
+            if let Some(key) = state.add(made, false)
+                && let Some((mut vm, mut cm)) = pair
+            {
+                vm.hash = key;
+                cm.hash = key;
+                state.add(Ok(vm), false);
+                state.add(Ok(cm), false);
+            }
         };
         let from = containers.len() as u64;
         all = each(halves.len(), threads, &half, &|done| tell(from + (total - from) * done as u64 / halves.len().max(1) as u64, total));
@@ -1163,6 +1271,9 @@ mod tests {
             bound(3, Stage::Quad, false, b"not rooted, masked"),
             bound(4, Stage::Pixel, false, b"without its other form"),
             bound(5, Stage::Mesh, false, b"mesh"),
+            Made { hash: 5, stage: Stage::Vertex, bindings: Vec::new(), code: b"mesh-vs".to_vec(), ours: false, form: VERTICES },
+            Made { hash: 5, stage: Stage::Compute, bindings: Vec::new(), code: b"mesh-cs".to_vec(), ours: false, form: VERTICES },
+            bound(8, Stage::Mesh, false, b"old mesh without vertices"),
             bound(6, Stage::Vertex, false, b"damaged"),
             Made { bindings: b"another form".to_vec(), ..one(7, Stage::Mesh, b"unreadable") },
             bound(0x002e_93a6_cc2a_a355, Stage::Compute, false, b"ours, as it was"),
@@ -1177,19 +1288,51 @@ mod tests {
         bytes[damaged] ^= 1;
         std::fs::write(&old, bytes).unwrap();
         let before = Before::open(&old).unwrap();
-        let taken = [1, 2, 3, 4, 5, 6, 7, 0x002e_93a6_cc2a_a355, COUNTS[1], IDLE_SINCE[0], TURNS].map(|hash| before.has(hash).map_or(0, |made| made.len()));
-        assert_eq!(taken, [1, 2, 2, 0, 1, 0, 1, 0, 0, 0, 1]);
+        let taken = [1, 2, 3, 4, 5, 6, 7, 8, 0x002e_93a6_cc2a_a355, COUNTS[1], IDLE_SINCE[0], TURNS].map(|hash| before.has(hash, true).map_or(0, |made| made.len()));
+        // (5 has its vertex program with it; 7 and 8 are mesh programs without: they are made again.)
+        assert_eq!(taken, [1, 2, 2, 0, 3, 0, 0, 0, 0, 0, 0, 1]);
+        // For AMD's cards, which draw with mesh programs, it is taken as it is.
+        assert_eq!(before.has(8, false).map_or(0, |m| m.len()), 1);
         // Into the new pack, as they stood there; what is not there is made (here: of no container).
         let (next, out) = (at.0.join("next"), at.0.join("new.pack"));
         std::fs::create_dir_all(&next).unwrap();
-        let containers = [1, 3, 4, 5].map(|hash| (hash, b"no container"));
+        let containers = [1, 3, 4, 5, 8].map(|hash| (hash, b"no container"));
         let went = make(&containers, CARD, Some(&old), &next, &out, 2, &|_| Ok(()), &|_, _| ()).unwrap();
-        assert_eq!((went.taken, went.missing.iter().map(|m| m.hash).collect::<Vec<_>>()), (4, vec![4]));
+        assert_eq!((went.taken, went.vertices, went.missing.iter().map(|m| m.hash).collect::<Vec<_>>()), (4, 1, vec![4, 8]));
         let new = Before::open(&out).unwrap();
-        assert_eq!(new.has(3).unwrap().into_iter().map(|m| m.code).collect::<Vec<_>>(), [&b"not rooted"[..], b"not rooted, masked"]);
+        assert_eq!(new.has(3, true).unwrap().into_iter().map(|m| m.code).collect::<Vec<_>>(), [&b"not rooted"[..], b"not rooted, masked"]);
+        assert_eq!(new.has(5, true).unwrap().len(), 3);
         // No pack at all, or something else: everything is made.
         std::fs::write(&old, b"something else").unwrap();
         assert!(Before::open(&old).is_err() && Before::open(&at.0.join("none")).is_err());
+    }
+
+    #[test]
+    fn vertices_form_dedups_corners_and_recovers_after_stop() {
+        let at = Folder::new("vertices-dedup");
+        let mut pack = Pack::open(&at.0, CARD).unwrap();
+        let shared_corners = b"shared corners dxil bytes";
+        let m1 = one(10, Stage::Mesh, b"mesh10");
+        let v1 = Made { hash: 10, stage: Stage::Vertex, bindings: Vec::new(), code: b"vs10".to_vec(), ours: false, form: VERTICES };
+        let c1 = Made { hash: 10, stage: Stage::Compute, bindings: Vec::new(), code: shared_corners.to_vec(), ours: false, form: VERTICES };
+        let m2 = one(20, Stage::Mesh, b"mesh20");
+        let v2 = Made { hash: 20, stage: Stage::Vertex, bindings: Vec::new(), code: b"vs20".to_vec(), ours: false, form: VERTICES };
+        let c2 = Made { hash: 20, stage: Stage::Compute, bindings: Vec::new(), code: shared_corners.to_vec(), ours: false, form: VERTICES };
+        for m in [&m1, &v1, &c1, &m2, &v2, &c2] {
+            pack.put(m.hash, m).unwrap();
+        }
+        // Identical corners blobs must share the exact same file offset!
+        let e_c1 = pack.list[&(10, Stage::Compute, VERTICES)];
+        let e_c2 = pack.list[&(20, Stage::Compute, VERTICES)];
+        assert_eq!(e_c1.at, e_c2.at);
+        assert_eq!(e_c1.code, e_c2.code);
+        let end = pack.at;
+        drop(pack);
+        // Resume from journal and verify both USUAL and deduped VERTICES entries survive!
+        let pack = Pack::open(&at.0, CARD).unwrap();
+        assert_eq!(pack.at, end);
+        assert_eq!(pack.list.len(), 6);
+        assert_eq!(pack.list[&(10, Stage::Compute, VERTICES)].at, pack.list[&(20, Stage::Compute, VERTICES)].at);
     }
 
     #[test]
@@ -1249,5 +1392,142 @@ mod tests {
         // `put_own` must fall back to the heap-indexed form instead of dropping the shader.
         let (host, structures) = put_own(own, || Ok(empty()), || Ok(empty())).expect("falls back to heap-indexed form");
         assert!(structures.is_empty() && !host.dxil.is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn real_game_mesh_vertex_validate() {
+        use darner_shader::emit::validator::Validator;
+        let game = std::env::var_os("DARNER_TEST_GAME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Users\eshas\Downloads\scarlett"));
+        let limit: usize = std::env::var("DARNER_TEST_LIMIT").ok().and_then(|s| s.parse().ok()).unwrap_or(usize::MAX);
+        set_card(CARD);
+        let t0 = std::time::Instant::now();
+        let all = of_game(&game, 16).expect("read game archives");
+        let meshes: Vec<(u64, Vec<u8>)> = all
+            .into_iter()
+            .filter(|(_, c)| guarded(|| native(c)).is_ok_and(|n| n.stage == HwStage::Ms))
+            .take(limit)
+            .collect();
+        eprintln!("Found {} mesh shaders in {:.1}s", meshes.len(), t0.elapsed().as_secs_f64());
+
+        let stats = Mutex::new((
+            0usize, // converted
+            0usize, // one_piece
+            0usize, // v_valid
+            0usize, // c_valid
+            HashMap::<&'static str, usize>::new(), // refusals
+            HashMap::<String, (usize, u64)>::new(), // v_errors
+            HashMap::<String, (usize, u64)>::new(), // c_errors
+            HashSet::<[u8; 24]>::new(), // unique corners
+            0usize, // total v bytes
+            0usize, // total c bytes
+            0usize, // unique c bytes
+        ));
+        let val_path = Validator::default_path().expect("dxil.dll");
+        let t1 = std::time::Instant::now();
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                std::thread::Builder::new()
+                    .stack_size(STACK)
+                    .spawn_scoped(s, || {
+                        let mut val = Validator::load(Some(&val_path)).expect("load validator");
+                        loop {
+                            let i = next.fetch_add(1, Relaxed);
+                            if i >= meshes.len() {
+                                break;
+                            }
+                            let (hash, ref container) = meshes[i];
+                            let _ = emit::take_vertex_pair_result();
+                            let res = emit::with_vertex_pair(true, || program(hash, container, false));
+                            if res.first().is_none_or(Result::is_err) {
+                                continue;
+                            }
+                            let Some(pair) = emit::take_vertex_pair_result() else { continue };
+                            let mut st = stats.lock().unwrap();
+                            match pair {
+                                Ok((mut v, mut c, one)) => {
+                                    st.0 += 1;
+                                    if one {
+                                        st.1 += 1;
+                                    }
+                                    st.8 += v.len();
+                                    st.9 += c.len();
+                                    let cm = mark(&[], &c);
+                                    if st.7.insert(cm) {
+                                        st.10 += c.len();
+                                    }
+                                    drop(st);
+                                    let vr = val.validate(&mut v);
+                                    let cr = val.validate(&mut c);
+                                    let mut st = stats.lock().unwrap();
+                                    match vr {
+                                        Ok(()) => st.2 += 1,
+                                        Err(e) => {
+                                            let first = e.lines().next().unwrap_or(&e).to_owned();
+                                            let entry = st.5.entry(first).or_insert((0, hash));
+                                            entry.0 += 1;
+                                        }
+                                    }
+                                    match cr {
+                                        Ok(()) => st.3 += 1,
+                                        Err(e) => {
+                                            let first = e.lines().next().unwrap_or(&e).to_owned();
+                                            let entry = st.6.entry(first).or_insert((0, hash));
+                                            entry.0 += 1;
+                                        }
+                                    }
+                                }
+                                Err(why) => {
+                                    *st.4.entry(why).or_default() += 1;
+                                }
+                            }
+                        }
+                    })
+                    .unwrap();
+            }
+        });
+        let st = stats.into_inner().unwrap();
+        eprintln!(
+            "Done in {:.1}s: converted={}/{} (one_piece={}), v_valid={}/{}, c_valid={}/{}, unique_corners={}, v_MB={:.1}, c_raw_MB={:.1}, c_dedup_MB={:.1}",
+            t1.elapsed().as_secs_f64(),
+            st.0,
+            meshes.len(),
+            st.1,
+            st.2,
+            st.0,
+            st.3,
+            st.0,
+            st.7.len(),
+            st.8 as f64 / 1048576.0,
+            st.9 as f64 / 1048576.0,
+            st.10 as f64 / 1048576.0,
+        );
+        let mut refs: Vec<_> = st.4.into_iter().collect();
+        refs.sort_by(|a, b| b.1.cmp(&a.1));
+        eprintln!("Refusals:");
+        for (why, n) in refs {
+            eprintln!("  {n:5}  {why}");
+        }
+        if !st.5.is_empty() {
+            eprintln!("Vertex validation errors:");
+            let mut errs: Vec<_> = st.5.into_iter().collect();
+            errs.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+            for (e, (n, h)) in errs.into_iter().take(15) {
+                eprintln!("  {n:5} (e.g. {h:016x})  {e}");
+            }
+        }
+        if !st.6.is_empty() {
+            eprintln!("Corners validation errors:");
+            let mut errs: Vec<_> = st.6.into_iter().collect();
+            errs.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+            for (e, (n, h)) in errs.into_iter().take(15) {
+                eprintln!("  {n:5} (e.g. {h:016x})  {e}");
+            }
+        }
+        assert_eq!(st.2, st.0, "vertex validation failures");
+        assert_eq!(st.3, st.0, "corners validation failures");
     }
 }

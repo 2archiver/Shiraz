@@ -23,7 +23,7 @@ pub(super) fn make(task: &Task) -> Result<()> {
     let went = darner_pack::make(&containers, card, task.before, task.work, task.out, threads, &|_| Ok(()), task.tell).map_err(|why| anyhow!(why))?;
     let made: usize = went.made.iter().sum();
     ensure!(made > 0, "none of the game's {} shaders could be converted, such as {}", containers.len(), went.missing.first().map_or("", |m| &m.why));
-    let mut text = format!("{made} programs and {} halves of pairs made for {card}, {} not\n", went.joined, went.missing.len());
+    let mut text = format!("{made} programs, {} halves of pairs and {} vertex-split meshes made for {card}, {} not\n", went.joined, went.vertices, went.missing.len());
     println!("native         {}", text.trim());
     if went.taken > 0 {
         println!("native         {} of them as the pack before had them", went.taken);

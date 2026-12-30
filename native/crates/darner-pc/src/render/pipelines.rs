@@ -47,7 +47,7 @@ use super::pack::{Code, Pack};
 use super::plan::{Plan, Source};
 use super::slow::{self, On};
 use shiraz_fixes::mesh_room;
-use super::{joined, rectangles, rootsig, sampler_places, values};
+use super::{corners, joined, rectangles, rootsig, sampler_places, values};
 
 /// shaders/quad_mask.hlsl, as its header says how.
 pub const QUAD_MASK_SHADER: &[u8] = include_bytes!("../../shaders/quad_mask.dxil");
@@ -240,6 +240,11 @@ impl Made {
     }
 
     /// Why there is no pipeline state and never will be.
+    /// Whether a draw wanted it in this turn or later ([`Pipelines::turn`]).
+    pub(super) fn was_wanted(&self, turn: u32) -> bool {
+        self.last.load(Ordering::Relaxed) >= turn
+    }
+
     pub fn failed(&self) -> Option<&str> {
         self.failed.get().map(String::as_str)
     }
@@ -456,6 +461,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What draws in the place of a mesh pipeline ([`super::corners`]).
+pub(super) struct VertexForms {
+    /// The vertex pipeline (or mesh pipeline in quarters) that draws.
+    pub(super) draws: Pipeline,
+    /// The compute pipeline that writes corner numbers (`None` for quarters).
+    pub(super) writes: Option<Pipeline>,
+}
+
 impl Pipelines {
     /// `threads`: how many pipelines are made at a time. (With none they only wait.)
     pub fn new(device: &ID3D12Device, pack: Arc<Pack>, threads: usize) -> Result<Self, String> {
@@ -539,20 +552,47 @@ impl Pipelines {
         self.most
     }
 
+    /// What draws in the place of mesh pipeline `of` ([`corners`]).
+    pub(super) fn vertex_forms_of(&self, of: &Pipeline) -> Option<VertexForms> {
+        let pack = &*self.shared.pack;
+        if let Some(mesh) = of.mesh.filter(|&mesh| of.graphics.is_some() && pack.quarters(mesh).is_some()) {
+            let draws = Pipeline { vertex: Some(mesh), ..of.clone() };
+            Programs::of(pack, &draws, false).ok()?.code(pack).ok()?;
+            return Some(VertexForms { draws, writes: None });
+        }
+        let mesh = of.mesh.filter(|_| of.graphics.is_some() && pack.has_vertices())?;
+        if !std::iter::once(mesh).chain(joined::forms(mesh)).any(|key| pack.numbers(key).is_some()) {
+            return None;
+        }
+        let key = Programs::of(pack, of, false).ok()?.form(pack).ok()?.0;
+        let forms = vertex_forms(of, key, pack.numbers(key)?);
+        Programs::of(pack, &forms.draws, false).ok()?.code(pack).ok()?;
+        Some(forms)
+    }
+
+    pub(crate) fn pack(&self) -> &Pack {
+        &self.shared.pack
+    }
+
     /// The pipeline of description `of`, for a draw or dispatch that wants it now. `quad`: the form that leaves out pixels of each four by
     /// the quad mask (of no account for compute). Keep what it returns: each search writes the whole description down as its key.
     pub fn get(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, NOW, false)
+        self.shared.ask(of, quad, NOW, false, None)
     }
 
     /// [`Self::get`] for a pipeline a later draw may want: made when nothing else is to do.
     pub fn prepare(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, AHEAD, false)
+        self.shared.ask(of, quad, AHEAD, false, None)
+    }
+
+    /// [`Self::get`] or [`Self::prepare`] for a pipeline that draws for another one: counted under `name`.
+    pub(super) fn drawing_for(&self, of: &Pipeline, quad: bool, name: Name, ahead: bool) -> Arc<Made> {
+        self.shared.ask(of, quad, if ahead { AHEAD } else { NOW }, false, Some(name))
     }
 
     /// The same for one a draw wants in a moment: before all others that are made ahead.
     pub(super) fn prepare_next(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, AHEAD, true)
+        self.shared.ask(of, quad, AHEAD, true, None)
     }
 
     pub fn stats(&self) -> Stats {
@@ -617,6 +657,9 @@ impl Pipelines {
     pub(crate) fn work(&self, of: &Pipeline) -> u32 {
         let each = [(of.compute, Stage::Compute, 15), (of.mesh, Stage::Mesh, 11), (of.vertex, Stage::Vertex, 2), (of.pixel, Stage::Pixel, 8)];
         let long = |hash: Option<u64>, stage| hash.and_then(|h| self.shared.pack.find(h, stage)).map_or(0, |p| p.code.len());
+        if let (Some(numbers), Some(_)) = (of.compute, of.mesh) {
+            return (self.shared.pack.numbers_program(numbers).map_or(0, |code| code.len()) * 15 / 1024) as u32;
+        }
         (each.into_iter().map(|(hash, stage, ms)| long(hash, stage) * ms).sum::<usize>() / 1024) as u32
     }
 
@@ -745,13 +788,13 @@ impl Drop for Made {
 }
 
 impl Shared {
-    /// `next`: not behind what is made ahead already.
-    fn ask(&self, of: &Pipeline, quad: bool, urgency: u8, next: bool) -> Arc<Made> {
+    /// `next`: not behind what is made ahead already. `called`: the name it is counted under.
+    fn ask(&self, of: &Pipeline, quad: bool, urgency: u8, next: bool, called: Option<Name>) -> Arc<Made> {
         let quad = quad && of.compute.is_none();
         let key = key(of, quad);
         let known = lock(&self.all).get(&key).cloned();
         let made = known.unwrap_or_else(|| {
-            let name = compiled::name(NAMELESS, &key);
+            let name = called.unwrap_or_else(|| compiled::name(NAMELESS, &key));
             let fresh = Arc::new(self.describe(of, quad, name).unwrap_or_else(|why| Made::refused(why, name)));
             // (Outside the lock, so two threads may have made the same one: the first in stays.)
             lock(&self.all).entry(key).or_insert(fresh).clone()
@@ -826,7 +869,12 @@ impl Shared {
             Pixel::Of(p) => stages.push((p.stage, &p.bindings)),
             Pixel::MaskAlone => stages.push((Stage::Quad, &QUAD_MASK_BINDINGS)),
         }
-        let rootsig::Signature { bytes, plan } = rootsig::build(&stages, inputs).map_err(|e| self.wrong(&programs, e))?;
+        let rootsig::Signature { bytes, plan } = if of.compute.is_some() && of.mesh.is_some() {
+            stages.clear();
+            rootsig::Signature { bytes: corners::signature()?, plan: Plan { slot_entries: Vec::new(), slot_ranges: Vec::new(), system: None, stages: Vec::new(), dwords: 0 } }
+        } else {
+            rootsig::build(&stages, inputs).map_err(|e| self.wrong(&programs, e))?
+        };
         let name = compiled::name(compiled::name(NAMELESS, &key(of, quad)), &bytes);
         let (signature, plan) = self.signature(bytes, plan)?;
         let rectangles = if of.graphics.as_ref().is_some_and(|g| g.topology == TOPOLOGY_RECTANGLES) { Rectangles::GeometryStage } else { Rectangles::No };
@@ -1059,21 +1107,37 @@ impl std::fmt::Display for Programs {
     }
 }
 
+/// The two pipelines for drawing mesh pipeline `of` as a vertex pipeline ([`corners`]).
+fn vertex_forms(of: &Pipeline, key: u64, numbers: u64) -> VertexForms {
+    let as_triangles = |g: &Graphics| Graphics { inputs: Vec::new(), topology: 3, ..g.clone() };
+    let draws = Pipeline { mesh: None, vertex: Some(key), graphics: of.graphics.as_ref().map(as_triangles), ..of.clone() };
+    VertexForms { draws, writes: Some(Pipeline { compute: Some(numbers), mesh: Some(numbers), vertex: None, pixel: None, graphics: None }) }
+}
+
 impl Programs {
     fn of(pack: &Pack, p: &Pipeline, quad: bool) -> Result<Self, String> {
+        if let (Some(hash), Some(_), None, None) = (p.compute, p.mesh, p.vertex, p.pixel) {
+            let code = pack.numbers_program(hash).ok_or_else(|| format!("no program for numbers of corners {hash:016x}"))?;
+            let bindings = Arc::new(QUAD_MASK_BINDINGS.clone());
+            return Ok(Self { first: Shader { stage: Stage::Compute, hash, code, bindings }, pixel: Pixel::None });
+        }
+        let in_quarters = p.mesh.is_some() && p.mesh == p.vertex;
         let (stage, hash) = match (p.compute, p.mesh, p.vertex) {
             (Some(h), None, None) if p.pixel.is_none() => (Stage::Compute, h),
-            (None, Some(h), None) if p.graphics.is_some() => (Stage::Mesh, h),
+            (None, Some(h), of) if p.graphics.is_some() && (of.is_none() || in_quarters) => (Stage::Mesh, h),
             (None, None, Some(h)) if p.graphics.is_some() => (Stage::Vertex, h),
             _ => return Err("a description that is neither a compute program nor one first program with its graphics state".to_owned()),
         };
+        let quarters = if in_quarters { Some(pack.quarters(hash).ok_or_else(|| format!("mesh program {hash:016x} is not there in quarters"))?) } else { None };
         let shader = |stage, hash| pack.program(hash, stage).map(|p| Shader { stage, hash, code: p.code, bindings: p.bindings });
         let pixel = match p.pixel {
             Some(h) => Pixel::Of(shader(if quad { Stage::Quad } else { Stage::Pixel }, h)?),
             None if quad => Pixel::MaskAlone,
             None => Pixel::None,
         };
-        Ok(Self { first: shader(stage, hash)?, pixel })
+        let mut first = shader(stage, hash)?;
+        first.code = quarters.unwrap_or(first.code);
+        Ok(Self { first, pixel })
     }
 
     /// Has the pack look whether these are what was written in it, for something is wrong with them.
@@ -1090,18 +1154,25 @@ impl Programs {
 
     /// The code of the first program and of the pixel program, in the forms that fit each other. An error says what does not.
     fn code(&self, pack: &Pack) -> Result<(Code, Option<Taken>), String> {
+        self.form(pack).map(|(_, first, pixel)| (first, pixel))
+    }
+
+    /// [`Self::code`], and the hash or key the first program's code goes by.
+    fn form(&self, pack: &Pack) -> Result<(u64, Code, Option<Taken>), String> {
         let first = &self.first;
         let mesh = first.stage == Stage::Mesh;
+        let joined_vertex = first.stage == Stage::Vertex && joined::mesh_of(first.hash).is_some();
         let pixel = match &self.pixel {
-            Pixel::None => return Ok((first.code.clone(), None)),
+            Pixel::None => return Ok((first.hash, first.code.clone(), None)),
+            Pixel::Of(p) if joined_vertex => Taken::Of(pack.joined(p.hash, p.stage).unwrap_or_else(|| p.code.clone())),
             Pixel::Of(p) => Taken::Of(p.code.clone()),
             Pixel::MaskAlone => Taken::MaskAlone,
         };
         let Some(why) = values::misfit(&values::handed_on(&first.code)?, &values::taken(&pixel)?, mesh) else {
-            return Ok((first.code.clone(), Some(pixel)));
+            return Ok((first.hash, first.code.clone(), Some(pixel)));
         };
         // A mesh program that hands on too much for its usual form: the one joined with this pixel program.
-        let forms = if mesh { joined::of(pack, first.hash) } else { Vec::new() };
+        let forms = if mesh { joined::keyed(pack, first.hash) } else { Vec::new() };
         if forms.is_empty() {
             return Err(why);
         }
@@ -1109,14 +1180,14 @@ impl Programs {
         let pixel = pack.joined(p.hash, p.stage).unwrap_or_else(|| p.code.clone());
         let taken = values::taken(&pixel)?;
         // (One joined with another may fit it too, and hands on values nobody takes: its own has the fewest.)
-        let mut own: Option<(usize, Code)> = None;
-        for code in forms {
+        let mut own: Option<(usize, u64, Code)> = None;
+        for (form, code) in forms {
             let handed = values::handed_on(&code)?;
             if values::misfit(&handed, &taken, true).is_none() && own.as_ref().is_none_or(|o| handed.len() < o.0) {
-                own = Some((handed.len(), code));
+                own = Some((handed.len(), form, code));
             }
         }
-        own.map(|(_, code)| (code, Some(Taken::Of(pixel)))).ok_or_else(|| format!("no joined form of the mesh program fits; its usual form: {why}"))
+        own.map(|(_, form, code)| (form, code, Some(Taken::Of(pixel)))).ok_or_else(|| format!("no joined form of the mesh program fits; its usual form: {why}"))
     }
 }
 

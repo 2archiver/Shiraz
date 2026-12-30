@@ -128,7 +128,13 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let prepared = compiled_before == prepare::Made::All;
     let (compiled, drawn, before) = kept(&device, graphics, folder.as_deref());
     super::rr::made::if_wanted(&places.programs.with_file_name("render.raw.pack"));
-    let pack = Arc::new(Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into)).with_raw(&places.programs.with_file_name("render.raw.pack")).with_more(&places.more()));
+    let pack = Arc::new(
+        Pack::open(&places.programs)?
+            .with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into))
+            .with_raw(&places.programs.with_file_name("render.raw.pack"))
+            .with_more(&places.more())
+            .with_vertices(super::corners::Vertices::asked()),
+    );
     super::rr::raw_is_there(pack.any_raw());
     let most = std::env::var("DARNER_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(kept_here);
     let preload = preload::asked(most);

@@ -172,6 +172,8 @@ fn set_up() -> Result<Option<usize>, String> {
         programs: variable("DARNER_PC_RENDER_PACK").map_or_else(|| at.program.join("render.pack"), PathBuf::from),
         pipelines: at.made("pipelines")?,
     };
+    // Shiraz: how shapes are drawn is settled before anybody makes pipelines for it, in every process that does.
+    shiraz_fixes::shapes::begins(Some(&places.pipelines), "native");
     if let Some(threads) = render::only_compiles() {
         system::somebody_waits();
         settings::of_the_card(&at.data.join("settings.ini"));
