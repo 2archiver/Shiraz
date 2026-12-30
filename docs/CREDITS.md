@@ -10,7 +10,7 @@ Shiraz's experimental Native renderer (since 3.6; the Default renderer is the on
 
 The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.md](../UPSTREAMS.md) keeps the full record.
 
-- **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard. 4.1: more room for jobs, and in Native the squares on the ground, save slots, steadier memory for streaming and for textures kept in RAM.
+- **Darner** (TrustNo1, Khaled Abbas): long-play and water fixes, streaming memory for the map, phone and menus on 4 GB cards, Xbox trigger rumble, Reverse ReBAR, memory priorities, script crash guard. 4.1: more room for jobs, and in Native the squares on the ground, save slots, steadier memory for streaming and for textures kept in RAM. 4.2: no thin lines through bright clouds with sharpening (both renderers).
 - **DarlingLucia** (Praisser) and **Beer** (Beer-XOF, GPL-3.0-or-later): which bit of the game's pause byte says that it waits for its files.
 - **Beer** (Beer-XOF, GPL-3.0-or-later): the shared picture memory taken over after a change of the upscaler, and which discarded textures are cleared.
 - **SlopFactory** (its authors publish without names, GPL-3.0-or-later): 4.2: that the game's mesh programs are vertex programs in a wrapping, that NVIDIA's cards are often faster without it, and how to take them apart (both renderers).

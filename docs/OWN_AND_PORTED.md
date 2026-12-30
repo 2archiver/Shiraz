@@ -79,6 +79,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Part | From | What Shiraz changed |
 | --- | --- | --- |
 | 4.2: mesh programs taken apart into the vertex programs they were (both) | SlopFactory 0.1.x (`mesh2vertex.py`), read in Visix 1.0.7 (both GPL-3.0-or-later) | The taking apart is close to theirs, inside each renderer's own converter. More programs that stay as they are when something in them isn't understood. |
+| 4.2: no line through bright clouds with sharpening (both) | Darner `965dd4ff` | Taken as it is in Native. Default's own sharpening keeps its curve and its limits, with each colour by itself. |
 | 4.2: pictures whose turn is over (Native) | Tequila, read in Visix | The find is theirs; it is joined to Shiraz's own rule for pictures that lie over one another. |
 | 4.2: two more crash places (Default), a fence signalled once more (Default), half a pixel of shake for XeSS and a pad's presses (both), a second helper for a sound that runs dry (Native) | Mandy `05a824376`, `d84b64cc7`, `98e94cbd7`, `cb1b7d8d8`, `133ef09b4`, `30b4d72ed` | Close to the source, fitted to Shiraz's code. |
 | 4.2: textures into the fullest block, a start with low addresses in many pieces (Native) | Vodka Continued `ab9a2d7e`, `436d603c` | The ideas; written for Shiraz's own code. |

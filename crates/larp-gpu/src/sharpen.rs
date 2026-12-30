@@ -12,10 +12,15 @@
 //! When the upscaler runs pre-tonemap on linear, scene-referred HDR
 //! (`FFX_HDR`), naive sharpening creates dark halos around bright edges and
 //! spikes specular highlights into bloom blowups. Both RCAS and CAS wrap
-//! their taps in a hue-preserving perceptual Reinhard transform
-//! (`tm = sqrt(m / (1 + m))`), run in `[0, 1)`, and invert back to linear
-//! HDR with a local neighborhood radiance ceiling so highlights stay crisp
-//! without fireflies or halo rings.
+//! their taps in a perceptual Reinhard transform (`sqrt(c / (1 + c))`), run
+//! in `[0, 1)`, and invert back to linear HDR with a local neighborhood
+//! radiance ceiling so highlights stay crisp without fireflies or halo rings.
+//!
+//! Shiraz 4.2: each colour goes by itself. Until 4.1 the strongest of the
+//! three took the others along: that has a bend where two of them are alike,
+//! the filter sharpened it like an edge, and a sunlit cloud had a thin bright
+//! line wherever its red and its blue met (2 % brighter at 4, 17 % at 54).
+//! The find is Darner's (965dd4ff, GPL-3.0-or-later).
 //!
 //! # Zero-copy dispatch ([`prepare_dlss_target`], [`record_from`])
 //!
@@ -191,42 +196,33 @@ float4 load_clamped(int2 p) {
     return g_src.Load(int3(q, 0));
 }
 
-#if SHARPEN_HDR
-// Hue-preserving perceptual Reinhard: maps linear [0, +inf) -> [0, 1)
-// with ~gamma-2 perceptual spacing in shadows/midtones and smooth roll-off
-// on bright specular highlights. Returns full-precision work-space RGB along
-// with `m = max3(c)` so tiled linear HDR RCAS reuses both across neighbors.
-float4 to_work_hdr_and_max(float3 raw_rgb) {
-    float3 c = sanitize(raw_rgb);
-    float m = max3(c);
-    float tm = sqrt(m / (1.0 + m));
-    float3 w = (m > 1e-6) ? c * (tm / m) : float3(0.0, 0.0, 0.0);
-    return float4(w, m);
-}
-#endif
-
 float3 to_work(float3 c) {
+    c = sanitize(c);
 #if SHARPEN_HDR
-    return to_work_hdr_and_max(c).rgb;
+    // Perceptual Reinhard: maps linear [0, +inf) -> [0, 1) with ~gamma-2
+    // spacing in shadows/midtones and smooth roll-off on bright highlights.
+    // Each colour by itself: scaled by the strongest of them there is a bend
+    // where two are alike, and the filter draws a line there.
+    return sqrt(c / (1.0 + c));
 #else
-    return saturate(sanitize(c));
+    return saturate(c);
 #endif
 }
 
-float3 from_work(float3 t, float max_linear) {
 #if SHARPEN_HDR
-    t = max(t, 0.0);
-    float tm = max(t.r, max(t.g, t.b));
-    if (tm <= 1e-6) {
-        return float3(0.0, 0.0, 0.0);
-    }
-    float u = min(tm, 0.9999);
-    float u2 = u * u;
-    float m = u2 / max(1.0 - u2, 1e-4);
-    // Bound linear peak relative to local neighborhood so highlights never
+float3 to_linear(float3 t) {
+    float3 u = clamp(t, 0.0, 0.9999);
+    float3 u2 = u * u;
+    return u2 / max(1.0 - u2, 1e-4);
+}
+#endif
+
+// `most`: the strongest of each colour around, in work space.
+float3 from_work(float3 t, float3 most) {
+#if SHARPEN_HDR
+    // Bound the light relative to the local neighborhood so highlights never
     // spike near the Reinhard asymptote into bloom blowups or fireflies.
-    m = min(m, max_linear * 1.25 + 0.25);
-    return t * (m / tm);
+    return min(to_linear(t), to_linear(most) * 1.25 + 0.25);
 #else
     return saturate(t);
 #endif
@@ -267,9 +263,9 @@ float3 rcas_filter(float3 b, float3 d, float3 e, float3 f, float3 h, float s) {
 
 #if SHARPEN_RCAS_TILE && SHARPEN_HDR && !SHARPEN_CAS
 // 10x10 work-space tile for an 8x8 threadgroup plus its 1-pixel cross halo.
-// Each cell stores full-precision float4(to_work(rgb), max3(sanitize(rgb))).
+// Each cell stores full-precision to_work(rgb).
 // The 4 diagonal corners (0,0), (9,0), (0,9), (9,9) are never read by RCAS.
-groupshared float4 g_tile[10][10];
+groupshared float3 g_tile[10][10];
 
 [numthreads(8, 8, 1)]
 void main(
@@ -286,8 +282,8 @@ void main(
     // observe the exact same clamped boundary values and all 64 threads reach
     // GroupMemoryBarrierWithGroupSync() unconditionally.
     float4 center = load_clamped(pos);
-    float4 e_tap = to_work_hdr_and_max(center.rgb);
-    g_tile[gtid.y + 1u][gtid.x + 1u] = e_tap;
+    float3 e = to_work(center.rgb);
+    g_tile[gtid.y + 1u][gtid.x + 1u] = e;
 
     // Warp 0 (gi 0..31) loads the 32 cross-neighborhood halo pixels:
     //   gi  0.. 7 -> top    (lane + 1, 0), offset (lane, -1)
@@ -301,7 +297,7 @@ void main(
         uint side = is_far * 9u;
         uint2 tile_xy = (is_vertical != 0u) ? uint2(side, lane + 1u) : uint2(lane + 1u, side);
         int2 halo_offset = int2(tile_xy) - int2(1, 1);
-        g_tile[tile_xy.y][tile_xy.x] = to_work_hdr_and_max(load_clamped(group_origin + halo_offset).rgb);
+        g_tile[tile_xy.y][tile_xy.x] = to_work(load_clamped(group_origin + halo_offset).rgb);
     }
 
     GroupMemoryBarrierWithGroupSync();
@@ -310,16 +306,16 @@ void main(
         return;
     }
 
-    float4 b_tap = g_tile[gtid.y     ][gtid.x + 1u];
-    float4 d_tap = g_tile[gtid.y + 1u][gtid.x     ];
-    float4 f_tap = g_tile[gtid.y + 1u][gtid.x + 2u];
-    float4 h_tap = g_tile[gtid.y + 2u][gtid.x + 1u];
+    float3 b = g_tile[gtid.y     ][gtid.x + 1u];
+    float3 d = g_tile[gtid.y + 1u][gtid.x     ];
+    float3 f = g_tile[gtid.y + 1u][gtid.x + 2u];
+    float3 h = g_tile[gtid.y + 2u][gtid.x + 1u];
 
-    float max_lin = max(max(max(b_tap.w, d_tap.w), max(f_tap.w, h_tap.w)), e_tap.w);
+    float3 most = max(max(max(b, d), max(f, h)), e);
     float s = saturate(g_strength);
-    float3 outRGB = rcas_filter(b_tap.rgb, d_tap.rgb, e_tap.rgb, f_tap.rgb, h_tap.rgb, s);
+    float3 outRGB = rcas_filter(b, d, e, f, h, s);
 
-    g_dst[pos] = float4(from_work(outRGB, max_lin), center.a);
+    g_dst[pos] = float4(from_work(outRGB, most), center.a);
 }
 #else
 [numthreads(8, 8, 1)]
@@ -329,32 +325,22 @@ void main(uint3 tid : SV_DispatchThreadID) {
     }
     int2 pos = int2(tid.xy);
     float4 center = load_clamped(pos);
-    float3 b_lin = sanitize(load_clamped(pos + int2( 0, -1)).rgb);
-    float3 d_lin = sanitize(load_clamped(pos + int2(-1,  0)).rgb);
-    float3 e_lin = sanitize(center.rgb);
-    float3 f_lin = sanitize(load_clamped(pos + int2( 1,  0)).rgb);
-    float3 h_lin = sanitize(load_clamped(pos + int2( 0,  1)).rgb);
+    float3 b = to_work(load_clamped(pos + int2( 0, -1)).rgb);
+    float3 d = to_work(load_clamped(pos + int2(-1,  0)).rgb);
+    float3 e = to_work(center.rgb);
+    float3 f = to_work(load_clamped(pos + int2( 1,  0)).rgb);
+    float3 h = to_work(load_clamped(pos + int2( 0,  1)).rgb);
 
-    float3 b = to_work(b_lin);
-    float3 d = to_work(d_lin);
-    float3 e = to_work(e_lin);
-    float3 f = to_work(f_lin);
-    float3 h = to_work(h_lin);
-
-    float max_lin = max(max(max(max3(b_lin), max3(d_lin)), max(max3(f_lin), max3(h_lin))), max3(e_lin));
+    float3 most = max(max(max(b, d), max(f, h)), e);
     float s = saturate(g_strength);
 
 #if SHARPEN_CAS
     // AMD FidelityFX CAS (Contrast Adaptive Sharpening) with 3x3 soft min/max.
-    float3 a_lin = sanitize(load_clamped(pos + int2(-1, -1)).rgb);
-    float3 c_lin = sanitize(load_clamped(pos + int2( 1, -1)).rgb);
-    float3 g_lin = sanitize(load_clamped(pos + int2(-1,  1)).rgb);
-    float3 i_lin = sanitize(load_clamped(pos + int2( 1,  1)).rgb);
-    float3 a = to_work(a_lin);
-    float3 c = to_work(c_lin);
-    float3 g = to_work(g_lin);
-    float3 i = to_work(i_lin);
-    max_lin = max(max_lin, max(max(max3(a_lin), max3(c_lin)), max(max3(g_lin), max3(i_lin))));
+    float3 a = to_work(load_clamped(pos + int2(-1, -1)).rgb);
+    float3 c = to_work(load_clamped(pos + int2( 1, -1)).rgb);
+    float3 g = to_work(load_clamped(pos + int2(-1,  1)).rgb);
+    float3 i = to_work(load_clamped(pos + int2( 1,  1)).rgb);
+    most = max(most, max(max(a, c), max(g, i)));
 
     float3 mnRGB = min(min(min(d, e), min(f, b)), h);
     float3 mnRGB2 = min(mnRGB, min(min(a, c), min(g, i)));
@@ -377,7 +363,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
     float3 outRGB = rcas_filter(b, d, e, f, h, s);
 #endif
 
-    g_dst[pos] = float4(from_work(outRGB, max_lin), center.a);
+    g_dst[pos] = float4(from_work(outRGB, most), center.a);
 }
 #endif
 "#;
@@ -898,30 +884,39 @@ mod tests {
         v[0].max(v[1].max(v[2]))
     }
 
-    fn hlsl_to_work_hdr_and_max(raw: [f32; 3]) -> [f32; 4] {
-        let c = hlsl_sanitize(raw);
-        let m = hlsl_max3(c);
-        let tm = (m / (1.0 + m)).sqrt();
-        let w = if m > 1e-6 {
-            let scale = tm / m;
-            [c[0] * scale, c[1] * scale, c[2] * scale]
-        } else {
-            [0.0, 0.0, 0.0]
-        };
-        [w[0], w[1], w[2], m]
+    fn hlsl_to_work_hdr(raw: [f32; 3]) -> [f32; 3] {
+        hlsl_sanitize(raw).map(|c| (c / (1.0 + c)).sqrt())
     }
 
-    fn hlsl_from_work_hdr(t: [f32; 3], max_linear: f32) -> [f32; 3] {
-        let t = [t[0].max(0.0), t[1].max(0.0), t[2].max(0.0)];
-        let tm = hlsl_max3(t);
-        if tm <= 1e-6 {
-            return [0.0, 0.0, 0.0];
+    fn hlsl_to_linear(t: f32) -> f32 {
+        let u = t.clamp(0.0, 0.9999);
+        u * u / (1.0 - u * u).max(1e-4)
+    }
+
+    fn hlsl_from_work_hdr(t: [f32; 3], most: [f32; 3]) -> [f32; 3] {
+        [0, 1, 2].map(|ch| hlsl_to_linear(t[ch]).min(hlsl_to_linear(most[ch]) * 1.25 + 0.25))
+    }
+
+    /// The strongest of each colour.
+    fn hlsl_most(taps: [[f32; 3]; 5]) -> [f32; 3] {
+        [0, 1, 2].map(|ch| taps.iter().map(|tap| tap[ch]).fold(0.0, f32::max))
+    }
+
+    /// A sunlit cloud, in which red gets stronger from pixel to pixel and blue weaker: where the two are alike there is no line.
+    #[test]
+    fn there_is_no_line_where_two_colours_are_alike() {
+        for light in [0.5f32, 4.0, 16.0, 54.0] {
+            let sky = |x: i32| [light * (1.0 + 0.004 * (x - 16) as f32), light * 0.97, light * (1.0 - 0.004 * (x - 16) as f32)];
+            for strength in [0.2, 1.0] {
+                for x in 1..32 {
+                    let [d, e, f] = [x - 1, x, x + 1].map(|x| hlsl_to_work_hdr(sky(x)));
+                    let out = hlsl_from_work_hdr(hlsl_rcas(e, d, e, f, e, strength), hlsl_most([e, d, e, f, e]));
+                    for ch in 0..3 {
+                        assert!((out[ch] / sky(x)[ch] - 1.0).abs() < 0.002, "{:?} became {out:?} at {x}, strength {strength}", sky(x));
+                    }
+                }
+            }
         }
-        let u = tm.min(0.9999);
-        let u2 = u * u;
-        let m = (u2 / (1.0 - u2).max(1e-4)).min(max_linear * 1.25 + 0.25);
-        let scale = m / tm;
-        [t[0] * scale, t[1] * scale, t[2] * scale]
     }
 
     fn hlsl_rcas(b: [f32; 3], d: [f32; 3], e: [f32; 3], f: [f32; 3], h: [f32; 3], s: f32) -> [f32; 3] {
@@ -1033,31 +1028,12 @@ mod tests {
                     for x in 0..width {
                         let (ix, iy) = (x as i32, y as i32);
                         let center = load_clamped(ix, iy);
-                        let b_lin = hlsl_sanitize([load_clamped(ix, iy - 1)[0], load_clamped(ix, iy - 1)[1], load_clamped(ix, iy - 1)[2]]);
-                        let d_lin = hlsl_sanitize([load_clamped(ix - 1, iy)[0], load_clamped(ix - 1, iy)[1], load_clamped(ix - 1, iy)[2]]);
-                        let e_lin = hlsl_sanitize([center[0], center[1], center[2]]);
-                        let f_lin = hlsl_sanitize([load_clamped(ix + 1, iy)[0], load_clamped(ix + 1, iy)[1], load_clamped(ix + 1, iy)[2]]);
-                        let h_lin = hlsl_sanitize([load_clamped(ix, iy + 1)[0], load_clamped(ix, iy + 1)[1], load_clamped(ix, iy + 1)[2]]);
-
-                        let b = hlsl_to_work_hdr_and_max(b_lin);
-                        let d = hlsl_to_work_hdr_and_max(d_lin);
-                        let e = hlsl_to_work_hdr_and_max(e_lin);
-                        let f = hlsl_to_work_hdr_and_max(f_lin);
-                        let h = hlsl_to_work_hdr_and_max(h_lin);
-
-                        let max_lin = hlsl_max3(b_lin)
-                            .max(hlsl_max3(d_lin))
-                            .max(hlsl_max3(f_lin).max(hlsl_max3(h_lin)))
-                            .max(hlsl_max3(e_lin));
-                        let out = hlsl_rcas(
-                            [b[0], b[1], b[2]],
-                            [d[0], d[1], d[2]],
-                            [e[0], e[1], e[2]],
-                            [f[0], f[1], f[2]],
-                            [h[0], h[1], h[2]],
-                            s,
-                        );
-                        let lin = hlsl_from_work_hdr(out, max_lin);
+                        let [b, d, e, f, h] = [(0, -1), (-1, 0), (0, 0), (1, 0), (0, 1)].map(|(dx, dy)| {
+                            let [r, g, b, _] = load_clamped(ix + dx, iy + dy);
+                            hlsl_to_work_hdr([r, g, b])
+                        });
+                        let out = hlsl_rcas(b, d, e, f, h, s);
+                        let lin = hlsl_from_work_hdr(out, hlsl_most([b, d, e, f, h]));
                         dst_ref[y * tex_w + x] = [lin[0], lin[1], lin[2], center[3]];
                     }
                 }
@@ -1068,10 +1044,10 @@ mod tests {
                 let groups_y = height.div_ceil(GROUP_DIM as usize);
                 for gy in 0..groups_y {
                     for gx in 0..groups_x {
-                        let mut tile: [[Option<[f32; 4]>; 10]; 10] = [[None; 10]; 10];
+                        let mut tile: [[Option<[f32; 3]>; 10]; 10] = [[None; 10]; 10];
                         let mut writes = [[0u32; 10]; 10];
                         let mut centers = [[0.0f32; 4]; 64];
-                        let mut e_taps = [[0.0f32; 4]; 64];
+                        let mut e_taps = [[0.0f32; 3]; 64];
                         let mut synced_threads = 0u32;
                         let origin_x = (gx * 8) as i32;
                         let origin_y = (gy * 8) as i32;
@@ -1081,7 +1057,7 @@ mod tests {
                             for gtid_x in 0..8usize {
                                 let gi = gtid_y * 8 + gtid_x;
                                 let center = load_clamped(origin_x + gtid_x as i32, origin_y + gtid_y as i32);
-                                let e_tap = hlsl_to_work_hdr_and_max([center[0], center[1], center[2]]);
+                                let e_tap = hlsl_to_work_hdr([center[0], center[1], center[2]]);
                                 centers[gi] = center;
                                 e_taps[gi] = e_tap;
                                 tile[gtid_y + 1][gtid_x + 1] = Some(e_tap);
@@ -1094,7 +1070,7 @@ mod tests {
                                     let side = is_far * 9;
                                     let (tx, ty) = if is_vertical != 0 { (side, lane + 1) } else { (lane + 1, side) };
                                     let halo = load_clamped(origin_x + tx as i32 - 1, origin_y + ty as i32 - 1);
-                                    tile[ty][tx] = Some(hlsl_to_work_hdr_and_max([halo[0], halo[1], halo[2]]));
+                                    tile[ty][tx] = Some(hlsl_to_work_hdr([halo[0], halo[1], halo[2]]));
                                     writes[ty][tx] += 1;
                                 }
                                 synced_threads += 1;
@@ -1129,19 +1105,8 @@ mod tests {
                                 let f_tap = tile[gtid_y + 1][gtid_x + 2].expect("right neighbor written before sync");
                                 let h_tap = tile[gtid_y + 2][gtid_x + 1].expect("bottom neighbor written before sync");
 
-                                let max_lin = b_tap[3]
-                                    .max(d_tap[3])
-                                    .max(f_tap[3].max(h_tap[3]))
-                                    .max(e_tap[3]);
-                                let out = hlsl_rcas(
-                                    [b_tap[0], b_tap[1], b_tap[2]],
-                                    [d_tap[0], d_tap[1], d_tap[2]],
-                                    [e_tap[0], e_tap[1], e_tap[2]],
-                                    [f_tap[0], f_tap[1], f_tap[2]],
-                                    [h_tap[0], h_tap[1], h_tap[2]],
-                                    s,
-                                );
-                                let lin = hlsl_from_work_hdr(out, max_lin);
+                                let out = hlsl_rcas(b_tap, d_tap, e_tap, f_tap, h_tap, s);
+                                let lin = hlsl_from_work_hdr(out, hlsl_most([b_tap, d_tap, e_tap, f_tap, h_tap]));
                                 dst_tiled[tid_y * tex_w + tid_x] = [lin[0], lin[1], lin[2], centers[gi][3]];
                             }
                         }
