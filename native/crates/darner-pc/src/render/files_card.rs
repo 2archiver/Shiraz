@@ -22,6 +22,7 @@ use windows::core::Interface;
 
 use super::decode::{self, family, members, pc_format, typeless};
 use super::files::Name;
+use super::files_heat::{self as heat, Wanted};
 use super::files_spares::{self as spares, Place, Shape, Spares};
 use super::files_tiles::{self as tiles, Key, Read, Rows};
 use super::limit;
@@ -55,6 +56,8 @@ const APART: Duration = Duration::from_secs(300);
 const SHORT: u64 = 768 << 20;
 /// Textures beside the card come back when there is room for them and so much more.
 const COMFORT: i64 = 512 << 20;
+/// How often the textures are looked over for how much a full card reads of them ([`Card::weigh`]).
+const WEIGHED: Duration = Duration::from_secs(2);
 /// Rows are laid out in buffers of so many bytes, of which there are so many while the card is busy with some.
 const CHUNK: u64 = 16 << 20;
 const CHUNKS: usize = 16;
@@ -207,6 +210,8 @@ struct Heap {
     born: Instant,
     /// Its memory is there when [`Card::resident`] has come so far.
     ready: u64,
+    /// What lies in it is read much ([`heat`]): of heaps that are not, Windows puts away first. (All are where nobody asks.)
+    hot: bool,
 }
 
 impl Heap {
@@ -244,8 +249,15 @@ enum Goes {
     Anywhere,
     /// Into a heap on the card that is no older ([`Card::fetch_back`]).
     Since(Instant),
-    /// So that its heap becomes empty: into a heap that has something in it. It stays where it is when none has room.
-    Together,
+    /// So that its heap becomes empty: into a heap that has something in it and is as hot (as this says). It stays where it is when none has room.
+    Together(bool),
+}
+
+/// What is known of how much the card reads of the files' textures ([`Card::weigh`]).
+struct Weighed {
+    looked: Option<Instant>,
+    /// Bytes in heaps of either kind, the cold first, for the log.
+    bytes: [u64; 2],
 }
 
 /// Whether there is a stretch for each of these in the heaps `others`, dealt out as [`Card::take`] does. (That enough is free in all says little: it
@@ -293,6 +305,14 @@ pub(super) struct Made {
     pub(super) resource: ID3D12Resource,
     place: Place,
     shape: Shape,
+    in_passes: Arc<AtomicBool>,
+}
+
+impl Made {
+    /// A table that all passes of a frame share has it: it is read all the time.
+    pub(super) fn named_by_passes(&self) {
+        self.in_passes.store(true, Relaxed);
+    }
 }
 
 /// What nobody has any more of a texture.
@@ -346,6 +366,10 @@ pub(super) struct Tex {
     failed: AtomicBool,
     /// Handles that have shown it. (Some do not any more.)
     pub(super) by: Mutex<Vec<u64>>,
+    /// It came whole with its resource; nobody has it now; and it stands in a table that all passes share (for good: nobody says when it no longer does).
+    whole: AtomicBool,
+    nobodys: AtomicBool,
+    in_passes: Arc<AtomicBool>,
 }
 
 impl Tex {
@@ -385,7 +409,31 @@ impl Tex {
             filled: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             by: Mutex::default(),
+            whole: AtomicBool::new(false),
+            nobodys: AtomicBool::new(false),
+            in_passes: Arc::default(),
         })
+    }
+
+    /// It came whole with its resource: that it has all its levels says nothing of how near it is.
+    pub(super) fn came_whole(&self) {
+        self.whole.store(true, Relaxed);
+    }
+
+    /// Whether anybody has it now.
+    pub(super) fn set_nobodys(&self, nobodys: bool) {
+        self.nobodys.store(nobodys, Relaxed);
+    }
+
+    /// See [`heat::cold`].
+    fn cold(&self) -> u32 {
+        if self.nobodys.load(Relaxed) {
+            heat::NOBODYS
+        } else if self.in_passes.load(Relaxed) {
+            0
+        } else {
+            heat::cold(if self.whole.load(Relaxed) { Wanted::Whole } else { Wanted::From(self.held) }, self.finest)
+        }
     }
 
     pub(super) fn failed(&self) -> bool {
@@ -440,7 +488,7 @@ impl Tex {
         if goes == Goes::Anywhere
             && let Some((resource, place)) = self.card.again(&shape, &self.me)
         {
-            return Ok(Some(Made { card: self.card.clone(), resource, place, shape }));
+            return Ok(Some(Made { card: self.card.clone(), resource, place, shape, in_passes: self.in_passes.clone() }));
         }
         let ask = |alignment: u64| {
             let desc = D3D12_RESOURCE_DESC1 { Alignment: alignment, ..self.desc };
@@ -453,13 +501,13 @@ impl Tex {
         if info.SizeInBytes == u64::MAX {
             return Err(format!("{:?}: no texture of a card's", self.desc));
         }
-        let Some((heap, place)) = self.card.take(kind, info.SizeInBytes, &self.me, goes)? else { return Ok(None) };
+        let Some((heap, place)) = self.card.take(kind, info.SizeInBytes, (&self.me, self.cold()), goes)? else { return Ok(None) };
         let mut made: Option<ID3D12Resource> = None;
         let casts = (!self.casts.is_empty()).then_some(&self.casts[..]);
         // SAFETY: a stretch of a heap of ours that nobody else has; the description and the list live for the call.
         let created = unsafe { device.CreatePlacedResource2(&heap, place.at, &desc, D3D12_BARRIER_LAYOUT_COMMON, None, casts, &mut made) };
         match (created, made) {
-            (Ok(()), Some(resource)) => Ok(Some(Made { card: self.card.clone(), resource, place, shape })),
+            (Ok(()), Some(resource)) => Ok(Some(Made { card: self.card.clone(), resource, place, shape, in_passes: self.in_passes.clone() })),
             (created, _) => {
                 self.card.give(place);
                 Err(format!("{:?}: {created:?}", self.desc))
@@ -773,6 +821,11 @@ pub(super) struct Card {
     moves: Mutex<VecDeque<(Weak<Tex>, Goes)>>,
     /// Windows lets us have little more than we have.
     short: AtomicBool,
+    /// Textures that are read much and those that are not lie in heaps of their own on a full card ([`heat`]; `SHIRAZ_TEXTURES_BY_USE=0`: side by side).
+    by_use: AtomicBool,
+    /// The coldest that still counts as hot ([`heat::line`]).
+    line: AtomicU32,
+    weighed: Mutex<Weighed>,
     /// Wine/vkd3d-proton: keep empty texture heaps allocated for stretch reuse and skip heap compaction moves.
     keep_heaps: AtomicBool,
     /// What Windows moved out comes back, and how much of it did not the last time.
@@ -859,6 +912,9 @@ impl Card {
                 keeps_spares: super::stays_on("DARNER_FILES_AGAIN"),
                 moves: Mutex::default(),
                 short: AtomicBool::new(false),
+                by_use: AtomicBool::new(super::stays_on("SHIRAZ_TEXTURES_BY_USE")),
+                line: AtomicU32::new(heat::NOBODYS),
+                weighed: Mutex::new(Weighed { looked: None, bytes: [0; 2] }),
                 keep_heaps: AtomicBool::new(crate::panels::on_wine()),
                 back: Mutex::default(),
                 left: AtomicI64::new(i64::MAX),
@@ -898,9 +954,12 @@ impl Card {
         }
     }
 
-    /// A stretch of a heap of this kind for a texture, and the heap. `None`: it goes [`Goes::Together`], and no heap has room.
-    fn take(&self, kind: usize, bytes: u64, of: &Weak<Tex>, goes: Goes) -> Result<Option<(ID3D12Heap, Place)>, String> {
+    /// A stretch of a heap of this kind for a texture that is so cold, and the heap. `None`: it goes [`Goes::Together`], and no heap has room.
+    fn take(&self, kind: usize, bytes: u64, (of, cold): (&Weak<Tex>, u32), goes: Goes) -> Result<Option<(ID3D12Heap, Place)>, String> {
         let since = if let Goes::Since(since) = goes { Some(since) } else { None };
+        let together = matches!(goes, Goes::Together(_));
+        // (One that moves so that its heap becomes empty stays among those it lay with: nobody made sure that the others have room for it.)
+        let hot = if let Goes::Together(hot) = goes { hot } else { cold <= self.line.load(Relaxed) };
         let bytes = bytes.max(1).next_multiple_of(STEP[kind]);
         let size = HEAP[kind].max(bytes);
         // (One of a texture's own size has no room for others.)
@@ -915,10 +974,15 @@ impl Card {
                     if let Some(h) = h
                         && h.beside == beside
                         && h.closing.is_none()
-                        && (h.used > 0 || goes != Goes::Together)
+                        && (h.used > 0 || !together)
+                        && (h.hot == hot || h.used == 0)
                         && since.is_none_or(|s| h.born >= s)
                         && let Some(at) = h.stretches.take(bytes)
                     {
+                        if h.hot != hot {
+                            h.hot = hot;
+                            self.ranks(&h.heap, hot);
+                        }
                         h.empty = None;
                         h.used += bytes;
                         h.of.insert(at, of.clone());
@@ -934,7 +998,7 @@ impl Card {
                 heaps = lock(&self.heaps);
                 continue;
             }
-            if goes == Goes::Together {
+            if together {
                 return Ok(None);
             }
             if !shared || !self.making[kind].load(Relaxed) {
@@ -949,7 +1013,10 @@ impl Card {
         let mut stretches = Stretches::of(size);
         let at = stretches.take(bytes).ok_or("a heap too short")?;
         let of = BTreeMap::from([(at, of.clone())]);
-        let new = Some(Heap { heap: heap.clone(), bytes: size, used: bytes, stretches, of, empty: None, closing: None, rests: None, beside, born, ready });
+        let new = Some(Heap { heap: heap.clone(), bytes: size, used: bytes, stretches, of, empty: None, closing: None, rests: None, beside, born, ready, hot });
+        if !hot && !beside {
+            self.ranks(&heap, false);
+        }
         let mut heaps = lock(&self.heaps);
         let n = match heaps[kind].iter().position(Option::is_none) {
             Some(n) => {
@@ -1102,6 +1169,56 @@ impl Card {
         }
     }
 
+    /// What lies in this heap is read much, or not: Windows puts away what counts less first. (If it fails the heap counts as others do.)
+    fn ranks(&self, heap: &ID3D12Heap, hot: bool) {
+        let how = if hot { D3D12_RESIDENCY_PRIORITY_NORMAL } else { D3D12_RESIDENCY_PRIORITY_LOW };
+        // SAFETY: a live heap; both lists live for the call.
+        let _ = unsafe { self.device.SetResidencyPriority(1, &heap.cast().ok(), &how) };
+    }
+
+    /// Looks over the textures of a full card: where the line between hot and cold ones is now, and on which side of it each heap lies.
+    ///
+    /// (A few milliseconds of the files' own thread for thirty thousand of them, every other second; nothing at all on a card with room. The heaps are locked
+    /// for one of them at a time.)
+    fn weigh(&self) {
+        {
+            let mut weighed = lock(&self.weighed);
+            if !self.by_use.load(Relaxed) || !self.short.load(Relaxed) || weighed.looked.is_some_and(|l| l.elapsed() < WEIGHED) {
+                return;
+            }
+            weighed.looked = Some(Instant::now());
+        }
+        let (mut all, mut each) = ([0u64; heat::COLDS], Vec::new());
+        for kind in 0..HEAP.len() {
+            let count = lock(&self.heaps)[kind].len();
+            for n in 0..count {
+                let look = |h: &Heap| (h.born, h.of.values().cloned().collect::<Vec<_>>());
+                let Some((born, of)) = lock(&self.heaps)[kind].get(n).and_then(Option::as_ref).filter(|h| !h.beside && h.used > 0).map(look) else { continue };
+                let mut its = [0u64; heat::COLDS];
+                for t in of.iter().filter_map(Weak::upgrade) {
+                    its[t.cold() as usize] += t.bytes();
+                }
+                all.iter_mut().zip(its).for_each(|(all, its)| *all += its);
+                each.push((kind, n, born, its));
+            }
+        }
+        let line = heat::line(&all);
+        self.line.store(line, Relaxed);
+        let mut bytes = [0; 2];
+        for (kind, n, born, its) in each {
+            let (its_hot, its_all): (u64, u64) = (its[..=line as usize].iter().sum(), its.iter().sum());
+            if let Some(h) = lock(&self.heaps)[kind].get_mut(n).and_then(Option::as_mut).filter(|h| h.born == born) {
+                let hot = heat::stays_hot(h.hot, its_hot, its_all);
+                if h.hot != hot {
+                    h.hot = hot;
+                    self.ranks(&h.heap, hot);
+                }
+                bytes[usize::from(hot)] += h.bytes;
+            }
+        }
+        lock(&self.weighed).bytes = bytes;
+    }
+
     /// Chooses the emptiest heap of either kind to become empty, if much of the heaps is free and the others have room for what is in it. Then all of
     /// its textures are to move.
     fn choose(&self) {
@@ -1139,7 +1256,7 @@ impl Card {
             if closing == 0
                 && let Some(from) = turns(limit::beside(), self.left.load(Relaxed), HEAP[kind])
                 && (from || limit::ordinary_has(HEAP[kind]))
-                && let Some(h) = heaps.iter_mut().flatten().filter(|h| h.beside == from && rested(h) && h.bytes == HEAP[kind]).min_by_key(|h| h.used)
+                && let Some(h) = heaps.iter_mut().flatten().filter(|h| h.beside == from && rested(h) && h.bytes == HEAP[kind]).min_by_key(|h| (h.hot != from, h.used))
             {
                 h.closing = Some(Instant::now());
                 moves.extend(h.of.values().map(|t| (t.clone(), Goes::Anywhere)));
@@ -1157,12 +1274,14 @@ impl Card {
                 heaps.iter().enumerate().filter_map(|(n, h)| h.as_ref().filter(|h| open(h) && fits(h) && rested(h)).map(|h| (h.used, n))).collect();
             some.sort_unstable();
             let chosen = some.into_iter().map(|(_, n)| n).find(|&n| {
-                let others = heaps.iter().enumerate().filter(|&(o, _)| o != n).filter_map(|(_, h)| h.as_ref().filter(|h| open(h) && h.used > 0).map(|h| h.stretches.clone()));
+                let hot = heaps[n].as_ref().is_some_and(|h| h.hot);
+                let others = heaps.iter().enumerate().filter(|&(o, _)| o != n).filter_map(|(_, h)| h.as_ref().filter(|h| open(h) && h.used > 0 && h.hot == hot).map(|h| h.stretches.clone()));
                 heaps[n].as_ref().is_some_and(|h| all_fit(&h.taken(), others.collect()))
             });
             if let Some(h) = chosen.and_then(|n| heaps[n].as_mut()) {
                 h.closing = Some(Instant::now());
-                moves.extend(h.of.values().map(|t| (t.clone(), Goes::Together)));
+                let hot = h.hot;
+                moves.extend(h.of.values().map(|t| (t.clone(), Goes::Together(hot))));
             }
         }
         lock(&self.moves).extend(moves);
@@ -1771,9 +1890,14 @@ impl Card {
             (spares.len(), spares.bytes())
         };
         let (snapshot_bytes, snapshot_used) = self.snapshot_stats();
+        let by_use = {
+            let weighed = lock(&self.weighed);
+            let [cold, hot] = weighed.bytes.map(|b| b >> 20);
+            if weighed.looked.is_some() { format!(" ({cold} MiB of heaps read little go first, {hot} read much after them; the line is at {})", self.line.load(Relaxed)) } else { String::new() }
+        };
         format!(
             "{} textures there with {} MiB in {heaps} heaps and {small} small ones ({} MiB, {} free); {} made in {:.0} ms ({} failed, {} were one let go before; {rest} rest with {} MiB); {} lists ({} of them before finer levels) copied {} MiB in {} parts and {} \
-             from older textures; {room} buffers for rows, {} waits for room; {} read back; {} moved with {} MiB, {} heaps emptied so, {} not; {} made, the longest in {:.1} ms; {} MiB of heaps beside the card, {} MiB moved out by Windows; \
+             from older textures; {room} buffers for rows, {} waits for room; {} read back; {} moved with {} MiB, {} heaps emptied so, {} not; {} made, the longest in {:.1} ms; {} MiB of heaps beside the card, {} MiB moved out by Windows{by_use}; \
              {} MiB beside it for textures that left it ({} MiB used)",
             n(&c.alive),
             n(&c.alive_bytes) >> 20,
@@ -2250,6 +2374,7 @@ impl Worker {
                     }
                 }
             }
+            card.weigh();
             card.choose();
             card.clear_closing();
         }
@@ -3263,7 +3388,7 @@ mod tests {
         card.keep_heaps.store(false, Relaxed);
         let bytes = 2 << 20;
         let mut places: Vec<Place> = std::thread::scope(|s| {
-            let one = || (0..16).map(|_| card.take(1, bytes, &Weak::new(), Goes::Anywhere).expect("a heap").expect("a place").1).collect::<Vec<_>>();
+            let one = || (0..16).map(|_| card.take(1, bytes, (&Weak::new(), 0), Goes::Anywhere).expect("a heap").expect("a place").1).collect::<Vec<_>>();
             let all: Vec<_> = (0..8).map(|_| s.spawn(one)).collect();
             all.into_iter().flat_map(|t| t.join().expect("a thread")).collect()
         });
@@ -3344,6 +3469,46 @@ mod tests {
         }
         assert_eq!((gpu.complaints(), card.counts.failed.load(Relaxed)), (Vec::new(), 0), "{:?}", lock(&card.failures));
     }
+
+    /// On a full card textures of the ground before the player and of one far away lie in heaps of their own, once it was looked over; what lay together
+    /// before goes by most of it; nobody moves for that. And with the switch off, or room on the card, all lie side by side.
+    #[test]
+    fn a_full_card_has_what_is_read_much_in_heaps_of_its_own() {
+        let Some(gpu) = Gpu::get() else { return };
+        for (by_use, short) in [(true, true), (false, true), (true, false)] {
+            let card = Card::new(&gpu.device).expect("a card");
+            card.keep_heaps.store(false, Relaxed);
+            card.by_use.store(by_use, Relaxed);
+            card.short.store(short, Relaxed);
+            // (512x512 both: one that is near, and the third level of a file's four times as wide.)
+            let texture = |near: bool| {
+                let (size, levels, first) = if near { (512, 10, 0) } else { (2048, 12, 2) };
+                let k = described(3, size, size, 1, levels, 98);
+                let l = tiles::layout(&k).expect("a layout");
+                let t = Tex::new(&card, &k, &l, first);
+                t.there().expect("a texture");
+                t
+            };
+            let heap = |t: &Tex| t.there().expect("a texture").place.heap;
+            let before = [texture(true), texture(true), texture(true), texture(false)];
+            assert!(before.iter().all(|t| heap(t) == 0), "nothing is known yet");
+            card.weigh();
+            let [near, far] = [true, false].map(texture);
+            let apart = by_use && short;
+            assert_eq!([heap(&near), heap(&far)], [0, usize::from(apart)], "by use: {by_use}, a full card: {short}");
+            assert_eq!(heap(&texture(false)), usize::from(apart), "the next one lies with it");
+            assert_eq!(card.line().contains("read much"), apart);
+            // One that nobody has any more is as cold as can be, and one that every pass names as hot.
+            near.set_nobodys(true);
+            far.there().expect("a texture").named_by_passes();
+            assert_eq!([near.cold(), far.cold()], [heat::NOBODYS, 0]);
+            // What moves so that its heap becomes empty stays on its side.
+            let go = |hot| card.take(1, 1 << 16, (&Weak::new(), 0), Goes::Together(hot)).expect("asked").map(|(_, p)| p.heap);
+            assert_eq!([go(true), go(false)], if apart { [Some(0), Some(1)] } else { [Some(0), None] });
+        }
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
     #[test]
     fn a_full_card_keeps_one_empty_heap_for_a_moment() {
         let Some(gpu) = Gpu::get() else { return };
@@ -3353,7 +3518,7 @@ mod tests {
             let (heap, beside, ready, born) = card.new_heap(HEAP[1], false).expect("a heap");
             let closing = closing.then(Instant::now);
             let (bytes, stretches, of) = (HEAP[1], Stretches::of(HEAP[1]), BTreeMap::new());
-            Some(Heap { heap, bytes, used: 0, stretches, of, empty, closing, rests: None, beside, born, ready })
+            Some(Heap { heap, bytes, used: 0, stretches, of, empty, closing, rests: None, beside, born, ready, hot: true })
         };
         let there = || lock(&card.heaps)[1].iter().map(|h| h.as_ref().map(|h| h.closing.is_some())).collect::<Vec<_>>();
         let now = Some(Instant::now());
@@ -3368,8 +3533,8 @@ mod tests {
         Worker::tidy(&card);
         assert_eq!(there(), [Some(false), None]);
         // What only moves together does not go into it, what is new does.
-        assert!(card.take(1, 1 << 20, &Weak::new(), Goes::Together).expect("asked").is_none());
-        let place = card.take(1, 1 << 20, &Weak::new(), Goes::Anywhere).expect("asked").expect("a place").1;
+        assert!(card.take(1, 1 << 20, (&Weak::new(), 0), Goes::Together(true)).expect("asked").is_none());
+        let place = card.take(1, 1 << 20, (&Weak::new(), 0), Goes::Anywhere).expect("asked").expect("a place").1;
         assert_eq!(place.heap, 0);
         card.give(place);
         // Nobody wanted it for long: it goes as well.
