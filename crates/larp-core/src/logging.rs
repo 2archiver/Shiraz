@@ -43,6 +43,7 @@
 //! - A long report continues on lines indented two spaces; no line much
 //!   past 200 characters.
 
+use crate::private;
 use crate::small_log::SmallLog;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
@@ -301,7 +302,7 @@ impl AsyncMakeWriter {
 
     fn direct(&self, buf: &[u8]) {
         self.write_file(buf);
-        let _ = io::stderr().write_all(buf);
+        let _ = io::stderr().write_all(&private::names().bytes(buf));
     }
 
     fn submit(&self, buf: Vec<u8>, urgent: bool) {
@@ -432,7 +433,7 @@ fn drain(
                         let _ = file.write_all(plain_text(&buf, &mut scratch));
                         let _ = file.flush();
                     }
-                    let _ = stderr.write_all(&buf);
+                    let _ = stderr.write_all(&private::names().bytes(&buf));
                     break;
                 }
                 LogMsg::Flush(done) => {
@@ -443,7 +444,7 @@ fn drain(
             if let Some(file) = &mut file {
                 let _ = file.write_all(plain_text(&line, &mut scratch));
             }
-            let _ = stderr.write_all(&line);
+            let _ = stderr.write_all(&private::names().bytes(&line));
         }
         let count = dropped.swap(0, Ordering::Relaxed);
         if count != 0 {
@@ -779,6 +780,39 @@ mod tests {
                 .unwrap();
             assert!(status.success());
             assert!(fs::read_to_string(&path).unwrap().contains("before flush"));
+        }
+    }
+
+    /// Shiraz 4.1: neither the file nor what the launcher reads.
+    #[test]
+    fn no_name_goes_out() {
+        const CHILD: &str = "LARP_LOG_NAMES_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            init();
+            tracing::info!(path = %r"C:\Users\Ottoline Quillfeather\AppData\x", "a file");
+            tracing::error!("Ottoline Quillfeather on OTTOLINE-TOWER, frames: 12");
+            flush();
+            return;
+        }
+        let dir = Scratch::new("log-names");
+        let path = dir.0.join("log");
+        for sync in ["0", "1"] {
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "logging::tests::no_name_goes_out"])
+                .env(CHILD, "1")
+                .env("USERPROFILE", r"C:\Users\Ottoline Quillfeather")
+                .env("USERNAME", "Ottoline Quillfeather")
+                .env("COMPUTERNAME", "OTTOLINE-TOWER")
+                .env("LARP_LOG_FILE", &path)
+                .env("LARP_LOG", "info")
+                .env("LARP_SYNC_LOG", sync)
+                .output()
+                .unwrap();
+            assert!(child.status.success(), "{child:?}");
+            for said in [fs::read_to_string(&path).unwrap(), String::from_utf8_lossy(&child.stderr).into_owned()] {
+                assert!(said.contains(r"C:\Users\<users>\AppData\x") && said.contains("<users> on <pc>, frames: 12"), "{sync}: {said}");
+                assert!(!said.to_lowercase().contains("ottoline"), "{sync}: {said}");
+            }
         }
     }
 }

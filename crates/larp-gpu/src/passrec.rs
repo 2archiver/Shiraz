@@ -1292,7 +1292,7 @@ fn write_file(path: &Path, head: Option<[u32; 5]>, bytes: &[u8]) -> u64 {
 
 fn append(path: &Path, text: &str) {
     use std::io::Write;
-    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(text.as_bytes()));
+    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(larp_core::private::text(text).as_bytes()));
 }
 
 /// The writer thread: every job queued, then the chunks that are ready. The

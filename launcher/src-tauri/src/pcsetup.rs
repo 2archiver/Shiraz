@@ -221,7 +221,7 @@ pub fn note_in_log(base: &Path, line: &str) {
         return;
     }
     if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(logs.join("launcher.log")) {
-        let _ = writeln!(log, "[launcher] {line}");
+        let _ = writeln!(log, "[launcher] {}", crate::private::text(line));
     }
 }
 

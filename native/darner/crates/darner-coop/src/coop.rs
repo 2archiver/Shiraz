@@ -5742,11 +5742,11 @@ pub fn kick_or_ban_peer(target_peer_id: u32, ban: bool) -> bool {
     if !despawns.is_empty() {
         queue_despawns(despawns);
     }
-    if let Some(name) = removed_name {
+    // Shiraz: players' names, what they write, rooms and servers are left out of the log, here and below.
+    if removed_name.is_some() {
         tracing::info!(
-            "[COOP] Host {} peer {} (id={target_peer_id:#x})",
-            if ban { "banned" } else { "kicked" },
-            name
+            "[COOP] Host {} a player (id={target_peer_id:#x})",
+            if ban { "banned" } else { "kicked" }
         );
         true
     } else {
@@ -7261,7 +7261,7 @@ pub fn send_chat(text: &str) -> bool {
     };
     let _sent = send_raw_to_all_locked(&rt, &pkt.encode());
     let tagged = format!("{} {sender}", PlatformTag::PcWindows.badge());
-    tracing::info!("[COOP] Chat TX {tagged}: {clean}");
+    tracing::info!("[COOP] Chat TX ({} bytes)", clean.len());
     push_chat_locked(&mut rt, tagged, clean);
     true
 }
@@ -13352,7 +13352,7 @@ pub fn start_local_relay_and_create_room(player_name: &str) -> Result<(String, S
         .unwrap_or_else(|| connect_addr.clone());
     let code_str = create_room_with_embedded(&connect_addr, player_name, Some(handle))?;
     tracing::info!(
-        "[COOP] Started local embedded relay on 0.0.0.0:{relay_port} (share {display_addr} {code_str})"
+        "[COOP] Started local embedded relay on 0.0.0.0:{relay_port}"
     );
     Ok((code_str, display_addr))
 }
@@ -13394,7 +13394,7 @@ fn create_room_with_embedded(
         Err(e) => {
             if embedded.is_none() && is_unhosted_default_relay_host(&eff_relay) {
                 tracing::info!(
-                    "[COOP] Default relay host {eff_relay} unavailable — auto-starting built-in local relay"
+                    "[COOP] Default relay host unavailable — auto-starting built-in local relay"
                 );
                 let (code_str, _) = start_local_relay_and_create_room(player_name)?;
                 return Ok(code_str);
@@ -13546,7 +13546,7 @@ fn create_room_with_embedded(
                 DEFAULT_CONFIG_RELAY_PORT
             };
             tracing::info!(
-                "[COOP] No local relay on {primary_sa} — auto-starting built-in embedded relay on 0.0.0.0:{target_port}"
+                "[COOP] No local relay — auto-starting built-in embedded relay on 0.0.0.0:{target_port}"
             );
             let handle = RelayServerHandle::spawn_local(target_port)
                 .or_else(|_| RelayServerHandle::spawn_local(0))
@@ -13694,7 +13694,7 @@ fn create_room_with_embedded(
     }
     set_conn_error(None);
 
-    tracing::info!("[COOP] Created room {code_str} via relay {relay_str} (peer_id={local_id:#x})");
+    tracing::info!("[COOP] Created a room via a relay (peer_id={local_id:#x})");
     Ok(code_str)
 }
 
@@ -14220,7 +14220,7 @@ fn join_room_by_code_with_secret(
     set_conn_error(None);
 
     tracing::info!(
-        "[COOP] Joined room {code_str} via relay {relay_str} (host={host_peer_id:#x}, peers={})",
+        "[COOP] Joined a room via a relay (host={host_peer_id:#x}, peers={})",
         initial_peers.len()
     );
     Ok(code_str)
@@ -14361,7 +14361,7 @@ fn host_lobby_inner(bind_port: u16, player_name: &str) -> Result<(String, u16), 
     COOP_MODE.store(COOP_MODE_HOST, Ordering::Release);
     COOP_SESSION_GEN.fetch_add(1, Ordering::AcqRel);
     COOP_ACTIVE.store(true, Ordering::Release);
-    tracing::info!("[COOP] Direct P2P Host listening on {bind_display} (peer_id={local_id:#x})");
+    tracing::info!("[COOP] Direct P2P Host listening (peer_id={local_id:#x})");
     Ok((bind_display, actual_port))
 }
 
@@ -14451,7 +14451,7 @@ pub fn join_lobby(peer_addr: &str, player_name: &str) -> Result<String, String> 
     COOP_MODE.store(COOP_MODE_CLIENT, Ordering::Release);
     COOP_SESSION_GEN.fetch_add(1, Ordering::AcqRel);
     COOP_ACTIVE.store(true, Ordering::Release);
-    tracing::info!("[COOP] Direct P2P Client joining {remote_str} (peer_id={local_id:#x})");
+    tracing::info!("[COOP] Direct P2P Client joining (peer_id={local_id:#x})");
     Ok(remote_str)
 }
 
@@ -14680,7 +14680,7 @@ pub fn join_dedicated_server(
     COOP_MODE.store(COOP_MODE_CLIENT, Ordering::Release);
     COOP_SESSION_GEN.fetch_add(1, Ordering::AcqRel);
     COOP_ACTIVE.store(true, Ordering::Release);
-    tracing::info!("[COOP] Connected to Dedicated Server {remote_str} (peer_id={local_id:#x})");
+    tracing::info!("[COOP] Connected to a Dedicated Server (peer_id={local_id:#x})");
     Ok(remote_str)
 }
 
@@ -17139,9 +17139,8 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                                 }
                                 RelayMessage::PeerIntro { peer, .. } if from_expected_ctrl => {
                                     tracing::info!(
-                                        "[COOP] PeerIntro {} {} (id={:#x})",
+                                        "[COOP] PeerIntro {} (id={:#x})",
                                         peer.platform.badge(),
-                                        peer.name,
                                         peer.peer_id
                                     );
                                     if peer.peer_id != local_pid {
@@ -17341,8 +17340,7 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
             );
         } else {
             tracing::info!(
-                "[COOP] HostMigrated: new host is {} ({new_host_id:#x}, prev={prev_host_id:#x})",
-                new_host_name
+                "[COOP] HostMigrated: new host is {new_host_id:#x} (prev={prev_host_id:#x})"
             );
         }
         // `v4.2.6`: Flush stale prior-Host mission objective, story state, skip votes, and active cutscene!
@@ -17401,7 +17399,7 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                 "was kicked from the lobby"
             };
             let msg = format!("{} {why}.", dead.name);
-            tracing::info!("[COOP] PeerRemoved: {msg} (id={:#x})", dead.peer_id);
+            tracing::info!("[COOP] PeerRemoved: {why} (id={:#x})", dead.peer_id);
             if COOP_RIDING_PEER_ID.load(Ordering::Relaxed) == dead.peer_id {
                 COOP_RIDING_PEER_ID.store(0, Ordering::Release);
             }
@@ -17662,9 +17660,8 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                     if let Some(idx) = rt.peers.iter().position(|p| p.peer_id == pkt.peer_id) {
                         let dead = rt.peers.remove(idx);
                         tracing::info!(
-                            "[COOP] Peer left: {} {} (id={:#x})",
+                            "[COOP] Peer left: {} (id={:#x})",
                             dead.platform.badge(),
-                            dead.name,
                             dead.peer_id
                         );
                         if COOP_RIDING_PEER_ID.load(Ordering::Relaxed) == dead.peer_id {
@@ -17924,8 +17921,7 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                     {
                         let ghost = rt.peers.remove(ghost_idx);
                         tracing::info!(
-                            "[COOP] Replaced stale direct ghost peer {} (old_id={:#x} -> new_id={:#x}) on {src}",
-                            ghost.name,
+                            "[COOP] Replaced stale direct ghost peer (old_id={:#x} -> new_id={:#x})",
                             ghost.peer_id,
                             pkt.peer_id
                         );
@@ -18362,9 +18358,8 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                         < usize::from(COOP_SESSION_MAX_PLAYERS.load(Ordering::Relaxed).clamp(16, 64))
                 {
                     tracing::info!(
-                        "[COOP] Peer joined: {} {} (id={:#x}, via_relay={via_relay}, valid_pose={pose_valid})",
+                        "[COOP] Peer joined: {} (id={:#x}, via_relay={via_relay}, valid_pose={pose_valid})",
                         pkt.platform.badge(),
-                        pkt.name,
                         pkt.peer_id
                     );
                     let mut clock_mapper = SenderClockMapper::new();
@@ -18714,7 +18709,7 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                                 .find(|p| p.peer_id == evt.peer_id)
                                 .map_or_else(|| "Friend".to_owned(), |p| p.name.clone());
                             tracing::info!(
-                                "[COOP] DamageHit RX from {attacker} dmg={damage:.1} lethal={lethal} tag={bone_tag:#x}"
+                                "[COOP] DamageHit RX dmg={damage:.1} lethal={lethal} tag={bone_tag:#x}"
                             );
                             if *lethal {
                                 actions.toasts.push((
@@ -20143,7 +20138,7 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                 } else {
                     format!("{} {}", chat.platform.badge(), chat.name)
                 };
-                tracing::info!("[COOP] Chat RX {tagged}: {}", chat.text);
+                tracing::info!("[COOP] Chat RX ({} bytes)", chat.text.len());
                 push_chat_locked(&mut rt, tagged, chat.text);
             }
             MycpPacket::KillNotice(kn) => {
@@ -20932,9 +20927,8 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
             rt.race.finish_banner_until_ms = now_ms + 6_000;
             if let Some(winner) = rt.race.standings.first() {
                 tracing::info!(
-                    "[COOP] Party Race #{} finished! Winner={} ({:.2}s)",
+                    "[COOP] Party Race #{} finished! ({:.2}s)",
                     rt.race.race_id,
-                    winner.name,
                     winner.elapsed_ms as f32 * 0.001
                 );
             }
@@ -21033,9 +21027,8 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
         if now.duration_since(rt.peers[i].last_rx) > timeout_limit {
             let dead = rt.peers.remove(i);
             tracing::info!(
-                "[COOP] Peer timed out: {} {} (id={:#x})",
+                "[COOP] Peer timed out: {} (id={:#x})",
                 dead.platform.badge(),
-                dead.name,
                 dead.peer_id
             );
             if COOP_RIDING_PEER_ID.load(Ordering::Relaxed) == dead.peer_id {
@@ -21450,8 +21443,7 @@ pub fn tick_network_and_peers(local: &LocalCoopFrame) -> CoopTickActions {
                     peer.punch_burst_count = 0;
                     peer.last_punch_tx_ms = now_ms;
                     tracing::info!(
-                        "[COOP] Direct UDP quiet >2.5s for {} — seamlessly failed back to relay",
-                        peer.name
+                        "[COOP] Direct UDP quiet >2.5s — seamlessly failed back to relay"
                     );
                 }
             } else if let Some(pub_sa) = peer.punch_public_addr {

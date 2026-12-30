@@ -9,6 +9,10 @@ mod engine;
 mod hardware;
 mod mods;
 mod pcsetup;
+/// Shiraz 4.1: names stay out of the logs.
+#[allow(dead_code)]
+#[path = "../../../crates/larp-core/src/private.rs"]
+mod private;
 mod process;
 mod runtimes;
 mod save_import;
@@ -98,6 +102,7 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
     };
     let (config, notice) = match Config::load(&state.base) {
         Ok(config) => {
+            process::keep_private(&config);
             let taken = config.engine_taken.clone();
             if let Some(line) = &taken {
                 pcsetup::note_in_log(&state.base, line);
@@ -106,6 +111,11 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         }
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
+    static CLEANED: std::sync::Once = std::sync::Once::new();
+    CLEANED.call_once(|| {
+        let (config, base) = (config.clone(), state.base.clone());
+        std::thread::spawn(move || process::clean_old_logs(&config, &base));
+    });
     Ok(Bootstrap {
         app_version: updater::shown_version(updater::CURRENT_VERSION),
         system_language: config::system_language(),

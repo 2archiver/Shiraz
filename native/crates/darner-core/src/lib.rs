@@ -12,11 +12,12 @@ pub mod config;
 pub mod i18n;
 mod log_behind;
 pub mod logging;
-#[path = "../../../darner/crates/darner-core/src/masked.rs"]
-pub mod masked;
 pub mod pad;
 pub mod patience;
 pub mod policy;
+/// Shiraz: names stay out of the logs.
+#[path = "../../../../crates/larp-core/src/private.rs"]
+pub mod private;
 #[path = "../../../../crates/larp-core/src/small_log.rs"]
 pub mod small_log;
 pub mod switch;

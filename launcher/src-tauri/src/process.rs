@@ -31,6 +31,8 @@ fn stamped<L>(lines: &[L]) -> Vec<Stamped<'_, L>> {
     lines.iter().map(|line| Stamped { line, at: now }).collect()
 }
 
+use crate::private;
+
 #[path = "../../../crates/larp-core/src/small_log.rs"]
 mod small_log;
 
@@ -70,6 +72,25 @@ fn is_step(text: &str) -> bool {
         Some("programs") => words.next().is_some_and(number) && words.next() == Some("translated"),
         _ => false,
     }
+}
+
+/// The ways to Shiraz's folder and to the game's stay out of the logs, wherever the launcher itself lies.
+pub fn keep_private(config: &Config) {
+    private::also(&config.paths.game_dir, private::GAME);
+    if let Some(folder) = config.paths.larp_exe.parent() {
+        private::also(folder, private::SHIRAZ);
+    }
+    private::also(&native_root(config), private::SHIRAZ);
+}
+
+/// Takes the names out of the logs and crash reports versions before 4.1 left, once at a start of the launcher and beside it. How many had some.
+pub fn clean_old_logs(config: &Config, base: &Path) -> usize {
+    let (root, data) = (native_root(config), &config.paths.data_dir);
+    let mut folders = vec![base.join("logs"), root.join("logs"), root.join("native").join("logs"), data.clone(), data.join("7952987A")];
+    if let Some(home) = std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Shiraz").join("native")) {
+        folders.extend([home.join("logs"), home.join("data"), home.join("data").join("7952987A")]);
+    }
+    private::clean_folders(&folders.iter().map(PathBuf::as_path).collect::<Vec<_>>())
 }
 
 /// What a run that was stopped had still said: all that is on its way when its processes have ended, for `patience` at the most (a program that is
@@ -250,5 +271,32 @@ mod tests {
         assert_eq!(said[0]["source"], "stdout");
         assert_eq!(said[0]["text"], "shiraz-native ready");
         assert!(said[0]["at"].as_u64().unwrap() > 1_700_000_000_000);
+    }
+
+    #[test]
+    fn no_name_goes_into_the_log_or_stays_in_an_old_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("Ottoline");
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("launcher.log"), "[stderr] data=C:\\Users\\Bartholomew\\x\n").unwrap();
+        let mut config = Config::initial(&base);
+        config.paths.game_dir = PathBuf::from(r"D:\Ottoline\games\game");
+        config.paths.larp_exe = PathBuf::from(r"E:\Ottoline 9.9\shiraz-win64\vodka.exe");
+        keep_private(&config);
+        let mut log = RunLog::open(&logs).unwrap();
+        log.line("stderr", r"file=E:\Ottoline 9.9\shiraz-win64\D3D12\a.dll game=D:\Ottoline\games\game\b.rpf at C:\Users\BARTHO~1\c");
+        drop(log);
+        crate::pcsetup::note_in_log(&base, r"C:\Users\Bartholomew\d");
+        assert_eq!(
+            std::fs::read_to_string(logs.join("launcher.log")).unwrap(),
+            "[stderr] data=C:\\Users\\<users>\\x\n[stderr] file=E:\\<shiraz>\\D3D12\\a.dll game=D:\\<game>\\b.rpf at C:\\Users\\<users>\\c\n[launcher] C:\\Users\\<users>\\d\n"
+        );
+        let old = logs.join("launcher.old.log");
+        std::fs::write(&old, "C:\\Users\\Bartholomew\\x\n").unwrap();
+        let long_ago = SystemTime::now() - Duration::from_secs(9000);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(long_ago).unwrap();
+        assert!(clean_old_logs(&config, &base) >= 1);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "C:\\Users\\<users>\\x\n");
     }
 }

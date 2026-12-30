@@ -40,6 +40,8 @@ static SEH_LOG: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 /// Also appends every unhandled-exception report and panic to `file`, so a
 /// crash can be read after the console is gone.
 pub fn log_crashes_to(file: std::path::PathBuf) {
+    // (Shiraz 4.1: what is not to be in a report is known before one is written, for that must not allocate.)
+    larp_core::private::names();
     if LOG.set(file).is_ok() {
         if let Some(handle) = LOG.get().and_then(|path| open_crash_log(path).ok()) {
             let _ = SEH_LOG.set(handle);
@@ -62,6 +64,7 @@ pub fn log_crashes_to(file: std::path::PathBuf) {
 pub fn log_crash(text: &str) {
     larp_core::logging::flush();
     let text = format!("{text}\n{}", title_output());
+    let text = larp_core::private::text(&text);
     append_to_log(&text);
     let _ = std::io::stderr().write_all(text.as_bytes());
 }
@@ -77,7 +80,7 @@ fn append_to_log(text: &str) {
     let Some(file) = LOG.get() else { return };
     if let Ok(mut f) = open_crash_log(file) {
         write_header(&mut f);
-        let _ = writeln!(f, "{text}");
+        let _ = writeln!(f, "{}", larp_core::private::text(text));
     }
 }
 
@@ -873,7 +876,9 @@ fn report_to_sinks(
 }
 
 fn report_line(out: &mut dyn Write, line: &str) {
-    let _ = out.write_all(line.as_bytes());
+    larp_core::private::names_at_a_crash().parts(line, &mut |piece| {
+        let _ = out.write_all(piece.as_bytes());
+    });
     let _ = out.write_all(b"\n");
 }
 
@@ -1579,8 +1584,10 @@ mod report_tests {
         report_to_sinks(Some(&mut text), &mut broken, |out| {
             report_line(out, "larp: unhandled exception");
             report_line(out, "  #0  module+0x10");
+            // (Shiraz 4.1: no name in a crash report.)
+            report_line(out, r"  thrown: no file C:\Users\Bartholomew\a.bin");
         });
-        assert_eq!(text, b"larp: unhandled exception\n  #0  module+0x10\n");
+        assert_eq!(text, b"larp: unhandled exception\n  #0  module+0x10\n  thrown: no file C:\\Users\\<users>\\a.bin\n");
     }
 
     /// A module image as an MSVC throw describes it: `ThrowInfo` at +0x100,

@@ -106,10 +106,12 @@ impl Output {
     }
 
     fn lines(&mut self, lines: &[Line]) {
-        for line in lines {
+        // (The page's Copy button gives them on as well.)
+        let lines: Vec<Line> = lines.iter().map(|l| Line { source: l.source, text: crate::private::text(&l.text).into_owned() }).collect();
+        for line in &lines {
             self.log.line(line.source, &line.text);
         }
-        let _ = self.app.emit("process-log", super::stamped(lines));
+        let _ = self.app.emit("process-log", super::stamped(&lines));
     }
 
     fn note(&mut self, text: impl Into<String>) {
@@ -214,6 +216,7 @@ impl Runner {
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         config.validate()?;
+        super::keep_private(&config);
         let mut command = native::command(&super::native_root(&config), &config, kind == Kind::Shaders)?;
         let stop_event = (kind == Kind::Play).then(closing::new_stop_event_name);
         if let Some(name) = &stop_event {

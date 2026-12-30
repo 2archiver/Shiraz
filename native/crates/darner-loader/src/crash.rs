@@ -58,7 +58,7 @@ pub fn log_crashes_to(file: std::path::PathBuf) {
 pub fn log_crash(text: &str) {
     darner_core::logging::written();
     let text = format!("{text}\n{}", title_output());
-    let _ = std::io::stderr().write_all(text.as_bytes());
+    let _ = std::io::stderr().write_all(darner_core::private::text(&text).as_bytes());
     append_to_log(&text);
 }
 
@@ -80,7 +80,8 @@ fn begin_entry(file: &std::path::Path, text: &str) {
 fn add_to_file(file: &std::path::Path, text: &str) {
     let opened = std::fs::OpenOptions::new().create(true).append(true).open(file);
     if let Ok(mut f) = opened {
-        let _ = f.write_all(text.as_bytes());
+        // (Shiraz: without names.)
+        let _ = f.write_all(darner_core::private::text(text).as_bytes());
     }
 }
 
@@ -663,7 +664,7 @@ fn throw_detail(object: usize, info: usize, image: usize) -> Option<String> {
 fn report_line(stderr: &mut impl Write, text: &mut String, line: &str) {
     text.push_str(line);
     text.push('\n');
-    let _ = writeln!(stderr, "{line}");
+    let _ = writeln!(stderr, "{}", darner_core::private::text(line));
 }
 
 /// At a title assertion the texture-request lists can show how wide a

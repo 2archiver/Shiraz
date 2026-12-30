@@ -395,9 +395,10 @@ pub(crate) fn say(why: &str) {
     // longer reads the output), the lines below never come out.
     if let Some(dir) = std::env::var_os("LARP_DATA_DIR") {
         use std::io::Write;
-        if let Ok(mut file) =
+        if let Ok(file) =
             std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&dir).join("stalls.log"))
         {
+            let mut file = larp_core::private::Private(file);
             let _ = writeln!(file, "{head}");
             for line in lines.iter().chain(&queues) {
                 let _ = writeln!(file, "  {line}");

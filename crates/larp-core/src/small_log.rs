@@ -2,11 +2,15 @@
 //!
 //! What is thrown away is what tells least: first the runs before this one, then the middle of this one. How a run began and what came last stay.
 //!
-//! The launcher and the Native renderer have this file by its path; it needs nothing but the standard library.
+//! No name goes into it ([`super::private`]), and the ones an older version left go when it is opened again.
+//!
+//! The launcher and the Native renderer have this file by its path; beside `private.rs` it needs nothing but the standard library.
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use super::private;
 
 /// No log is larger.
 pub const LIMIT: u64 = 24 << 20;
@@ -43,7 +47,20 @@ impl SmallLog {
 
     /// Goes on behind what is in it; of an old one that is large already, only the end stays.
     pub fn open(path: &Path) -> io::Result<SmallLog> {
-        Self::of(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?, LIMIT, FIRST, LAST)
+        let log = Self::of(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?, LIMIT, FIRST, LAST)?;
+        // (Not worth losing the log for.)
+        let _ = log.without_names();
+        Ok(log)
+    }
+
+    fn without_names(&self) -> io::Result<()> {
+        let there = self.read(0, self.len()?)?;
+        let clean = private::names().bytes(&there);
+        if *clean != *there {
+            self.instead(&[&clean])?;
+            self.begins.store(self.len()?, Relaxed);
+        }
+        Ok(())
     }
 
     fn of(file: File, limit: u64, first: u64, last: u64) -> io::Result<SmallLog> {
@@ -88,7 +105,8 @@ impl SmallLog {
 }
 
 impl Write for &SmallLog {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    fn write(&mut self, given: &[u8]) -> io::Result<usize> {
+        let bytes = &*private::names().bytes(given);
         let mut len = self.len()?;
         let more = bytes.len() as u64;
         if len + more > self.limit {
@@ -97,12 +115,12 @@ impl Write for &SmallLog {
                 len = self.len()?;
             }
             if len + more > self.limit {
-                return Ok(bytes.len());
+                return Ok(given.len());
             }
         }
         (&self.file).seek(SeekFrom::End(0))?;
         (&self.file).write_all(bytes)?;
-        Ok(bytes.len())
+        Ok(given.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -174,6 +192,17 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.0);
         }
+    }
+
+    #[test]
+    fn no_name_goes_in_and_an_old_one_goes() {
+        let place = std::env::temp_dir().join(format!("larp-small-log-names-{}", std::process::id()));
+        std::fs::write(&place, "old C:\\Users\\Bartholomew\\x\n").unwrap();
+        let mut log = SmallLog::open(&place).unwrap();
+        log.write_all(b"new c:/users/Bartholomew/y\n").unwrap();
+        drop(log);
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "old C:\\Users\\<users>\\x\nnew c:/users/<users>/y\n");
+        std::fs::remove_file(place).unwrap();
     }
 
     #[test]

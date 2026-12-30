@@ -4,11 +4,13 @@
 //! * [`policy`]: the runtime half of rule #1, refusing to write
 //!   game-derived data into the source tree.
 //! * [`logging`]: one tracing setup for all binaries.
+//! * [`private`]: names stay out of the logs.
 
 pub mod config;
 pub mod logging;
 pub mod pad;
 pub mod policy;
+pub mod private;
 pub mod small_log;
 pub mod switch;
 

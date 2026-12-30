@@ -146,7 +146,7 @@ fn subscriber(filter: EnvFilter, path: Option<&Path>) -> impl tracing::Subscribe
                     tracing_subscriber::fmt::layer()
                         .with_ansi(false)
                         .event_format(Lines)
-                        .with_writer(Behind::new(crate::masked::Masked::new(file))),
+                        .with_writer(Behind::new(file)),
                 ),
                 Err(error) => {
                     eprintln!("logging: cannot open {path:?}: {error}, continuing with stderr");
@@ -160,7 +160,7 @@ fn subscriber(filter: EnvFilter, path: Option<&Path>) -> impl tracing::Subscribe
             tracing_subscriber::fmt::layer()
                 .with_ansi(false)
                 .event_format(Lines)
-                .with_writer(Behind::new(std::io::stderr())),
+                .with_writer(Behind::new(crate::private::Private(std::io::stderr()))),
         )
         .with(file_layer)
 }

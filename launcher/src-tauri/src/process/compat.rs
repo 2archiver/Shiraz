@@ -1363,10 +1363,12 @@ impl Output {
     }
 
     fn lines(&mut self, lines: &[Line]) {
-        for line in lines {
+        // (The page's Copy button gives them on as well.)
+        let lines: Vec<Line> = lines.iter().map(|l| Line { source: l.source, text: crate::private::text(&l.text).into_owned() }).collect();
+        for line in &lines {
             self.log.line(line.source, &line.text);
         }
-        let _ = self.app.emit("process-log", super::stamped(lines));
+        let _ = self.app.emit("process-log", super::stamped(&lines));
     }
 
     fn note(&mut self, text: impl Into<String>) {
@@ -1456,6 +1458,7 @@ impl Runner {
             config.launch.dlss_int8 = "off".into();
             config.launch.dlss_preset = DEFAULT.into();
         }
+        super::keep_private(&config);
         let mut first = prepare_command(&config, &root, kind)?;
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;
