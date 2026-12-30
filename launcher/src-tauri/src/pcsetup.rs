@@ -214,7 +214,7 @@ impl Steps {
 
 /// Appends `line` to `logs/launcher.log` in the launcher's own folder `base`, the log of its runs (best effort). To 3.7 it went to a second
 /// launcher.log in Shiraz's install folder, which nobody sends.
-fn note_in_log(base: &Path, line: &str) {
+pub fn note_in_log(base: &Path, line: &str) {
     use std::io::Write;
     let logs = base.join("logs");
     if fs::create_dir_all(&logs).is_err() {
@@ -1039,7 +1039,15 @@ fn run_steps(steps: &mut Steps, config: &Config, root: &Path) -> Vec<Check> {
     }
     checks.extend(steps.run("GPU scheduling", || check_hags(&facts)).flatten());
     checks.extend(steps.run("game files", || check_game_files(&config.paths.game_dir)));
-    if config.launch.renderer != crate::config::NATIVE {
+    // (The shaders are the program's: with another version of it they are not those this launcher knows, and that is no fault of theirs.)
+    let other = if config.launch.renderer == crate::config::NATIVE {
+        None
+    } else {
+        crate::engine::other_version(crate::updater::CURRENT_VERSION, &config.paths.larp_exe, &crate::engine::version)
+    };
+    if let Some(why) = other {
+        checks.push(Check::new("engine", "Launcher and game program", Status::Bad, why));
+    } else if config.launch.renderer != crate::config::NATIVE {
         checks.extend(steps.run("shader-replace", || check_shader_replace(config, root)));
     }
     checks.push(check_controllers(&procs));

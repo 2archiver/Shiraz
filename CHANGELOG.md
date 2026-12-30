@@ -7,6 +7,11 @@
 - **Freezes of up to five seconds while a shader was made.** 4.0 made shapes lighter for NVIDIA cards, and with that thousands of finished shaders counted as new. If one was needed that wasn't ready, the game stood still until the driver had compiled it: 3.6, 4.3 and 5.0 seconds in one 4.0 session on a GTX 1650. The finished one from before draws the same picture and is still on your disk, so that's used now and the lighter one is made before a later start.
 - **Cars that vanish in front of you: in 4.0 the fix never looked at a car.** It found the game's list of cars, held the size of an entry for wrong and left it alone. It now takes the size the game itself gives and checks every car by the number the game has for it. If it still can't read the list, the log says what it found there. Not proven in play yet.
 
+**Launcher**
+
+- **A new Shiraz in a new folder really starts the new Shiraz.** The launcher remembers which `vodka.exe` it starts. If you unzipped a new version into another folder and kept the old one, the new launcher went on starting the old game program: a tester played 3.5 with the launchers of 3.8, 3.9 and 4.0. A launcher with a newer Shiraz beside it now takes that one and tells you once. A `vodka.exe` you chose yourself stays if it's as new or newer, and so does VODKA's own.
+- **"Incomplete bundled shader pack" said the wrong thing there.** If the launcher and the game program are different versions, PC Setup now says that, names both and says what to do.
+
 **Default**
 
 - **The sun's shadow costs less for the same picture.** Three of the programs that draw it, the one for leaves and coloured glass and two that draw every second pixel, have faster versions from Tequila now. The first runs in Native since 3.9. In our GTX 1650 logs they took about 1 to 1.5 ms of a frame where they ran, up to 5. How much of that comes back hasn't been measured. For cards that work in groups of 32 (NVIDIA).

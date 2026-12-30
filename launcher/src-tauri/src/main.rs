@@ -5,6 +5,7 @@ mod config;
 mod cpu;
 #[cfg(windows)]
 mod dll_search;
+mod engine;
 mod hardware;
 mod mods;
 mod pcsetup;
@@ -96,7 +97,13 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         }
     };
     let (config, notice) = match Config::load(&state.base) {
-        Ok(config) => (config, None),
+        Ok(config) => {
+            let taken = config.engine_taken.clone();
+            if let Some(line) = &taken {
+                pcsetup::note_in_log(&state.base, line);
+            }
+            (config, taken)
+        }
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
     Ok(Bootstrap {

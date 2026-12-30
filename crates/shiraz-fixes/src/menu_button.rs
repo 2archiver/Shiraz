@@ -215,6 +215,36 @@ impl Button {
     }
 }
 
+/// How many things were drawn on the way to the menu, so that the log can tell a menu with few of them from the blurred picture alone: 4.0's lines had it
+/// open after 3.6 seconds twice, where a page of some 60 things may have been up long before.
+#[derive(Debug, Default)]
+struct Way {
+    of: Option<Instant>,
+    /// Milliseconds from the press, and the draws from then on.
+    steps: Vec<(u64, u32)>,
+}
+
+impl Way {
+    const MOST: usize = 14;
+
+    /// `at`: the press that goes on.
+    fn look(&mut self, at: Option<Instant>, draws: u32, now: Instant) {
+        let Some(at) = at else { return };
+        if self.of != Some(at) {
+            *self = Way { of: Some(at), steps: Vec::new() };
+        }
+        let other = self.steps.last().is_none_or(|&(_, was)| was.abs_diff(draws) > (was / 10).max(5));
+        if other && self.steps.len() < Self::MOST {
+            self.steps.push((u64::try_from(now.saturating_duration_since(at).as_millis()).unwrap_or(u64::MAX), draws));
+        }
+    }
+
+    fn told(&self) -> String {
+        self.steps.iter().map(|(ms, draws)| format!("{ms}:{draws}")).collect::<Vec<_>>().join(" ")
+    }
+}
+
+static WAY: Mutex<Way> = Mutex::new(Way { of: None, steps: Vec::new() });
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static BUTTON: Mutex<Button> = Mutex::new(Button { was: Frame { menu: false, on_a_pad: false, others: 0 }, press: None, again: None, kept: false });
 /// The draws of the last frame.
@@ -263,11 +293,13 @@ pub fn frame(frame: Frame) -> Does {
     };
     let reads = super::reads::waiting();
     let game = Game { paused, plays, draws: DRAWS.load(Relaxed), reads: super::reads::begun() };
-    let (does, told, opening) = {
+    let (does, told, opening, press) = {
         let mut button = BUTTON.lock().unwrap_or_else(PoisonError::into_inner);
         let (does, told) = button.look(frame, game, Instant::now());
-        (does, told, button.opening())
+        (does, told, button.opening(), button.press.map(|press| press.at))
     };
+    let mut way = WAY.lock().unwrap_or_else(PoisonError::into_inner);
+    way.look(press, game.draws, Instant::now());
     OPENING.store(opening.map_or(0, |at| u64::try_from(at.saturating_duration_since(since()).as_millis()).unwrap_or(0) + 1), Relaxed);
     if let Some(Told { paused, page, ended, end, again, reads: read, draws }) = told {
         let end = match end {
@@ -276,7 +308,7 @@ pub fn frame(frame: Frame) -> Does {
             End::Itself => "the game went on by itself: the menu never came",
             End::NotTaken => "the game did not pause",
         };
-        tracing::info!(paused_ms = paused, menu_ms = page, ended_ms = ended, end, pressed_again = again, reads = read, reads_waiting = reads, draws, "menu button: pressed");
+        tracing::info!(paused_ms = paused, menu_ms = page, ended_ms = ended, end, pressed_again = again, reads = read, reads_waiting = reads, draws, drawn_on_the_way = way.told(), "menu button: pressed");
     }
     does
 }
@@ -295,6 +327,22 @@ pub fn install(blake3_hex: &str, base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_way_to_the_menu_is_written_down_in_steps() {
+        let at = Instant::now();
+        let mut way = Way::default();
+        for (ms, draws) in [(0, 4000), (16, 4010), (200, 52), (216, 50), (3400, 63), (3416, 64), (3500, 95)] {
+            way.look(Some(at), draws, at + Duration::from_millis(ms));
+        }
+        way.look(None, 5000, at + Duration::from_secs(9));
+        assert_eq!(way.told(), "0:4000 200:52 3400:63 3500:95");
+        // Another press has a way of its own, and none is endless.
+        let next = at + Duration::from_secs(20);
+        (0..100).for_each(|n| way.look(Some(next), n * 100, next + Duration::from_millis(n.into())));
+        assert_eq!(way.steps.len(), Way::MOST);
+        assert!(way.told().starts_with("0:0 1:100"));
+    }
 
     const NONE: Frame = Frame { menu: false, on_a_pad: false, others: 0 };
     const MENU: Frame = Frame { menu: true, on_a_pad: true, others: 0 };

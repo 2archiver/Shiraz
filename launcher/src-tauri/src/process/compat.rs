@@ -1498,6 +1498,9 @@ impl Runner {
                 crate::updater::shown_version(env!("CARGO_PKG_VERSION")),
                 config.paths.larp_exe.display()
             ));
+            if let Some(line) = crate::engine::other_version(env!("CARGO_PKG_VERSION"), &config.paths.larp_exe, &crate::engine::version) {
+                output.note(line);
+            }
             if let Some(line) = saves_line {
                 output.note(line);
             }

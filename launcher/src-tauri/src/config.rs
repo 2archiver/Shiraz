@@ -339,6 +339,9 @@ pub struct Config {
     /// For one start only: the frame generator picked is Optical flow, which the native renderer has not ([`crate::shared_settings`]).
     #[serde(skip)]
     pub flow_picked: bool,
+    /// What to tell the player of a newer `vodka.exe` that was taken when this was read ([`crate::engine::takes_its_own`]).
+    #[serde(skip)]
+    pub engine_taken: Option<String>,
 }
 
 /// Shiraz: bumped when an improvement is turned on by default, so a config
@@ -371,6 +374,7 @@ impl Default for Config {
             saves: None,
             saves_line: None,
             flow_picked: false,
+            engine_taken: None,
         }
     }
 }
@@ -473,6 +477,8 @@ impl Config {
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
                 let mut dirty = migrate_core_exe(&mut config.paths, beside.as_deref());
+                config.engine_taken = crate::engine::takes_its_own(&mut config.paths, beside.as_deref(), &crate::engine::version);
+                dirty |= config.engine_taken.is_some();
                 let workers = config.launch.subrender_workers;
                 if workers != 0 && !(5..=8).contains(&workers) {
                     config.launch.subrender_workers = workers.clamp(5, 8);
