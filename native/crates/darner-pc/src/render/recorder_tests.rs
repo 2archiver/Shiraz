@@ -445,6 +445,54 @@ fn a_runaway_count_of_particles_is_held() {
     assert!(said.is_empty(), "{said:?}");
 }
 
+/// On a real list and a card that answers when it does: a job in a row of materials that has nothing to do is left out after a while, and is back once it has.
+#[test]
+fn a_job_the_card_calls_empty_is_left_out_until_it_is_not() {
+    let Some(code) = compiled("cs_6_6", "RWByteAddressBuffer o : register(u4, space1); [numthreads(1, 1, 1)] void main() { o.InterlockedAdd(0, 1); }") else { return };
+    let data = Data { stage: COMPUTE, roots: [vec![], vec![], vec![ROOT_UAV]], ..Data::default() }.written();
+    const JOB: u64 = 0x3a1e_0000_0000_50b5;
+    let object = Object { programs: vec![(5, JOB)], parts: vec![] };
+    let Some(mut d) = Desk::new("empty jobs", &[(JOB, 3, 0, data, code)], &[object]) else { return };
+    let program = d.m.take(0x130);
+    put(program + 0x108, [0xffu8; 4]);
+    put(program + 0x112, [ROOT_UAV, 1]);
+    put(program + 0x120, 1usize);
+    d.set(at::PROGRAM, program);
+    d.set(Pipe::Compute.values().3, RESULTS);
+    const NUMBERS: u64 = HIGH + 0x2000;
+    // Whether it was left out, and how often it ran.
+    let mut job = |groups: u32| {
+        d.write(RESULTS, &[0]);
+        d.write(NUMBERS, &[groups, 1, 1]);
+        // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+        let left_out = unsafe {
+            // (It says which program is bound.)
+            d.rec.dispatch([0; 3], Some(NUMBERS));
+            d.rec.materials.bins();
+            (0..16).for_each(|other| _ = shiraz_fixes::empty_jobs::ask(&mut d.rec.materials, other, NUMBERS));
+            let list = d.rec.list();
+            let left_out = d.rec.empty_job(&list, Some(NUMBERS));
+            if !left_out {
+                d.rec.dispatch([0; 3], Some(NUMBERS));
+            }
+            left_out
+        };
+        std::thread::sleep(Duration::from_millis(20));
+        (left_out, d.results(1)[0])
+    };
+    assert_eq!(job(0), (false, 0), "nothing is left out unasked");
+    let tried = (0..300).map(|_| job(0)).take_while(|&(left_out, _)| !left_out).count();
+    if tried < 300 {
+        let runs = (0..200).map(|_| job(1)).position(|(left_out, _)| !left_out);
+        assert!(runs.is_some(), "it never came back");
+        assert!(!job(1).0, "and it stays");
+    }
+    d.rec.segment();
+    let said = d.gpu.complaints();
+    assert!(said.is_empty(), "{said:?}");
+    assert!(tried < 300, "never left out");
+}
+
 #[test]
 fn a_dispatch_reads_everything_the_engine_bound() {
     for (flags, raw) in [(0, "plain_raw"), (1, "packed_raw")] {

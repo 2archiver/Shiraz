@@ -700,6 +700,8 @@ pub(crate) struct Recorder {
     /// Something was recorded that is worth running.
     worked: bool,
     pub(crate) tracker: Tracker,
+    /// Where the jobs stand that shade what rays hit ([`Self::empty_job`]).
+    materials: shiraz_fixes::empty_jobs::Row,
     tally: Tally,
     /// Graphics, compute.
     sets: [Set; 2],
@@ -743,6 +745,22 @@ pub(crate) struct Recorder {
     /// Switches ([`counts_lists`], [`keeps_constants`]).
     counts_lists: bool,
     keeps_constants: bool,
+}
+
+/// The buffer the card says in what jobs have to do ([`Recorder::empty_job`]), mapped for good.
+fn answers(device: &ID3D12Device) -> Option<&'static ID3D12Resource> {
+    static BACK: std::sync::OnceLock<Option<ID3D12Resource>> = std::sync::OnceLock::new();
+    BACK.get_or_init(|| {
+        let back = super::sheet::buffer(device, shiraz_fixes::empty_jobs::BYTES, D3D12_HEAP_TYPE_READBACK).ok()?;
+        let mut at = std::ptr::null_mut();
+        // SAFETY: memory the card writes to, of that size, mapped for its life; it is never let go.
+        unsafe {
+            back.Map(0, None, Some(&mut at)).ok()?;
+            shiraz_fixes::empty_jobs::give(at.cast());
+        }
+        Some(back)
+    })
+    .as_ref()
 }
 
 /// `DARNER_PC_RENDER_LIST_COUNTED=1`: whoever records into a list counts that it has it, as before ([`Borrowed`]).
@@ -823,6 +841,7 @@ impl Recorder {
             ring: (0, BLOCK),
             bench: None,
             skin: None,
+            materials: Default::default(),
             last_view: None,
             word_scratch: Vec::new(),
             too_long: false,
@@ -943,6 +962,7 @@ impl Recorder {
             }
         }
         self.worked = false;
+        self.materials = Default::default();
         self.calls = 0;
         self.sets = Default::default();
         self.fixed = Fixed::default();
@@ -1368,6 +1388,10 @@ impl Recorder {
                 return;
             };
             let list = self.list();
+            if !r.rays.on() && self.empty_job(&list, indirect) {
+                self.write_down(pipe, "LEFT OUT (the card says it has nothing to do)", None, None, None);
+                return;
+            }
             if clock::running().is_some() || crash::on() {
                 let names = self.program.as_ref().map(|(_, p)| p.names()).unwrap_or_default();
                 self.mark(object as u64, || names.clone());
@@ -1438,6 +1462,34 @@ impl Recorder {
             }
             self.smooth(pipe);
         }
+    }
+
+    /// Without rays: whether a dispatch is left out, for the card has said that jobs like it, which shade what rays hit, have nothing to do
+    /// (`shiraz_fixes::empty_jobs`). Now and then its numbers are copied to where the processor reads them.
+    fn empty_job(&mut self, list: &ID3D12GraphicsCommandList7, indirect: Option<u64>) -> bool {
+        use shiraz_fixes::empty_jobs;
+        let Some(key) = self.hashes()[0].filter(|_| empty_jobs::on()) else { return false };
+        if key == empty_jobs::BINS {
+            self.materials.bins();
+            return false;
+        }
+        let Some(address) = indirect else { return false };
+        let r = self.shared();
+        let Some(back) = answers(&r.device) else { return false };
+        let address = r.space.title_address(address);
+        let answer = empty_jobs::ask(&mut self.materials, key, address);
+        if let Some(to) = answer.look
+            && let Some((from, at)) = r.space.place(address)
+        {
+            if answer.wait {
+                self.tracker.memory();
+            }
+            self.tracker.emit(list);
+            // SAFETY: the list being recorded and two live buffers.
+            unsafe { list.CopyBufferRegion(back, to, from, at, 12) };
+            self.worked = true;
+        }
+        answer.skip
     }
 
     /// The barriers before a draw or a dispatch. In the few frames that are looked at, what the card needs for changes of textures' layouts is counted

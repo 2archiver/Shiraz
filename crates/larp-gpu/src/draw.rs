@@ -763,6 +763,8 @@ pub(crate) struct State {
     /// Cached zero-GS `TOPO(19)` expanded indirect argument buffer for the
     /// current `(host_list_id, host_list_indirect_epoch, kind, stride, max, arguments, count)`.
     rect_indirect_cache: Option<RectIndirectCache>,
+    /// Shiraz: where the jobs stand that shade what rays hit ([`State::empty_job`]).
+    materials: shiraz_fixes::empty_jobs::Row,
     /// `(list.id(), Arc::as_ptr(fed_copy))` once this list has already held
     /// the fed heap copy, avoiding redundant `Shadow::refresh` calls on
     /// subsequent `BYTES_IN_HEAP` / fed-heap constant entries in release builds.
@@ -4383,6 +4385,7 @@ impl State {
             input_index,
             input_copies,
             rect_indirect_cache,
+            materials,
             fed_held,
             kept_list,
             kept_ptrs,
@@ -4487,6 +4490,7 @@ impl State {
         *input_index = None;
         input_copies.clear();
         *rect_indirect_cache = None;
+        *materials = Default::default();
         *fed_held = (0, 0);
         *kept_list = 0;
         kept_ptrs.clear();
@@ -6909,6 +6913,9 @@ impl State {
         }
         if Self::hair_resolve(p) {
             self.note_hair_tables();
+        }
+        if rays_all_miss() && Self::program_key(p) == Some(shiraz_fixes::empty_jobs::BINS) {
+            self.materials.bins();
         }
         if !self.bind(list, p, true) {
             #[cfg(feature = "diagnostics")]
@@ -11288,6 +11295,9 @@ impl State {
             setup_failed("unaligned host argument or count offset");
             return false;
         }
+        if kind == DISPATCH && max == 1 && count.is_none() && rays_all_miss() && self.empty_job(list, p, &args, arguments, len) {
+            return true;
+        }
         // A dispatch by a program that takes the number of its first group,
         // which may have more groups than the host runs in one dimension:
         // in parts if its program's record can pass that
@@ -11523,6 +11533,63 @@ impl State {
         }
         true
     }
+}
+
+/// Shiraz: whether every ray of this card misses (no ray tracing: `crate::nort`), and what is dispatched for hits is asked about (`shiraz_fixes::empty_jobs`).
+fn rays_all_miss() -> bool {
+    larp_shader::soft_rt_miss() && shiraz_fixes::empty_jobs::on()
+}
+
+impl State {
+    /// The number of the program a compute pipeline runs.
+    fn program_key(p: &HostPipeline) -> Option<u64> {
+        u64::from_str_radix(p.stages.first()?.shader.hash.as_str(), 16).ok()
+    }
+
+    /// Shiraz: a dispatch whose groups the card reads at `arguments`. Whether it is left out, for the card has said that jobs like it have nothing to do
+    /// (`shiraz_fixes::empty_jobs`). Now and then its numbers are copied to where the processor reads them.
+    fn empty_job(&mut self, list: &HostList, p: &HostPipeline, args: &std::sync::Arc<crate::shadow::Shadow>, arguments: u64, len: u64) -> bool {
+        use shiraz_fixes::empty_jobs;
+        let Some(key) = Self::program_key(p) else { return false };
+        if key == empty_jobs::BINS {
+            self.materials.bins();
+            return false;
+        }
+        // (The programs whose numbers are known to count something else: fog, water, decals, filters.)
+        if crate::indirect::bounded(&p.stages[0].shader.hash) != Some(crate::indirect::Bound::Unread) {
+            return false;
+        }
+        let Some(back) = answers() else { return false };
+        let answer = empty_jobs::ask(&mut self.materials, key, arguments);
+        if let Some(to) = answer.look {
+            args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
+            list.flush_pending_barriers();
+            if answer.wait {
+                crate::barriers::wait(list, crate::barriers::Wait::CopyBefore);
+            }
+            // SAFETY: an open list; the list keeps the copy alive, the other buffer lives for good.
+            unsafe { list.list.CopyBufferRegion(back, to, &args.buffer, args.offset(arguments), 12) };
+            list.note_gpu_work();
+        }
+        answer.skip
+    }
+}
+
+/// The buffer the card's answers come to, mapped for good.
+fn answers() -> Option<&'static ID3D12Resource> {
+    static BACK: std::sync::OnceLock<Option<ID3D12Resource>> = std::sync::OnceLock::new();
+    BACK.get_or_init(|| {
+        let bytes = shiraz_fixes::empty_jobs::BYTES;
+        let back = crate::host::host()?.read_back_buffer(crate::hostmem::Pool::Bind, bytes)?;
+        let mut at = std::ptr::null_mut();
+        // SAFETY: a read-back buffer of that size, mapped for its life; it is never let go.
+        unsafe {
+            back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: bytes as usize }), Some(&mut at)).ok()?;
+            shiraz_fixes::empty_jobs::give(at.cast());
+        }
+        Some(back)
+    })
+    .as_ref()
 }
 
 /// After a dispatch, the layer's own wait its program needs before later work

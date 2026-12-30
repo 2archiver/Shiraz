@@ -250,6 +250,7 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_PREPARE_REST` | on | Native: the pipelines play has not used yet are made by a process of its own while the game loads and shows its menus, and never in play. `0` turns that off. |
 | `SHIRAZ_NATIVE_DRIVER_THREADS` | on | Native: while you play, the graphics driver's own compiling keeps to two processor threads, and gets all of them when a draw waits for it. `0`: it may use all of them always, as before. |
 | `SHIRAZ_CARS_IN_VIEW` | on | Both renderers: a car the game wants to clear stays while you can see it. `0`: the game's own rule. |
+| `SHIRAZ_EMPTY_JOBS` | on | Both renderers, on cards without ray tracing: the small jobs that shade what rays hit are left out where the card itself has said, over seconds, that they have nothing to do. One that has something to do brings all of them back. The log has a line on it every three minutes. `0`: all of them run. |
 | `SHIRAZ_MENU_BUTTON` | on | Both renderers: a press of the menu button counts once, also while the menu is still on its way. `0`: every press goes to the game. |
 | `SHIRAZ_PAD_TAPS` | on | Both renderers: a pad's button pressed and let go within one frame is there in the next (Default: from LarpCity). `0`: only what is down when the game looks. |
 | `SHIRAZ_LATE_PASS` | on | Both renderers: the thread that asks for sharper textures gets a processor in short bursts when it is late (the find is qfv's). `0`: never. |
