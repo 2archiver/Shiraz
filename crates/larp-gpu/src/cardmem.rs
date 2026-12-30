@@ -620,7 +620,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         // Shiraz 3.2: the free room in the layer's own card heaps by kind (`crate::heaps::card_free`).
         heaps_free = %crate::heaps::card_free(),
         // Shiraz 1.7.2: what the Copies pool holds, by kind (`crate::shadow::copies_by_kind`).
-        copies = %{ let [o, p, c, m] = crate::shadow::copies_by_kind(); format!("objects {} (in the PC's memory {}), big buffers {}, mapped {}", mb(o), mb(p), mb(c), mb(m)) },
+        copies = %{ let [o, p, c, m] = crate::shadow::copies_by_kind(); format!("objects {} (in the PC's memory {}), big buffers {}, mapped {}, big ones the card still reads from the PC's memory {}, windows there {} ({})", mb(o), mb(p), mb(c), mb(m), mb(placeline::left()), mb(crate::shadow::windows_in_pc()[1]), crate::shadow::windows_in_pc()[0]) },
         // Shiraz 2.6: how full the Geometry pool's chunks are (`crate::pieces::occupancy`).
         geometry = %{
             let [n, live, held, own, resting] = crate::pieces::occupancy();
@@ -759,6 +759,38 @@ pub(crate) fn may_place(bytes: u64) -> bool {
     }
     look.placed += bytes;
     true
+}
+
+/// Shiraz: what a card that is full still takes of the game's buffers that are read all through a frame. On a GTX 1650 the card is past the line of
+/// [`may_place`] from the first minute on, and since 1.7.2 every buffer object's copy, some 220 MB, was made in the PC's memory there: the card fetched them
+/// over the bus for every draw, at any size of the picture (its bus counter said some 155 MB a frame of which 33 were uploads). Textures that lie there
+/// instead are read far less, and those not looked at not at all.
+const KEPT_SMALL: u64 = 320 << 20;
+const KEPT: u64 = 512 << 20;
+
+/// Whether `bytes` more of such buffers may be made on the card though it is full, with `there` of them on it already. `SHIRAZ_BUFFERS_ON_CARD=0`: never,
+/// as from 1.7.2 to 4.0. Not with Reverse ReBAR, which is meant to keep the card under its line.
+pub(crate) fn may_keep(there: u64, bytes: u64) -> bool {
+    kept_room(there) >= bytes
+}
+
+/// What is left of that room.
+pub(crate) fn kept_room(there: u64) -> u64 {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| crate::enabled_by_default("SHIRAZ_BUFFERS_ON_CARD")) || crate::rrb::on() {
+        return 0;
+    }
+    kept_most(figures().map(|f| f.budget)).saturating_sub(there)
+}
+
+fn kept_most(budget: Option<u64>) -> u64 {
+    match budget {
+        // (A card so small, or one shared with the PC, has none to give.)
+        Some(b) if b < 5 << 29 => 0,
+        Some(b) if b < SMALL_CARD => KEPT_SMALL,
+        Some(_) => KEPT,
+        None => 0,
+    }
 }
 
 /// The bytes [`rrb_room`] let onto the card since the last look.
@@ -1313,5 +1345,12 @@ mod tests {
             run(&mut p, CALM, LOWER_FRAMES << MOST_BOUNCES);
         }
         assert!(p.bounces <= MOST_BOUNCES);
+    }
+
+    #[test]
+    fn a_full_card_keeps_a_share_for_what_is_read_all_the_time() {
+        assert_eq!(kept_most(Some(3344 << 20)), KEPT_SMALL, "a GTX 1650");
+        assert_eq!(kept_most(Some(5100 << 20)), KEPT);
+        assert_eq!((kept_most(Some(1500 << 20)), kept_most(None)), (0, 0));
     }
 }

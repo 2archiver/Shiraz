@@ -45,16 +45,26 @@ const SLACK: u64 = 64 << 20;
 
 /// The bytes of copies placed and alive, and of the heaps that hold them
 /// (with the one placed in now).
-#[derive(Default)]
 struct Counts {
     live: AtomicU64,
     kept: AtomicU64,
+    /// The bytes of one of its heaps.
+    heap: u64,
 }
 
-static COUNTS: Counts = Counts {
-    live: AtomicU64::new(0),
-    kept: AtomicU64::new(0),
-};
+impl Counts {
+    const fn new(heap: u64) -> Counts {
+        Counts { live: AtomicU64::new(0), kept: AtomicU64::new(0), heap }
+    }
+}
+
+impl Default for Counts {
+    fn default() -> Counts {
+        Counts::new(HEAP)
+    }
+}
+
+static COUNTS: Counts = Counts::new(HEAP);
 
 /// A heap's share of `Counts::kept`, given back when the last copy in it
 /// and the heap's turn as the one placed in are over.
@@ -64,7 +74,7 @@ struct Book {
 
 impl Drop for Book {
     fn drop(&mut self) {
-        self.counts.kept.fetch_sub(HEAP, Relaxed);
+        self.counts.kept.fetch_sub(self.counts.heap, Relaxed);
     }
 }
 
@@ -84,15 +94,20 @@ impl Drop for Placed {
 /// Where in a heap whose next free offset is `next` a buffer of `size`
 /// bytes goes (the offset, and the next free one after it); `None` if it
 /// does not fit.
-fn fit(next: u64, size: u64) -> Option<(u64, u64)> {
+fn fit(heap: u64, next: u64, size: u64) -> Option<(u64, u64)> {
     let at = next.checked_next_multiple_of(ALIGN)?;
     let end = at.checked_add(size.checked_next_multiple_of(ALIGN)?)?;
-    (end <= HEAP).then_some((at, end))
+    (end <= heap).then_some((at, end))
 }
 
 /// Whether one more heap may be made for a copy of `size` bytes, with
 /// `live` bytes of copies alive and `kept` bytes of heaps kept.
-fn may_grow(live: u64, kept: u64, size: u64) -> bool {
+fn may_grow(counts: &Counts, size: u64) -> bool {
+    let (live, kept) = (counts.live.load(Relaxed), counts.kept.load(Relaxed));
+    // (The buffer objects' heaps, on a card that is full: half as much again as lives.)
+    if counts.heap == OBJECTS_HEAP {
+        return kept + OBJECTS_HEAP <= (live + size) / 2 * 3 + (16 << 20);
+    }
     kept.saturating_add(HEAP)
         <= live
             .saturating_add(size)
@@ -138,7 +153,7 @@ impl<H: Clone> Slabs<H> {
         let bytes = size.next_multiple_of(ALIGN);
         let counts = self.counts;
         if let Some(n) = self.now.as_mut()
-            && let Some((at, end)) = fit(n.next, bytes)
+            && let Some((at, end)) = fit(counts.heap, n.next, bytes)
         {
             n.next = end;
             counts.live.fetch_add(bytes, Relaxed);
@@ -152,12 +167,12 @@ impl<H: Clone> Slabs<H> {
         // Release the book before checking the budget. The last placed
         // copy, if any, still keeps its share of the accounting alive.
         out.gone = self.now.take().map(|n| n.heap);
-        if !may_grow(counts.live.load(Relaxed), counts.kept.load(Relaxed), bytes) {
+        if !may_grow(counts, bytes) {
             return out;
         }
-        let Some((at, end)) = fit(0, bytes) else { return out };
+        let Some((at, end)) = fit(counts.heap, 0, bytes) else { return out };
         let Some(heap) = make() else { return out };
-        counts.kept.fetch_add(HEAP, Relaxed);
+        counts.kept.fetch_add(counts.heap, Relaxed);
         let book = Arc::new(Book { counts });
         counts.live.fetch_add(bytes, Relaxed);
         let placed = Placed {
@@ -177,10 +192,12 @@ impl<H: Clone> Slabs<H> {
 // The two heap types have different budgets and mapping requirements.
 // Do not let system memory occupancy prevent a VRAM allocation or vice
 // versa. A slab never reuses a range, so a partial copy still starts zeroed.
-static SHARED_COUNTS: Counts = Counts {
-    live: AtomicU64::new(0),
-    kept: AtomicU64::new(0),
-};
+static SHARED_COUNTS: Counts = Counts::new(HEAP);
+/// Shiraz: the buffer objects' copies a full card keeps ([`object_buffer`]): in small heaps, for one that is left with a single copy in it takes room from
+/// textures.
+const OBJECTS_HEAP: u64 = 4 << 20;
+static OBJECTS_COUNTS: Counts = Counts::new(OBJECTS_HEAP);
+static OBJECTS: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &OBJECTS_COUNTS, now: None });
 static SLABS: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &COUNTS, now: None });
 static SHARED: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &SHARED_COUNTS, now: None });
 
@@ -228,6 +245,33 @@ pub(crate) fn shadow_buffer(size: u64, shared: bool) -> Option<(windows::Win32::
     }
     crate::host::note_buffer(if shared { "shared" } else { "unordered access" }, &buffer, size);
     Some((buffer, placed))
+}
+
+/// Shiraz: a buffer in the card's memory for a buffer object's copy where the card is full (`crate::cardmem::may_keep`), at a rank Windows moves off last.
+pub(crate) fn object_buffer(size: u64) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, Option<Placed>)> {
+    use crate::residency_priority::{Priority, set_heap, set_resource};
+    let host = crate::host::host()?;
+    let placed = place_owned(&OBJECTS, size, true, || {
+        let desc = D3D12_HEAP_DESC { SizeInBytes: OBJECTS_HEAP, Properties: properties(false), Alignment: 0, Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS };
+        let mut heap: Option<ID3D12Heap> = None;
+        // SAFETY: plain creation.
+        unsafe { host.device.CreateHeap(&desc, &mut heap) }.ok()?;
+        let heap = heap?;
+        set_heap(&host.device, &heap, Priority::Critical);
+        crate::hostmem::heap(crate::hostmem::Pool::Copies, &heap);
+        crate::host::name(&heap, || "buffer objects' copies".to_owned());
+        Some(heap)
+    });
+    if let Some((heap, offset, placed)) = placed
+        && let Some(buffer) = host.uav_buffer_from(&heap, offset, size)
+        && crate::poolheap::hold(&buffer, &heap)
+    {
+        crate::host::note_buffer("unordered access", &buffer, size);
+        return Some((buffer, Some(placed)));
+    }
+    let buffer = host.uav_buffer(crate::hostmem::Pool::Copies, size)?;
+    set_resource(&host.device, &buffer, Priority::Critical);
+    Some((buffer, None))
 }
 
 fn properties(shared: bool) -> D3D12_HEAP_PROPERTIES {
@@ -364,23 +408,23 @@ mod tests {
 
     #[test]
     fn copies_are_placed_one_after_another_on_64_kib() {
-        assert_eq!(fit(0, 1), Some((0, ALIGN)));
-        assert_eq!(fit(ALIGN, 3 * ALIGN), Some((ALIGN, 4 * ALIGN)));
-        assert_eq!(fit(ALIGN + 1, ALIGN), Some((2 * ALIGN, 3 * ALIGN)));
+        assert_eq!(fit(HEAP, 0, 1), Some((0, ALIGN)));
+        assert_eq!(fit(HEAP, ALIGN, 3 * ALIGN), Some((ALIGN, 4 * ALIGN)));
+        assert_eq!(fit(HEAP, ALIGN + 1, ALIGN), Some((2 * ALIGN, 3 * ALIGN)));
     }
 
     #[test]
     fn a_copy_that_does_not_fit_asks_for_a_new_heap() {
-        assert_eq!(fit(HEAP - ALIGN, ALIGN), Some((HEAP - ALIGN, HEAP)));
-        assert_eq!(fit(HEAP - ALIGN, ALIGN + 1), None);
-        assert_eq!(fit(HEAP, 1), None);
-        assert_eq!(fit(u64::MAX - 1, ALIGN), None);
+        assert_eq!(fit(HEAP, HEAP - ALIGN, ALIGN), Some((HEAP - ALIGN, HEAP)));
+        assert_eq!(fit(HEAP, HEAP - ALIGN, ALIGN + 1), None);
+        assert_eq!(fit(HEAP, HEAP, 1), None);
+        assert_eq!(fit(HEAP, u64::MAX - 1, ALIGN), None);
     }
 
     #[test]
     fn the_largest_copy_fits_a_fresh_heap_many_times() {
         const { assert!(LARGEST <= HEAP / 16) };
-        assert_eq!(fit(0, LARGEST), Some((0, LARGEST)));
+        assert_eq!(fit(HEAP, 0, LARGEST), Some((0, LARGEST)));
     }
 
     #[test]
@@ -474,5 +518,25 @@ mod tests {
             placed > 0 && committed > 0,
             "placed {placed} committed {committed}"
         );
+    }
+
+    /// On a full card half of what lives may lie empty beside it, and a heap goes with its last copy.
+    #[test]
+    fn a_full_cards_heaps_keep_little_beside_what_lives() {
+        let c: &'static Counts = Box::leak(Box::new(Counts::new(OBJECTS_HEAP)));
+        let mut slabs = Slabs { counts: c, now: None };
+        let mut alive = Vec::new();
+        for n in 0..4000u64 {
+            let size = (1 + n % 16) * ALIGN;
+            if let Some(it) = slabs.place(size, || Some(1u32)) {
+                alive.push((n, it));
+            }
+            // (Three in four are let go again soon.)
+            alive.retain(|(m, _)| m % 4 == 0 || n - m < 40);
+            let (live, kept) = (c.live.load(Relaxed), c.kept.load(Relaxed));
+            assert!(kept <= live / 2 * 3 + (16 << 20) + 80 * LARGEST, "{kept} of {live}");
+        }
+        drop((alive, slabs));
+        assert_eq!((c.live.load(Relaxed), c.kept.load(Relaxed)), (0, 0));
     }
 }

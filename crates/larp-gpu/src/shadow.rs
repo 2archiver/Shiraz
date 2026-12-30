@@ -378,7 +378,7 @@ pub(crate) fn card_hash_bytes(size: u64) -> u64 {
 /// copy, if the copy is to be there: the size is at least [`CARD_LEAST`]
 /// and below 1 GiB (the compare counts in 32 bits), and the
 /// host has what it takes (`Host::card_ready`).
-fn card_for(size: u64, spilled: &mut bool) -> Option<ID3D12Resource> {
+fn card_for(size: u64, read_now: bool, spilled: &mut bool) -> Option<ID3D12Resource> {
     let (least, most) = (CARD_LEAST, CARD_MOST);
     if size < least || size >= 1 << 30 {
         return None;
@@ -389,7 +389,8 @@ fn card_for(size: u64, spilled: &mut bool) -> Option<ID3D12Resource> {
     }
     // Only while the card has room by the layer's budget
     // (`crate::cardmem::may_place`), and [`CARD_MOST`] at most.
-    if !crate::cardmem::may_place(size) {
+    // Shiraz: one the card reads right now may go there past that line too (`crate::cardmem::may_keep`).
+    if !crate::cardmem::may_place(size) && !(read_now && crate::cardmem::may_keep(kept_on_card(), size)) {
         *spilled = true;
         return None;
     }
@@ -1991,6 +1992,18 @@ pub(crate) fn copies_by_kind() -> [u64; 4] {
     ]
 }
 
+/// Shiraz, for the card memory summary: the windows outside buffers that lie in the PC's memory, how many and their bytes.
+pub(crate) fn windows_in_pc() -> [u64; 2] {
+    let map = LOOSE.read().unwrap_or_else(|e| e.into_inner());
+    map.values().filter(|s| !s.mapped).fold([0, 0], |[n, bytes], s| [n + 1, bytes + s.len])
+}
+
+/// Shiraz: the bytes on the card of what `crate::cardmem::may_keep` gives room to.
+pub(crate) fn kept_on_card() -> u64 {
+    let [objects, _, big, _] = copies_by_kind();
+    objects + big
+}
+
 /// For the buffer objects' lines: [`UPLOADED_LIVE`].
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub(crate) fn uploaded_copies() -> [u64; 2] {
@@ -2784,7 +2797,11 @@ impl Shadow {
         // and frames waited hundreds of ms for the card. The GPU only reads them, so where
         // the card has no room by the layer's budget (`crate::cardmem::may_place`) the copy is
         // made in the PC's memory, which the card reads over the bus.
-        let in_pc = direct.is_none() && !crate::cardmem::may_place(size);
+        // After 4.0: not any more while they are as few as they are now (some 220 MB); the card
+        // read them there all through every frame (`crate::cardmem::may_keep`).
+        let full = direct.is_none() && !crate::cardmem::may_place(size);
+        let kept = if full && crate::cardmem::may_keep(kept_on_card(), size) { crate::ownedslab::object_buffer(size) } else { None };
+        let in_pc = full && kept.is_none();
         let pc = if in_pc {
             crate::ownedslab::shadow_buffer(size, true)
                 .map(|(buffer, placed)| (buffer, Some(placed)))
@@ -2793,7 +2810,7 @@ impl Shadow {
             None
         };
         let uploaded_in_pc = pc.is_some();
-        let (buffer, object_direct, slab) = match (direct, pc) {
+        let (buffer, object_direct, slab) = match (direct, pc.or(kept)) {
             (Some((buffer, map)), _) => (buffer, Some(Box::new(objdirect::Direct::new(map))), None),
             (None, Some((buffer, placed))) => (buffer, None, placed),
             (None, None) => match crate::ownedslab::shadow_buffer(size, false) {
@@ -5831,7 +5848,7 @@ fn mirrored(start: u64, len: u64, card_only: bool) -> Option<Shadow> {
         card_only,
         crate::host::shadow_ram_ok(),
         make_host,
-        || card_for(size, &mut spilled),
+        || card_for(size, card_only, &mut spilled),
         || {
             CARD_BYTES[0].fetch_sub(size, Ordering::Relaxed);
         },

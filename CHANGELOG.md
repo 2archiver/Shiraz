@@ -18,6 +18,7 @@
 
 **Default**
 
+- **What the card reads all the time is on the card again.** Since 1.7.2 Shiraz has put copies of the game's buffers into the PC's memory once a card is past a share of its own. A GTX 1650 is past it from the first minute on, so all of them were there: some 220 MB that the card fetched over the bus again for every draw. In our 3.9 and 4.0 logs it pulled about 155 to 220 MB across in a frame, and only about 33 of those were uploads. That cost the same at every XeSS setting, which fits how little Ultra Performance gained. Up to 320 MB of them now stay on the card, and textures nobody looks at make room. How many frames that gives hasn't been measured. Native never did this.
 - **The sun's shadow costs less for the same picture.** Three of the programs that draw it, the one for leaves and coloured glass and two that draw every second pixel, have faster versions from Tequila now. The first runs in Native since 3.9. In our GTX 1650 logs they took about 1 to 1.5 ms of a frame where they ran, up to 5. How much of that comes back hasn't been measured. For cards that work in groups of 32 (NVIDIA).
 - **The log says where the card's time goes.** Every three minutes of play Shiraz looks at eight frames and writes one line: which shaders and draws took how long. Native does this already. Nothing on the screen, and nothing to set.
 

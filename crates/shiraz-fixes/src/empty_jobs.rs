@@ -205,10 +205,12 @@ impl Jobs {
         let skip = job.sure(now) && self.pause.is_none_or(|until| now >= until);
         let filled = self.filled.replace(now).unwrap_or(now);
         self.questions = (self.questions + RATE * now.saturating_duration_since(filled).as_secs_f32()).min(BURST);
-        let look = job.asked.is_none() && job.came >= job.next && self.questions >= 1.0;
+        // (Half as many once a job is left out: each copy interrupts the card a little.)
+        let price = if skip { 2.0 } else { 1.0 };
+        let look = job.asked.is_none() && job.came >= job.next && self.questions >= price;
         let slot = job.slot;
         if look {
-            self.questions -= 1.0;
+            self.questions -= price;
             job.asked = Some(now);
             job.next = job.came + AGAIN[usize::from(skip)];
             // SAFETY: as above; the card's last answer has been read, or is given up.

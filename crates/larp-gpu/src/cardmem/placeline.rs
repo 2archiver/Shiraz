@@ -76,6 +76,13 @@ pub(crate) fn note(copy: &Arc<Shadow>) {
     }
 }
 
+/// Shiraz: bytes of copies read in the last frame looked at that stayed in the PC's memory, for the log.
+static LEFT: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn left() -> u64 {
+    LEFT.load(Relaxed)
+}
+
 /// Called under the submission lock before planning any new flight.
 pub(crate) fn mover() {
     if !enabled() {
@@ -104,10 +111,13 @@ pub(crate) fn mover() {
     #[cfg(feature = "diagnostics")]
     let mut pass = pressure_log::window().and_then(|window| window.begin(candidates.len()));
     if candidates.is_empty() {
+        LEFT.store(0, Relaxed);
         return;
     }
 
-    let headroom = super::placement_room();
+    // Shiraz: past the line there is still the room kept for what is read all the time ([`super::may_keep`]).
+    let headroom = super::placement_room().max(super::kept_room(crate::shadow::kept_on_card()));
+    let asked: u64 = candidates.iter().map(|copy| copy.span().1.next_multiple_of(1 << 16)).sum();
     let mut room = headroom.min(PER_FRAME);
     let mut moved = 0;
     for copy in candidates {
@@ -140,6 +150,7 @@ pub(crate) fn mover() {
             moved += bytes;
         }
     }
+    LEFT.store(asked.saturating_sub(moved), Relaxed);
     #[cfg(feature = "diagnostics")]
     if let Some(p) = pass {
         p.finish(headroom, moved);
