@@ -16,6 +16,9 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Graphics::Direct3D12::ID3D12Heap;
+
+use crate::poolpieces::Group;
 use crate::residency_priority::{Priority, for_texture_flags, set_resource};
 use crate::resource::HostTexture;
 
@@ -40,6 +43,8 @@ const RESTS: u8 = 2;
 pub(crate) struct Rank {
     used: AtomicU32,
     is: AtomicU8,
+    /// Where it lies in the alias pool: the pieces of that (`crate::poolpieces`), a bit each.
+    pieces: OnceLock<(Arc<Group>, u64)>,
 }
 
 impl Rank {
@@ -49,6 +54,11 @@ impl Rank {
         let now = NOW.load(Relaxed);
         if self.used.load(Relaxed) != now {
             self.used.store(now, Relaxed);
+            if let Some((group, its)) = self.pieces.get()
+                && group.used(*its, now)
+            {
+                pieces_back(group, *its);
+            }
         }
         self.is.load(Relaxed) == RESTS
     }
@@ -93,8 +103,45 @@ fn made(copy: &Arc<HostTexture>, twin: bool) {
     held(&ALL).push(Entry { copy: Arc::downgrade(copy), twin });
 }
 
-/// The host copy of a title texture, with memory of its own.
+/// The seconds of play so far.
+pub(crate) fn now() -> u32 {
+    NOW.load(Relaxed)
+}
+
+/// The pieces of the alias pools there are.
+static GROUPS: Mutex<Vec<Weak<Group>>> = Mutex::new(Vec::new());
+
+/// A pool was laid out in these pieces.
+pub(crate) fn pieces(group: &Arc<Group>) {
+    if on() {
+        held(&GROUPS).push(Arc::downgrade(group));
+    }
+}
+
+fn piece(heap: &ID3D12Heap, high: bool) {
+    if let Some(host) = crate::host::made_host() {
+        crate::poolheap::piece_ranks(&host.device, heap, high);
+    }
+}
+
+#[cold]
+fn pieces_back(group: &Group, its: u64) {
+    let _setting = held(&SETTING);
+    BACK.fetch_add(group.back(its, &piece), Relaxed);
+}
+
+/// The host copy of a title texture: with memory of its own, or in the alias pool.
 pub(crate) fn picture(copy: &Arc<HostTexture>) {
+    if on()
+        && let Some(its) = crate::poolheap::pieces_under(&copy.texture)
+    {
+        // (It is about to be used.)
+        if its.0.used(its.1, now()) {
+            pieces_back(&its.0, its.1);
+        }
+        let _ = copy.rank.pieces.set(its);
+        return;
+    }
     if copy.bytes() >= LEAST && for_texture_flags(copy.flags()).is_some() && !crate::poolheap::pooled(&copy.texture) {
         made(copy, false);
     }
@@ -125,6 +172,12 @@ pub(crate) fn back(copy: &HostTexture) {
 }
 
 fn look(now: u32) {
+    held(&GROUPS).retain(|group| group.upgrade().is_some_and(|group| !group.is_over()));
+    let groups: Vec<Arc<Group>> = held(&GROUPS).iter().filter_map(Weak::upgrade).collect();
+    for group in groups {
+        let _setting = held(&SETTING);
+        group.look(now, REST, &piece);
+    }
     let mut due: Vec<(Arc<HostTexture>, bool)> = Vec::new();
     held(&ALL).retain(|e| match e.copy.upgrade() {
         Some(copy) => {
@@ -178,8 +231,9 @@ pub(crate) fn line() -> String {
         }
     }
     let mb = |at: usize| of[at][1] >> 20;
+    let pool = held(&GROUPS).iter().filter_map(Weak::upgrade).filter(|group| !group.is_over()).map(|group| group.figures()).fold([0; 4], |all, its| std::array::from_fn(|n| all[n] + its[n]));
     format!(
-        "{} MB in {} of {} MB in {} pictures; {} MB in {} of {} MB in {} colour copies of depth textures; {} times one was used again",
+        "{} MB in {} of {} MB in {} pictures; {} MB in {} of {} MB in {} colour copies of depth textures; {} MB in {} of {} MB in {} pieces of the shared pool; {} times one was used again",
         mb(1),
         of[1][0],
         mb(0),
@@ -188,6 +242,10 @@ pub(crate) fn line() -> String {
         of[3][0],
         mb(2),
         of[2][0],
+        pool[3] >> 20,
+        pool[1],
+        pool[2] >> 20,
+        pool[0],
         BACK.load(Relaxed)
     )
 }

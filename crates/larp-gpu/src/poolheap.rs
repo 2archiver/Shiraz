@@ -89,9 +89,11 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE3D, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
     D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_HEAP_TIER_2, D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE,
     D3D12_TILE_MAPPING_FLAG_NONE, D3D12_TILE_REGION_SIZE, D3D12_TILED_RESOURCE_COORDINATE,
-    D3D12_TILED_RESOURCES_TIER_2, D3D12_TILED_RESOURCES_TIER_3, ID3D12Device1, ID3D12Heap, ID3D12Pageable, ID3D12Resource,
+    D3D12_TILED_RESOURCES_TIER_2, D3D12_TILED_RESOURCES_TIER_3, ID3D12Device1, ID3D12CommandQueue, ID3D12Heap, ID3D12Pageable, ID3D12Resource,
 };
 use windows::core::Interface;
+
+use crate::poolpieces::{self, Cut, Group};
 
 const PAGE: usize = 64 << 10;
 
@@ -123,9 +125,13 @@ struct Place {
 /// offset, or reserved with its tiles mapped to the heap's tiles named
 /// ([`map`]) (larpcity/larp#5693).
 pub(crate) enum Where {
-    Placed(ID3D12Heap, u64),
-    Tiled(ID3D12Heap, Arc<[u32]>),
+    Placed(ID3D12Heap, u64, Under),
+    Tiled(Arc<Cut>, Arc<[u32]>),
 }
+
+/// The pieces a host copy lies on (`crate::poolpieces`; Shiraz 4.1), a bit each.
+#[derive(Clone, Default)]
+pub(crate) struct Under(pub(crate) Option<(Arc<Group>, u64)>);
 
 /// The heap of the layout before, for the next one (Shiraz 3.9, after Beer 0.15.6's `poolheap.rs`, `State::take_spare`
 /// and `short_spare`; GPL-3.0-or-later, https://git.gtahub.st/Beer-XOF/Beer).
@@ -138,38 +144,38 @@ pub(crate) enum Where {
 /// Unlike there, the heap is then filled with zeros, as a new one comes, and where the card is still busy it is waited for
 /// a moment. `SHIRAZ_ALIAS_REUSE_HEAP=0`: a new heap each time, as before.
 #[derive(Default)]
-struct Spare(Option<ID3D12Heap>);
+struct Spare(Vec<ID3D12Heap>);
 
 /// How long a new layout waits for the card to be through with what was sent before it.
 const IDLE_MS: u64 = 400;
 
 impl Spare {
-    /// The layout `old` goes: its heap is kept for the next one, if it has one heap (of any kind of resource).
+    /// The layout `old` goes: its heap is kept for the next one, if it has one heap (of any kind of resource), or its pieces.
     fn keep(&mut self, old: &mut Layout) {
-        if !reuse_heap() || old.heaps.len() != 1 {
+        if !reuse_heap() || !(old.cut.heaps.len() == 1 || old.cut.group.is_some()) {
             return;
         }
         // SAFETY: plain queries on live heaps.
-        let bytes = |heap: &ID3D12Heap| unsafe { heap.GetDesc() }.SizeInBytes;
+        let bytes = |heaps: &[ID3D12Heap]| heaps.iter().map(|heap| unsafe { heap.GetDesc() }.SizeInBytes).sum::<u64>();
         // (Two reservations are not seen in the title; the larger heap then.)
-        if self.0.as_ref().is_none_or(|kept| bytes(kept) < bytes(&old.heaps[0])) {
+        if bytes(&self.0) < bytes(&old.cut.heaps) {
             self.leave();
-            self.0 = old.heaps.pop();
+            self.0.clone_from(&old.cut.heaps);
+            old.kept = true;
         }
     }
 
     /// No layout takes it: it goes with the last resource placed in it.
     fn leave(&mut self) {
-        if let Some(heap) = self.0.take() {
-            first_to_go(&heap);
-        }
+        self.0.drain(..).for_each(|heap| first_to_go(&heap));
     }
 
     /// The heap for a layout that asks for `desc`, and its size: one that is big enough, or, where the card has no room
     /// for a new one (`tight`), one that holds enough of the layout (`left_out`: the bytes of the members beyond a size).
     fn take(&mut self, host: &crate::host::Host, desc: &D3D12_HEAP_DESC, tight: bool, left_out: impl Fn(u64) -> u64) -> Option<(ID3D12Heap, u64)> {
+        let [old] = &self.0[..] else { return None };
         // SAFETY: a plain query on a live heap.
-        let has = unsafe { self.0.as_ref()?.GetDesc() };
+        let has = unsafe { old.GetDesc() };
         let same = has.Flags == desc.Flags && has.Alignment >= desc.Alignment && desc.Flags == D3D12_HEAP_FLAG_NONE;
         if !same || !worth_taking(has.SizeInBytes, desc.SizeInBytes, tight, left_out) {
             return None;
@@ -180,7 +186,7 @@ impl Spare {
             return None;
         }
         let idle_ms = began.elapsed().as_millis() as u64;
-        if !host.zero_heap(self.0.as_ref()?, has.SizeInBytes) {
+        if !host.zero_heap(old, has.SizeInBytes) {
             tracing::warn!("alias pool: the old heap is not taken over: it could not be emptied");
             return None;
         }
@@ -192,7 +198,34 @@ impl Spare {
             "alias pool: the new layout is placed in the old one's heap, no second heap is made (after Beer; \
              SHIRAZ_ALIAS_REUSE_HEAP=0 makes one)"
         );
-        self.0.take().map(|heap| (heap, has.SizeInBytes))
+        self.0.pop().map(|heap| (heap, has.SizeInBytes))
+    }
+
+    /// The same for a layout in pieces that need so many bytes each: old ones that fit, emptied. The others go, before new ones are made.
+    fn take_pieces(&mut self, host: &crate::host::Host, needs: &[u64], alignment: u64) -> Vec<Option<ID3D12Heap>> {
+        let mut out: Vec<Option<ID3D12Heap>> = vec![None; needs.len()];
+        if self.0.is_empty() {
+            return out;
+        }
+        // SAFETY: plain queries on live heaps.
+        let descs: Vec<D3D12_HEAP_DESC> = self.0.iter().map(|heap| unsafe { heap.GetDesc() }).collect();
+        let old: Vec<u64> = descs.iter().map(|d| if d.Flags == D3D12_HEAP_FLAG_NONE && d.Alignment >= alignment { d.SizeInBytes } else { 0 }).collect();
+        let which = poolpieces::taken(&old, needs);
+        let began = std::time::Instant::now();
+        if which.iter().any(Option::is_some) && crate::host::idle_within(std::time::Duration::from_millis(IDLE_MS)) {
+            for (out, at) in out.iter_mut().zip(which) {
+                *out = at.map(|at| (&self.0[at], old[at])).filter(|&(heap, bytes)| host.zero_heap(heap, bytes)).map(|(heap, _)| heap.clone());
+            }
+            tracing::info!(
+                pieces = needs.len(),
+                taken = out.iter().flatten().count(),
+                ms = began.elapsed().as_millis() as u64,
+                "alias pool: the new layout goes into the old one's pieces where they fit (SHIRAZ_ALIAS_REUSE_HEAP=0 makes new ones)"
+            );
+        }
+        self.0.retain(|heap| !out.iter().flatten().any(|taken| taken == heap));
+        self.leave();
+        out
     }
 }
 
@@ -227,7 +260,9 @@ struct Layout {
     /// Which placement of the pool it is of
     /// (`crate::regions::pool_placements`).
     placement: u64,
-    heaps: Vec<ID3D12Heap>,
+    cut: Arc<Cut>,
+    /// Its heaps wait for the next layout ([`Spare`]).
+    kept: bool,
     places: HashMap<usize, Place>,
     /// Object-view keys (index AND generation), never host pointers or COM
     /// references. The layout and its heaps can still drop immediately.
@@ -247,7 +282,12 @@ struct Layout {
 /// after the upscaler's mode changed). At LOW it is the first to go.
 impl Drop for Layout {
     fn drop(&mut self) {
-        self.heaps.iter().for_each(first_to_go);
+        if let Some(group) = &self.cut.group {
+            group.ends();
+        }
+        if !self.kept {
+            self.cut.heaps.iter().for_each(first_to_go);
+        }
     }
 }
 
@@ -532,9 +572,46 @@ fn held(asked: &windows::core::Result<()>, size: u32) -> bool {
 /// `false` where it cannot be made to (said once): the caller lets the
 /// resource go and makes the copy on its own.
 pub(crate) fn hold(resource: &ID3D12Resource, heap: &ID3D12Heap) -> bool {
+    hold_as(resource, heap, 0)
+}
+
+/// Which pieces the resources made lately lie on, until whoever keeps them asks ([`pieces_under`]).
+static LIES_ON: Mutex<Vec<(usize, Under)>> = Mutex::new(Vec::new());
+
+/// `resource`, a texture's or buffer's host copy in the pool, lies on these pieces.
+fn lies_on(resource: &ID3D12Resource, under: &Under) {
+    if under.0.is_none() {
+        return;
+    }
+    let mut all = LIES_ON.lock().unwrap_or_else(|e| e.into_inner());
+    let at = resource.as_raw() as usize;
+    all.retain(|entry| entry.0 != at);
+    // (Buffers do not ask, nor does a texture that was let go at once.)
+    if all.len() >= 256 {
+        all.remove(0);
+    }
+    all.push((at, under.clone()));
+}
+
+/// The pieces a texture made a moment ago lies on, once.
+pub(crate) fn pieces_under(resource: &ID3D12Resource) -> Option<(Arc<Group>, u64)> {
+    let mut all = LIES_ON.lock().unwrap_or_else(|e| e.into_inner());
+    let at = all.iter().position(|entry| entry.0 == resource.as_raw() as usize)?;
+    all.swap_remove(at).1.0
+}
+
+/// [`hold`], for one placed on these pieces.
+pub(crate) fn hold_placed(resource: &ID3D12Resource, heap: &ID3D12Heap, under: &Under) -> bool {
+    lies_on(resource, under);
+    hold(resource, heap)
+}
+
+/// The same for the `n`th heap that one resource holds. (By the first of them it is known as the pool's: [`pooled`].)
+fn hold_as(resource: &ID3D12Resource, heap: &ID3D12Heap, n: u128) -> bool {
+    let key = windows::core::GUID::from_u128(KEY.to_u128() ^ n << 32);
     // SAFETY: a plain call on a live object; the host takes a reference of
     // its own to the heap and releases it when it destroys the resource.
-    match unsafe { resource.SetPrivateDataInterface(&KEY, heap) } {
+    match unsafe { resource.SetPrivateDataInterface(&key, heap) } {
         Ok(()) => true,
         Err(e) => {
             static SAID: std::sync::Once = std::sync::Once::new();
@@ -624,10 +701,12 @@ fn place(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<Where> {
         COUNT[UNLIKE].fetch_add(1, Relaxed);
         return None;
     }
-    let heap = layout.heaps[place.heap].clone();
     Some(match &place.tiles {
-        Some(tiles) => Where::Tiled(heap, tiles.clone()),
-        None => Where::Placed(heap, place.offset),
+        Some(tiles) => Where::Tiled(layout.cut.clone(), tiles.clone()),
+        None => {
+            let under = Under(layout.cut.group.as_ref().map(|group| (group.clone(), 1 << place.heap)));
+            Where::Placed(layout.cut.heaps[place.heap].clone(), place.offset, under)
+        }
     })
 }
 
@@ -651,12 +730,12 @@ pub(crate) fn reserved_desc(desc: &D3D12_RESOURCE_DESC) -> D3D12_RESOURCE_DESC {
 }
 
 /// Mappings to send ahead of the next submission's lists ([`send`]): each
-/// resource, its heap, the heap's tile ranges (first, count) its tiles go
-/// to in order, and its tiles.
+/// resource, the layout's heaps, what of them its tiles go to in order, a call for
+/// each heap, and its tiles.
 struct Mapping {
     resource: ID3D12Resource,
-    heap: ID3D12Heap,
-    ranges: Vec<(u32, u32)>,
+    cut: Arc<Cut>,
+    runs: Vec<poolpieces::Runs>,
     tiles: u32,
 }
 // SAFETY: D3D12 objects are free-threaded.
@@ -665,34 +744,27 @@ unsafe impl Send for Mapping {}
 static MAPPINGS: Mutex<Vec<Mapping>> = Mutex::new(Vec::new());
 static MAPPINGS_DUE: AtomicBool = AtomicBool::new(false);
 
-/// The heap tiles `tiles` names, as ranges of tiles next to each other.
-fn ranges(tiles: &[u32]) -> Vec<(u32, u32)> {
-    let mut out: Vec<(u32, u32)> = Vec::new();
-    for &t in tiles {
-        match out.last_mut() {
-            Some((first, count)) if *first + *count == t => *count += 1,
-            _ => out.push((t, 1)),
-        }
-    }
-    out
-}
-
-/// Reserved `resource` ([`Where::Tiled`]) gets its tiles mapped to `heap`'s
-/// tiles `tiles` names, on the graphics queue ahead of the next
-/// submission's lists ([`send`]), and holds the heap ([`hold`]). `false`
+/// Reserved `resource` ([`Where::Tiled`]) gets its tiles mapped to the tiles of the
+/// layout's heaps that `tiles` names, on the graphics queue ahead of the next
+/// submission's lists ([`send`]), and holds those heaps ([`hold`]). `false`
 /// where it has more tiles than laid out, or cannot hold the heap: the
 /// caller lets it go and makes the copy on its own.
-pub(crate) fn map(resource: &ID3D12Resource, heap: &ID3D12Heap, tiles: &[u32]) -> bool {
+pub(crate) fn map(resource: &ID3D12Resource, cut: &Arc<Cut>, tiles: &[u32]) -> bool {
     let Some(host) = crate::host::host() else { return false };
     let mut count = 0u32;
     // SAFETY: a plain query on a live reserved resource; only the count is
     // asked for.
     unsafe { host.device.GetResourceTiling(resource, Some(&mut count), None, None, None, 0, std::ptr::null_mut()) };
-    if count == 0 || count as usize > tiles.len() || !hold(resource, heap) {
+    let its = tiles.get(..count as usize).unwrap_or_default();
+    let runs = poolpieces::runs(&cut.starts, its);
+    if count == 0 || its.is_empty() || !runs.iter().enumerate().all(|(n, r)| hold_as(resource, &cut.heaps[r.piece], n as u128)) {
         COUNT[MORE_TILES].fetch_add(1, Relaxed);
         return false;
     }
-    let mapping = Mapping { resource: resource.clone(), heap: heap.clone(), ranges: ranges(&tiles[..count as usize]), tiles: count };
+    if let Some(group) = &cut.group {
+        lies_on(resource, &Under(Some((group.clone(), poolpieces::pieces_of(&cut.starts, its.iter().copied())))));
+    }
+    let mapping = Mapping { resource: resource.clone(), cut: cut.clone(), runs, tiles: count };
     MAPPINGS.lock().unwrap_or_else(|e| e.into_inner()).push(mapping);
     MAPPINGS_DUE.store(true, Release);
     true
@@ -711,28 +783,8 @@ pub(crate) fn send(host: &crate::host::Host) {
     }
     host.tiles_send(false, |queue| {
         for m in &mappings {
-            let first = [D3D12_TILED_RESOURCE_COORDINATE::default()];
-            let size = [D3D12_TILE_REGION_SIZE { NumTiles: m.tiles, UseBox: false.into(), ..Default::default() }];
-            let starts: Vec<u32> = m.ranges.iter().map(|r| r.0).collect();
-            let counts: Vec<u32> = m.ranges.iter().map(|r| r.1).collect();
-            // SAFETY: our queue, a live reserved resource and heap; one
-            // region of every tile of the resource, from its first, in the
-            // resource's tile order; ranges as many as their arrays, inside
-            // the heap (laid out so).
-            unsafe {
-                queue.UpdateTileMappings(
-                    &m.resource,
-                    1,
-                    Some(first.as_ptr()),
-                    Some(size.as_ptr()),
-                    &m.heap,
-                    starts.len() as u32,
-                    None,
-                    Some(starts.as_ptr()),
-                    Some(counts.as_ptr()),
-                    D3D12_TILE_MAPPING_FLAG_NONE,
-                );
-            }
+            // SAFETY: our queue, a live reserved resource and heaps; the runs are of as many tiles, inside the heaps (laid out so).
+            unsafe { map_on(queue, &m.resource, &m.cut.heaps, &m.runs, m.tiles) };
         }
     });
     // Signal `tiles_fence` on the graphics queue after all alias-pool tile
@@ -740,6 +792,32 @@ pub(crate) fn send(host: &crate::host::Host) {
     // waits for both the tile mappings and any earlier graphics flights using
     // those physical tiles before copying into a newly mapped tiled buffer.
     host.geometry_tiles_sent();
+}
+
+/// Maps all `tiles` of a reserved resource, in its tile order, a call for each heap that has some of them.
+///
+/// # Safety
+/// Live objects of one device; each of `runs` goes over that many tiles, and what it maps lies inside its heap.
+pub(crate) unsafe fn map_on(queue: &ID3D12CommandQueue, resource: &ID3D12Resource, heaps: &[ID3D12Heap], runs: &[poolpieces::Runs], tiles: u32) {
+    let first = [D3D12_TILED_RESOURCE_COORDINATE::default()];
+    let size = [D3D12_TILE_REGION_SIZE { NumTiles: tiles, UseBox: false.into(), ..Default::default() }];
+    for r in runs {
+        // SAFETY: by contract; one region of every tile, and ranges as many as their arrays, which live for the call.
+        unsafe {
+            queue.UpdateTileMappings(
+                resource,
+                1,
+                Some(first.as_ptr()),
+                Some(size.as_ptr()),
+                &heaps[r.piece],
+                r.firsts.len() as u32,
+                Some(r.flags.as_ptr()),
+                Some(r.firsts.as_ptr()),
+                Some(r.counts.as_ptr()),
+                D3D12_TILE_MAPPING_FLAG_NONE,
+            );
+        }
+    }
 }
 
 enum Why {
@@ -1359,11 +1437,32 @@ fn try_layout(
     let mut heaps: Vec<ID3D12Heap> = Vec::new();
     let mut held = 0u64;
     let mut spare = spare;
+    // Shiraz 4.1: in pieces (`crate::poolpieces`), or, where one of them cannot be made, in one heap as before.
+    let cut = match (&placed[..], spare.as_deref_mut()) {
+        ([there], Some(spare)) if one_heap && poolpieces::on() => {
+            let (size, alignment) = heap_size(there);
+            let whole: Vec<(u64, u64)> = there.iter().filter(|p| p.2 != usize::MAX).map(|p| (p.0 / PAGE as u64, p.1.div_ceil(PAGE as u64))).collect();
+            let starts = poolpieces::cut(size / PAGE as u64, &whole, alignment / PAGE as u64);
+            let has_buffer = |i: usize| ones[i].desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER;
+            let stay = (0..ones.len()).filter(|&i| has_buffer(i) && ones[i].size != 0).fold(0, |bits, i| {
+                let its = match tile_maps[i].as_deref() {
+                    Some(tiles) => poolpieces::pieces_of(&starts, tiles.iter().copied()),
+                    None => poolpieces::pieces_of(&starts, ((offsets[i] / PAGE as u64) as u32..(offsets[i] + ones[i].size).div_ceil(PAGE as u64) as u32)),
+                };
+                bits | its
+            });
+            pieces(&host, spare, starts, size, alignment, stay, range)
+        }
+        _ => None,
+    };
+    if let Some(cut) = &cut {
+        held = cut.heaps.iter().map(|heap| unsafe { heap.GetDesc() }.SizeInBytes).sum();
+    }
     // Shiraz 3.9: the members beyond the end of an old heap smaller than this layout ([`Spare`]): each gets memory of
     // its own, as one made after the layout does.
     let mut room = u64::MAX;
     let beyond = |room: u64, i: usize| !lies_within(room, offsets[i], ones[i].size, tile_maps[i].as_deref());
-    for (n, there) in placed.iter().enumerate() {
+    for (n, there) in placed.iter().enumerate().take(if cut.is_some() { 0 } else { usize::MAX }) {
         let (size, alignment) = heap_size(there);
         let desc = D3D12_HEAP_DESC {
             SizeInBytes: size,
@@ -1440,25 +1539,92 @@ fn try_layout(
         own_formats = ?policy.own, whole_formats = ?policy.whole, minimum = policy.min, protected_bytes,
         "alias pool: {:#x}+{:#x} laid out on the host: {} members of {} with pages under them, {} MB with memory of its \
          own each, {} MB in {} heap(s) of {} (the title's pages: {} MB), members overlapping only where the title has \
-         them share a page",
+         them share a page{}",
         range.0,
         range.1 - range.0,
         ones.len(),
         members.range(range.0..range.1).count(),
         own >> 20,
         held >> 20,
-        heaps.len(),
+        cut.as_ref().map_or(heaps.len(), |cut| cut.heaps.len()),
         if strict { "strict tiles" } else if tiled { "tiles" } else { "placed resources" },
         (by_page.len() * PAGE) >> 20,
+        cut.as_ref().and_then(|cut| cut.group.as_ref()).map_or(String::new(), |group| format!("; {} pieces with buffers on them stay", group.staying())),
     );
+    let starts = cut.as_ref().map(|cut| cut.starts.clone());
+    // (Of one that is placed whole: the piece it lies in, and how far.)
+    let lies = |heap: usize, offset: u64| match &starts {
+        Some(starts) => {
+            let piece = starts.partition_point(|&s| u64::from(s) * PAGE as u64 <= offset) - 1;
+            (piece, offset - u64::from(starts[piece]) * PAGE as u64)
+        }
+        None => (heap, offset),
+    };
+    let cut = Arc::new(cut.unwrap_or_else(|| Cut { starts: vec![0; heaps.len()], heaps, group: None }));
     let places = ones
         .iter()
         .zip(tile_maps)
         .enumerate()
         .filter(|&(i, _)| !out[i])
-        .map(|(i, (o, tiles))| (o.address, Place { heap: o.heap, offset: offsets[i], desc: o.desc, tiles }))
+        .map(|(i, (o, tiles))| {
+            let (heap, offset) = lies(o.heap, offsets[i]);
+            (o.address, Place { heap, offset, desc: o.desc, tiles })
+        })
         .collect();
-    Ok(Layout { range, placement, heaps, places, released: Vec::new() })
+    Ok(Layout { range, placement, cut, kept: false, places, released: Vec::new() })
+}
+
+/// The heaps for a layout of `size` bytes cut at `starts`: old ones that fit, the others new. `None`: it needs no more than one, or one cannot be made.
+fn pieces(host: &crate::host::Host, spare: &mut Spare, starts: Vec<u32>, size: u64, alignment: u64, stay: u64, range: (usize, usize)) -> Option<Cut> {
+    if starts.len() < 2 || starts.len() > 64 {
+        return None;
+    }
+    let ends = starts.iter().skip(1).map(|&s| u64::from(s) * PAGE as u64).chain([size]);
+    let needs: Vec<u64> = starts.iter().zip(ends).map(|(&s, end)| end - u64::from(s) * PAGE as u64).collect();
+    let mut heaps = Vec::with_capacity(needs.len());
+    for (n, (old, &need)) in spare.take_pieces(host, &needs, alignment).into_iter().zip(&needs).enumerate() {
+        let heap = match old {
+            Some(heap) => heap,
+            None => {
+                let desc = D3D12_HEAP_DESC {
+                    SizeInBytes: need,
+                    Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                    Alignment: alignment,
+                    Flags: D3D12_HEAP_FLAG_NONE,
+                };
+                let mut heap: Option<ID3D12Heap> = None;
+                // SAFETY: plain creation.
+                let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
+                let Some(heap) = made.as_ref().ok().and(heap) else {
+                    tracing::warn!(error = ?made.err(), bytes = need, "alias pool: a piece of its memory could not be made: one heap is asked for instead");
+                    return None;
+                };
+                crate::hostmem::heap(crate::hostmem::Pool::AliasPool, &heap);
+                heap
+            }
+        };
+        crate::host::name(&heap, || format!("the alias pool {:#x}+{:#x}, piece {n}", range.0, range.1 - range.0));
+        // (As the one heap below: at HIGH.)
+        if alias_pool_high() {
+            piece_ranks(&host.device, &heap, true);
+        }
+        heaps.push(heap);
+    }
+    // SAFETY: plain queries on live heaps.
+    let bytes = heaps.iter().map(|heap| unsafe { heap.GetDesc() }.SizeInBytes).collect();
+    let group = Arc::new(Group::new(heaps.clone(), bytes, stay, crate::resting::now()));
+    if alias_pool_high() {
+        crate::resting::pieces(&group);
+    }
+    Some(Cut { heaps, starts, group: Some(group) })
+}
+
+/// A piece counts as the frame's targets do, or as the first to leave a full card.
+pub(crate) fn piece_ranks(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device, heap: &ID3D12Heap, high: bool) {
+    let Some((dev1, pageable)) = device.cast::<ID3D12Device1>().ok().zip(heap.cast::<ID3D12Pageable>().ok()) else { return };
+    let priorities = [if high { D3D12_RESIDENCY_PRIORITY_HIGH } else { D3D12_RESIDENCY_PRIORITY_LOW }];
+    // SAFETY: one live heap's pageable and a matching priority.
+    let _ = unsafe { dev1.SetResidencyPriority(1, [Some(pageable)].as_ptr(), priorities.as_ptr()) };
 }
 
 /// The layout of a heap of tiles for members of `sizes` (bytes, alignment),
@@ -2160,7 +2326,8 @@ mod reset_tests {
         Layout {
             range: (0, PAGE),
             placement,
-            heaps: Vec::new(),
+            cut: Arc::new(Cut { heaps: Vec::new(), starts: Vec::new(), group: None }),
+            kept: false,
             places: HashMap::new(),
             released: vec![key],
         }
@@ -2467,6 +2634,7 @@ mod tiled_layout_tests {
 
     #[test]
     fn a_resources_tiles_go_to_the_heap_in_runs() {
+        let ranges = |tiles: &[u32]| poolpieces::runs(&[0], tiles).into_iter().flat_map(|r| r.firsts.into_iter().zip(r.counts)).collect::<Vec<_>>();
         assert_eq!(ranges(&[4, 5, 6, 0, 1, 9]), vec![(4, 3), (0, 2), (9, 1)]);
         assert_eq!(ranges(&[]), vec![]);
         assert_eq!(ranges(&[7, 7]), vec![(7, 1), (7, 1)]);

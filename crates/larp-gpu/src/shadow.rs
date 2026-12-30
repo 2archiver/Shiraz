@@ -2584,12 +2584,12 @@ impl Shadow {
         let size = len.next_multiple_of(1 << 16);
         let pooled = if window { None } else { crate::poolheap::buffer_where(start as usize, size) }.and_then(|place| {
             let buffer = match &place {
-                crate::poolheap::Where::Placed(heap, offset) => host()?
+                crate::poolheap::Where::Placed(heap, offset, _) => host()?
                     .owned_title_buffer(size, Some((heap, *offset)))
                     .filter(|buffer| crate::poolheap::hold(buffer, heap)),
-                crate::poolheap::Where::Tiled(heap, tiles) => host()?
+                crate::poolheap::Where::Tiled(cut, tiles) => host()?
                     .owned_title_buffer_reserved(size)
-                    .filter(|buffer| crate::poolheap::map(buffer, heap, tiles)),
+                    .filter(|buffer| crate::poolheap::map(buffer, cut, tiles)),
             };
             if buffer.is_none() {
                 crate::poolheap::refused();

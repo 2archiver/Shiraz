@@ -16,23 +16,26 @@ mod uploads;
 
 use super::place::{self, DetourError};
 
-/// What those files call to change a place: `old`, compared, becomes `new`.
+/// What those files call to change a place: `old`, compared, becomes `new`. What something else, a mod perhaps, changed before stays as it is.
 ///
 /// # Safety
 /// The program of [`super::BUILD`] is mapped at `base` and none of its code runs yet; `new` may stand where `old` does.
 unsafe fn mend(base: usize, rva: usize, old: &[u8], new: &[u8], what: &str) -> Result<(), String> {
     // SAFETY: by contract; the bytes are compared.
-    unsafe { place::patch(base + rva, old, new) }.map_err(|e| match e {
-        DetourError::OtherCode(_) => format!("{what}: the place at +{rva:#x} is not as this build has it (a mod?)"),
-        e => format!("{what} at +{rva:#x}: {e}"),
-    })
+    match unsafe { place::patch(base + rva, old, new) } {
+        Err(DetourError::OtherCode(_)) => {
+            tracing::warn!("the Native renderer's fixes: {what}: the place at +{rva:#x} is not as this build has it (a mod?); it stays so");
+            Ok(())
+        }
+        done => done.map_err(|e| format!("{what} at +{rva:#x}: {e}")),
+    }
 }
 
-/// The same under the name the files' tests have for it.
+/// As [`mend`], and another's change is an error (the files' tests compare the two).
 #[cfg(test)]
 unsafe fn change(base: usize, rva: usize, old: &[u8], new: &[u8], what: &str) -> Result<(), String> {
     // SAFETY: as in `mend`.
-    unsafe { mend(base, rva, old, new, what) }
+    unsafe { place::patch(base + rva, old, new) }.map_err(|e| format!("{what} at +{rva:#x}: {e}"))
 }
 
 pub(super) fn install(blake3_hex: &str, base: usize) {

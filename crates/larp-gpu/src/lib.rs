@@ -40,6 +40,7 @@ pub use sparse::world_rests;
 pub mod cardmem;
 mod hostmem;
 mod poolheap;
+mod poolpieces;
 mod ownedslab;
 pub mod heapfeed;
 /// What ends the host's render passes, counted.
