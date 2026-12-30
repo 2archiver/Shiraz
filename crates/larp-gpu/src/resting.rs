@@ -85,7 +85,7 @@ fn on() -> bool {
 
 /// A texture that was given a high rank as it was made.
 fn made(copy: &Arc<HostTexture>, twin: bool) {
-    if copy.bytes() < LEAST || !on() {
+    if !on() {
         return;
     }
     copy.rank.used();
@@ -95,13 +95,15 @@ fn made(copy: &Arc<HostTexture>, twin: bool) {
 
 /// The host copy of a title texture, with memory of its own.
 pub(crate) fn picture(copy: &Arc<HostTexture>) {
-    if for_texture_flags(copy.flags()).is_some() && !crate::poolheap::pooled(&copy.texture) {
+    if copy.bytes() >= LEAST && for_texture_flags(copy.flags()).is_some() && !crate::poolheap::pooled(&copy.texture) {
         made(copy, false);
     }
 }
 
 pub(crate) fn twin(copy: &Arc<HostTexture>) {
-    made(copy, true);
+    if copy.bytes() >= LEAST {
+        made(copy, true);
+    }
 }
 
 fn rank(copy: &HostTexture, priority: Priority) {
@@ -243,7 +245,8 @@ mod tests {
             texture.expect("a texture")
         };
         let copy = Arc::new(HostTexture::own(texture, 0x8));
-        twin(&copy);
+        // (Its size is asked of the game's device, which a test has not.)
+        made(&copy, true);
         assert_eq!(copy.rank.is.load(Relaxed), KEPT);
         let from = copy.rank.used.load(Relaxed);
         look(from + REST - 1);
