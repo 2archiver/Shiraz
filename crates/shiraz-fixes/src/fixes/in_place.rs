@@ -23,7 +23,7 @@ use std::alloc::{Layout, alloc, dealloc};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use super::code::Code;
-use super::{place, switch};
+use super::place;
 
 /// The loop with what comes before it and its way out, whole.
 const FILL_AROUND: [(usize, Code); 3] = [
@@ -225,7 +225,7 @@ pub fn install(blake3_hex: &str, base: usize) {
         return;
     }
     for (switch, change) in CHANGES {
-        if !switch::on_by_default(switch) {
+        if !crate::careful::new(switch) {
             tracing::info!("in place: left as the title has it ({switch})");
             continue;
         }

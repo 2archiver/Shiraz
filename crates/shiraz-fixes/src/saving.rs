@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering::
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use crate::fixes::{code::Code, switch};
+use crate::fixes::code::Code;
 
 /// The game's function for scripts that says whether it is making a save, and its code.
 const IS_SAVING: (usize, Code) = (0x446_00C0, Code::new(77, 0x4c2e_7b10_5f0b_80ab));
@@ -70,6 +70,7 @@ unsafe fn asks(entry: usize) -> bool {
 
 /// After each update of the game's scripts, on the thread that ran it. The renderer calls it: it has the hook.
 pub fn scripts_ran() {
+    crate::careful::plays();
     let entry = ENTRY.load(Acquire);
     if entry == 0 {
         return;
@@ -95,6 +96,7 @@ enum Ended {
 
 /// Before the game is put aside, on a thread of ours: a save it is making is let end.
 pub fn let_end() {
+    crate::careful::in_good_order();
     static ONCE: AtomicBool = AtomicBool::new(false);
     if ENTRY.load(Acquire) == 0 || ONCE.swap(true, AcqRel) {
         return;
@@ -137,7 +139,7 @@ pub(crate) fn install(blake3_hex: &str, base: usize) {
     if blake3_hex != crate::fixes::BUILD {
         return;
     }
-    if !switch::on_by_default("SHIRAZ_SAVE_LET_END") {
+    if !crate::careful::new("SHIRAZ_SAVE_LET_END") {
         tracing::info!("saves: one the game is making as it is closed is not waited for (SHIRAZ_SAVE_LET_END)");
         return;
     }

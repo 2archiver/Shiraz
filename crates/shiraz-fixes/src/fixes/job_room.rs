@@ -44,6 +44,9 @@ unsafe fn put(base: usize) -> Result<(), DetourError> {
 }
 
 pub(super) fn install(blake3_hex: &str, base: usize) {
+    if !crate::careful::new("SHIRAZ_JOB_ROOM") {
+        return;
+    }
     super::guard::install(blake3_hex, base, "SHIRAZ_JOB_ROOM", "four times the places for jobs that are waited for", put);
 }
 

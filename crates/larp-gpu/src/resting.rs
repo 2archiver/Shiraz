@@ -87,7 +87,7 @@ fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::enabled_by_default("SHIRAZ_RESTING") && !crate::bench::on() && !crate::residency_priority::darner_ranks();
+        let on = shiraz_fixes::careful::new("SHIRAZ_RESTING") && !crate::bench::on() && !crate::residency_priority::darner_ranks();
         tracing::info!(on, "card memory: pictures nothing has used for {REST} s of play give their place to what each frame needs (SHIRAZ_RESTING)");
         on
     })

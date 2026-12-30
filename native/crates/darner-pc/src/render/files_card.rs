@@ -921,7 +921,7 @@ impl Card {
                 keeps_spares: super::stays_on("DARNER_FILES_AGAIN"),
                 moves: Mutex::default(),
                 short: AtomicBool::new(false),
-                by_use: AtomicBool::new(super::stays_on("SHIRAZ_TEXTURES_BY_USE")),
+                by_use: AtomicBool::new(shiraz_fixes::careful::new("SHIRAZ_TEXTURES_BY_USE")),
                 line: AtomicU32::new(heat::NOBODYS),
                 weighed: Mutex::new(Weighed { looked: None, bytes: [0; 2] }),
                 keep_heaps: AtomicBool::new(crate::panels::on_wine()),

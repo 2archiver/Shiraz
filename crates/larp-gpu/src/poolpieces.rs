@@ -25,7 +25,7 @@ const MOST: u64 = 60;
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::enabled_by_default("SHIRAZ_ALIAS_PIECES") && !crate::bench::on();
+        let on = shiraz_fixes::careful::new("SHIRAZ_ALIAS_PIECES") && !crate::bench::on();
         tracing::info!(on, "alias pool: its memory in pieces, of which those nothing uses give their place to what each frame needs (SHIRAZ_ALIAS_PIECES)");
         on
     })

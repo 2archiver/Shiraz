@@ -57,6 +57,9 @@ pub fn wanted() -> bool {
         Some("1" | "on") => return true,
         _ => {}
     }
+    if crate::careful::stands_back() {
+        return false;
+    }
     let lost = MARK.get().and_then(|mark| std::fs::read_to_string(mark).ok()).is_some_and(|said| said.trim() == TAKE);
     if lost {
         tracing::info!("XeSS frame generation: on the queue that draws, as the card was lost with one of its own before");

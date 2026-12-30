@@ -332,6 +332,7 @@ pub fn wait_for_previous() {
 }
 
 fn end() {
+    shiraz_fixes::careful::in_good_order();
     // Release stiff DualSense triggers and stop pad rumble before ending.
     super::gameinput::shutdown();
     // Compiled host pipelines kept for the next run.

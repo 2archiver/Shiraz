@@ -42,7 +42,7 @@ pub(super) fn install(blake3_hex: &str, base: usize) {
     if blake3_hex != super::BUILD {
         return;
     }
-    if !super::switch::on_by_default("SHIRAZ_NATIVE_FIXES") {
+    if !crate::careful::new("SHIRAZ_NATIVE_FIXES") {
         tracing::info!("the Native renderer's fixes: left out (SHIRAZ_NATIVE_FIXES)");
         return;
     }

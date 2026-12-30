@@ -82,7 +82,7 @@ fn emptied(mut heaps: Vec<(u32, u32, u32)>, spare: u32, worth: Worth) -> Vec<u32
 
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| unless_off("SHIRAZ_DENSER"))
+    *ON.get_or_init(|| shiraz_fixes::careful::new("SHIRAZ_DENSER"))
 }
 
 impl Space {

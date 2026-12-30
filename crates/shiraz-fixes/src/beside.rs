@@ -258,13 +258,15 @@ fn asked(said: Option<&str>, mark: Option<&str>) -> Asked {
 
 /// Before the engine gets its recording threads. `folder`: where a file of ours can be, one for each `renderer`. Another build is left alone.
 pub fn begins(blake3_hex: &str, folder: Option<&Path>, renderer: &str) {
+    crate::careful::begins(folder, renderer);
     crate::xess_queue::begins(folder, renderer);
     if blake3_hex != crate::BUILD {
         return;
     }
     let mark = folder.map(|folder| folder.join(format!("beside-the-drawing-{renderer}.txt")));
     let said = mark.as_deref().and_then(|mark| std::fs::read_to_string(mark).ok());
-    let _ = ASKED.set(asked(std::env::var("SHIRAZ_BESIDE").ok().as_deref(), said.as_deref()));
+    let switch = std::env::var("SHIRAZ_BESIDE").ok();
+    let _ = ASKED.set(if switch.is_none() && crate::careful::stands_back() { Asked::No } else { asked(switch.as_deref(), said.as_deref()) });
     if let Some(mark) = mark {
         let _ = MARK.set(mark);
     }
@@ -353,6 +355,7 @@ fn name(kinds: u32) -> String {
 
 /// The card is lost. If something ran beside the drawing, the next starts of this version leave that be.
 pub fn card_lost() {
+    crate::careful::badly();
     crate::xess_queue::card_lost();
     if LAST.load(Relaxed) != 0
         && let Some(mark) = MARK.get()

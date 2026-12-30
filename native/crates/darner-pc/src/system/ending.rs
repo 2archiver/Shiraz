@@ -99,6 +99,7 @@ fn when_stopped(name: &str, stopped: impl FnOnce(usize) + Send + 'static) -> boo
         // SAFETY: an event of this process's, never closed.
         if unsafe { WaitForSingleObject(asked as HANDLE, INFINITE) } == 0 {
             shiraz_fixes::settings_pages::all_is_well();
+            shiraz_fixes::careful::in_good_order();
             stopped(saved);
         }
     };
@@ -233,6 +234,9 @@ pub(crate) fn gone(code: u32) -> ! {
 /// The game ends itself.
 extern "system" fn leave(code: i32) -> ! {
     tracing::info!("the game ends itself ({code}), asked at {}", from());
+    if code == 0 {
+        shiraz_fixes::careful::in_good_order();
+    }
     last_things();
     gone(code as u32)
 }

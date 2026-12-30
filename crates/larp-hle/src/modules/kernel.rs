@@ -308,6 +308,7 @@ pub fn save_pipelines_on_launcher_stop() {
         }
         tracing::info!("Stop pressed in the launcher: saving compiled pipelines before the game is closed");
         shiraz_fixes::settings_pages::all_is_well();
+        shiraz_fixes::careful::in_good_order();
         super::xgamesave::flush_on_console_event();
         larp_gpu::pipeline::save_pipeline_cache();
         // SAFETY: as above.
@@ -420,6 +421,9 @@ extern "system" fn report_unhandled(info: *const c_void) -> i32 {
 pub extern "system" fn TerminateProcess(process: *mut c_void, code: u32) -> i32 {
     if process as isize == -1 {
         tracing::info!(code, from = %host::callers(), "title: terminates the process");
+        if code == 0 {
+            shiraz_fixes::careful::in_good_order();
+        }
         super::lifecycle::drain_saves();
         super::gameinput::shutdown();
         larp_core::logging::shutdown();

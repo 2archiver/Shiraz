@@ -783,7 +783,7 @@ pub(crate) fn may_keep(there: u64, bytes: u64) -> bool {
 /// What is left of that room.
 pub(crate) fn kept_room(there: u64) -> u64 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| crate::enabled_by_default("SHIRAZ_BUFFERS_ON_CARD")) || crate::rrb::on() {
+    if !*ON.get_or_init(|| shiraz_fixes::careful::new("SHIRAZ_BUFFERS_ON_CARD")) || crate::rrb::on() {
         return 0;
     }
     kept_most(figures().map(|f| f.budget)).saturating_sub(there)
