@@ -1185,6 +1185,9 @@ fn tuavs_of(text: &str) -> Result<Vec<(u8, u8, u32, u8)>, String> {
         let slot: u8 = slot_s.parse().map_err(|_| bad("root parameter slot out of range"))?;
         let entry: u32 = entry_s.parse().map_err(|_| bad("entry index out of range"))?;
         let shape: u8 = match shape_s {
+            // (Shiraz: a typed buffer, which the translator gives a table too and `draw.rs` binds by this shape. From Tequila.)
+            "buf" => 10,
+            "bufu" => 10 | 0x80,
             "tex1d" => 1,
             "tex1du" => 1 | 0x80,
             "tex2d" => 2,
@@ -2279,6 +2282,7 @@ mod tests {
             let tables = larp_shader::emit::promoted_tables_of(tsrvs.len(), 0, 0, tuavs.len());
             assert_eq!((shift, larp_shader::emit::root_dwords_of(12, &own, &raw, &[], tables)), (8, words), "{hash}");
             assert!(tsrvs.iter().any(|t| (t.1, t.2, t.3) == (0, 5, 10 | 0x80)), "{hash}");
+            assert_eq!(tuavs[0], (0, 0, 60, 10 | 0x80), "{hash}: the tile list");
             assert!(super::wave_profile_allowed(hash, "compute", true) && !super::wave_profile_allowed(hash, "compute", false));
         }
     }
