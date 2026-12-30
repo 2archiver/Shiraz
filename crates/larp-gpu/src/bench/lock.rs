@@ -80,7 +80,6 @@ pub const COMMON: &[(&str, &str)] = &[
     ("LARP_HDR", "off"),
     ("LARP_EXPOSURE", "off"),
     ("LARP_TEXTURE_DETAIL", "full"),
-    ("SHIRAZ_BOUNCE_LIGHT", "off"),
     // The title's own sampler anisotropy, in place of Shiraz's floor of 16.
     ("LARP_ANISOTROPY", "title"),
     // No patch of the hair's tile shadows, no phone brightness, no rain changes.
@@ -284,7 +283,7 @@ mod tests {
             // G6
             "SHIRAZ_MAX_FPS", "LARP_RESOLUTION", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_DRAW_SCALE",
             "LARP_CROWD_DENSITY", "LARP_TRAFFIC_DENSITY", "LARP_TEXTURE_DETAIL", "LARP_MIP_BIAS", "LARP_FRAME_RATE",
-            "SHIRAZ_BOUNCE_LIGHT", "LARP_RAIN_FIX", "LARP_WEATHER_FIX", "LARP_MODS_DIR", "LARP_ULTRAWIDE",
+            "LARP_RAIN_FIX", "LARP_WEATHER_FIX", "LARP_MODS_DIR", "LARP_ULTRAWIDE",
             "SHIRAZ_RRB", "SHIRAZ_FAR_TEXTURES", "SHIRAZ_REFUSE_SMALL_TEXTURE_PAGES", "SHIRAZ_BUFFER_AHEAD",
             "SHIRAZ_LAZY_TWINS", "LARP_VIGNETTE", "LARP_DEPTH_OF_FIELD", "LARP_FIRST_PERSON",
         ];

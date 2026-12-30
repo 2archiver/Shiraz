@@ -2,7 +2,6 @@
 //! (`crate::corners`) it makes the same picture.
 use super::*;
 use crate::host::{Host, HostList};
-use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
 const SIDE: u32 = 64;

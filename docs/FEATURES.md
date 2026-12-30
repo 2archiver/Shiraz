@@ -19,7 +19,6 @@ The GTX 1650 has no DXR, Windows' ray tracing. On any card below DXR 1.1, Shiraz
 Two more settings are off by default, both in **F10 → Picture**:
 
 - **Brightness (EV)** makes the scene lighter or darker, for rooms that look too dark.
-- **Bounce light** lets nearby walls, floors and objects light each other in their own colour.
 
 `SHIRAZ_NO_RT_DEFAULTS=0` turns the automatic light estimate and missing rays off.
 
@@ -34,7 +33,7 @@ The game draws the phone, TVs and shop screens with one program that follows the
 - **More room for streaming.** Half of a 4 GB card's budget goes to the game's streaming instead of a third. The map, phone and menus keep their full streaming memory (from Darner).
 - **No pointless moves.** Shiraz stops shuffling textures around video memory when it frees nothing.
 - **Memory priorities** tell Windows which memory to keep on the card.
-- **No long freezes for a new shader.** Something in the world waits a second at most, then catches up a moment later.
+- **No long freezes for a new shader.** Something in the world waits a quarter of a second at most, then catches up a moment later.
 - **Quick Start.** The loading screen waits up to 30 seconds for shaders, then the rest build in the background.
 
 ## Picture fixes

@@ -165,7 +165,7 @@ pub unsafe fn apply_defaults() -> Option<String> {
 /// structures are built: `crate::bvh`'s calls make nothing), every ray of a translated walk
 /// misses (`LARP_SOFT_RT_MISS`, set by [`crate::nort`] below tier 1.1) and the experimental
 /// `SHIRAZ_CONSOLE_BVH` (rays over the console builder's structures) is off. Shiraz's own light
-/// without rays (`crate::ambient_rdna1`, the bounce light) reads depth and the frame's targets,
+/// without rays (`crate::ambient_rdna1`) reads depth and the frame's targets,
 /// never a structure. False until the host is made, so the title works as before then.
 pub fn title_structures_unused() -> bool {
     static UNUSED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

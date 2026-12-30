@@ -45,7 +45,7 @@ In the Default renderer (`vodka.exe`) nothing else can change the run:
 - Every `LARP_`, `SHIRAZ_` and `VODKA_` variable is taken out at the start, apart from harmless ones (folders, logs, controllers, sound, the monitor, thread counts). The log names each one it took out.
 - `settings.ini` and the F10 menu keep only the window mode and the panel's size. Your file isn't changed.
 - Stream and card memory budgets, mods and ultrawide are off.
-- Shiraz's own picture changes are off too: the phone's brightness, sharper ground textures, the hair shadow fix, the rain fix and bounce light.
+- Shiraz's own picture changes are off too: the phone's brightness, sharper ground textures, the hair shadow fix and the rain fix.
 
 Leave any display options in the game's own menu at their defaults, since Shiraz can't lock those.
 

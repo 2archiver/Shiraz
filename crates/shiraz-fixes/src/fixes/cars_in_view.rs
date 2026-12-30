@@ -57,8 +57,11 @@ const FAR: f32 = 200.0;
 /// A car that is kept is so for this much more, and for this long out of view: a look aside does not cost it.
 const MORE: f32 = 30.0;
 const ASIDE: Duration = Duration::from_secs(2);
-/// So many at the most (what Menyoo keeps so without the pool running dry), and of the pool's places so many stay free (one in ...).
-const MOST: usize = 24;
+/// So many at the most, and of the pool's places so many stay free (one in ...). (Up to 4.1 24, what Menyoo keeps so. The first log of a player in which it
+/// ran had all 24 taken in busy streets, 140 to 320 of 700 places used, and the cars that still went had come when there was no room.)
+const MOST: usize = 40;
+/// With as many as that, one so much farther away makes room for a nearer one.
+const NEARER: f32 = 40.0;
 const FREE: usize = 5;
 
 type Place = [f32; 3];
@@ -179,6 +182,20 @@ impl Keeper {
         }
         new.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
         let spare = (places.saturating_sub(cars.len())).saturating_sub(places / FREE);
+        // All are taken: the farthest of them for the nearest that has none, one for one.
+        let short = if spare == 0 { 0 } else { (self.kept.len() + new.len()).saturating_sub(MOST).min(new.len()) };
+        if short != 0 {
+            let away = |k: &Kept| there(k.slot, k.number).map_or(f32::MAX, |c| camera.distance(c.at));
+            self.kept.sort_by(|a, b| away(a).total_cmp(&away(b)));
+            for (_, distance) in new.iter().skip(MOST.saturating_sub(self.kept.len())).take(short) {
+                if self.kept.last().is_none_or(|k| away(k) < distance + NEARER) {
+                    break;
+                }
+                if let Some(k) = self.kept.pop() {
+                    look.changes.push((k.slot, k.number, k.was));
+                }
+            }
+        }
         for (car, _) in new.into_iter().take(MOST.saturating_sub(self.kept.len()).min(if spare == 0 { 0 } else { MOST })) {
             self.kept.push(Kept { slot: car.slot, number: car.number, was: car.kind, seen: now });
             look.changes.push((car.slot, car.number, STAYS));
@@ -615,6 +632,21 @@ mod tests {
         let look = Keeper::default().look(&cars, 2048, None, &camera(), Instant::now());
         assert_eq!(look.changes.len(), MOST);
         assert!(look.changes.iter().all(|c| c.0 < MOST as u32), "the nearest");
+    }
+
+    #[test]
+    fn a_nearer_car_takes_the_farthest_ones_place() {
+        let (mut keeper, start) = (Keeper::default(), Instant::now());
+        let mut cars: Vec<Car> = (0..MOST as u32).map(|n| car(n, [0.0, 100.0 + n as f32, 0.0])).collect();
+        let look = keeper.look(&cars, 2048, None, &camera(), start);
+        assert_eq!(look.changes.len(), MOST);
+        done(&mut cars, &look);
+        // One a little nearer than the farthest, one much nearer.
+        cars.extend([car(500, [0.0, 110.0, 0.0]), car(501, [0.0, 50.0, 0.0])]);
+        let look = keeper.look(&cars, 2048, None, &camera(), start);
+        assert_eq!(look.changes.iter().map(|c| (c.0, c.2)).collect::<Vec<_>>(), [(MOST as u32 - 1, 5), (501, STAYS)]);
+        done(&mut cars, &look);
+        assert_eq!(keeper.look(&cars, 2048, None, &camera(), start), Look::default(), "and that is all");
     }
 
     #[test]

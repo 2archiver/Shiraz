@@ -433,7 +433,7 @@ const onlyDefault: ReadonlySet<string> = new Set([
   'hidePipelineBanner', 'prepareMode', 'quickStart', 'driverCompiles', 'askEarly', 'adaptiveWorkers', 'thinThreads', 'useSpareRam',
   'waitWorldShaders', 'hardwareRt', 'zeroDiscarded', 'reverseRebar', 'hideNotResponding', 'submitAhead', 'fineTimer', 'patchWaits',
   'lazyPipelines', 'subrenderWorkers', 'dlssInt8', 'cardBudget', 'keptMipsMb', 'useMfgUnlocker', 'asyncCompute', 'ultrawide',
-  'gameMonitor', 'bounce_light',
+  'gameMonitor',
 ])
 
 /** Contextual dimming rules inspired by Downhill Revived (`when` + `offHint`). */

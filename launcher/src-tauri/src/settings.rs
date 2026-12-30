@@ -300,6 +300,14 @@ pub fn save(data_dir: &Path, changes: &Values) -> Result<Values> {
 mod tests {
     use super::*;
 
+    /// The bounce light went in 4.2: a file that still has it loads, and the other settings in it count.
+    #[test]
+    fn a_setting_that_is_gone_is_no_trouble() {
+        let values = parse("bounce_light = high\nupscaler = xess\n");
+        assert_eq!(values.len(), 1);
+        assert_eq!(values.get("upscaler").map(String::as_str), Some("xess"));
+    }
+
     #[test]
     fn first_person_fov_has_a_distinct_default_and_preserves_camera_mode() {
         let key = "first_person_fov";

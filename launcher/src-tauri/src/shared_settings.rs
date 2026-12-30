@@ -311,10 +311,7 @@ mod tests {
     fn each_choice_of_the_launcher_reaches_the_native_file_and_comes_back() {
         let all = shared();
         for def in settings::SETTINGS.iter().filter(|s| !s.at_launch() && !s.ini_only()) {
-            let Some(of) = all.iter().find(|of| of.key == def.key) else {
-                assert_eq!(def.key, "bounce_light", "{} has no counterpart in the native renderer", def.key);
-                continue;
-            };
+            let of = all.iter().find(|of| of.key == def.key).unwrap_or_else(|| panic!("{} has no counterpart in the native renderer", def.key));
             for c in def.choices {
                 let there = to_native(of, c.text).unwrap_or_else(|| panic!("{} = {} has none", def.key, c.text));
                 // (The optical flow is the Default renderer's own; FSR's takes its place.)

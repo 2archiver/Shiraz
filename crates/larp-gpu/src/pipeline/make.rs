@@ -1161,7 +1161,7 @@ fn wait_until_ready(p: &Arc<Pending>, frame: u64) {
         let skip_quad = p.base.is_some() && !p.lasting() && !quad_variant_waits();
         if !skip_quad && (!p.is_async_geometry() || wait_all_graphics()) {
             // Shiraz 1.8.1: in the world a late pipeline is waited for a
-            // second at most (`late_wait_cap`).
+            // quarter of a second at most (4.1: a second) (`late_wait_cap`).
             match late_wait_cap(p) {
                 Some(cap) => wait_capped(p, cap, frame),
                 None => wait_for(p, frame),
@@ -1274,7 +1274,7 @@ fn waits_for_all() -> bool {
 
 /// Shiraz: how long a draw waits, in the world, for a pipeline that is not
 /// carried from frame to frame ([`Pending::lasting`]) before the draw is
-/// dropped for this frame (`SHIRAZ_LATE_PIPELINE_WAIT_MS`, default 1000;
+/// dropped for this frame (`SHIRAZ_LATE_PIPELINE_WAIT_MS`, default 250, up to 4.1 1000;
 /// `0` waits however long, as before). None where it waits however long:
 /// before the world (loading, quick start's hold), for lasting work, and in
 /// Benchmark mode.
@@ -1310,12 +1310,12 @@ fn late_wait_ms() -> Option<u64> {
     })
 }
 
-/// `None`: no cap (`0`). Unset or unreadable: 1000 ms.
+/// `None`: no cap (`0`). Unset or unreadable: 250 ms.
 fn parse_late_wait(value: Option<&str>) -> Option<u64> {
     match value.map(str::trim).and_then(|v| v.parse::<u64>().ok()) {
         Some(0) => None,
         Some(ms) => Some(ms.clamp(50, 60_000)),
-        None => Some(1000),
+        None => Some(250),
     }
 }
 
@@ -5954,9 +5954,9 @@ mod late_wait_tests {
     use super::parse_late_wait;
 
     #[test]
-    fn late_pipelines_wait_a_second_unless_set() {
-        assert_eq!(parse_late_wait(None), Some(1000));
-        assert_eq!(parse_late_wait(Some("junk")), Some(1000));
+    fn late_pipelines_wait_a_quarter_of_a_second_unless_set() {
+        assert_eq!(parse_late_wait(None), Some(250));
+        assert_eq!(parse_late_wait(Some("junk")), Some(250));
         assert_eq!(parse_late_wait(Some("0")), None);
         assert_eq!(parse_late_wait(Some(" 250 ")), Some(250));
         assert_eq!(parse_late_wait(Some("5")), Some(50));

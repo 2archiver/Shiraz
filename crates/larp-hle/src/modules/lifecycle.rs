@@ -28,8 +28,8 @@ fn routines() -> MutexGuard<'static, Vec<(usize, Routine, usize)>> {
     ROUTINES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// How long the console lets suspend routines run before it ends the title.
-const SUSPEND_DEADLINE: Duration = Duration::from_secs(1);
+/// How long the console lets suspend routines run before it ends the title. Shiraz 4.2: two seconds, not one: a tester's PC was through with it after more than one. (The launcher ends the game itself after eight.)
+const SUSPEND_DEADLINE: Duration = Duration::from_secs(2);
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 

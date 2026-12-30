@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crate::switch;
 
 /// Which new parts these are: another number with the next ones.
-const TAKE: u32 = 41;
+const TAKE: u32 = 42;
 const BAD: u32 = 2;
 const WITHOUT: u32 = 5;
 const WELL: Duration = Duration::from_secs(15 * 60);

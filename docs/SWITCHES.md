@@ -47,8 +47,6 @@ The first seven rows only matter when Shiraz's lighting without ray tracing is r
 | `SHIRAZ_INDOOR_LIGHT` | `1.08` | Multiplies that strength, from `0.5` to `1.5`. `1` is the 2.1 look. |
 | `SHIRAZ_GI_BOUND` | `2.5` | How far the game's own probe light may go over the estimate, from `1` to `16`. `4` is the 2.1 limit. |
 | `SHIRAZ_AMBIENT_DETAIL` | `1` | A little more shape in the indoor light, from `0` to `1`. `0` is the 2.1 look. |
-| `SHIRAZ_BOUNCE_LIGHT` (F10 → Picture → Bounce light) | off | Nearby surfaces light each other: `low`, `medium` or `high`. |
-| `SHIRAZ_BOUNCE_DEPTH` | on | The bounce light reads the scene depth the game gives its upscaler (3.5). The RT-off ambient light keeps its own. `0` gives the bounce light the ambient light's depth, as in 3.4. |
 | `SHIRAZ_CUTSCENE_DETAIL` | on | Cutscenes use the game's own draw distance and vehicle detail, whatever you chose. `0` keeps your choice. |
 | `LARP_ANISOTROPY` | `16` | Least anisotropic filtering, from `2` to `16`, for sharper ground at a distance. `title` keeps the game's own. |
 | `LARP_HAIR_TILE_SHADOWS` | on | `off` lets backlit hair glow, as the game draws it at its low ray tracing setting. |
@@ -95,7 +93,7 @@ Choose these in the launcher or F10. The switches only adjust how they behave.
 | `LARP_DSTORAGE_BARRIER_PRIO` | on | Streaming reads go oldest first, and a read the game is waiting on goes ahead (VODKA 0.9.1). |
 | `LARP_TEXEVENTS_DEFER_BLOCKED` | on | A texture whose data isn't ready holds up only reads of its own address (VODKA #2796). |
 | `SHIRAZ_DRIVER_CACHE_WARM` | on | On NVIDIA with Spare RAM on, has the driver read its shader cache file while the game loads, not at the first new shader in play (after VIcious Cycle). `0` leaves it to the first new shader. |
-| `SHIRAZ_LATE_PIPELINE_WAIT_MS` | `1000` | How long, in milliseconds, something in the world waits for a new shader before it is skipped for that frame. `0` waits as long as it takes. |
+| `SHIRAZ_LATE_PIPELINE_WAIT_MS` | `250` | How long, in milliseconds, something in the world waits for a new shader before it is skipped for that frame. `0` waits as long as it takes. |
 
 ## Video memory
 
