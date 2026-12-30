@@ -24,6 +24,8 @@ pub mod menu_button;
 pub mod playing;
 #[path = "../../../../crates/shiraz-fixes/src/reads.rs"]
 pub mod reads;
+#[path = "../../../../crates/shiraz-fixes/src/saving.rs"]
+pub mod saving;
 #[path = "../../../../crates/shiraz-fixes/src/settings_pages.rs"]
 pub mod settings_pages;
 #[path = "../../../../crates/shiraz-fixes/src/slow_motion.rs"]

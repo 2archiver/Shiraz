@@ -148,6 +148,7 @@ unsafe extern "C" fn updated(_rax: u64, slot: *mut u64) {
     let _ = std::panic::catch_unwind(crate::impulse::tick);
     // Shiraz: cars the player can see stay.
     shiraz_fixes::cars_in_view::scripts_ran();
+    shiraz_fixes::saving::scripts_ran();
 }
 
 /// The call context script functions take: argument and return slots, and

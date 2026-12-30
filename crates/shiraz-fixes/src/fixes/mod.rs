@@ -11,12 +11,16 @@
 mod broken_halves;
 pub mod cars_in_view;
 mod child_guard;
-mod code;
+pub(crate) mod code;
 mod constant_room;
 mod detail_points;
 mod draw_records;
+mod from_native;
 mod guard;
+mod in_place;
+mod job_room;
 mod jobpool;
+mod known_faults;
 mod late_mark;
 mod late_pass;
 mod light_cache;
@@ -65,6 +69,9 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
     }
     let mut fixes: Vec<(&str, fn(&str, usize))> = vec![
         ("jobpool", jobpool::install),
+        ("job_room", job_room::install),
+        ("in_place", in_place::install),
+        ("known_faults", known_faults::install),
         ("pool_take", pool_take::install),
         ("child_guard", child_guard::install),
         ("late_unsubscribe", late_unsubscribe::install),
@@ -91,12 +98,14 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("loading", loading::install),
         ("cars_in_view", cars_in_view::install),
         ("menu_button", crate::menu_button::install),
+        ("saving", crate::saving::install),
     ];
     if has == Has::None {
         fixes.extend([
             ("draw_records", draw_records::install as fn(&str, usize)),
             ("constant_room", constant_room::install),
             ("record_sets", record_sets::install),
+            ("from_native", from_native::install),
         ]);
     }
     crate::look::install(blake3_hex, base);
@@ -117,7 +126,7 @@ fn names(fixes: &[(&str, fn(&str, usize))]) -> String {
 fn tell() {
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        for line in [list_search::notice(), detail_points::notice(), spare_jobs::notice()].into_iter().flatten() {
+        for line in [list_search::notice(), detail_points::notice(), spare_jobs::notice(), known_faults::notice()].into_iter().flatten() {
             tracing::warn!("{line}");
         }
     }

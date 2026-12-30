@@ -14,6 +14,7 @@ pub mod menus;
 pub mod mesh_room;
 pub mod playing;
 pub mod reads;
+pub mod saving;
 pub mod settings_pages;
 pub mod slow_motion;
 pub mod texture_band;

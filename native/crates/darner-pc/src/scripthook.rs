@@ -193,6 +193,7 @@ unsafe extern "C" fn updated(_rax: u64, slot: *mut u64) {
     let _ = std::panic::catch_unwind(crate::trainer::tick);
     // Shiraz: cars the player can see stay.
     shiraz_fixes::cars_in_view::scripts_ran();
+    shiraz_fixes::saving::scripts_ran();
     // (Copied out: a turn may ask for another.)
     let others = OTHERS.lock().unwrap_or_else(PoisonError::into_inner).clone();
     for turn in others {
