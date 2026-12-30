@@ -106,6 +106,8 @@ mod widen_tests;
 mod partial_wave_tests;
 #[cfg(test)]
 mod buffer_tests;
+#[cfg(test)]
+mod shapes_tests;
 pub(crate) mod by_hash;
 pub use by_hash::{classifier_uint, code_key, rules_for, shadow_uint};
 pub use by_hash::phone::{container as phone_screen_container, has_part as is_phone_screen};
@@ -746,6 +748,39 @@ pub fn link_mesh(
         let emit = || translate(original);
         if lean { with_promote_cbvs_disabled(emit) } else { emit() }
     }).map(Some)
+}
+
+/// A mesh program as the vertex program it once was, and the compute program that writes the numbers of its triangles' corners
+/// (`bitcode::mesh_vertex`; the idea and the split are SlopFactory's and Visix's, GPL-3.0-or-later).
+#[derive(Clone, Debug)]
+pub struct AsVertices {
+    /// What it reads is what the mesh program does, at the same places. `SV_VertexID`: the group's number * 128 + the vertex's in the group.
+    pub vertex: HostShader,
+    /// Groups of 128 threads, one for each of the mesh program's. It reads what the mesh program does (or less), and in space 7 `b1`: the draw's slot,
+    /// `t0`: 32 bytes for each slot, whose third word is where in `u0` its numbers begin; `u0` takes 384 of them for each group.
+    pub corners: HostShader,
+    /// What `corners` reads of that: register, space, and class (0 a resource, 2 constants).
+    pub reads: Vec<(u32, u32, u8)>,
+}
+
+/// [`AsVertices`] of the mesh program in `original`, whose translation the pipeline has is `cached`, for the pixel program `pixel` ([`link_mesh`]).
+/// `Err`: why it stays a mesh program.
+pub fn mesh_as_vertices(original: &[u8], cached: &[u8], pixel: Option<&[u8]>, lean: bool) -> Result<AsVertices, String> {
+    let _ = shader::take_vertex_pair_result();
+    // (With the declared counts: the triangles past the program's own are nothing in the list of corners.)
+    let mesh = shader::with_vertex_pair(true, || meshexact::with_mode(MeshExact::Off, || {
+        if let Some(pixel) = pixel
+            && let Some(linked) = link_mesh(original, cached, pixel, lean)?
+        {
+            return Ok(linked);
+        }
+        let emit = || translate(original);
+        if lean { with_promote_cbvs_disabled(emit) } else { emit() }
+    }));
+    let pair = shader::take_vertex_pair_result();
+    let mesh = mesh.map_err(|e: ShaderError| e.to_string())?;
+    let bitcode::mesh_vertex::Pair { vertex, corners, reads } = pair.ok_or("not a mesh program")??;
+    Ok(AsVertices { vertex: HostShader { dxil: vertex, ..mesh.clone() }, corners: HostShader { dxil: corners, ..mesh }, reads })
 }
 
 /// [`translate`] of a pixel program's container, as the variant that takes the

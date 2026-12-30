@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod loops;
+pub(crate) mod mesh_vertex;
 pub mod opt;
 mod pairs;
 
@@ -112,6 +113,7 @@ pub(crate) enum V {
 }
 
 /// A global variable declaration (thread-group shared memory).
+#[derive(Clone)]
 struct Global {
     name: String,
     ty: Ty,
@@ -291,6 +293,7 @@ pub(crate) enum Attr {
     NoDuplicate = 4,
 }
 
+#[derive(Clone)]
 struct Func {
     name: String,
     ty: Ty,
@@ -302,13 +305,14 @@ struct Func {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Md(u32);
 
+#[derive(Clone)]
 enum MdDef {
     Str(String),
     Value(Ty, V),
     Node(Vec<Option<Md>>),
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Module {
     types: Vec<TypeDef>,
     type_ids: FxHashMap<TypeDef, u32>,
@@ -1421,6 +1425,95 @@ impl Module {
     }
     pub fn named_md(&mut self, name: &str, nodes: Vec<Md>) {
         self.named.push((name.into(), nodes));
+    }
+
+    /// Removes unreferenced `dx.op.*` function declarations and unused globals
+    /// before metadata is emitted (e.g. after splitting a mesh shader into VS/CS).
+    pub(crate) fn compact_decls(&mut self, main: &mut V) {
+        let reached = self.reached();
+        let mut used_f = vec![false; self.funcs.len()];
+        let mut used_g = vec![false; self.globals.len()];
+        for (idx, f) in self.funcs.iter().enumerate() {
+            if f.body {
+                used_f[idx] = true;
+            }
+        }
+        if let V::Func(m) = *main {
+            used_f[m as usize] = true;
+        }
+        for (b, blk) in self.blocks.iter().enumerate() {
+            if !reached[b] {
+                continue;
+            }
+            for &i in blk.phis.iter().chain(&blk.body) {
+                if let Op::Call(fid, _) = self.insts[i as usize].op {
+                    used_f[fid as usize] = true;
+                }
+                for_each_operand(&self.insts[i as usize].op, |v| match v {
+                    V::Func(fid) => used_f[fid as usize] = true,
+                    V::Global(gid) => used_g[gid as usize] = true,
+                    _ => {}
+                });
+            }
+        }
+        let mut fmap = vec![u32::MAX; self.funcs.len()];
+        let mut new_funcs = Vec::with_capacity(self.funcs.len());
+        let mut new_func_ids = FxHashMap::default();
+        for (old, f) in self.funcs.drain(..).enumerate() {
+            if used_f[old] {
+                let new_id = new_funcs.len() as u32;
+                fmap[old] = new_id;
+                new_func_ids.insert(f.name.clone(), new_id);
+                new_funcs.push(f);
+            }
+        }
+        self.funcs = new_funcs;
+        self.func_ids = new_func_ids;
+
+        let mut gmap = vec![u32::MAX; self.globals.len()];
+        let mut new_globals = Vec::with_capacity(self.globals.len());
+        for (old, g) in self.globals.drain(..).enumerate() {
+            if used_g[old] {
+                gmap[old] = new_globals.len() as u32;
+                new_globals.push(g);
+            }
+        }
+        self.globals = new_globals;
+
+        let remap_v = |v: &mut V| match *v {
+            V::Func(id) => *v = V::Func(fmap[id as usize]),
+            V::Global(id) => *v = V::Global(gmap[id as usize]),
+            _ => {}
+        };
+        remap_v(main);
+        for (b, blk) in self.blocks.iter().enumerate() {
+            if !reached[b] {
+                continue;
+            }
+            for &i in blk.phis.iter().chain(&blk.body) {
+                match &mut self.insts[i as usize].op {
+                    Op::Bin(_, a, b) | Op::Cmp(_, a, b) | Op::Store(a, b) | Op::AtomicRmw(_, a, b) => {
+                        remap_v(a);
+                        remap_v(b);
+                    }
+                    Op::Cast(_, a) | Op::Extract(a, _) | Op::Load(a) => remap_v(a),
+                    Op::Select(a, b, c) | Op::CmpXchg(a, b, c) => {
+                        remap_v(a);
+                        remap_v(b);
+                        remap_v(c);
+                    }
+                    Op::Call(fid, args) => {
+                        *fid = fmap[*fid as usize];
+                        args.iter_mut().for_each(remap_v);
+                    }
+                    Op::Phi(inc) => inc.iter_mut().for_each(|(v, _)| remap_v(v)),
+                    Op::Gep(_, base, idx) => {
+                        remap_v(base);
+                        idx.iter_mut().for_each(remap_v);
+                    }
+                }
+            }
+        }
     }
 
     /// The module as bitcode.
