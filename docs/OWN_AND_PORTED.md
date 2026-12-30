@@ -29,6 +29,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | What it is | Where |
 | --- | --- | --- |
+| After 4.0: empty jobs | Without ray tracing, the jobs that shade what rays hit are left out where the card itself has said they have nothing to do. In both renderers. | `crates/shiraz-fixes/src/empty_jobs.rs` |
+| After 4.0: buffers on the card | Default: what the card reads all through a frame stays on it, also when its memory is full. | `larp-gpu/src/cardmem.rs`, `ownedslab.rs` |
 | F10 menu | Shiraz 3.5's settings menu, rebuilt on native: 3.5's order, words and wine-red look, Picture and Controls pages, Reset to defaults. Darner's menu and logo are never painted. | `panels/f1/shiraz_menu.rs`, `panels/shiraz/` |
 | F9 | Shiraz 3.5's performance panel, fed by native's numbers. | `panels/shiraz/perf_look.rs`, `panels/overlay/mod.rs` |
 | Prepare Shaders | One button: the shader pack, then the pipelines play uses (after 3.8; all 115,000 before): what Native drew with, what Default drew with on this PC, and what a first run asks for. The rest is made while the game loads, never in play; an update remakes only the shaders that changed and reuses the rest; a stopped run goes on from where it was; 3.5's list of pipelines is used once. Darner's pack maker does the converting; Shiraz gives it a memory store per thread and the largest programs first. | `apps/start/src/main.rs`, `render/used.rs`, `render/prepare.rs`; Default notes what it uses in `larp-gpu/src/pipeline/created.rs` |
