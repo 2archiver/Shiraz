@@ -1447,7 +1447,7 @@ fn try_layout(
             let stay = (0..ones.len()).filter(|&i| has_buffer(i) && ones[i].size != 0).fold(0, |bits, i| {
                 let its = match tile_maps[i].as_deref() {
                     Some(tiles) => poolpieces::pieces_of(&starts, tiles.iter().copied()),
-                    None => poolpieces::pieces_of(&starts, ((offsets[i] / PAGE as u64) as u32..(offsets[i] + ones[i].size).div_ceil(PAGE as u64) as u32)),
+                    None => poolpieces::pieces_of(&starts, (offsets[i] / PAGE as u64) as u32..(offsets[i] + ones[i].size).div_ceil(PAGE as u64) as u32),
                 };
                 bits | its
             });
