@@ -71,7 +71,7 @@ impl Depth {
         list.close();
         stands(host, "the end of the list that reads");
         host.execute(&[&list]);
-        stands(host, "reading the picture");
+        ran(host, "reading the picture");
         let mut p = std::ptr::null_mut();
         // SAFETY: a buffer of so many bytes that the card is through with.
         let read = unsafe {
@@ -114,6 +114,21 @@ fn stands(host: &Host, what: &str) {
     }
 }
 
+/// The card has run all that was sent to it, and is still there.
+fn ran(host: &Host, what: &str) {
+    let behind = host.new_list().unwrap();
+    behind.close();
+    // SAFETY: our device; with no event the call comes back when the fence is there (at once if the device goes).
+    unsafe {
+        let fence: ID3D12Fence = host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("a fence");
+        host.run_own(&behind.list, &fence, 1).expect("a signal");
+        let _ = fence.SetEventOnCompletion(1, Default::default());
+    }
+    stands(host, what);
+    println!("ran: {what}");
+    behind.release();
+}
+
 /// One list with the draws `(right, triangles, groups)`, behind a dispatch or a copy if it `wrote`: what is in the depth texture then.
 fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) -> Vec<f32> {
     let depth = Depth::new(host);
@@ -144,7 +159,7 @@ fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) 
     list.close();
     stands(host, "the end of the list with the draws");
     host.execute(&[&list]);
-    stands(host, "the draws on the card");
+    ran(host, "the draws on the card");
     let read = depth.read(host);
     list.release();
     read
@@ -165,6 +180,8 @@ fn a_mesh_program_and_its_vertex_program_draw_the_same() {
     let drawn = || crate::corners::get().expect("what the lists share").drawn();
     let covered = |p: &[f32]| p.iter().filter(|&&z| z == 0.0).count();
 
+    // (Nothing drawn: what stands behind the draws works by itself.)
+    assert_eq!(covered(&picture(host, meshes, &[], false)), 0);
     let whole = [(0.0, 62, 1)];
     let want = picture(host, meshes, &whole, false);
     assert_eq!(drawn(), [0, 0]);

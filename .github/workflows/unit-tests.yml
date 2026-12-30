@@ -30,6 +30,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # The whole of Default's renderer on Windows' software card, in a process of its own.
+      - name: A mesh program and its vertex program draw the same
+        env:
+          SHIRAZ_TEST_HOST: warp
+          SHIRAZ_SHAPES: 1
+          LARP_D3D12_DEBUG: 1
+          LARP_D3D12_DRED: 1
+        run: |
+          # (Windows' own checks of what goes to the card; without them the test is the same, it only says less when it fails.)
+          dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0 /norestart /quiet
+          Write-Host "Graphics Tools: $LASTEXITCODE"
+          cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture draw::vertices_test::a_mesh_program_and_its_vertex_program_draw_the_same
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run the chosen tests
         env:
           # On a push: the tests of the work in the next update.
@@ -50,19 +63,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Shiraz 3.9: XeSS and its frame generation in memory of Shiraz's (`crates/larp-gpu/src/intelmem.rs`), with Intel's
       # own files, those the launcher downloads (`launcher/src-tauri/src/runtimes.rs`: the same address and SHA-256).
-      # The whole of Default's renderer on Windows' software card, in a process of its own.
-      - name: A mesh program and its vertex program draw the same
-        env:
-          SHIRAZ_TEST_HOST: warp
-          SHIRAZ_SHAPES: 1
-          LARP_D3D12_DEBUG: 1
-          LARP_D3D12_DRED: 1
-        run: |
-          # (Windows' own checks of what goes to the card; without them the test is the same, it only says less when it fails.)
-          dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0 /norestart /quiet
-          Write-Host "Graphics Tools: $LASTEXITCODE"
-          cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture draw::vertices_test::a_mesh_program_and_its_vertex_program_draw_the_same
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: XeSS works in Shiraz's memory
         if: github.event_name == 'push'
         env:
