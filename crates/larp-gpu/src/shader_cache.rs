@@ -25,6 +25,9 @@ use larp_shader::emit::{HostShader, StaticSampler, Strips, UserData};
 use larp_shader::resource::RootIndexedView;
 use larp_shader::{HwStage, RootType};
 
+/*shapes{*/
+pub(crate) mod apart;
+/*}shapes*/
 static CACHE: ShaderCache = ShaderCache::new();
 
 struct ShaderCache {
@@ -306,6 +309,13 @@ fn build() -> &'static [u8; 32] {
         }
         let mut hash = blake3::Hasher::new();
         for source in larp_shader::sources().iter().copied().chain([include_str!("shader_cache.rs")]) {
+            /*shapes{*/
+            let kept = apart::without_shapes(source);
+            if kept.is_empty() {
+                continue;
+            }
+            let source = &*kept;
+            /*}shapes*/
             hash_source_normalized(&mut hash, source);
         }
         hash.update(&limit.to_le_bytes());

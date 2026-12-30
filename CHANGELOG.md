@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+**Both renderers**
+
+- **Shapes are drawn the way the game's makers wrote them, where your card is faster with it.** The console draws most of the world with "mesh" programs. Their makers wrote them as ordinary vertex programs, and a tool wrapped them for the console. A PC card has to hold room for everything such a program may put out, so NVIDIA's are often faster with what's inside the wrapping. SlopFactory found that and measured 7 to 12 % shorter frames on an RTX 5060 Ti, Visix 5 to 8 % more fps on an RTX 5070 Laptop. Nobody has measured a GTX 16 yet, so Shiraz measures yours: while you play, the two ways take turns for a few seconds each, and the faster one stays. The log says which ("shapes:"). It's the same picture. Only on NVIDIA cards. The first start after the update makes the new versions of the shaders you've used once. `SHIRAZ_SHAPES=0` turns it off.
+- **More cars stay in view.** The first 4.1 log from a player shows that the fix works, and that its 24 places were all taken in busy streets: the cars that still went had come when there was no room, nearly all of them more than 120 metres away. It's 40 now, and a car much nearer to you takes the place of the farthest one. The number of cars in the street stays what you set.
+- **Two more places where the game used to end** are stepped over. Known from Mandy.
+- **XeSS never gets more than half a pixel of camera shake**, and what you press on a pad isn't taken for the keyboard.
+
+**Default**
+
+- **Shorter freezes when a shader is missing.** If something in the world needed a shader nobody had made yet, everything waited for it, a second at most. In a tester's log those were the freezes of 0.35 to 0.85 seconds. It's a quarter of a second now, and the thing is there a moment later.
+- **Bounce light is gone.** It never lit anything: every log says 0 %, on High too. The setting is out of the launcher and F10. The rest of the light without ray tracing is exactly 4.1's, compared picture against picture. An old settings file that still has it loads as before.
+- **Closing the game gives it two seconds to put itself away, not one.** A tester's PC needed longer than one. Saves were waited for already.
+- **One failed signal to the card doesn't end the game.** It's sent once more if the card is still there. From Mandy.
+
+**Native**
+
+- **A full card gets the memory of old pictures back after ten seconds, not six minutes.** The game lays some 640 of its pictures over one another. Shiraz now sees which of them are over and lets their memory leave a full card. How much that is on a GTX 1650 will be in the log. Tequila found it, by way of Visix. `SHIRAZ_NATIVE_TURNS=0` turns it off.
+- **Textures are packed tighter on a full card**, so that emptier blocks run empty and go back.
+- **A sound that's about to run dry gets a second helper**, so it stutters less when the processor is busy.
+- **Native starts on PCs whose low memory addresses are in many pieces.**
+
 ## 4.1 — Shiraz 4.1: lighting beside the drawing, more of what each frame needs on the card, fewer long shader freezes
 
 **Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.

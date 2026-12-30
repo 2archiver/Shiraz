@@ -1,7 +1,8 @@
 //! A mesh pipeline for tests of the draws (`crate::draw`'s `vertices_test`): a strip over the target's left half, with the vertex program it once was and
 //! the one for its corners. `larp-shader`'s `shapes_tests` writes the three down; there is no program of a console's in it.
 use super::*;
-use larp_shader::emit::{AsVertices, HostShader, UserData};
+use crate::shader_cache::apart::Apart;
+use larp_shader::emit::{HostShader, UserData};
 
 /// In the place of the console's container.
 pub(super) const CONTAINER: &[u8] = b"strip";
@@ -35,11 +36,11 @@ fn program(stage: larp_shader::HwStage, dxil: &[u8]) -> HostShader {
     }
 }
 
-/// [`larp_shader::emit::mesh_as_vertices`] of [`CONTAINER`].
-pub(super) fn apart(_: &[u8], _: &[u8], _: Option<&[u8]>, _: bool) -> Result<AsVertices, String> {
-    Ok(AsVertices {
-        vertex: program(larp_shader::HwStage::Ms, include_bytes!("../draw/testdata/strip.vertex.dxil")),
-        corners: program(larp_shader::HwStage::Ms, include_bytes!("../draw/testdata/strip.corners.dxil")),
+/// [`crate::shader_cache::apart::mesh`] of [`CONTAINER`].
+pub(super) fn apart(_: &[u8], _: &[u8], _: &HostShader, _: Option<&[u8]>, _: bool) -> Result<Apart, String> {
+    Ok(Apart {
+        vertex: include_bytes!("../draw/testdata/strip.vertex.dxil").to_vec(),
+        corners: include_bytes!("../draw/testdata/strip.corners.dxil").to_vec(),
         reads: vec![(0, larp_shader::emit::USER_DATA_SPACE, 2)],
     })
 }

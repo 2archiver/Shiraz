@@ -1193,17 +1193,11 @@ impl HostPipeline {
             if original.replaced || ms.container.is_empty() {
                 return None;
             }
-            let of = larp_shader::emit::mesh_as_vertices;
+            let of = crate::shader_cache::apart::mesh;
             #[cfg(test)]
             let of = if ms.container == super::strip::CONTAINER { super::strip::apart } else { of };
-            match of(&ms.container, dxils[0].as_deref()?, dxils.get(1).and_then(|d| d.as_deref()), lean.of(0)) {
-                Ok(mut two) => {
-                    let code = std::mem::take(&mut two.vertex.dxil);
-                    if two.vertex != original.host {
-                        return refuse("the vertex program in a mesh program reads other things", shaders);
-                    }
-                    apart = Some((code, std::mem::take(&mut two.corners.dxil), two.reads));
-                }
+            match of(&ms.container, dxils[0].as_deref()?, &original.host, dxils.get(1).and_then(|d| d.as_deref()), lean.of(0)) {
+                Ok(two) => apart = Some((two.vertex, two.corners, two.reads)),
                 Err(why) => {
                     tracing::debug!(?shaders, why, "a mesh program that is no vertex program");
                     return None;

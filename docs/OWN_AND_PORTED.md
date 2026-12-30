@@ -29,6 +29,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | What it is | Where |
 | --- | --- | --- |
+| 4.2: which way shapes are drawn | The game's mesh programs or the vertex programs inside them, measured in play on each PC, and the faster way stays; nothing is compiled in play for it. How the numbers of the corners get to the draws is written for each renderer. In both. (Taking the programs apart is under "Ported and changed".) | `crates/shiraz-fixes/src/shapes.rs`, `trial.rs`, `larp-gpu/src/corners.rs`, `render/corners.rs` |
+| 4.2: an update keeps the translations | Default: what a new version adds to the shader translator without changing any translation is marked, and left out of what the kept translations go by. A test holds it to 4.1's. | `larp-gpu/src/shader_cache/apart.rs` |
 | 4.1: work beside the drawing | The game's own asynchronous compute is on again on PCs with up to 12 processor threads, and is measured in play: all of it, a part of it and none take turns, and what is faster stays. In both renderers. The word that says which work may go there is known from Hustler V1 and Tequila; the measuring and the choice are Shiraz's. | `crates/shiraz-fixes/src/beside.rs` |
 | 4.1: empty jobs | Without ray tracing, the jobs that shade what rays hit are left out where the card itself has said they have nothing to do. In both renderers. | `crates/shiraz-fixes/src/empty_jobs.rs` |
 | 4.1: buffers on the card | Default: what the card reads all through a frame stays on it, also when its memory is full. | `larp-gpu/src/cardmem.rs`, `ownedslab.rs` |
@@ -57,7 +59,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Stop | The launcher's Stop asks the game to close, waits for its saves, then ends everything the run started and says "Game stopped" only when no process of it is left. | launcher `process/closing.rs`, `system/ending.rs` |
 | Logs that stay small | No log file passes 24 MB: older runs go first, then the middle of the run. Lines that repeat come less often. | `crates/larp-core/src/small_log.rs` |
 | Shaders loaded in play | Windows' shader file is kept in the PC's memory, the driver's own compiling keeps to two threads while somebody plays, and what fades is drawn whole until its own pipeline is there. | `render/driver.rs`, `render/programs.rs` |
-| Cars in view | A car of the traffic that the player can see is marked as one to stay, by the game's own function, and goes back to the game's own rule as soon as it is out of view. | `fixes/cars_in_view.rs` |
+| Cars in view | (4.2: 40 places in place of 24, and a much nearer car takes the farthest one's.) A car of the traffic that the player can see is marked as one to stay, by the game's own function, and goes back to the game's own rule as soon as it is out of view. | `fixes/cars_in_view.rs` |
 | Settings pages without the city | The pause menu's own frames say which stretches of a frame a menu has. While the game stands still behind its settings pages, the others are not recorded. The numbers' names are Darner's. | `settings_pages.rs` |
 | Files read ahead | What the last sessions read of the game's files comes back into Windows' file cache while the drive has nothing to do. | `warm.rs` |
 | Reads without an answer | A read that Windows doesn't answer for 5 seconds is named in the log and asked for once more; if reads wait for a reason of our own, the log says where and all readers are woken. | `held_reads.rs` |
@@ -76,6 +78,10 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | From | What Shiraz changed |
 | --- | --- | --- |
+| 4.2: mesh programs taken apart into the vertex programs they were (both) | SlopFactory 0.1.x (`mesh2vertex.py`), read in Visix 1.0.7 (both GPL-3.0-or-later) | The taking apart is close to theirs, inside each renderer's own converter. More programs that stay as they are when something in them isn't understood. |
+| 4.2: pictures whose turn is over (Native) | Tequila, read in Visix | The find is theirs; it is joined to Shiraz's own rule for pictures that lie over one another. |
+| 4.2: two more crash places (Default), a fence signalled once more (Default), half a pixel of shake for XeSS and a pad's presses (both), a second helper for a sound that runs dry (Native) | Mandy `05a824376`, `d84b64cc7`, `98e94cbd7`, `cb1b7d8d8`, `133ef09b4`, `30b4d72ed` | Close to the source, fitted to Shiraz's code. |
+| 4.2: textures into the fullest block, a start with low addresses in many pieces (Native) | Vodka Continued `ab9a2d7e`, `436d603c` | The ideas; written for Shiraz's own code. |
 | XeSS upscaling | Tequila's native renderer (recompdev/tequila) | Fitted to Darner's upscaler slots and Shiraz's settings; no DLSS note or step on cards without DLSS. |
 | DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
 | The game's list of pipelines | Mandy's `pipeline-recipes.bin` | Turned into native's own list, carried in the start program and written beside the pack, for Prepare Shaders and for play without it. |

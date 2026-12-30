@@ -1,3 +1,4 @@
+/*shapes{*/
 //! Splits a translated mesh shader (`ms_6_6`, 32 threads × 4 rounds or 128 threads; 128 vertices
 //! and 128 triangles) directly on [`super::Module`] into:
 //! - a vertex shader (`vs_6_6`, `SV_VertexID = group * 128 + corner`)

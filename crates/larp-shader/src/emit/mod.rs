@@ -106,8 +106,10 @@ mod widen_tests;
 mod partial_wave_tests;
 #[cfg(test)]
 mod buffer_tests;
+/*shapes{*/
 #[cfg(test)]
 mod shapes_tests;
+/*}shapes*/
 pub(crate) mod by_hash;
 pub use by_hash::{classifier_uint, code_key, rules_for, shadow_uint};
 pub use by_hash::phone::{container as phone_screen_container, has_part as is_phone_screen};
@@ -750,6 +752,7 @@ pub fn link_mesh(
     }).map(Some)
 }
 
+/*shapes{*/
 /// A mesh program as the vertex program it once was, and the compute program that writes the numbers of its triangles' corners
 /// (`bitcode::mesh_vertex`; the idea and the split are SlopFactory's and Visix's, GPL-3.0-or-later).
 #[derive(Clone, Debug)]
@@ -782,6 +785,7 @@ pub fn mesh_as_vertices(original: &[u8], cached: &[u8], pixel: Option<&[u8]>, le
     let bitcode::mesh_vertex::Pair { vertex, corners, reads } = pair.ok_or("not a mesh program")??;
     Ok(AsVertices { vertex: HostShader { dxil: vertex, ..mesh.clone() }, corners: HostShader { dxil: corners, ..mesh }, reads })
 }
+/*}shapes*/
 
 /// [`translate`] of a pixel program's container, as the variant that takes the
 /// quad sample mask: the program begins by killing every pixel whose bit of the

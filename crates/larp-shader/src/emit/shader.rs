@@ -312,7 +312,9 @@ pub(crate) mod flags {
     pub const SAMPLER_HEAP: u64 = 1 << 31;
 }
 
+/*shapes{*/
 #[derive(Clone, Copy)]
+/*}shapes*/
 pub(crate) struct Types {
     pub void: Ty,
     pub i1: Ty,
@@ -374,6 +376,7 @@ pub fn view_title_limit() -> u32 {
     TITLE_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/*shapes{*/
 /// Extra bindings emitted by synthetic stages (e.g. `space 7` for `mesh_vertex` corners).
 #[derive(Clone, Copy)]
 pub(crate) enum ExtraKind {
@@ -391,6 +394,7 @@ pub(crate) struct ExtraBinding {
 }
 
 #[derive(Clone)]
+/*}shapes*/
 pub(crate) struct Shader {
     pub m: Module,
     pub t: Types,
@@ -424,8 +428,10 @@ pub(crate) struct Shader {
     pub flags: u64,
     /// Every UAV heap handle is rasterizer ordered (`by_hash::ORDERED_VIEWS`).
     pub ordered_views: bool,
+    /*shapes{*/
     /// What the program for a mesh program's corners has beside the bindings of that (`bitcode::mesh_vertex`).
     pub extra_bindings: Vec<ExtraBinding>,
+    /*}shapes*/
     /// Quad-masked pixel shader variant (`lower::QUAD_MASK`): injects `discard`.
     pub quad_mask: bool,
     /// Every UAV globally coherent (`lower::coherent_views_enabled`).
@@ -436,11 +442,12 @@ pub(crate) struct Shader {
     pub wave_size: Option<u32>,
     /// Thread-group shared memory, in dwords.
     pub lds_dwords: u32,
-    pub(crate) lds: Option<V>,
-    pub(crate) main: V,
+    /*shapes{*/ pub(crate) /*}shapes*/ lds: Option<V>,
+    /*shapes{*/ pub(crate) /*}shapes*/ main: V,
     pub entry: usize,
 }
 
+/*shapes{*/
 thread_local! {
     static WANT_VERTEX_PAIR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static VERTEX_PAIR: std::cell::RefCell<Option<Result<super::bitcode::mesh_vertex::Pair, &'static str>>> = const { std::cell::RefCell::new(None) };
@@ -460,6 +467,7 @@ pub(super) fn with_vertex_pair<R>(on: bool, f: impl FnOnce() -> R) -> R {
 pub(super) fn take_vertex_pair_result() -> Option<Result<super::bitcode::mesh_vertex::Pair, &'static str>> {
     VERTEX_PAIR.with(|p| p.borrow_mut().take())
 }
+/*}shapes*/
 
 impl Shader {
     /// Whether a compute shader's thread group is declared as one row (see
@@ -543,7 +551,7 @@ impl Shader {
             table_samplers: Vec::new(),
             table_uavs: Vec::new(),
             root_uavs: Vec::new(),
-            extra_bindings: Vec::new(),
+            /*shapes{*/ extra_bindings: Vec::new(), /*}shapes*/
             flags: 0,
             ordered_views: false,
             quad_mask: false,
@@ -1119,6 +1127,7 @@ impl Shader {
                 self.flags |= flags::EARLY_DEPTH;
             }
         }
+        /*shapes{*/
         if self.mesh.is_some() && WANT_VERTEX_PAIR.with(std::cell::Cell::get) {
             let pair = super::bitcode::mesh_vertex::split_with_reason(&self);
             VERTEX_PAIR.with(|p| *p.borrow_mut() = Some(pair));
@@ -1150,6 +1159,7 @@ impl Shader {
     /// The metadata, the signatures and the container of a program whose code is done.
     pub(crate) fn finish_container(mut self) -> Vec<u8> {
         let ud_size = (self.user_data * 4).next_multiple_of(16);
+        /*}shapes*/
         let mut resources = None;
         let mut bindings = Vec::new();
         let i32c = |s: &mut Self, v: u32| {
@@ -1164,7 +1174,7 @@ impl Shader {
             || !self.table_samplers.is_empty()
             || !self.table_uavs.is_empty()
             || !self.root_uavs.is_empty()
-            || !self.extra_bindings.is_empty()
+            /*shapes{*/ || !self.extra_bindings.is_empty() /*}shapes*/
         {
             let empty = self.m.md_str("");
             let mut cbvs = None;
@@ -1215,6 +1225,7 @@ impl Shader {
                     dxil_kind: 13,
                 });
             }
+            /*shapes{*/
             for eb in self.extra_bindings.clone() {
                 if matches!(eb.kind, ExtraKind::Cbv) {
                     let ty = self.m.named_struct("Slot", vec![self.t.i32]);
@@ -1239,12 +1250,13 @@ impl Shader {
                     });
                 }
             }
+            /*}shapes*/
             if !cbv_list.is_empty() {
                 cbvs = Some(self.m.md_node(cbv_list));
             }
             let mut srvs = None;
-            let has_extra_srv = self.extra_bindings.iter().any(|e| matches!(e.kind, ExtraKind::SrvRaw));
-            if !self.root_srvs.is_empty() || !self.table_srvs.is_empty() || has_extra_srv {
+            /*shapes{*/ let has_extra_srv = self.extra_bindings.iter().any(|e| matches!(e.kind, ExtraKind::SrvRaw)); /*}shapes*/
+            if !self.root_srvs.is_empty() || !self.table_srvs.is_empty() /*shapes{*/ || has_extra_srv /*}shapes*/ {
                 let raw_ty = self
                     .m
                     .named_struct("struct.ByteAddressBuffer", vec![self.t.i32]);
@@ -1333,6 +1345,7 @@ impl Shader {
                         dxil_kind: u32::from(shape),
                     });
                 }
+                /*shapes{*/
                 for eb in self.extra_bindings.clone() {
                     if matches!(eb.kind, ExtraKind::SrvRaw) {
                         let ops = vec![
@@ -1355,11 +1368,12 @@ impl Shader {
                         });
                     }
                 }
+                /*}shapes*/
                 srvs = Some(self.m.md_node(list));
             }
             let mut uavs = None;
-            let has_extra_uav = self.extra_bindings.iter().any(|e| matches!(e.kind, ExtraKind::UavRaw));
-            if !self.root_uavs.is_empty() || !self.table_uavs.is_empty() || has_extra_uav {
+            /*shapes{*/ let has_extra_uav = self.extra_bindings.iter().any(|e| matches!(e.kind, ExtraKind::UavRaw)); /*}shapes*/
+            if !self.root_uavs.is_empty() || !self.table_uavs.is_empty() /*shapes{*/ || has_extra_uav /*}shapes*/ {
                 let no = self.m.bool(false);
                 let no = self.m.md_value(no);
                 let mut list = Vec::new();
@@ -1446,6 +1460,7 @@ impl Shader {
                         dxil_kind: 11,
                     });
                 }
+                /*shapes{*/
                 for eb in self.extra_bindings.clone() {
                     if matches!(eb.kind, ExtraKind::UavRaw) {
                         let ops = vec![
@@ -1470,6 +1485,7 @@ impl Shader {
                         });
                     }
                 }
+                /*}shapes*/
                 uavs = Some(self.m.md_node(list));
             }
             let mut samplers = None;

@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod loops;
+/*shapes{*/
 pub(crate) mod mesh_vertex;
+/*}shapes*/
 pub mod opt;
 mod pairs;
 
@@ -113,7 +115,9 @@ pub(crate) enum V {
 }
 
 /// A global variable declaration (thread-group shared memory).
+/*shapes{*/
 #[derive(Clone)]
+/*}shapes*/
 struct Global {
     name: String,
     ty: Ty,
@@ -293,7 +297,9 @@ pub(crate) enum Attr {
     NoDuplicate = 4,
 }
 
+/*shapes{*/
 #[derive(Clone)]
+/*}shapes*/
 struct Func {
     name: String,
     ty: Ty,
@@ -305,14 +311,19 @@ struct Func {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Md(u32);
 
+/*shapes{*/
 #[derive(Clone)]
+/*}shapes*/
 enum MdDef {
     Str(String),
     Value(Ty, V),
     Node(Vec<Option<Md>>),
 }
 
-#[derive(Default, Clone)]
+#[derive(Default)]
+/*shapes{*/
+#[derive(Clone)]
+/*}shapes*/
 pub(crate) struct Module {
     types: Vec<TypeDef>,
     type_ids: FxHashMap<TypeDef, u32>,
@@ -1427,6 +1438,7 @@ impl Module {
         self.named.push((name.into(), nodes));
     }
 
+    /*shapes{*/
     /// Removes unreferenced `dx.op.*` function declarations and unused globals
     /// before metadata is emitted (e.g. after splitting a mesh shader into VS/CS).
     pub(crate) fn compact_decls(&mut self, main: &mut V) {
@@ -1515,7 +1527,7 @@ impl Module {
             }
         }
     }
-
+    /*}shapes*/
     /// The module as bitcode.
     /// Which instructions are written: every body instruction, the branch
     /// conditions, and whatever they read, transitively (a phi nothing reads
