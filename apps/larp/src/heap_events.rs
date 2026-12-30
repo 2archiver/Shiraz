@@ -442,7 +442,30 @@ struct Held {
 /// page's mark until the page is released.
 static LAST_KEPT: Mutex<BTreeMap<usize, (usize, usize)>> = Mutex::new(BTreeMap::new());
 
-/// The pages a batch of the graphics queue names, at its enqueue. Its freed
+/// Which queue a batch goes to, as far as its pages are concerned.
+#[derive(Clone, Copy)]
+enum Enqueue {
+    Graphics(Held),
+    Compute,
+}
+
+impl Enqueue {
+    /// Whether the page at `memory`, taken for this batch, has to go up now though nobody released it. Work beside the drawing can be posted after its
+    /// context went on: the kick sent the page it was on and marked it, and what lies above that mark can still be written, so only pages without one,
+    /// which the context has filled and left, are sent whole. (LarpCity 92cafd9d8, after Suspect 2.2.1, GPL-3.0-or-later.)
+    fn needs(&self, pool: Option<&Pool>, memory: usize, freed: &[usize]) -> bool {
+        if memory == 0 || freed.contains(&memory) {
+            return false;
+        }
+        match self {
+            Self::Graphics(held) => memory != held.kept,
+            // (Acquire: with the kick's own store, before the batch was posted.)
+            Self::Compute => pool.and_then(|p| p.mark(memory)).is_some_and(|m| m.load(Ordering::Acquire) == 0),
+        }
+    }
+}
+
+/// The pages a batch names, at its enqueue. Its freed
 /// pages are final ([`release_freed`]). So are the pages its context
 /// retired and still holds: a context changes page when the current one is
 /// full and drops only its own reference to the old one
@@ -466,7 +489,7 @@ static LAST_KEPT: Mutex<BTreeMap<usize, (usize, usize)>> = Mutex::new(BTreeMap::
 ///
 /// # Safety
 /// As [`walk_freed`].
-unsafe fn enqueue_pages(t: &HeapEvents, image: usize, batch: usize, held: Held) {
+unsafe fn enqueue_pages(t: &HeapEvents, image: usize, batch: usize, queue: Enqueue) {
     let tp = &t.transient;
     let mut freed = Vec::new();
     // SAFETY: by the contract.
@@ -475,12 +498,13 @@ unsafe fn enqueue_pages(t: &HeapEvents, image: usize, batch: usize, held: Held) 
             freed.push(memory);
             release_page(pool, memory, page);
         });
-        walk_pages(t, image, batch, tp.entry_taken_at, tp.page_next_taken_at, |_, memory, page| {
-            if memory != 0 && memory != held.kept && !freed.contains(&memory) {
+        walk_pages(t, image, batch, tp.entry_taken_at, tp.page_next_taken_at, |pool, memory, page| {
+            if queue.needs(pool, memory, &freed) {
                 heapfeed::written(memory, page, Event::TransientRetired);
             }
         });
     }
+    let Enqueue::Graphics(held) = queue else { return };
     // The page kept at the keep-enqueue before, left since and not released
     // with this batch (its mark is still that cursor).
     if let Some((memory, cursor)) = held.left
@@ -676,13 +700,13 @@ extern "system" fn enqueueing_lists(batch: usize, b: usize, c: usize) -> u64 {
         // on this thread.
         let held = KEEPING.take().map_or_else(Held::default, |keeping| unsafe { kept_at_enqueue(t, *image, keeping) });
         // SAFETY: the batch the title passed, alive for this call.
-        unsafe { enqueue_pages(t, *image, batch, held) };
+        unsafe { enqueue_pages(t, *image, batch, Enqueue::Graphics(held)) };
     }
     original(batch, b, c)
 }
 
 /// In place of `frame_gpuqueue_enqueue_batch(queue, batch, ...)`: the
-/// batch's freed pages are final; then the function.
+/// batch's freed pages are final, and so are those it filled and still reads ([`Enqueue::needs`]; `SHIRAZ_COMPUTE_PAGES=0`: not sent here); then the function.
 extern "system" fn enqueueing_batch(queue: usize, batch: usize, c: usize) -> u64 {
     // SAFETY: the function as it was.
     let original: extern "system" fn(usize, usize, usize) -> u64 = unsafe { original(ENQUEUE_BATCH) };
@@ -690,8 +714,15 @@ extern "system" fn enqueueing_batch(queue: usize, batch: usize, c: usize) -> u64
         return original(queue, batch, c);
     }
     if let Some((t, image)) = TABLE.get() {
-        // SAFETY: the batch the title passed, alive for this call.
-        unsafe { release_freed(t, *image, batch) };
+        static FILLED: OnceLock<bool> = OnceLock::new();
+        // SAFETY: the batch the title passed, alive for this call; it has the same chains as one of the graphics queue.
+        unsafe {
+            if *FILLED.get_or_init(|| shiraz_fixes::careful::new("SHIRAZ_COMPUTE_PAGES")) {
+                enqueue_pages(t, *image, batch, Enqueue::Compute);
+            } else {
+                release_freed(t, *image, batch);
+            }
+        }
     }
     original(queue, batch, c)
 }
@@ -1709,6 +1740,20 @@ mod tests {
                 "repeated frame flips must not grow the scratch vector"
             );
         });
+    }
+
+    #[test]
+    fn work_beside_the_drawing_sends_the_pages_it_filled_and_none_that_is_still_written() {
+        use super::{Enqueue, Held, Pool};
+        use std::sync::atomic::AtomicUsize;
+        let pool = Pool { base: 0x1000, page: 0x100, marks: Box::new([AtomicUsize::new(0), AtomicUsize::new(0x1180), AtomicUsize::new(0)]) };
+        // Filled and left; kept by the kick; released with this batch; no page of the pool.
+        let send = |page| Enqueue::Compute.needs(Some(&pool), page, &[0x1200]);
+        assert_eq!([0, 0x1000, 0x1100, 0x1200, 0x1300].map(send), [false, true, false, false, false]);
+        assert!(!Enqueue::Compute.needs(None, 0x1000, &[]));
+        // The graphics queue's batch as before.
+        let graphics = Enqueue::Graphics(Held { kept: 0x1000, left: None });
+        assert!(!graphics.needs(None, 0x1000, &[]) && graphics.needs(None, 0x1100, &[]) && !graphics.needs(None, 0x1100, &[0x1100]));
     }
 
     #[test]

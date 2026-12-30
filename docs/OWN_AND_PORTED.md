@@ -93,6 +93,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Buffer heaps of 4 MiB, less in reserve | Mandy `27f063eba`, `9546fef0c` | With Shiraz's order, the fullest heap first. What no hole takes goes beside the card only on cards of 5 to 8 GB. |
 | After 4.0: buffer memory packed together on a full card | Tequila (Ememas07 `df9a9679`, `547263fb`), read in Visix `3991679`, `13b6207` (GPL-3.0-or-later) | The copying of tiles is theirs. When it is worth it, how much at once, menus before play and the wait for a quiet card are Shiraz's, with tests of their own. |
 | After 4.0: 29 places of the game's that end it are stepped over (both) | Mandy | The places and what to do at each are Mandy's; the handler is Shiraz's. |
+| After 4.0: values for work beside the drawing, changes behind short textures, a second packing order, saves past a leftover file (Default) | LarpCity 1.4.2 `92cafd9d8` (after Suspect 2.2.1), `1fb4a3534`, `c2a2d2e3b` (after Mandy), `4ba40b1ec` | The first two close to the source, the other two written for Shiraz's own code. |
 | After 4.0: a save is let end when the game is closed (both) | Mandy `c8bfdef05` | The find and the function that answers are Mandy's; the asking and the waiting are written anew. |
 | After 4.0: five small fixes in the game's code (both), and three of Native's in Default too | Mandy, `648b9a4a5` for the idea of the latter | Close to the source. |
 | After 4.0: more room for jobs that are waited for (both) | Darner `284e2daf` | Only one of its two pools: Shiraz has its own for the other. |

@@ -1844,6 +1844,9 @@ fn on_host(at: u64, bytes: u64, size: u64) -> u64 {
 /// offsets tried are those that put it beside each partner as the console
 /// has it; then the ends of those placed, as before. `keep_place` false is
 /// the 1.9.1 layout.
+///
+/// Shiraz 4.1: a second order is tried, those first that take room from the most others for their size, and taken where the heaps come out smaller for it.
+/// (That two orders are worth comparing: Mandy, by way of LarpCity c2a2d2e3b, GPL-3.0-or-later.)
 fn place_limited(
     ones: &[Limited],
     shares: &[Vec<bool>],
@@ -1854,10 +1857,46 @@ fn place_limited(
 ) -> (Vec<u64>, Vec<Vec<(u64, u64, usize)>>) {
     let mut order: Vec<usize> = (0..ones.len()).collect();
     order.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
+    let largest = place_limited_in(&order, ones, shares, &allow, geo, heaps_n, keep_place);
+    if !repack() {
+        return largest;
+    }
+    order.sort_by_cached_key(|&i| {
+        let apart = (0..ones.len()).filter(|&j| j != i && ones[j].heap == ones[i].heap && !shares[i][j]).count();
+        (std::cmp::Reverse((u128::from(ones[i].size) * apart as u128, ones[i].size)), ones[i].address)
+    });
+    let second = place_limited_in(&order, ones, shares, &allow, geo, heaps_n, keep_place);
+    let bytes = |(_, placed): &(Vec<u64>, Vec<Vec<(u64, u64, usize)>>)| -> u64 {
+        let top = |heap: &Vec<(u64, u64, usize)>| heap.iter().map(|p| p.1).max().unwrap_or(0).next_multiple_of(PAGE as u64);
+        placed.iter().map(top).sum()
+    };
+    let (first_bytes, second_bytes) = (bytes(&largest), bytes(&second));
+    if second_bytes >= first_bytes {
+        return largest;
+    }
+    tracing::info!("alias pool: {} KiB in another order, {} KiB by size (SHIRAZ_ALIAS_REPACK=0: always by size)", second_bytes >> 10, first_bytes >> 10);
+    second
+}
+
+fn repack() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| shiraz_fixes::careful::new("SHIRAZ_ALIAS_REPACK"))
+}
+
+/// [`place_limited`] in this order.
+fn place_limited_in(
+    order: &[usize],
+    ones: &[Limited],
+    shares: &[Vec<bool>],
+    allow: impl Fn(usize, usize) -> u64,
+    geo: &HashMap<(usize, usize), Shared>,
+    heaps_n: usize,
+    keep_place: bool,
+) -> (Vec<u64>, Vec<Vec<(u64, u64, usize)>>) {
     let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps_n];
     let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps_n];
     let mut offsets = vec![0u64; ones.len()];
-    for &i in &order {
+    for &i in order {
         let one = &ones[i];
         let at = {
             let there = &placed[one.heap];
@@ -2549,7 +2588,7 @@ mod overlap_tests {
 
 #[cfg(test)]
 mod placed_position_tests {
-    use super::{place_limited, Limited, Shared, PAGE};
+    use super::{place_limited, place_limited_in, Limited, Shared, PAGE};
     use std::collections::HashMap;
 
     fn member(size: u64, bytes: u64, address: usize) -> Limited {
@@ -2615,6 +2654,41 @@ mod placed_position_tests {
         geo.insert((1, 0), Shared { first: (p, 3 * p), mine: (p, 2 * p), theirs: (3 * p, 4 * p) });
         let (offsets, _) = place_limited(&ones, &shares, |_, _| p, &geo, 1, true);
         assert_eq!(offsets, [0, 4 * p]);
+    }
+
+    #[test]
+    fn another_order_is_taken_only_where_it_needs_less_and_keeps_strangers_apart() {
+        let p = PAGE as u64;
+        let top = |placed: &[(u64, u64, usize)]| placed.iter().map(|x| x.1).max().unwrap();
+        let mut seed = 7u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        let mut better = 0;
+        for _ in 0..200 {
+            let n = 4 + next(8) as usize;
+            let ones: Vec<Limited> = (0..n).map(|i| member(p * u64::from(1 + next(9)), p, i)).collect();
+            let mut shares = vec![vec![false; n]; n];
+            for i in 0..n {
+                for j in 0..i {
+                    let both = next(2) == 0;
+                    (shares[i][j], shares[j][i]) = (both, both);
+                }
+            }
+            let mut by_size: Vec<usize> = (0..n).collect();
+            by_size.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
+            let (_, old) = place_limited_in(&by_size, &ones, &shares, allow_all, &HashMap::new(), 1, false);
+            let (offsets, new) = place_limited(&ones, &shares, allow_all, &HashMap::new(), 1, false);
+            assert!(top(&new[0]) <= top(&old[0]));
+            better += usize::from(top(&new[0]) < top(&old[0]));
+            assert_eq!(new[0].len(), n);
+            for &(from, to, i) in &new[0] {
+                assert_eq!((from, to - from), (offsets[i], ones[i].size));
+                assert!(new[0].iter().all(|&(f, t, j)| i == j || shares[i][j] || t <= from || f >= to));
+            }
+        }
+        assert!(better > 0, "none of 200 pools came out smaller");
     }
 
     #[test]

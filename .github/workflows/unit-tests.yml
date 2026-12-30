@@ -33,7 +33,7 @@ jobs:
       - name: Run the chosen tests
         env:
           # On a push: the tests of the work in the next update.
-          FILTERS: ${{ github.event_name == 'push' && 'warp_bounce ownedslab cardmem resting poolpieces tiled_layout reset_tests residency_priority rays_meet_what_the_card each_goes_once no_address_is_known the_query_goes_to_the_least_measured_pipeline_drawing_now a_spread_of_card_buffer_heaps_is_drained_after_a_wait a_copy_or_an_indirect_fetch_waits_behind_what_names_no_access a_weak_barrier_beside_a_copys_takes_its_wait only_big_cards_that_trace_rays_default_to_the_consoles_picture draws_wait_in_full_on_cards_with_room mesh_dispatches_pass_x_y_and_z normal_play_forces_at_present_only_what_never_settles a_present_waits_for_its_queues_and_only_a_moment_once_one_never_settles flags_an_older_windows_refuses_are_kept_from_it a_landing_ends_at_the_first_signal_with_flights_behind_it zeroheap spare_tests intelmem alias_policy_tests a_written_view_holds a_pooled_texture_discarded_for_shaders the_compute_pipelines_used' || inputs.filters }}
+          FILTERS: ${{ github.event_name == 'push' && 'warp_bounce ownedslab cardmem resting poolpieces tiled_layout reset_tests residency_priority rays_meet_what_the_card each_goes_once no_address_is_known the_query_goes_to_the_least_measured_pipeline_drawing_now a_spread_of_card_buffer_heaps_is_drained_after_a_wait a_copy_or_an_indirect_fetch_waits_behind_what_names_no_access a_weak_barrier_beside_a_copys_takes_its_wait only_big_cards_that_trace_rays_default_to_the_consoles_picture draws_wait_in_full_on_cards_with_room mesh_dispatches_pass_x_y_and_z normal_play_forces_at_present_only_what_never_settles a_present_waits_for_its_queues_and_only_a_moment_once_one_never_settles flags_an_older_windows_refuses_are_kept_from_it a_landing_ends_at_the_first_signal_with_flights_behind_it zeroheap spare_tests intelmem alias_policy_tests a_written_view_holds another_order_is_taken_only a_write_reaches_a_long_texture work_beside_the_drawing_sends a_pooled_texture_discarded_for_shaders the_compute_pipelines_used' || inputs.filters }}
         run: |
           $filters = @()
           if ($env:FILTERS) { $filters = $env:FILTERS -split '\s+' | Where-Object { $_ } }
@@ -72,7 +72,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p larp-hle --lib -- --ignored pictures_of
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p larp-hle --lib -- the_games_lowest_threads
+          cargo test --locked -p larp-hle --lib -- the_games_lowest_threads xgamesave
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
