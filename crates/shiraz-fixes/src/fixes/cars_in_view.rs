@@ -16,6 +16,10 @@
 //! In 3.9 it hung on another of the game's functions, the one that runs a single script, and waited for a call of it that is within no other. In
 //! the logs of players it never looked at a car, in neither renderer, and nothing said why. Now it has its turn when the update of all scripts is through
 //! ([`scripts_ran`]): both renderers hook that one anyway, and the pad's triggers have read the player's car there all along.
+//!
+//! 4.0 had its turn and still looked at none: it took a car in the pool to be 0x320 bytes at the least, and the pool's own word for it was outside of
+//! that. So the size is the pool's to say. What shows that it is the vehicles' pool, and read rightly, is each car's number: its lowest 17 bits are
+//! its place there ([`Pool::read`]). What the pool says is in the log if it is refused again.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
@@ -38,6 +42,10 @@ const PLACE: usize = 0x70;
 const NUMBER: usize = 0x9c;
 const KIND: usize = 0xe8;
 const KIND_SHIFT: u32 = 18;
+/// Of a car's number: its place in the pool.
+const SLOT: u32 = 0x1_ffff;
+/// A car's bytes in the pool: what is read of one, at the least; at the most as our reading of the people's pool has it (`larp-hle`, `vehicle.rs`).
+const EACH: std::ops::RangeInclusive<u32> = (KIND as u32 + 4)..=0x4_0000;
 
 /// The kinds of traffic: random, parked, patrols, of scenes, ambient. The others: 6 the one that stays, 7 a mission's.
 const TRAFFIC: std::ops::RangeInclusive<u8> = 1..=5;
@@ -230,7 +238,7 @@ static MINUTES: AtomicU32 = AtomicU32::new(0);
 /// Lines of one sort in five minutes, at the most.
 const LINES: u32 = 20;
 /// Why the last look could not be; and what the camera's place was taken from.
-static WHY: Mutex<&str> = Mutex::new("");
+static WHY: Mutex<String> = Mutex::new(String::new());
 static ROUND: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -281,22 +289,32 @@ struct Pool {
 
 impl Pool {
     /// The pool at `base + POOL`; none before the game has one, or if it is not laid out as it should be.
-    fn read(base: usize) -> Result<Pool, &'static str> {
+    fn read(base: usize) -> Result<Pool, String> {
         let pool = pointer(base + POOL).ok_or("there is no pool of vehicles")?;
         let (Some(begins), Some(flags), Some(sizes), Some(mask)) = (pointer(pool), pointer(pool + 0x28), value::<8>(pool + 8), word(pool + 0x30)) else {
-            return Err("the pool of vehicles cannot be read");
+            return Err("the pool of vehicles cannot be read".into());
         };
         let [each, places] = words(&sizes);
-        if !(0x320..=0x8000).contains(&each) || !(1..=32_768).contains(&places) {
-            return Err("the pool of vehicles is not laid out as it should be");
+        if !EACH.contains(&each) || each % 4 != 0 || !(1..=32_768).contains(&places) {
+            return Err(format!("the pool of vehicles is not laid out as it should be: {places} places of {each:#x} bytes"));
         }
         let mut used = vec![0; 4 * places as usize];
         if !super::mem::read(flags, &mut used) {
-            return Err("which places of the pool are taken cannot be read");
+            return Err("which places of the pool are taken cannot be read".into());
         }
         let used = used.chunks_exact(4).map(|f| u32::from_le_bytes([f[0], f[1], f[2], f[3]]));
-        let cars = (0..).zip(used).filter(|(_, flag)| if mask == 0 { *flag != 0 } else { flag & mask == mask });
-        let cars = cars.filter_map(|(slot, _)| Pool::car(slot, begins + slot as usize * each as usize)).collect();
+        let taken = (0..).zip(used).filter(|(_, flag)| if mask == 0 { *flag != 0 } else { flag & mask == mask });
+        let (mut cars, mut others) = (Vec::new(), 0);
+        for (slot, _) in taken {
+            match Pool::car(slot, begins + slot as usize * each as usize) {
+                Some(car) => cars.push(car),
+                None => others += 1,
+            }
+        }
+        // (One that is just being made may have no number yet.)
+        if others > 2 + cars.len() {
+            return Err(format!("{others} of {} taken places in the pool of vehicles hold no car of that place: {places} places of {each:#x} bytes", others + cars.len()));
+        }
         Ok(Pool { cars, places: places as usize, begins, each: each as usize })
     }
 
@@ -305,7 +323,7 @@ impl Pool {
         let [number] = words(&bytes[NUMBER..]);
         let [kind] = words(&bytes[KIND..]);
         // (What kind of thing a number is of is in it: 2 for vehicles.)
-        let vehicle = number & 0x1_ffff != 0x1_ffff && number & 0x3e_0000 == 0x4_0000;
+        let vehicle = number & SLOT == slot && number & 0x3e_0000 == 0x4_0000;
         let at = place(words(&bytes[PLACE..]))?;
         vehicle.then_some(Car { slot, number, at, kind: (kind >> KIND_SHIFT & 15) as u8 })
     }
@@ -349,8 +367,8 @@ pub(crate) fn told() -> String {
     let how = match (OFF.load(Relaxed), CARS_OFF.load(Relaxed), looked) {
         (true, ..) | (_, true, _) => "the cars are left to the game".into(),
         (.., 0) => {
-            let why = *WHY.lock().unwrap_or_else(PoisonError::into_inner);
-            format!("the cars could not be looked at: {}", if why.is_empty() { "no update of the scripts was through" } else { why })
+            let why = WHY.lock().unwrap_or_else(PoisonError::into_inner);
+            format!("the cars could not be looked at: {}", if why.is_empty() { "no update of the scripts was through" } else { &why })
         }
         _ => format!("the cars were looked at {looked} times{}", if ROUND.load(Relaxed) { ", those all round the player, for the camera cannot be read" } else { "" }),
     };
@@ -377,7 +395,7 @@ fn tick(base: usize) {
             Camera::all_round(player)
         }
         (None, None) => {
-            *WHY.lock().unwrap_or_else(PoisonError::into_inner) = "neither the camera nor the player can be read";
+            *WHY.lock().unwrap_or_else(PoisonError::into_inner) = "neither the camera nor the player can be read".into();
             return;
         }
     };
@@ -388,7 +406,7 @@ fn tick(base: usize) {
     if !pool.cars.is_empty() && !STARTED.swap(true, Relaxed) {
         let traffic = pool.cars.iter().filter(|c| TRAFFIC.contains(&c.kind)).count();
         let camera = if ROUND.load(Relaxed) { "cannot be read: all round the player counts as in view" } else { "is read" };
-        tracing::info!(cars = pool.cars.len(), traffic, places = pool.places, "cars in view: it runs from now on; the camera {camera}");
+        tracing::info!(cars = pool.cars.len(), traffic, places = pool.places, bytes = pool.each, "cars in view: it runs from now on; the camera {camera}");
     }
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let look = state.keeper.look(&pool.cars, pool.places, players, &camera, now);
@@ -554,13 +572,13 @@ mod tests {
         let mut cars = vec![car(1, [0.0, 60.0, 0.0]), car(2, [0.0, 80.0, 0.0])];
         let look = keeper.look(&cars, PLACES, None, &camera(), start);
         done(&mut cars, &look);
-        cars[0].number = 0x4_1001;
+        cars[0].number = 0x44_0001;
         cars[0].kind = 5;
         cars.pop();
         let look = keeper.look(&cars, PLACES, None, &camera(), start);
         assert_eq!(look.gone.len(), 2);
         assert!(look.gone.iter().all(|g| g.kept));
-        assert_eq!(look.changes, [(1, 0x4_1001, STAYS)], "the new one is kept as itself");
+        assert_eq!(look.changes, [(1, 0x44_0001, STAYS)], "the new one is kept as itself");
     }
 
     #[test]
@@ -604,6 +622,7 @@ mod tests {
         bytes[NUMBER..NUMBER + 4].copy_from_slice(&0x4_0009u32.to_le_bytes());
         bytes[KIND..KIND + 4].copy_from_slice(&(0xffc0_0000u32 | 5 << KIND_SHIFT | 7).to_le_bytes());
         assert_eq!(Pool::car(9, bytes.as_ptr() as usize), Some(Car { slot: 9, number: 0x4_0009, at: [3.0, 0.0, 0.0], kind: 5 }));
+        assert_eq!(Pool::car(8, bytes.as_ptr() as usize), None, "of another place");
         bytes[NUMBER + 2] = 6;
         assert_eq!(Pool::car(9, bytes.as_ptr() as usize), None, "of another pool");
     }
@@ -638,7 +657,8 @@ mod tests {
             fn VirtualAlloc(at: *const u8, bytes: usize, how: u32, protection: u32) -> *mut u8;
         }
         const IMAGE: usize = 0xac0_0000;
-        const EACH: usize = 0x1000;
+        // (Less than a car was taken to have in 4.0, and no even part of a page.)
+        const EACH: usize = 0x2f0;
         // SAFETY: fresh memory, reserved and committed (0x3000), that may be written and run (0x40); it stays for the process's life.
         let base = unsafe { VirtualAlloc(std::ptr::null(), IMAGE + 16 * EACH, 0x3000, 0x40) } as usize;
         assert_ne!(base, 0);
@@ -683,11 +703,20 @@ mod tests {
         };
         let kinds = || [3, 4].map(|slot| word(cars + slot * EACH + KIND).unwrap());
         look(1.0);
+        // First with a size that cannot be: it says what the pool says. Then with one the cars' numbers do not go with.
+        number(pool + 8, 0x40);
+        call(1);
+        assert!(told().contains("16 places of 0x40 bytes"), "{}", told());
+        number(pool + 8, EACH as u32);
+        (6..12).for_each(|slot| number(flags + 4 * slot, 1));
+        call(1);
+        assert!(told().contains("6 of 8 taken places"), "{}", told());
+        (6..12).for_each(|slot| number(flags + 4 * slot, 0));
         call(1);
         assert_eq!(kinds(), [6 << KIND_SHIFT | 0x11, 5 << KIND_SHIFT | 0x11]);
         assert!(STARTED.load(Relaxed) && told().contains("looked at 1 times"), "{}", told());
         call(0);
-        assert!(told().contains("looked at 1 times") && told().contains("2 updates"), "once a frame: {}", told());
+        assert!(told().contains("looked at 1 times") && told().contains("4 updates"), "once a frame: {}", told());
         // He turns round: after two seconds the first is the game's again.
         look(-1.0);
         std::thread::sleep(ASIDE + Duration::from_millis(100));

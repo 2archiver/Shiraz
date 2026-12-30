@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Both renderers**
+
+- **Freezes of up to five seconds while a shader was made.** 4.0 made shapes lighter for NVIDIA cards, and with that thousands of finished shaders counted as new. If one was needed that wasn't ready, the game stood still until the driver had compiled it: 3.6, 4.3 and 5.0 seconds in one 4.0 session on a GTX 1650. The finished one from before draws the same picture and is still on your disk, so that's used now and the lighter one is made before a later start.
+- **Cars that vanish in front of you: in 4.0 the fix never looked at a car.** It found the game's list of cars, held the size of an entry for wrong and left it alone. It now takes the size the game itself gives and checks every car by the number the game has for it. If it still can't read the list, the log says what it found there. Not proven in play yet.
+
 **Default**
 
 - **The sun's shadow costs less for the same picture.** Three of the programs that draw it, the one for leaves and coloured glass and two that draw every second pixel, have faster versions from Tequila now. The first runs in Native since 3.9. In our GTX 1650 logs they took about 1 to 1.5 ms of a frame where they ran, up to 5. How much of that comes back hasn't been measured. For cards that work in groups of 32 (NVIDIA).
@@ -9,6 +14,8 @@
 
 **Native**
 
+- **Nothing is compiled behind your back while you play.** 4.0 went through some 5,600 shaders that no longer counted as finished, one after the other, for a whole session of 45 minutes. That took about one processor thread non-stop and work of the driver's own on top, on a laptop whose processor and card share one cooler. It now happens while the game loads and in menus. What that gives back in fps hasn't been measured.
+- **Things that fade in don't stop the game.** Fading needs a shader of its own. If that one has to be compiled and the plain one is on disk, the thing is drawn plain for a moment.
 - **The log names the shaders behind plants, roads and cars.** They're about half of a frame, and the log only said which pictures they were drawn into. Every second look at the card's time now names the programs that colour them.
 
 ## 4.0 — Shiraz 4.0: less work for the card, menus without the city behind them, fewer freezes

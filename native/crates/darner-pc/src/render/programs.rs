@@ -158,9 +158,15 @@ impl Programs {
     }
 
     /// Has the driver compile what is in this PC's own list ([`super::met`]) and not kept yet: some pipelines more after each run. How many that were.
-    pub(crate) fn keep(&self, list: &Path) -> usize {
+    /// (Shiraz: `rests` comes back when nobody plays. After 4.0 had given some 5,600 of them a new name this went on through 45 minutes of play on an
+    /// i7-10750H, a thread of it and one of the driver's own, beside a card that its heat holds back: 12-30.)
+    pub(crate) fn keep(&self, list: &Path, rests: &dyn Fn()) -> usize {
         let all = created::pipelines(list).unwrap_or_default();
-        all.iter().filter(|of| self.pipelines.keep(of, false) == Ok(true)).count()
+        let each = |of: &&Pipeline| {
+            rests();
+            self.pipelines.keep(of, false) == Ok(true)
+        };
+        all.iter().filter(each).count()
     }
 
     /// A turn of the pipelines is over ([`Pipelines::turn`]). Now and then it is written down what was drawn with lately.
@@ -238,7 +244,7 @@ impl Programs {
         let whole = || quad && self.wait != WITHOUT_LIMIT && self.pipelines.want(&p.whole);
         let with_mask = || {
             self.note(&p.of, true, &p.words);
-            if whole() { self.pipelines.prepare_next(&p.of, true) } else { self.pipelines.get(&p.of, true) }
+            if whole() || self.whole_is_sooner(p, quad) { self.pipelines.prepare_next(&p.of, true) } else { self.pipelines.get(&p.of, true) }
         };
         let made = if quad { p.quad.get_or_init(with_mask) } else { &p.whole };
         if self.pipelines.want(made) {
@@ -254,6 +260,13 @@ impl Programs {
             let _ = self.pipelines.prepare_next(&p.of, true);
             self.counts.whole.fetch_add(1, Relaxed);
             return Some(&p.whole);
+        }
+        // (Nor where it only has to come from disk, and the other one from the driver: up to two seconds on an i7-10750H, 12-30.)
+        if self.whole_is_sooner(p, quad) {
+            let _ = self.pipelines.prepare_next(&p.of, true);
+            let whole = self.ready(p, false)?;
+            self.counts.whole.fetch_add(1, Relaxed);
+            return Some(whole);
         }
         // (It may only have been asked for ahead of its time, or its state went because nobody wanted it for long: now it is wanted.)
         let _ = self.pipelines.get(&p.of, quad);
@@ -275,6 +288,11 @@ impl Programs {
             self.counts.late.fetch_add(1, Relaxed);
         }
         there.then_some(made)
+    }
+
+    /// Shiraz: the form for the quad mask would have to be compiled while a draw waits, and the whole one is on disk.
+    fn whole_is_sooner(&self, p: &Program, quad: bool) -> bool {
+        quad && self.wait != WITHOUT_LIMIT && p.whole.failed().is_none() && !self.pipelines.at_hand(&p.of, true) && self.pipelines.at_hand(&p.of, false)
     }
 
     /// Shiraz: waits for `made`. What takes longer than usual stands at the lock of Windows' file, which the driver's own threads hold while they put

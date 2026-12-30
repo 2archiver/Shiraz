@@ -597,6 +597,21 @@ impl Pipelines {
         Ok((recipe.missing(name, compiled, s.finished.get(), s.broken.get()), name))
     }
 
+    /// Shiraz: the name of what is as good as a pipeline until it is made, if there is such a thing: the pair with all the mesh program hands on, as
+    /// versions before 4.0 made it. A draw takes that ([`Recipe::make`]).
+    pub(super) fn stands_in(&self, of: &Pipeline, quad: bool) -> Option<Name> {
+        let s = &*self.shared;
+        let recipe = s.recipe(of, quad).ok()?.1;
+        let Chosen { first, pixel, less, .. } = recipe.code(&s.pack, s.broken.get()).ok()?;
+        (less && recipe.lasting).then(|| recipe.name_with(&first, pixel.as_deref(), false))
+    }
+
+    /// Shiraz: whether a draw has it from disk, in whatever form: nobody waits for the driver to compile.
+    pub(super) fn at_hand(&self, of: &Pipeline, quad: bool) -> bool {
+        let kept = |name| self.shared.compiled.as_ref().is_some_and(|c| c.has(name));
+        self.missing(of, quad).is_ok_and(|(what, name)| what == Missing::Nothing || kept(name)) || self.stands_in(of, quad).is_some_and(kept)
+    }
+
     /// What the driver has to do for a pipeline whose programs are new to it, in milliseconds of a thread: by how long their code is. (From 1,500 of
     /// the engine's on a Ryzen 7800X3D, 12-23. What counts is how they compare.)
     pub(crate) fn work(&self, of: &Pipeline) -> u32 {
@@ -1170,6 +1185,16 @@ impl Recipe {
                     return Ok((state, true));
                 }
                 compiled.refused();
+            }
+            // (Shiraz: kept as versions before 4.0 made it. That draws the same picture, and is there at once: what the driver makes of the one with less
+            // takes up to five seconds, in which the game stood still. That one is made before the next start or in a menu.)
+            if less && !compiled.has(name) {
+                let before = self.name_with(&first, pixel.as_deref(), false);
+                let given = broken.is_none_or(|b| !b.has(before)).then(|| compiled.get(before)).flatten();
+                if let Some(state) = given.and_then(|blob| self.make_of(device, &first, pixel.as_deref(), false, Some(&blob)).ok()) {
+                    mesh_room::as_before();
+                    return Ok((state, true));
+                }
             }
             let made = self.compile(device, &first, pixel.as_deref(), less, compiled, broken, name);
             if made.is_err() && !is {
@@ -2703,6 +2728,49 @@ pub(crate) mod tests {
         broken.add(name, "a mesh program");
         let c = recipe.code(&pack, Some(&broken)).unwrap();
         assert!(c.less == !recipe.lasting && !c.own && (c.name != name || !recipe.lasting));
+        // Kept as a version before made it, whole: a draw takes that and compiles nothing, and the one with less is still to be made.
+        if recipe.lasting {
+            let open = || Compiled::open(&at, super::super::compiled::card(&device).unwrap()).unwrap();
+            let c = recipe.code(&pack, None).unwrap();
+            let before = recipe.name_with(&c.first, c.pixel.as_deref(), false);
+            let state = recipe.make_of(&device.cast().unwrap(), &c.first, c.pixel.as_deref(), false, None).unwrap();
+            let files = open();
+            files.put(before, blob(&state).expect("something to keep"));
+            drop(files);
+            let pipelines = Pipelines::with(&device, pack.clone(), 1, Some(open())).unwrap();
+            assert!(pipelines.stands_in(&p, false) == Some(before) && pipelines.at_hand(&p, false));
+            assert_eq!(pipelines.missing(&p, false).unwrap(), (Missing::Whole, name));
+            assert!(pipelines.get(&p, false).wait(Duration::from_secs(20)).is_some());
+            assert_eq!((pipelines.stats().made, pipelines.stats().from_disk), (1, 1));
+            assert_eq!(pipelines.keep(&p, false), Ok(true));
+        }
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
+    /// What fades is drawn whole for a moment where only that form is on disk: the game does not stand still until the driver has the other.
+    #[test]
+    fn what_fades_does_not_wait_for_the_driver() {
+        use super::super::programs::Programs;
+        let (Some(device), Some(pack)) = (device(), small_pack("fades")) else { return };
+        let at = super::super::compiled::tests::folder("fades");
+        let open = || Compiled::open(&at, super::super::compiled::card(&device).unwrap()).unwrap();
+        let of = |n: u32| super::super::ahead::tests::of(&triangle(n));
+        {
+            let pipelines = Pipelines::with(&device, pack.clone(), 0, Some(open())).unwrap();
+            assert_eq!(pipelines.keep(&of(1), false), Ok(true));
+        }
+        let pipelines = Pipelines::with(&device, pack, 2, Some(open())).unwrap();
+        assert!(pipelines.at_hand(&of(1), false) && !pipelines.at_hand(&of(1), true) && !pipelines.at_hand(&of(2), false));
+        let programs = Programs::new(pipelines, Box::new(|object| Some(triangle(object as u32))), Duration::from_secs(20));
+        // (The engine's words for an object are the same ones as long as it is there.)
+        let one = programs.of(1).unwrap();
+        let drawn = programs.ready(&one, true).expect("something to draw with").clone();
+        assert!(Arc::ptr_eq(&drawn, programs.ready(&one, false).unwrap()), "the whole form");
+        // With neither on disk it waits for the form it wants.
+        let two = programs.of(2).unwrap();
+        let drawn = programs.ready(&two, true).expect("something to draw with").clone();
+        assert!(!Arc::ptr_eq(&drawn, programs.ready(&two, false).unwrap()));
+        drop(programs);
         let _ = std::fs::remove_dir_all(&at);
     }
 

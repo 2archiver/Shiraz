@@ -475,6 +475,15 @@ pub(crate) fn take_last_name() -> Option<String> {
     LAST_NAME.with(|name| name.borrow_mut().take())
 }
 
+/// Shiraz: whether a draw takes the pipeline `whole` in place of `less`, the same without what nobody reads (`shiraz_fixes::mesh_room`): it waits for it
+/// now, and only the whole one is on disk, as versions before 4.0 made it. The other would take the driver up to five seconds on a GTX 1650, in which the
+/// game stands still.
+pub(super) fn whole_is_at_hand(less: &str, whole: &str) -> bool {
+    // (The title's own threads make only what they wait for.)
+    let waits = ASKED_FOR.get() || !WAITS_FOR_ROOM.get();
+    waits && !WARMING.get().0 && !on_disk(less) && on_disk(whole)
+}
+
 /// The folder this run's blobs are kept in, if a cache folder is configured.
 pub(crate) fn entries_dir() -> Option<&'static Path> {
     entries()
@@ -1617,6 +1626,30 @@ mod tests {
             assert!(!skipped && !passed);
             assert_eq!(take_last_name().as_deref(), (kind != "compute").then_some("name"));
         }
+    }
+
+    /// Shiraz: a draw that waits takes the whole pair if only that is kept; whoever makes things ahead makes the one with less.
+    #[test]
+    fn a_draw_takes_what_an_earlier_version_made() {
+        let [less, whole] = ["less of a pair, for a test", "the whole pair, for a test"];
+        let queue = |name: &str, there: bool| {
+            let mut all = QUEUED.lock().unwrap_or_else(|e| e.into_inner());
+            let all = all.get_or_insert_default();
+            if there { drop(all.insert(name.to_owned(), Arc::from(&b"code"[..]))) } else { drop(all.remove(name)) }
+        };
+        assert!(!whole_is_at_hand(less, whole), "neither is kept");
+        queue(whole, true);
+        assert!(whole_is_at_hand(less, whole));
+        assert!(!unless_on_disk(true, || whole_is_at_hand(less, whole)).0, "made for its blob alone");
+        waits_for_room();
+        assert!(!whole_is_at_hand(less, whole), "a worker, and nobody waits");
+        asked_for(true);
+        assert!(whole_is_at_hand(less, whole));
+        queue(less, true);
+        assert!(!whole_is_at_hand(less, whole), "the one with less is there");
+        queue(less, false);
+        queue(whole, false);
+        asked_for(false);
     }
 
     #[test]

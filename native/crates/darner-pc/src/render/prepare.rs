@@ -551,18 +551,18 @@ fn makes_all() -> bool {
 /// Shiraz: what play has not used yet is made while the game loads and shows its menus, those of compute first, which one draws longest on: by a process
 /// of its own on a few threads that take only what nobody else wants of the processor. With the first picture of the world it ends (in play the driver's
 /// and Windows' locks would hold up draws, and a laptop's processor would heat its card). Its files are its own, for the game has the others open; the
-/// next start takes them in. Behind what the game itself makes when it starts.
-pub(super) fn beside_the_game(device: &ID3D12Device, places: &Places) {
+/// next start takes them in. Behind what the game itself makes when it starts. Whether it was so.
+pub(super) fn beside_the_game(device: &ID3D12Device, places: &Places) -> bool {
     if std::env::var(REST_BESIDE).is_ok_and(|v| v.trim() == "0") || super::receipt::on() || frames::world_drawn() {
-        return;
+        return false;
     }
-    let Some(folder) = folder(places).filter(|folder| roomy(folder)) else { return };
+    let Some(folder) = folder(places).filter(|folder| roomy(folder)) else { return false };
     // (Such a process takes a gigabyte, and the game has yet to load.)
     if Memory::now().is_none_or(|m| m.free < 6 << 30 || m.promise < 10 << 30) {
         tracing::info!("PC renderer: what play has not used yet is not made beside the game: too little memory is free");
-        return;
+        return false;
     }
-    let Ok(program) = std::env::current_exe() else { return };
+    let Ok(program) = std::env::current_exe() else { return false };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 4).max(1);
     let mut other = Command::new(&program);
     other.env(COMPILES, if threads == 1 { "one".into() } else { threads.to_string() }).env(BESIDE, "1");
@@ -586,8 +586,12 @@ pub(super) fn beside_the_game(device: &ID3D12Device, places: &Places) {
             last.made,
             last.missing
         ),
-        Err(why) => tracing::warn!(why, "PC renderer: what play has not used yet is not made beside the game"),
+        Err(why) => {
+            tracing::warn!(why, "PC renderer: what play has not used yet is not made beside the game");
+            return false;
+        }
     }
+    true
 }
 
 /// `0`: the finished programs are read from the drive one by one, as draws want them.
@@ -946,6 +950,12 @@ fn all(
         How::Beside(_) => wanted.iter_mut().for_each(|(kind, (of, _))| *kind = if of.compute.is_some() { 0 } else { *kind + 1 }),
         _ => {}
     }
+    // (Shiraz: what a draw has something as good for already comes last: nobody waits for it.)
+    let waits_for_nobody = |i: usize| match how {
+        How::Beside(there) => pipelines.stands_in(&wanted[i].1.0, wanted[i].1.1).is_some_and(|name| there.contains(&name)),
+        _ => false,
+    };
+    let last = Mutex::new(HashSet::<usize>::new());
     let there_already = |name: &Name| matches!(how, How::Beside(there) if there.contains(name));
     let (failed, missing) = (Mutex::new(Vec::<String>::new()), Mutex::new(Vec::<(usize, Missing)>::new()));
     let (first, never) = (Mutex::new(HashMap::<usize, usize>::new()), AtomicUsize::new(0));
@@ -956,6 +966,9 @@ fn all(
         Ok((_, name)) if there_already(&name) => {}
         Ok((what, name)) => {
             lock(&missing).push((i, what));
+            if waits_for_nobody(i) {
+                lock(&last).insert(i);
+            }
             if let Some(&at) = suspects.get(&name) {
                 lock(&first).insert(i, at);
             }
@@ -968,7 +981,8 @@ fn all(
     let there = wanted.len() - missing.len() - lock(&failed).len() - never;
     let mut turn = in_turn(&wanted, &missing, &|of| pipelines.work(of));
     let first = first.into_inner().unwrap_or_else(PoisonError::into_inner);
-    turn.sort_by_key(|(i, _)| !first.contains_key(i));
+    let last = last.into_inner().unwrap_or_else(PoisonError::into_inner);
+    turn.sort_by_key(|(i, _)| (!first.contains_key(i), last.contains(i)));
     if let Some(hand) = hand.filter(|_| looked) {
         // (Made after all, before the crash, or not wanted any more.)
         suspects.values().filter(|at| !first.values().any(|a| a == *at)).for_each(|&at| hand.ends(at));

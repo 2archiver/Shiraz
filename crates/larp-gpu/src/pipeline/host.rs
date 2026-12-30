@@ -1733,14 +1733,32 @@ impl HostPipeline {
         };
         if mesh.is_some() {
             // "triangles": the stream names its topology (`mesh_pipeline`).
+            let named = |ms: &D3D12_SHADER_BYTECODE, ps: &D3D12_SHADER_BYTECODE| {
+                super::blobs::name("mesh triangles", &root_blob, &[code_bytes(ms), code_bytes(ps)], &state)
+            };
             let make = |ms: D3D12_SHADER_BYTECODE, ps: D3D12_SHADER_BYTECODE| {
-                let name = super::blobs::name("mesh triangles", &root_blob, &[code_bytes(&ms), code_bytes(&ps)], &state);
+                let name = named(&ms, &ps);
                 // Before the host compiles it: a crash in the driver's compiler
                 // leaves this line without the "made" line after it.
                 tracing::trace!(?shaders, "host pipeline: creating");
                 mesh_pipeline(&host.device, &root, ms, ps, g, sample_mask, depth_bounds, &name).map(|pso| (name, pso))
             };
-            let mut made = make(code(0), code(1));
+            let as_before = whole.as_ref().map(|whole| (bytecode(whole[0].as_deref()), bytecode(whole[1].as_deref())));
+            let as_before = as_before.filter(|(ms, ps)| super::blobs::whole_is_at_hand(&named(&code(0), &code(1)), &named(ms, ps)));
+            let mut made = match as_before {
+                Some((ms, ps)) => {
+                    let made = make(ms, ps);
+                    // (The list of what is ready has it under the other's name, and that is still to be made.)
+                    let _ = super::blobs::take_last_name();
+                    if made.is_ok() {
+                        shiraz_fixes::mesh_room::as_before();
+                        made
+                    } else {
+                        make(code(0), code(1))
+                    }
+                }
+                None => make(code(0), code(1)),
+            };
             if let (Err(why), Some(whole)) = (&made, &whole)
                 && !super::blobs::passed_over()
             {

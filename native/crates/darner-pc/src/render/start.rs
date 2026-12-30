@@ -279,9 +279,21 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
                 Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
             }
-            let new = r.programs.keep(&own);
-            if new > 0 {
-                tracing::info!("PC renderer: {new} pipelines the last runs met are compiled and kept");
+            let keep = || {
+                let rests = || {
+                    while super::frames::somebody_plays() {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                };
+                let new = r.programs.keep(&own, &rests);
+                if new > 0 {
+                    tracing::info!("PC renderer: {new} pipelines the last runs met are compiled and kept");
+                }
+            };
+            // (Shiraz: where the process beside the game makes what is left, it makes these too, on more threads.)
+            let beside = compiled_before == prepare::Made::Used;
+            if !beside {
+                keep();
             }
             // (Where the step before play did not say that nothing is missing, most of the others are not on disk, and each would be a compile.)
             let room = if prepared { preload.saturating_sub(before.len() + usual) } else { 0 };
@@ -291,11 +303,13 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 preload::fill(&r.programs, &more);
             }
             // (Shiraz: what play waits for is made, and the rest is not: it is made now, as long as nobody plays.)
-            if compiled_before == prepare::Made::Used {
+            if beside {
                 while r.programs.waiting() > 0 && !super::frames::world_drawn() {
                     std::thread::sleep(Duration::from_millis(250));
                 }
-                prepare::beside_the_game(&device, &places);
+                if !prepare::beside_the_game(&device, &places) {
+                    keep();
+                }
             }
         };
         thread("pc-ahead".into(), Box::new(ahead))?;

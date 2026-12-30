@@ -47,18 +47,24 @@ fn who() -> Who {
     *WHO.get_or_init(|| asked(&std::env::var("SHIRAZ_MESH_ROOM").unwrap_or_default()))
 }
 
-/// Pairs made with less, and pairs the driver took only as they were.
-static MADE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// Pairs made with less, pairs the driver took only as they were, and those that are drawn with as an earlier version made them.
+static MADE: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
 /// The driver has not taken a pair with less.
 pub fn refused() {
     MADE[1].fetch_add(1, Relaxed);
 }
 
+/// A draw wanted a pair nobody has made with less yet, and got the one an earlier version had made whole: nothing had to be compiled.
+pub fn as_before() {
+    MADE[2].fetch_add(1, Relaxed);
+}
+
 /// For the log.
 pub fn line() -> String {
-    let [less, refused] = MADE.each_ref().map(|n| n.load(Relaxed));
-    format!("{less} mesh pipelines without what no pixel program reads ({refused} of them refused, and made as they were)")
+    let [less, refused, before] = MADE.each_ref().map(|n| n.load(Relaxed));
+    let before = if before > 0 { format!("; {before} more whole, as an earlier version made them") } else { String::new() };
+    format!("{less} mesh pipelines without what no pixel program reads ({refused} of them refused, and made as they were){before}")
 }
 
 /// Part of the name of what the driver made of such a pair: another one when something here changes what comes out.
