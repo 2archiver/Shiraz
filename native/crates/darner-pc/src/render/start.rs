@@ -215,6 +215,8 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     {
         let (r, lists) = (r.clone(), lists.clone());
         let mut tell = std::env::var("DARNER_PC_RENDER_LEARN").is_ok_and(|v| v.trim() == "0").then(|| device.clone());
+        // (With that switch the driver is told each second that it may go on.)
+        let mut quiet = tell.is_none().then(|| device.clone());
         let turns = move || {
             let (mut driver_last, mut busy_last) = (None, None);
             for turn in 0u64.. {
@@ -224,6 +226,10 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 }
                 if turn.is_multiple_of(2) {
                     driver::keep_back(frames::somebody_plays());
+                }
+                // (Shiraz: once somebody plays and all that was asked for is made.)
+                if quiet.is_some() && frames::somebody_plays() && r.programs.waiting() == 0 {
+                    quiet.take().iter().for_each(driver::learns_no_more);
                 }
                 busy::look(&mut busy_last);
                 if let Some(Err(why)) = tell.as_ref().map(driver::learnt_nothing) {

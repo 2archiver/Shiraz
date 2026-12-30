@@ -20,8 +20,9 @@
 **Native**
 
 - **Nothing is compiled behind your back while you play.** 4.0 went through some 5,600 shaders that no longer counted as finished, one after the other, for a whole session of 45 minutes. That took about one processor thread non-stop and work of the driver's own on top, on a laptop whose processor and card share one cooler. It now happens while the game loads and in menus. What that gives back in fps hasn't been measured.
+- **The driver doesn't compile again behind your back either.** For the first 22 to 35 minutes of every Native session the graphics driver's own threads went on compiling shaders that were already finished, on 1.2 to 1.6 processors. Default has told it not to since 2.7, and in our logs those threads stood still from that second on. Native tells it the same now, as soon as you play. Windows only allows that with Developer Mode on; without it nothing changes. What it gives back in fps hasn't been measured.
 - **Things that fade in don't stop the game.** Fading needs a shader of its own. If that one has to be compiled and the plain one is on disk, the thing is drawn plain for a moment.
-- **The log names the shaders behind plants, roads and cars.** They're about half of a frame, and the log only said which pictures they were drawn into. Every second look at the card's time now names the programs that colour them.
+- **The log names the shaders behind plants, roads and cars.** They're about half of a frame, and the log only said which pictures they were drawn into. Every second look at the card's time now names the programs that colour them. It also says how the time of some 740 small compute programs is spread, which is up to a third of a frame.
 
 ## 4.0 — Shiraz 4.0: less work for the card, menus without the city behind them, fewer freezes
 

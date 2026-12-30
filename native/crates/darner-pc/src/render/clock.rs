@@ -110,6 +110,19 @@ fn sort_of(name: &str) -> String {
     }
 }
 
+/// Shiraz: how many of these take how long, in microseconds, and all of them together, in milliseconds.
+fn by_length(all: &[f64]) -> String {
+    const STEPS: [f64; 6] = [5.0, 15.0, 40.0, 100.0, 300.0, 1000.0];
+    let mut steps = [(0u32, 0.0); STEPS.len() + 1];
+    for us in all {
+        let step = &mut steps[STEPS.iter().take_while(|most| us >= most).count()];
+        *step = (step.0 + 1, step.1 + us / 1000.0);
+    }
+    let name = |i: usize| STEPS.get(i).map_or_else(|| format!("{:.0} us and more", STEPS[STEPS.len() - 1]), |most| format!("below {most:.0} us"));
+    let told: Vec<String> = steps.iter().enumerate().filter(|(_, step)| step.0 > 0).map(|(i, (n, sum))| format!("{n} {} ({sum:.2} ms)", name(i))).collect();
+    told.join(", ")
+}
+
 /// Shiraz: the last program of draws of this name, the pixel program where there is one ("draws ms=1 ps=2 to [...]"), if the name has any.
 fn last_program(name: &str) -> Option<&str> {
     let (programs, _) = name.strip_prefix("draws ")?.split_once(" to [")?;
@@ -237,6 +250,12 @@ impl Clock {
             if sorts.len() > 1 {
                 let all: Vec<String> = sorts.iter().map(|(name, (ticks, kinds))| format!("{:.2} ms {name} ({kinds})", ms(*ticks))).collect();
                 text.push_str(&format!(" by sort (how many kinds): {};", all.join(", ")));
+            }
+            // (Shiraz: some 740 programs are dispatched in a frame, nearly all of them once, and those too light to be named have a third of it. Whether that
+            // is many calls with nothing to do or some hundred with a little each, only this says.)
+            let dispatched: Vec<f64> = kinds.iter().filter(|k| names.get(&k.2).is_some_and(|n| n.starts_with("cs="))).map(|k| ms(k.0) * 1000.0).collect();
+            if dispatched.len() > 1 {
+                text.push_str(&format!(" the dispatches' programs by how long each is at it: {};", by_length(&dispatched)));
             }
             for (ticks, count, kind) in &kinds[..shown] {
                 let name = names.get(kind).map_or("?", |n| n.as_str());
@@ -420,6 +439,12 @@ mod tests {
     use super::super::testgpu::Gpu;
     use super::*;
     use windows::core::Interface;
+
+    #[test]
+    fn dispatches_are_told_by_how_long_they_take() {
+        let told = by_length(&[1.0, 4.9, 5.0, 39.0, 250.0, 4600.0, 2000.0]);
+        assert_eq!(told, "2 below 5 us (0.01 ms), 1 below 15 us (0.01 ms), 1 below 40 us (0.04 ms), 1 below 300 us (0.25 ms), 2 1000 us and more (6.60 ms)");
+    }
 
     /// Lists with work of two kinds: each has its time, the queue's is no more than from the first list's beginning to the last one's end, and a report
     /// begins anew.

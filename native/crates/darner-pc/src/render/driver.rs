@@ -57,6 +57,27 @@ pub(super) fn learnt_nothing(device: &ID3D12Device) -> Result<(), String> {
         .map_err(err("what the driver learnt"))
 }
 
+/// `1`: the driver goes on with that beside the game.
+const LEARNS: &str = "SHIRAZ_NATIVE_DRIVER_LEARNS";
+
+/// Shiraz: asks that the driver compiles nothing again beside the game from here on. On a GTX 1650 with an i7-10750H its threads took 1.2 to 1.6
+/// processors for the first 22 to 35 minutes of every session (12-30), and one cooler is for the card and the processor. Shiraz's Default renderer has asked
+/// for this since 2.7, and in all logs of that PC they stood still from that second on. Windows grants it only where the PC is set up for developers; else
+/// nothing changes, and they keep to a few processors ([`keep_back`]). What is compiled before play, by another process, is not touched.
+pub(super) fn learns_no_more(device: &ID3D12Device) {
+    if std::env::var(LEARNS).is_ok_and(|v| v.trim() == "1") {
+        return;
+    }
+    // SAFETY: a plain call; there is nothing to signal.
+    let asked = device.cast::<ID3D12Device6>().and_then(|device| unsafe {
+        device.SetBackgroundProcessingMode(D3D12_BACKGROUND_PROCESSING_MODE_DISABLE_BACKGROUND_WORK, D3D12_MEASUREMENTS_ACTION_KEEP_ALL, None, None)
+    });
+    match asked {
+        Ok(()) => tracing::info!("PC renderer: the driver compiles nothing again beside the game from now on ({LEARNS}=1: it does)"),
+        Err(why) => tracing::info!("PC renderer: the driver goes on compiling beside the game: only a PC that is set up for developers can tell it not to ({why})"),
+    }
+}
+
 /// A number no start had before, as far as anybody can tell.
 fn now() -> u32 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| (d.as_nanos() / 100) as u32)
@@ -597,6 +618,10 @@ mod tests {
     fn what_the_driver_learnt_may_be_thrown_away() {
         let Some(gpu) = Gpu::get() else { return };
         // (Without Windows' developer mode. To keep it from learning at all would take that.)
+        assert_eq!(learnt_nothing(&gpu.device), Ok(()));
+        // Asked for or refused: pipelines are made as before.
+        learns_no_more(&gpu.device);
+        assert!(wake(&gpu.device).is_ok());
         assert_eq!(learnt_nothing(&gpu.device), Ok(()));
     }
 

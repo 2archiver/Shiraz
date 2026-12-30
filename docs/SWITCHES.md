@@ -283,4 +283,5 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 
 | Variable | Default | What it does |
 | --- | --- | --- |
+| `SHIRAZ_NATIVE_DRIVER_LEARNS` | off | Native: `1` lets the graphics driver compile shaders again beside the game, as in 4.0. Windows grants the request to stop that only with Developer Mode on; Default has made it since 2.7 (`LARP_D3D12_BG_MODE`). |
 | `SHIRAZ_CARD_LOOK` | on | Default: every three minutes of play the log has a line that says what the card spent eight frames on. `0`: it has none. (`LARP_CARD_TIMES=1` sums all the time, and costs fps.) |
