@@ -173,6 +173,11 @@ impl Trial {
         None
     }
 
+    /// Nothing is looked at any more: what is kept stays.
+    pub(crate) fn is_done(&mut self) {
+        self.looks = false;
+    }
+
     pub(crate) fn may(&self, paused: bool) -> u32 {
         if paused {
             0

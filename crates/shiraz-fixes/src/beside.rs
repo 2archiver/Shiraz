@@ -7,10 +7,11 @@
 //! own way of computing ([`threads`]).
 //!
 //! How much it brings depends on the card (Tequila measured 1.2 of 24 ms on an RTX 4080 where the picture was left alone, and a loss with all of it beside
-//! other work of its own; nobody measured a GTX 16). So it is measured where it is played: the engine has a word with a bit for each kind of work that may
+//! other work of its own; the first GTX 16 that was asked, a player's 1660 Ti, lost 1.5 % with all of it and 6 % with a part). So a PC begins without it, and it is measured where it is played: the engine has a word with a bit for each kind of work that may
 //! go there, and reads it once a frame. While the game is played, stretches of a few seconds with all of that work beside the drawing, with the part of
 //! it that was worth it elsewhere, and with none take turns, each compared with those of none before and behind it, so that a scene that grows heavier
-//! counts for none of them. What made frames shorter stays ([`super::trial`]), is looked at again after a quarter of an hour, and is what the next start begins with.
+//! counts for none of them. What made frames shorter stays ([`super::trial`]), and is what the next start begins with. It is looked at again until the same
+//! has come out [`SURE`] times in a row: the looking has a price too, where it is no gain.
 //!
 //! In a pause nothing goes beside the drawing: the menu's pages leave stretches of the frame out ([`super::settings_pages`]), and nobody may wait for one.
 //! If the card was lost while something did, the next starts of this version leave it be, with as many recording threads as before.
@@ -37,6 +38,9 @@ const ALL: u32 = 0xDE4F;
 const EARLY: u32 = 0x5C43;
 const CHOICES: &[u32] = &[ALL, EARLY];
 
+/// What came out so many times in a row is not measured any more.
+const SURE: u32 = 3;
+
 /// With so many processors or fewer the engine keeps its own five recording threads.
 const FEW: usize = 12;
 
@@ -51,6 +55,8 @@ static KEEPS: AtomicBool = AtomicBool::new(false);
 static MEASURES: AtomicBool = AtomicBool::new(false);
 static MARK: OnceLock<PathBuf> = OnceLock::new();
 static ASKED: OnceLock<Asked> = OnceLock::new();
+/// What came out last, and how many times in a row.
+static CAME_OUT: Mutex<(u32, u32)> = Mutex::new((0, 0));
 
 /// What `SHIRAZ_BESIDE` says: `0` nothing (and as many recording threads as before), `1` or `all`, `early`, or kinds of work (hexadecimal) for good;
 /// else the card is asked.
@@ -59,6 +65,8 @@ enum Asked {
     No,
     Always(u32),
     Tries(u32),
+    /// It said so often enough.
+    Knows(u32),
 }
 
 fn asked(said: Option<&str>, mark: Option<&str>) -> Asked {
@@ -73,12 +81,27 @@ fn asked(said: Option<&str>, mark: Option<&str>) -> Asked {
         }
         None => {}
     }
-    match mark.map(str::trim).and_then(|mark| mark.split_once(' ')) {
+    if mark.is_some_and(|mark| mark.split_whitespace().eq(["lost", TAKE])) {
         // (What a later version cured is tried again.)
-        Some(("lost", version)) if version == TAKE => Asked::No,
-        Some(("kept", kinds)) => Asked::Tries(u32::from_str_radix(kinds, 16).map_or(ALL, |kinds| kinds & ALL)),
-        _ => Asked::Tries(ALL),
+        return Asked::No;
     }
+    match kept(mark) {
+        Some((kinds, times)) if times >= SURE => Asked::Knows(kinds),
+        Some((kinds, _)) => Asked::Tries(kinds),
+        None => Asked::Tries(0),
+    }
+}
+
+/// What a mark of ours says was kept, and how many times in a row that came out (4.1 didn't write that).
+fn kept(mark: Option<&str>) -> Option<(u32, u32)> {
+    let mut words = mark?.split_whitespace();
+    let kinds = words.next().filter(|&word| word == "kept").and_then(|_| u32::from_str_radix(words.next()?, 16).ok())?;
+    Some((kinds & ALL, words.next().and_then(|times| times.parse().ok()).unwrap_or(1)))
+}
+
+/// `now` came out, behind what came out before.
+fn again(before: (u32, u32), now: u32) -> (u32, u32) {
+    (now, if before.0 == now { before.1.saturating_add(1) } else { 1 })
 }
 
 /// Before the engine gets its recording threads. `folder`: where a file of ours can be, one for each `renderer`. Another build is left alone.
@@ -92,6 +115,9 @@ pub fn begins(blake3_hex: &str, folder: Option<&Path>, renderer: &str) {
     let said = mark.as_deref().and_then(|mark| std::fs::read_to_string(mark).ok());
     let switch = std::env::var("SHIRAZ_BESIDE").ok();
     let _ = ASKED.set(if switch.is_none() && crate::careful::stands_back() { Asked::No } else { asked(switch.as_deref(), said.as_deref()) });
+    if let Some(was) = kept(said.as_deref()) {
+        *CAME_OUT.lock().unwrap_or_else(PoisonError::into_inner) = was;
+    }
     if let Some(mark) = mark {
         let _ = MARK.set(mark);
     }
@@ -127,7 +153,7 @@ pub unsafe fn install(base: usize, steady: bool) {
         return;
     }
     let trial = match ASKED.get() {
-        Some(&Asked::Always(kinds)) => Trial::new(CHOICES, kinds, false),
+        Some(&Asked::Always(kinds) | &Asked::Knows(kinds)) => Trial::new(CHOICES, kinds, false),
         Some(&Asked::Tries(kinds)) => Trial::new(CHOICES, kinds, !steady),
         _ => return,
     };
@@ -156,16 +182,22 @@ fn handed_over(_: usize, _: usize) {
     // SAFETY: the engine's word, which others only read.
     unsafe { ((base + KINDS) as *mut u32).write_volatile(may) };
     if let Some(v) = verdict {
+        let mut came_out = CAME_OUT.lock().unwrap_or_else(PoisonError::into_inner);
+        *came_out = again(*came_out, v.kept);
         if let Some(mark) = MARK.get() {
-            let _ = std::fs::write(mark, format!("kept {:x}", v.kept));
+            let _ = std::fs::write(mark, format!("kept {:x} {}", came_out.0, came_out.1));
+        }
+        if came_out.1 >= SURE {
+            trial.is_done();
         }
         tracing::info!(
             "work beside the drawing: measured in play, {LOOKS} times each against none of it (a frame took {:.1} ms): all of it {} of a frame's time, the \
-             early part {}; kept: {}",
+             early part {}; kept: {} (the same {} times in a row; {SURE} are enough)",
             v.frame,
             v.worth[0].per_cent(),
             v.worth[1].per_cent(),
-            name(v.kept)
+            name(v.kept),
+            came_out.1
         );
     }
 }
@@ -262,11 +294,17 @@ mod tests {
         assert_eq!(asked(Some(" 1 "), None), Asked::Always(ALL));
         assert_eq!(asked(Some("early"), None), Asked::Always(EARLY));
         assert_eq!(asked(Some("0x40"), None), Asked::Always(0x40));
-        assert_eq!(asked(None, None), Asked::Tries(ALL));
+        assert_eq!(asked(None, None), Asked::Tries(0));
         assert_eq!(asked(Some("maybe"), Some("kept 5c43\n")), Asked::Tries(EARLY));
         assert_eq!(asked(None, Some("kept 0")), Asked::Tries(0));
         assert_eq!(asked(None, Some("lost 1")), Asked::No);
-        assert_eq!(asked(None, Some("lost 0.0")), Asked::Tries(ALL));
+        assert_eq!(asked(None, Some("lost 0.0")), Asked::Tries(0));
+        // Three times the same, and it is known.
+        assert_eq!(asked(None, Some("kept 5c43 2")), Asked::Tries(EARLY));
+        assert_eq!(asked(None, Some("kept 5c43 3\n")), Asked::Knows(EARLY));
+        assert_eq!(asked(None, Some("kept 0 7")), Asked::Knows(0));
+        assert_eq!(asked(Some("1"), Some("kept 0 7")), Asked::Always(ALL));
+        assert_eq!([again((0, 0), 0), again((0, 2), 0), again((0, 2), EARLY)], [(0, 1), (0, 3), (EARLY, 1)]);
     }
 
     #[test]
