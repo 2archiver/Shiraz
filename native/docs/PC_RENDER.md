@@ -460,6 +460,13 @@ there for good, and draws waited 50 ms for something that had come.
 Textures of the game's that lie in its own memory at a plain address (about ten in a frame) are read from there by the same books: when the engine makes
 an object there, when it closes a lock it wrote through, when its film player has a picture ready, and now and then, for what nobody says.
 
+**Which textures a full card keeps** (Shiraz 4.1, `files_heat.rs`; `SHIRAZ_TEXTURES_BY_USE=0`: Windows chooses). A heap leaves the card as a whole, and
+the files' textures rank lowest of all, so on a card with 4 GiB most of them lay in the PC's memory, whichever they were. Nobody says
+what the card reads. What is known: how fine the engine wants a texture, which goes by the distance of the nearest thing that shows it, how large it is,
+and whether anybody has it (the rule is clancy-larp's 3.1.11). About every two seconds a line is drawn so that some half of
+all bytes lie above it, with a margin for those that are there already; new textures go into heaps of their side, and the heaps of the lower side have the
+lower rank. Nothing is moved for it: a texture changes its side when the engine makes it anew, which it does all the time.
+
 ## A limit for the card's memory
 
 By itself the renderer goes by what Windows gives the game of the card's memory, and keeps a part of that free (`SHORT`, `RESERVE`). `limit.rs` takes
