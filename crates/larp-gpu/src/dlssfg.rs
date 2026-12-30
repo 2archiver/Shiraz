@@ -1500,6 +1500,16 @@ impl Presenting {
     /// signals our fence behind it. False if there was no list or it did
     /// not run.
     fn run(&mut self, host: &Host, record: impl FnOnce(&ID3D12GraphicsCommandList)) -> bool {
+        self.run_as(host, false, record)
+    }
+
+    /// As [`Self::run`], for a list that reads the title's picture: behind the title's compute work that may still write
+    /// it (from Vodka Continued a41228f0, GPL-3.0-or-later).
+    fn run_over_picture(&mut self, host: &Host, record: impl FnOnce(&ID3D12GraphicsCommandList)) -> bool {
+        self.run_as(host, true, record)
+    }
+
+    fn run_as(&mut self, host: &Host, over_picture: bool, record: impl FnOnce(&ID3D12GraphicsCommandList)) -> bool {
         let finished = self.reap();
         let index = match self.lists.iter().position(|l| l.sent <= finished) {
             Some(i) => i,
@@ -1542,7 +1552,12 @@ impl Presenting {
         }
         // The queue may have accepted the list before signaling failed.
         // Its resources cannot be reclaimed without a completion fence.
-        if let Err(error) = host.run_own(&own.list, &self.fence, self.sent + 1) {
+        let sent = if over_picture {
+            host.run_own_over_picture(&own.list, &self.fence, self.sent + 1)
+        } else {
+            host.run_own(&own.list, &self.fence, self.sent + 1)
+        };
+        if let Err(error) = sent {
             crate::host::fail(format_args!("frame generation: a submitted list could not be tracked ({error})"));
         }
         self.sent += 1;
@@ -1989,7 +2004,7 @@ pub(crate) fn present(
         // Only with the title's picture before this one in ours.
         let generate = flow.has_previous() && !p.anew;
         let mut recorded = false;
-        let ran = p.run(host, |list| {
+        let ran = p.run_over_picture(host, |list| {
             // SAFETY: an open list of ours; the title's textures as
             // `copy_in` says; our pictures and targets in their states of
             // rest, which they are left in.
@@ -2110,7 +2125,7 @@ pub(crate) fn present(
     let mut failure: Option<String> = None;
     let swap_chain = p.swap_chain.as_raw();
     let frame_ms = p.step.as_secs_f32() * 1000.0;
-    let ran = p.run(host, |list| {
+    let ran = p.run_over_picture(host, |list| {
         if feature.is_none() {
             made = Some(make_feature(wanted).map(Arc::new));
             feature = made.clone().flatten();
@@ -2481,7 +2496,7 @@ fn streamline_frame(
     let mut field = p.warp_field.take();
     let mut field_recorded = false;
     let mut field_failed = false;
-    let ran = p.run(host, |list| {
+    let ran = p.run_over_picture(host, |list| {
         // SAFETY: an open list of ours; the title's picture read where its
         // layout holds a copy's read or bracketed to where one does; our
         // picture and input copies in their states of rest, left in them.

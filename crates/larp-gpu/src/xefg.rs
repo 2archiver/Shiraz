@@ -19,7 +19,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::{Acquire, Re
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_STATES, ID3D12CommandQueue, ID3D12Device, ID3D12GraphicsCommandList, ID3D12Resource};
+use windows::Win32::Graphics::Direct3D12::{
+    D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_PRIORITY_HIGH, D3D12_FENCE_FLAG_NONE, D3D12_RESOURCE_STATES,
+    ID3D12CommandQueue, ID3D12Device, ID3D12Device4, ID3D12Fence, ID3D12GraphicsCommandList, ID3D12Resource,
+};
 use windows::Win32::Graphics::Dxgi::{DXGI_SWAP_CHAIN_DESC1, IDXGIFactory2, IDXGISwapChain3, IDXGISwapChain4};
 use windows::core::{GUID, Interface};
 
@@ -123,6 +126,8 @@ type MemoryFor = unsafe extern "C" fn(Handle, *const InitParams, u32, u32, i32, 
 type NewMemory = unsafe extern "C" fn(Handle, *mut c_void, u64, *mut c_void, u64) -> i32;
 
 struct Api {
+    /// Where `libxess_fg.dll` is loaded.
+    library: usize,
     create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32,
     set_logging: unsafe extern "C" fn(Handle, u32, LogFn, *mut c_void) -> i32,
     set_latency: unsafe extern "C" fn(Handle, Handle) -> i32,
@@ -283,6 +288,7 @@ fn load() -> Result<Api, String> {
     }
     let memory = find(fg, c"xefgSwapChainD3D12GetProperties").and_then(|asks| Ok((asks, find(fg, c"xefgSwapChainD3D12UpdateExternalHeapOnResize")?)));
     Ok(Api {
+        library: fg as usize,
         // SAFETY: the SDK's exports of these signatures.
         memory: memory.ok().map(|(asks, new)| unsafe {
             (std::mem::transmute::<usize, MemoryFor>(asks), std::mem::transmute::<usize, NewMemory>(new))
@@ -345,6 +351,8 @@ struct Running {
     meter: Meter,
     /// Shiraz 3.9: the memory it works in, where that is Shiraz's.
     room: Option<crate::intelmem::Room>,
+    /// Shiraz 4.1: the queue its pictures are made on, where that is not the one that draws.
+    beside: Option<Beside>,
 }
 
 /// What a log line every 5 s says of the presents through Intel's swap chain: the times between them, the pictures
@@ -440,6 +448,9 @@ fn room_for(api: &Api, device: &ID3D12Device, fg: Handle, init: *const InitParam
 pub(crate) fn before_resize(device: &ID3D12Device, width: u32, height: u32, format: i32) -> Resizing {
     let mut g = held();
     let (Some(r), Some(api)) = (g.as_mut(), api()) else { return Resizing(None) };
+    if let Some(beside) = &mut r.beside {
+        beside.settle();
+    }
     if r.room.is_none() {
         return Resizing(None);
     }
@@ -460,6 +471,67 @@ pub(crate) fn before_resize(device: &ID3D12Device, width: u32, height: u32, form
 /// The memory frame generation leaves behind with a resize: dropped once `ResizeBuffers` has returned.
 pub(crate) struct Resizing(#[expect(dead_code, reason = "held until it is dropped")] Option<crate::intelmem::Room>);
 
+/// Shiraz 4.1: a queue for computing for the pictures Intel's library makes, so that the next frame is drawn meanwhile
+/// ([`shiraz_fixes::xess_queue`]), and the fence it waits at for each frame.
+struct Beside {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    value: u64,
+}
+
+impl Beside {
+    fn new(api: &Api, device: &ID3D12Device) -> Option<Beside> {
+        if !shiraz_fixes::xess_queue::wanted() {
+            return None;
+        }
+        // SAFETY: plain creations, and the places of three functions in the live device's own table.
+        unsafe {
+            let queue = device
+                .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                    Type: D3D12_COMMAND_LIST_TYPE_COMPUTE,
+                    Priority: D3D12_COMMAND_QUEUE_PRIORITY_HIGH.0,
+                    ..Default::default()
+                })
+                .ok()?;
+            let fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).ok()?;
+            let newer: ID3D12Device4 = device.cast().ok()?;
+            let slots = [
+                (&raw const device.vtable().CreateCommandAllocator).cast_mut().cast::<usize>(),
+                (&raw const device.vtable().CreateCommandList).cast_mut().cast(),
+                (&raw const newer.vtable().CreateCommandList1).cast_mut().cast(),
+            ];
+            shiraz_fixes::xess_queue::begin(api.library, slots).then_some(Beside { queue, fence, value: 0 })
+        }
+    }
+
+    /// Until it is through with all it was given; two seconds at the most.
+    fn settle(&mut self) {
+        self.value += 1;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        // SAFETY: a live queue and its fence.
+        unsafe {
+            if self.queue.Signal(&self.fence, self.value).is_ok() {
+                while self.fence.GetCompletedValue() < self.value && std::time::Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                }
+            }
+        }
+    }
+
+    /// Behind all that was sent to `graphics` so far: the frame and what is told of it.
+    fn behind(&mut self, graphics: &ID3D12CommandQueue) {
+        self.value += 1;
+        // SAFETY: live queues and a fence of one device.
+        let done = unsafe { graphics.Signal(&self.fence, self.value).and_then(|()| self.queue.Wait(&self.fence, self.value)) };
+        if let Err(error) = done {
+            static SAID: AtomicBool = AtomicBool::new(false);
+            if !SAID.swap(true, Relaxed) {
+                tracing::warn!(%error, "XeSS frame generation: its queue could not be put behind the frame (said once)");
+            }
+        }
+    }
+}
+
 /// Intel's proxy swap chain for `hwnd` in place of a plain one, when XeSS FG is asked for; `None` (asked for or
 /// not) leaves the plain one to the caller. Depth inverted, motion vectors at render size without jitter: the
 /// title's; a frame of another kind is presented without generation.
@@ -474,6 +546,27 @@ pub(crate) fn swap_chain(
         return None;
     }
     let api = api()?;
+    if let Some(own) = Beside::new(api, device) {
+        if let Some(chain) = made_on(api, factory, device, &own.queue.clone(), hwnd, desc, Some(own)) {
+            tracing::info!("XeSS frame generation: its pictures are made on a queue of their own, beside the next frame (SHIRAZ_XESS_FG_QUEUE=0: not)");
+            return Some(chain);
+        }
+        shiraz_fixes::xess_queue::end();
+        tracing::warn!("XeSS frame generation: not made on a queue of its own; on the one that draws");
+    }
+    made_on(api, factory, device, queue, hwnd, desc, None)
+}
+
+/// `beside`: `queue` is one for computing alone.
+fn made_on(
+    api: &'static Api,
+    factory: &IDXGIFactory2,
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    hwnd: HWND,
+    desc: &DXGI_SWAP_CHAIN_DESC1,
+    beside: Option<Beside>,
+) -> Option<IDXGISwapChain3> {
     let mut xell = null_mut();
     // SAFETY: the host device and room for the handle.
     if unsafe { (api.xell_create)(device.as_raw(), &mut xell) } != SUCCESS || xell.is_null() {
@@ -568,7 +661,7 @@ pub(crate) fn swap_chain(
         "XeSS frame generation: its swap chain presents (Shiraz 2.9: F10 turns generation on and off during play; \
          SHIRAZ_XEFG_LIVE=0 fixes it at the start)"
     );
-    *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false, slept: None, meter: Meter::new(), room });
+    *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false, slept: None, meter: Meter::new(), room, beside });
     SHOWN_EACH.store(0, Relaxed);
     PRESENTS.store(true, Release);
     Some(swap_chain)
@@ -709,11 +802,14 @@ fn set_enabled(api: &Api, r: &mut Running, on: bool) {
     }
 }
 
-/// Right before the present call: the frame's id handed to the swap chain.
-pub(crate) fn before_present() {
-    let running = held();
+/// Right before the present call: the frame's id handed to the swap chain. `graphics`: the queue the frame went to.
+pub(crate) fn before_present(graphics: &ID3D12CommandQueue) {
+    let mut running = held();
     // Not running: nothing to load (the loader's "not loaded" line is for a run that asked).
-    let Some(r) = running.as_ref() else { return };
+    let Some(r) = running.as_mut() else { return };
+    if let Some(beside) = &mut r.beside {
+        beside.behind(graphics);
+    }
     let Some(api) = api() else { return };
     // SAFETY: live contexts.
     unsafe {
@@ -804,5 +900,109 @@ mod tests {
         drop(before);
         assert!(held().as_ref().is_some_and(|r| r.room.is_some()), "in our memory still");
         println!("xefg: made in our memory, and in another size");
+        // Shiraz 4.1: a dozen frames of a grey picture that does not move, its pictures between them made on a queue of their own.
+        assert!(held().as_ref().is_some_and(|r| r.beside.is_some()), "this build of the library is the known one, and has its own queue");
+        let (made, last) = frames(&device, &queue, &chain, [1920, 1080], 12);
+        println!("xefg: beside the drawing, 12 frames: {made} pictures made between them, the last answer {last}");
+        // SAFETY: a live device.
+        unsafe { device.GetDeviceRemovedReason() }.expect("the card is there after pictures on a queue for computing");
+    }
+
+    /// Presents `n` frames with all that generation wants; how many pictures there were between them, and its last answer.
+    fn frames(device: &ID3D12Device, queue: &ID3D12CommandQueue, chain: &IDXGISwapChain3, [width, height]: [u32; 2], n: u32) -> (u32, i32) {
+        use windows::Win32::Graphics::Direct3D12::*;
+        use windows::Win32::Graphics::Dxgi::Common::*;
+        use windows::Win32::Graphics::Dxgi::DXGI_PRESENT;
+        const REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_COMMON;
+        let texture = |format, flags| {
+            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: width.into(),
+                Height: height,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: format,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Flags: flags,
+                ..Default::default()
+            };
+            let mut made: Option<ID3D12Resource> = None;
+            // SAFETY: a plain creation.
+            unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, REST, None, &mut made) }.expect("a texture");
+            made.expect("a texture")
+        };
+        let depth = texture(DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+        let vectors = texture(DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+        let picture = texture(DXGI_FORMAT_R10G10B10A2_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        let api = api().expect("loaded");
+        // SAFETY (to the end): objects of the test's own, each used once the card is through with it.
+        unsafe {
+            let memory: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &memory, None).unwrap();
+            list.Close().unwrap();
+            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            let (mut made, mut last) = (0, 0);
+            for k in 0..n {
+                memory.Reset().unwrap();
+                list.Reset(&memory, None).unwrap();
+                let back: ID3D12Resource = chain.GetBuffer(chain.GetCurrentBackBufferIndex()).unwrap();
+                let turn = |to_copy: bool| {
+                    let (a, b) = if to_copy { (REST, D3D12_RESOURCE_STATE_COPY_DEST) } else { (D3D12_RESOURCE_STATE_COPY_DEST, REST) };
+                    let barrier = D3D12_RESOURCE_BARRIER {
+                        Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                        Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                            Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                                pResource: std::mem::transmute_copy(&back),
+                                Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                                StateBefore: a,
+                                StateAfter: b,
+                            }),
+                        },
+                        ..Default::default()
+                    };
+                    list.ResourceBarrier(&[barrier]);
+                };
+                turn(true);
+                list.CopyResource(&back, &picture);
+                turn(false);
+                {
+                    let mut running = held();
+                    let r = running.as_mut().expect("it runs");
+                    sleep(api, r);
+                    for marker in [XELL_SIMULATION_START, XELL_SIMULATION_END, XELL_RENDERSUBMIT_START] {
+                        (api.xell_marker)(r.xell, r.id, marker);
+                    }
+                    let size = [width, height];
+                    for (kind, of) in [(RES_DEPTH, &depth), (RES_MOTION_VECTOR, &vectors), (RES_HUDLESS_COLOR, &picture)] {
+                        let data = ResourceData { kind, validity: RV_ONLY_NOW, base: [0, 0], size, resource: of.as_raw(), incoming_state: REST.0 };
+                        assert_eq!((api.tag_resource)(r.fg, list.as_raw(), r.id, &data), SUCCESS, "input {kind}");
+                    }
+                    let constants = FrameConstants {
+                        view: IDENTITY,
+                        projection: IDENTITY,
+                        jitter: [0.0; 2],
+                        motion_scale: [1.0; 2],
+                        reset_history: u32::from(k == 0),
+                        frame_render_time: 0.0,
+                    };
+                    assert_eq!((api.tag_constants)(r.fg, r.id, &constants), SUCCESS);
+                    r.tagged = true;
+                    set_enabled(api, r, true);
+                }
+                list.Close().unwrap();
+                queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
+                before_present(queue);
+                chain.Present(0, DXGI_PRESENT(0)).ok().expect("a present");
+                after_present();
+                let mut status = PresentStatus::default();
+                (api.last_status)(held().as_ref().expect("it runs").fg, &mut status);
+                made += status.frames_presented.saturating_sub(1);
+                last = status.frame_gen_result;
+                queue.Signal(&fence, u64::from(k) + 1).unwrap();
+                fence.SetEventOnCompletion(u64::from(k) + 1, windows::Win32::Foundation::HANDLE::default()).unwrap();
+            }
+            (made, last)
+        }
     }
 }

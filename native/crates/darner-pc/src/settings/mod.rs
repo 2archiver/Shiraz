@@ -786,6 +786,13 @@ unsafe fn applying(s: &mut State, block: Block) -> Option<String> {
                 s.applied_lod = Some(now.unwrap_or(was) as f32);
             }
         }
+        // Shiraz 4.1: the engine computes beside its drawing where it has its own threads for that.
+        if let Some((target, own)) = s.opts.iter().find(|o| o.def.key == "async_compute_enabled").and_then(|o| Some((o.def.target, block.has(o.def.target)?))) {
+            let chose = s.opts.iter().find(|o| o.def.key == "async_compute_enabled").and_then(Opt::value).map(|v| v >= 0.5);
+            if let Some(on) = shiraz_fixes::beside::setting(own >= 0.5, chose) {
+                block.takes(target, f64::from(u8::from(on)));
+            }
+        }
         // The size of the picture is settled once: the engine makes its pictures once.
         if let Some(o) = s.opts.iter().find(|o| o.def.at_launch()) {
             let (w, h) = size_of(block.has(o.def.target).unwrap_or_default());

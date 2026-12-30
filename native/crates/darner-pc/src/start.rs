@@ -223,8 +223,10 @@ fn set_up() -> Result<Option<usize>, String> {
     let game = game(&at)?;
     session::begins(&game, &at.data);
     let host = darner_input::Host { image: image.clone(), game: at.game.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: |_, _| darner_input::Look::Games, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
+    let title_folder = at.shared_saves().as_deref().and_then(Path::parent).filter(|title| title.is_dir()).map(Path::to_owned);
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
+        shiraz_fixes::beside::begins(title::BUILD, title_folder.as_deref(), "native");
         engine::threads::recording_threads(base);
         render::card()?;
         scale::install(base)?;
@@ -253,7 +255,9 @@ fn set_up() -> Result<Option<usize>, String> {
     }
     // Shiraz: where the game stops itself or stands still, the same fixes as in the Default renderer (from Mandy). After every other change.
     shiraz_fixes::install(title::BUILD, base, shiraz_fixes::Has::DrawRoom);
-    shiraz_fixes::settings_pages::install(title::BUILD, base, at.shared_saves().as_deref().and_then(Path::parent).filter(|title| title.is_dir()));
+    shiraz_fixes::settings_pages::install(title::BUILD, base, title_folder.as_deref());
+    // SAFETY: the one build, with the engine's own threads if this holds something, and it does not run yet.
+    unsafe { shiraz_fixes::beside::install(base, false) };
     shiraz_fixes::slow_motion::told_by(|| format!("upscaler: {}; {}", render::upscaler::who().name(), render::generate::status()));
     let libraries = system::libraries();
     let programs: Vec<_> = std::iter::once((title::PROGRAM, &image)).chain(libraries.iter().map(|(name, library)| (&**name, library))).collect();

@@ -29,6 +29,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | What it is | Where |
 | --- | --- | --- |
+| After 4.0: work beside the drawing | The game's own asynchronous compute is on again on PCs with up to 12 processor threads, and is measured in play: all of it, a part of it and none take turns, and what is faster stays. In both renderers. The word that says which work may go there is known from Hustler V1 and Tequila; the measuring and the choice are Shiraz's. | `crates/shiraz-fixes/src/beside.rs` |
 | After 4.0: empty jobs | Without ray tracing, the jobs that shade what rays hit are left out where the card itself has said they have nothing to do. In both renderers. | `crates/shiraz-fixes/src/empty_jobs.rs` |
 | After 4.0: buffers on the card | Default: what the card reads all through a frame stays on it, also when its memory is full. | `larp-gpu/src/cardmem.rs`, `ownedslab.rs` |
 | F10 menu | Shiraz 3.5's settings menu, rebuilt on native: 3.5's order, words and wine-red look, Picture and Controls pages, Reset to defaults. Darner's menu and logo are never painted. | `panels/f1/shiraz_menu.rs`, `panels/shiraz/` |
@@ -74,6 +75,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
 | The game's list of pipelines | Mandy's `pipeline-recipes.bin` | Turned into native's own list, carried in the start program and written beside the pack, for Prepare Shaders and for play without it. |
 | 14 fixes in the game's code | Mandy's classic renderer | Made into one crate both of Shiraz's renderers use, each fix with its own switch and none with a setting. |
+| After 4.0: XeSS frame generation beside the drawing | LarpCity `f68eda88` (JonasGMorsch, a branch LarpCity never merged) | The places in Intel's library are theirs. Written anew for both renderers, with a test that makes real frames on Windows' software card, and a way back if the card is lost. |
+| After 4.0: frame generation waits for the picture (Default) | Vodka Continued `a41228f0` (after xicvz) | Taken as it is. |
 | 4.0: doors in sight, no model, sound effects, the loading screen's wait, textures near the camera | Mandy `0632053ef` (after Coroq), `8c0ff4c3e` (after PengVIn), `6a884d4ff` | Five changes in the crate both renderers use. The rule for textures goes together with Shiraz's own thinning by distance. |
 | 4.0: a lock that is never given back, a task deleted at work, a thing without a type | Bedrock 0.9.1 `420813b` (after Tequila, PengVIn, Suspect and QFV) | Three more in that crate, close to the source. Default alone: rays that look at the game's own address, the rule for its lowest threads (Darner's), two shaders for decals (Yotikz's), all written into Shiraz's code. |
 | 4.0: what is drawn once and kept is waited for (Default) | clancy-larp `45a05db`, `e4d137db` | Asked once for each shader, when it first comes. |

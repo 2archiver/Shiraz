@@ -416,7 +416,7 @@ impl State {
         }
         // (Who sees to the times of generated pictures wants no wait here.)
         if let Some(intel) = &chain.intel {
-            intel.present_begins();
+            intel.present_begins(self.front.as_ref().map_or(&self.queue, |front| &front.queue));
         }
         let done = chain.present(if through { streamline::on() } else { intels || self.generated.on() });
         reflex::present_end(marked);

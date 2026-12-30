@@ -3,6 +3,7 @@
 
 pub(crate) use larp_loader as loader;
 
+pub mod beside;
 pub mod drive;
 pub mod empty_jobs;
 mod fixes;
@@ -17,6 +18,7 @@ pub mod settings_pages;
 pub mod slow_motion;
 pub mod texture_band;
 pub mod warm;
+pub mod xess_queue;
 
 pub use fixes::*;
 use fixes::{mem, switch};

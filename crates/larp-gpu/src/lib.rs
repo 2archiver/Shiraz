@@ -171,6 +171,11 @@ pub mod wcdemand;
 #[cfg(feature = "diagnostics")]
 mod writers;
 
+/// Shiraz 4.1: whether the title's compute queues run on a queue of the card's own, beside its drawing (`shiraz_fixes::beside`).
+pub fn queues_beside() -> bool {
+    queues::async_compute()
+}
+
 /// Shiraz 3.9: what makes the picture now, for the log's slow motion lines (`shiraz_fixes::slow_motion`).
 pub fn picture_line() -> String {
     let or = |said: String, else_: &str| if said.is_empty() { else_.to_owned() } else { said };

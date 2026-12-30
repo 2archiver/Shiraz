@@ -118,6 +118,7 @@ fn crashed(at: usize) {
 
 /// Who waits for whom, and whether it is the card.
 fn stood_still() {
+    shiraz_fixes::beside::card_lost();
     tracing::error!("the game has stood still for half a minute and ends itself; {}; this is where its threads are:", crate::render::how_far());
     darner_loader::dump_stacks();
 }
@@ -256,6 +257,7 @@ extern "system" fn given_up() -> ! {
 pub(crate) fn lost(what: &str) -> ! {
     const REMOVED: u32 = 0x887A_0005;
     tracing::error!("{}: {what}", crate::session::LOST);
+    shiraz_fixes::beside::card_lost();
     darner_loader::log_crash(&format!("shiraz: host GPU failure: {what}"));
     last_things();
     gone(REMOVED)

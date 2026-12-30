@@ -6,6 +6,8 @@ pub(crate) use darner_loader as loader;
 
 #[path = "../../../../crates/shiraz-fixes/src/fixes/mod.rs"]
 mod fixes;
+#[path = "../../../../crates/shiraz-fixes/src/beside.rs"]
+pub mod beside;
 #[path = "../../../../crates/shiraz-fixes/src/drive.rs"]
 pub mod drive;
 #[path = "../../../../crates/shiraz-fixes/src/empty_jobs.rs"]
@@ -32,6 +34,8 @@ pub mod texture_band;
 pub mod mesh_room;
 #[path = "../../../../crates/shiraz-fixes/src/menus.rs"]
 pub mod menus;
+#[path = "../../../../crates/shiraz-fixes/src/xess_queue.rs"]
+pub mod xess_queue;
 
 pub use fixes::*;
 use fixes::{mem, switch};

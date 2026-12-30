@@ -4362,7 +4362,12 @@ fn resolve_workers(asked: Option<&str>, most: usize, logical_frame_threads: usiz
 /// effective title/frame processor pool.
 fn asked(most: usize) -> Option<usize> {
     let logical = larp_hle::modules::placement::effective_frame_threads();
-    resolve_workers(std::env::var("LARP_SUBRENDER_WORKERS").ok().as_deref(), most, logical)
+    let said = std::env::var("LARP_SUBRENDER_WORKERS").ok();
+    if said.is_none() && shiraz_fixes::beside::threads(logical, larp_gpu::queues_beside()) {
+        tracing::info!("recording threads: the title's own {BUILT}, for its work beside the drawing (Shiraz 4.1)");
+        return None;
+    }
+    resolve_workers(said.as_deref(), most, logical)
 }
 
 /// Gives the title in the image at `base` the recording threads

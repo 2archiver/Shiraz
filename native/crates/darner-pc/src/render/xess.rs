@@ -9,7 +9,7 @@
 //!
 //! From VODKA's `larp-gpu/src/xefg.rs`, which has it from MrEikka's jaxe, `jaxe-gpu/src/xefg.rs` (both GPL-3.0). The structures are those of Intel's
 //! `xefg_swapchain.h`, `xefg_swapchain_d3d12.h` and `xell.h`, SDK 3.0.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -128,6 +128,8 @@ type Asks = unsafe extern "C" fn(Handle, *const Init, u32, u32, i32, *mut Proper
 type Takes = unsafe extern "C" fn(Handle, *mut c_void, u64, *mut c_void, u64) -> i32;
 
 struct Api {
+    /// Where the library is.
+    library: usize,
     /// (None: it makes its own memory.)
     memory: Option<(Asks, Takes)>,
     destroy: unsafe extern "C" fn(Handle) -> i32,
@@ -246,6 +248,7 @@ fn load(folder: &Path) -> Result<Api, String> {
     tracing::info!("frame generation: XeSS {ours}, with XeLL {latency}, from {}", folder.display());
     let memory = find(fg, c"xefgSwapChainD3D12GetProperties").and_then(|asks| Ok((asks, find(fg, c"xefgSwapChainD3D12UpdateExternalHeapOnResize")?)));
     Ok(Api {
+        library: fg.0 as usize,
         // SAFETY: the functions of these names, with these signatures in Intel's headers.
         memory: memory.ok().map(|(asks, takes)| unsafe { (std::mem::transmute::<usize, Asks>(asks), std::mem::transmute::<usize, Takes>(takes)) }),
         destroy: f!(fg, c"xefgSwapChainDestroy"),
@@ -347,6 +350,66 @@ pub(super) struct Proxy {
     xell: Arc<Latency>,
     /// The memory it works in, where that is ours. (It goes after the context.)
     room: RefCell<Option<Room>>,
+    /// The queue its pictures are made on, where that is not one that draws.
+    beside: Option<Beside>,
+}
+
+/// Shiraz 4.1: a queue for computing for Intel's pictures, so that the next frame is drawn meanwhile ([`shiraz_fixes::xess_queue`]), and the fence that
+/// puts it behind each frame.
+struct Beside {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    value: Cell<u64>,
+}
+
+impl Beside {
+    fn new(api: &Api, device: &ID3D12Device) -> Option<Beside> {
+        if !shiraz_fixes::xess_queue::wanted() {
+            return None;
+        }
+        let desc =
+            D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_COMPUTE, Priority: D3D12_COMMAND_QUEUE_PRIORITY_HIGH.0, ..Default::default() };
+        // SAFETY: plain creations, and the places of three functions in the live device's own table.
+        unsafe {
+            let queue = device.CreateCommandQueue(&desc).ok()?;
+            let fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).ok()?;
+            let newer: ID3D12Device4 = device.cast().ok()?;
+            let slots = [
+                (&raw const device.vtable().CreateCommandAllocator).cast_mut().cast::<usize>(),
+                (&raw const device.vtable().CreateCommandList).cast_mut().cast(),
+                (&raw const newer.vtable().CreateCommandList1).cast_mut().cast(),
+            ];
+            shiraz_fixes::xess_queue::begin(api.library, slots).then_some(Beside { queue, fence, value: Cell::new(0) })
+        }
+    }
+
+    fn next(&self) -> u64 {
+        self.value.set(self.value.get() + 1);
+        self.value.get()
+    }
+
+    /// Behind all that was sent to `draws` so far: the frame, and what is told of it.
+    fn behind(&self, draws: &ID3D12CommandQueue) -> windows::core::Result<()> {
+        let n = self.next();
+        // SAFETY: live queues and a fence of one device.
+        unsafe {
+            draws.Signal(&self.fence, n)?;
+            self.queue.Wait(&self.fence, n)
+        }
+    }
+
+    /// Until it is through with all it was given; two seconds at the most.
+    fn settle(&self) {
+        let (n, until) = (self.next(), std::time::Instant::now() + std::time::Duration::from_secs(2));
+        // SAFETY: a live queue and its fence.
+        unsafe {
+            if self.queue.Signal(&self.fence, n).is_ok() {
+                while self.fence.GetCompletedValue() < n && std::time::Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                }
+            }
+        }
+    }
 }
 
 // SAFETY: one thread at a time has the window's lock, and the library does not ask for a certain one.
@@ -384,6 +447,29 @@ impl Proxy {
     pub(super) fn new(device: &ID3D12Device, factory: &IDXGIFactory2, queue: &ID3D12CommandQueue, window: HWND, desc: &DXGI_SWAP_CHAIN_DESC1) -> Result<(IDXGISwapChain1, Proxy), String> {
         let folder = folder().as_ref().map_err(String::clone)?;
         let api = API.get_or_init(|| load(folder)).as_ref().map_err(String::clone)?;
+        if let Some(beside) = Beside::new(api, device) {
+            match Proxy::on(api, device, factory, &beside.queue.clone(), window, desc, Some(beside)) {
+                Ok(made) => {
+                    tracing::info!("frame generation: XeSS makes its pictures on a queue of their own, beside the next frame (SHIRAZ_XESS_FG_QUEUE=0: not)");
+                    return Ok(made);
+                }
+                Err(why) => tracing::warn!("frame generation: XeSS, not on a queue of its own: {why}"),
+            }
+            shiraz_fixes::xess_queue::end();
+        }
+        Proxy::on(api, device, factory, queue, window, desc, None)
+    }
+
+    /// `beside`: `queue` is one for computing alone.
+    fn on(
+        api: &'static Api,
+        device: &ID3D12Device,
+        factory: &IDXGIFactory2,
+        queue: &ID3D12CommandQueue,
+        window: HWND,
+        desc: &DXGI_SWAP_CHAIN_DESC1,
+        beside: Option<Beside>,
+    ) -> Result<(IDXGISwapChain1, Proxy), String> {
         let made = |what: &str, handle: Handle, code: i32| well(what, code).and_then(|()| if handle.is_null() { Err(format!("{what}: nothing")) } else { Ok(handle) });
         // (Said before it, too: a first one takes three seconds on a GTX 1650, and a log that ends here says where the start stands still.)
         tracing::info!("frame generation: XeSS makes the window's buffers");
@@ -433,12 +519,15 @@ impl Proxy {
             HERE.store(properties.most.min(generate::MOST), Relaxed);
             tracing::info!("frame generation: the window's buffers are XeSS's, which makes up to {} to a frame here and shows them itself", properties.most);
             let now = Now { id: 0, last: 0, count: 0, on: false, troubles: 0, trouble: String::new(), first: true, figures: Default::default() };
-            Ok((swap.cast().map_err(crate::d3d::err("XeSS's swap chain"))?, Proxy { api, flags, now: RefCell::new(now), fg, xell, room: RefCell::new(room) }))
+            Ok((swap.cast().map_err(crate::d3d::err("XeSS's swap chain"))?, Proxy { api, flags, now: RefCell::new(now), fg, xell, room: RefCell::new(room), beside }))
         }
     }
 
     /// Before the window's buffers take another size: memory for that, which it takes while they do. What is returned goes after that.
     pub(super) fn resizes(&self, device: &ID3D12Device, size: [u32; 2], format: i32) -> Option<Room> {
+        if let Some(beside) = &self.beside {
+            beside.settle();
+        }
         let (_, takes) = self.api.memory?;
         let mut has = self.room.borrow_mut();
         has.as_ref()?;
@@ -538,8 +627,11 @@ impl Proxy {
         }
     }
 
-    /// Right before the window's present.
-    pub(super) fn present_begins(&self) {
+    /// Right before the window's present. `draws`: the queue the frame went to.
+    pub(super) fn present_begins(&self, draws: &ID3D12CommandQueue) {
+        if let Some(Err(why)) = self.beside.as_ref().map(|beside| beside.behind(draws)) {
+            self.has_trouble(&mut self.now.borrow_mut(), format!("its queue behind the frame: {why}"));
+        }
         // SAFETY: a context of ours.
         unsafe { (self.api.present_is)(self.fg.0, self.now.borrow().id) };
     }
@@ -583,6 +675,9 @@ impl Proxy {
 impl Drop for Proxy {
     fn drop(&mut self) {
         tracing::info!("frame generation: XeSS's swap chain goes; {}", self.line());
+        if let Some(beside) = &self.beside {
+            beside.settle();
+        }
         // (A tick may just be held back by it. The next one is made only after this one is gone.)
         super::reflex::by_intel(None);
         for _ in 0..100 {

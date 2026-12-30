@@ -2101,6 +2101,7 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
             removed = true;
             text.push_str(&format!("; device removed: {e}"));
             log_removal_context();
+            shiraz_fixes::beside::card_lost();
         }
         match host.log_messages() {
             Some(first) => text.push_str(&format!("; debug layer: {first}")),
@@ -12239,7 +12240,6 @@ impl Host {
     /// every compute queue submission from here on goes behind it
     /// ([`Host::graphics_send`], [`Host::sends_signal`]). Under the
     /// submission lock, as the layer's other sends are.
-    #[allow(dead_code)] // Shiraz: its only user was DLSS 5 (`dlss::nr`), left out.
     pub(crate) fn run_own_over_picture(
         &self,
         list: &ID3D12GraphicsCommandList,
@@ -17608,7 +17608,7 @@ impl Host {
                 #[cfg(windows)]
                 leave_dxgi_fullscreen(&p.swap_chain);
                 if xefg {
-                    crate::xefg::before_present();
+                    crate::xefg::before_present(&self.queues[crate::queues::GRAPHICS]);
                 }
                 let (sync_interval, flags) = present_params();
                 let present_t0 = std::time::Instant::now();

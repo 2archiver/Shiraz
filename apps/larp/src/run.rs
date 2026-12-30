@@ -291,6 +291,7 @@ pub fn run(
     #[cfg(feature = "diagnostics")]
     diagnostics();
     // Before any hook: it aims the title's instructions at moved arrays, and a detour's copy of some would not follow.
+    shiraz_fixes::beside::begins(&hash, title_folder.as_deref(), "default");
     crate::subrender::recording_threads(&hash, image.base());
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
@@ -392,6 +393,8 @@ pub fn run(
     // Shiraz 3.8: where the game stops itself or stands still, the same fixes as Native's (from Mandy). After every other change.
     shiraz_fixes::install(&hash, image.base(), shiraz_fixes::Has::None);
     shiraz_fixes::settings_pages::install(&hash, image.base(), title_folder.as_deref());
+    // SAFETY: the retail build (nothing is held where it is another one), with its own threads, and no title code runs yet.
+    unsafe { shiraz_fixes::beside::install(image.base(), larp_gpu::bench::on()) };
     shiraz_fixes::slow_motion::told_by(larp_gpu::picture_line);
     let late = LateDlls {
         host: resolver.host.clone(),

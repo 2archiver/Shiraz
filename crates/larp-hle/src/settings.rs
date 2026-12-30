@@ -1323,6 +1323,14 @@ pub unsafe fn applying(block: *mut u8) {
         tracing::info!("settings: draw apply {draw:?}");
         CHECK_DRAW.store(true, Ordering::Release);
     }
+    // Shiraz 4.1: the title computes beside its drawing where it has its own threads for that.
+    let chose = s.opts.iter().find(|o| o.def.key == "async_compute_enabled").and_then(Opt::written).map(|v| v >= 0.5);
+    // SAFETY: the caller's block, writable; the byte lies inside it.
+    unsafe {
+        if let Some(on) = shiraz_fixes::beside::setting(read(block, shiraz_fixes::beside::SETTING, Kind::Bool) >= 0.5, chose) {
+            write(block, shiraz_fixes::beside::SETTING, Kind::Bool, f64::from(u8::from(on)));
+        }
+    }
     // SAFETY: the caller's block, writable.
     unsafe { ui_layout(block, first) };
     if first {
