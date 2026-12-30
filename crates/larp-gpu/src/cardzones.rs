@@ -904,6 +904,20 @@ struct Gaps {
     after: std::collections::HashMap<String, Sum>,
 }
 
+impl Gaps {
+    /// Shiraz: for a short look's line, what the queue had to do in the time between its lists: nothing, or a list behind which wait.
+    fn told(&self, ms: impl Fn(u64) -> f64) -> String {
+        let behind = self.sent_behind.iter().enumerate().map(|(n, s)| (behind_name(n as u8), s));
+        [("nothing was sent yet".into(), &self.unsent), ("inside one submission".into(), &self.inside), ("not known".into(), &self.unknown)]
+            .into_iter()
+            .chain(behind.map(|(name, s)| (format!("sent, {name}"), s)))
+            .filter(|(_, s)| s.stretches > 0)
+            .map(|(name, s)| format!("{name} {:.2} in {}", ms(s.ticks), s.stretches))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 impl Sum {
     fn add(&mut self, ticks: u64) {
         if ticks > 0 {
@@ -1105,10 +1119,11 @@ fn look_report(whole: f64) {
         let ms = |ticks: u64| ticks as f64 * 1e3 / hz as f64 / frames;
         let told = Told::of(&sums);
         text.push_str(&format!(
-            " the {} queue worked {:.2} ms, with {:.2} ms between its lists: {};",
+            " the {} queue worked {:.2} ms, with {:.2} ms between its lists ({}): {};",
             ["graphics", "compute"][queue],
             ms(told.all),
             ms(gaps.all.ticks),
+            gaps.told(ms),
             told.sorts.iter().map(|(name, ticks, kinds)| format!("{:.2} ms {name} ({kinds})", ms(*ticks))).collect::<Vec<_>>().join(", "),
         ));
         for (what, heaviest, shown) in [("programs", &told.programs, [24, 6]), ("draws by their pixel program", &told.draws, [24, 6]), ("our own", &told.own, [6, 3])] {
