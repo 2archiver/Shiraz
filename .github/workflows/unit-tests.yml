@@ -68,7 +68,12 @@ jobs:
         env:
           SHIRAZ_TEST_HOST: warp
           SHIRAZ_SHAPES: 1
+          LARP_D3D12_DEBUG: 1
+          LARP_D3D12_DRED: 1
         run: |
+          # (Windows' own checks of what goes to the card; without them the test is the same, it only says less when it fails.)
+          dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0 /norestart /quiet
+          Write-Host "Graphics Tools: $LASTEXITCODE"
           cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture draw::vertices_test::a_mesh_program_and_its_vertex_program_draw_the_same
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # The user looks at every F9 and F10 screen before a release. Default's here, Native's in native.yml.

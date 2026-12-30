@@ -295,6 +295,7 @@ dependencies = [
  "shiraz-fixes",
  "smallvec",
  "tracing",
+ "tracing-subscriber",
  "windows",
  "windows-sys",
  "zlib-rs",

@@ -69,7 +69,9 @@ impl Depth {
             std::mem::ManuallyDrop::drop(&mut into.pResource);
         }
         list.close();
+        stands(host, "the end of the list that reads");
         host.execute(&[&list]);
+        stands(host, "reading the picture");
         let mut p = std::ptr::null_mut();
         // SAFETY: a buffer of so many bytes that the card is through with.
         let read = unsafe {
@@ -103,6 +105,15 @@ impl Depth {
     }
 }
 
+/// The device is there behind `what`; else everything that is known of why it went.
+fn stands(host: &Host, what: &str) {
+    host.log_messages();
+    // SAFETY: a plain query.
+    if let Err(e) = unsafe { host.device.GetDeviceRemovedReason() } {
+        crate::host::fail(format_args!("the device went at {what} ({e})"));
+    }
+}
+
 /// One list with the draws `(right, triangles, groups)`, behind a dispatch or a copy if it `wrote`: what is in the depth texture then.
 fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) -> Vec<f32> {
     let depth = Depth::new(host);
@@ -125,8 +136,11 @@ fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) 
         state.set_constants(false, 0, &[right.to_bits(), triangles, 0, 0], 0);
         state.dispatch_mesh(&list, [groups, 1, 1]);
     }
+    stands(host, "the draws in the list");
     list.close();
+    stands(host, "the end of the list with the draws");
     host.execute(&[&list]);
+    stands(host, "the draws on the card");
     let read = depth.read(host);
     list.release();
     read
@@ -136,9 +150,13 @@ fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) 
 #[test]
 #[ignore = "requires a process of its own and Windows' software card"]
 fn a_mesh_program_and_its_vertex_program_draw_the_same() {
+    // What the renderer says of it, for the log of the checks.
+    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).with_writer(std::io::stdout).try_init();
     let host = crate::host::host().expect("a device");
+    stands(host, "its beginning");
     assert!(host.mesh_shaders(), "no mesh programs");
     let [meshes, vertices] = crate::pipeline::strip::pipelines();
+    stands(host, "making the pipelines");
     assert!(crate::corners::on());
     let drawn = || crate::corners::get().expect("what the lists share").drawn();
     let covered = |p: &[f32]| p.iter().filter(|&&z| z == 0.0).count();
