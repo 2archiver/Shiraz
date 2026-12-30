@@ -52,7 +52,7 @@
 - **Things that fade in don't stop the game.** Fading needs a shader of its own. If that one has to be compiled and the plain one is on disk, the thing is drawn plain for a moment.
 - **The log names the shaders behind plants, roads and cars.** They're about half of a frame, and the log only said which pictures they were drawn into. Every second look at the card's time now names the programs that colour them. It also says how the time of some 740 small compute programs is spread, which is up to a third of a frame.
 
-**Still open:** 4.1 passes the checks on Windows, but it hasn't been played on a real graphics card yet, so none of what should make it faster is measured. The cars need a look in the game. One of Native's 1,209 renderer tests fails on the test PC's software graphics, as it has since 3.8.
+**Still open:** 4.1 passes the checks on Windows, but it hasn't been played on a real graphics card yet, so none of what should make it faster is measured. The cars need a look in the game. One of Native's 1,202 renderer tests fails on the test PC's software graphics, as it has since 3.8.
 
 Thanks to Mandy, Darner, LarpCity, Suspect, Tequila, Vodka Continued, clancy-larp and Visix, whose work is in here. docs/CREDITS.md and UPSTREAMS.md name them, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
 
