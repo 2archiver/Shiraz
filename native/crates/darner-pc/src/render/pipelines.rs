@@ -2766,10 +2766,10 @@ pub(crate) mod tests {
         let one = programs.of(1).unwrap();
         let drawn = programs.ready(&one, true).expect("something to draw with").clone();
         assert!(Arc::ptr_eq(&drawn, programs.ready(&one, false).unwrap()), "the whole form");
-        // With neither on disk it waits for the form it wants.
-        let two = programs.of(2).unwrap();
-        let drawn = programs.ready(&two, true).expect("something to draw with").clone();
-        assert!(!Arc::ptr_eq(&drawn, programs.ready(&two, false).unwrap()));
+        // The other one is on its way meanwhile, and drawn with once it is there.
+        let masked = programs.pipelines.prepare(&of(1), true);
+        assert!(masked.wait(Duration::from_secs(20)).is_some() && !Arc::ptr_eq(&masked, &drawn));
+        assert!(Arc::ptr_eq(&masked, programs.ready(&one, true).unwrap()));
         drop(programs);
         let _ = std::fs::remove_dir_all(&at);
     }
