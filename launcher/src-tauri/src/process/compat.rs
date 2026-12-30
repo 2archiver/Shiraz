@@ -2024,7 +2024,7 @@ fn diagnose_run(kind: Kind, code: Option<i32>, panic: Option<&str>, crash_tail: 
             "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, update your GPU driver, set your Windows pagefile to System Managed, and close other heavy apps.".into()
         }
         0xC000_0005 => {
-            if matches!(game_offset, Some(0x2215c35 | 0x23cf683)) {
+            if matches!(game_offset, Some(0x2215c35 | 0x2215da9 | 0x23cf683 | 0x258b000 | 0x29e0880 | 0x390e0c0 | 0x402ac70)) {
                 "30-Second Hang Watchdog (0xC0000005): A game frame or shader/pipeline compile stalled for over 30s. Click Play again — compiled shaders are already saved. If it happens mid-game, close heavy background apps and check crashes.log.".into()
             } else if module == "amdxc64.dll" {
                 "Crash (0xC0000005 in AMD shader compiler): Update your AMD Radeon driver, try Series S, and share launcher.log if the crash repeats.".into()
@@ -2048,7 +2048,7 @@ fn diagnose_run(kind: Kind, code: Option<i32>, panic: Option<&str>, crash_tail: 
                 "Game assertion at +0x2219650 (0x80000003). If you use Native/DLAA on Series S, try Quality or Performance. Otherwise check crashes.log for details.".into()
             } else if matches!(game_offset, Some(0x1ce6e13 | 0x29defb1)) {
                 "Game Assertion (0x80000003): Corrupted or truncated .rpf archive in your game folder. Re-copy your game files.".into()
-            } else if matches!(game_offset, Some(0x2215c35 | 0x23cf683)) {
+            } else if matches!(game_offset, Some(0x2215c35 | 0x2215da9 | 0x23cf683 | 0x258b000 | 0x29e0880 | 0x390e0c0 | 0x402ac70)) {
                 "30-Second Hang Watchdog (0x80000003): First-time shader/pipeline compile took over 30s. Simply click Play again — compiled shaders are already saved!".into()
             } else {
                 "Game Assertion / Breakpoint (0x80000003): Check data\\7952987A\\crashes.log for the +0x offset, or verify your game files.".into()

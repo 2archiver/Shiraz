@@ -22,6 +22,8 @@ const LARGE: u64 = 61_442;
 const ORDERS: usize = 21;
 /// How much of what came back keeps its memory for those who come next: Windows takes its time to give some and to take it.
 const KEPT: usize = 256 << 20;
+/// Of what came back and is in use again so many entries may always wait for their turn.
+const OVER: u32 = 1024;
 /// How often in a row a list may be refused before the thread that asks waits for something to come back, and how long it does. (It asks again at
 /// once, and those who would give something back have to get their turn.)
 const PATIENCE: u32 = 16;
@@ -149,14 +151,27 @@ impl Free {
 struct Kept {
     is: Box<[u64]>,
     pages: u32,
-    /// As they came. (What is no longer kept stays in here until its turn comes.)
-    order: VecDeque<(u32, u32)>,
+    /// As they came, with a number each. (What is no longer kept stays in here until its turn comes, or until there is too much of it.)
+    order: VecDeque<(u32, u32, u32)>,
+    /// The number each page came back with last: what stands in `order` for it under another one is over. (Darner 9d348036.)
+    came: Box<[u32]>,
+    next: u32,
     most: u32,
 }
 
 impl Kept {
     fn new(pages: u32, most: u32) -> Kept {
-        Kept { is: vec![0; (pages as usize).div_ceil(64)].into(), pages: 0, order: VecDeque::new(), most }
+        let is = vec![0; (pages as usize).div_ceil(64)].into();
+        Kept { is, pages: 0, order: VecDeque::new(), came: vec![0; pages as usize].into(), next: 0, most }
+    }
+
+    fn has(&self, page: u32) -> bool {
+        self.is[(page / 64) as usize] & 1 << (page % 64) != 0
+    }
+
+    /// Whether a page is kept since it came back with this number, and not since later.
+    fn since(&self, page: u32, number: u32) -> bool {
+        self.has(page) && self.came[page as usize] == number
     }
 
     /// A mask for each word touched by the half-open page range.
@@ -199,17 +214,28 @@ impl Kept {
                 self.is[word] |= mask;
             }
         }
+        self.next = self.next.wrapping_add(1);
+        self.came[page as usize..(page + pages) as usize].fill(self.next);
         self.pages += pages;
-        self.order.push_back((page, pages));
+        self.order.push_back((page, pages, self.next));
+        // (Each that counts has a page of its own: at least half of so many are over.)
+        if self.order.len() > 2 * self.pages.max(OVER) as usize {
+            let mut order = std::mem::take(&mut self.order);
+            order.retain(|&(from, n, number)| (from..from + n).any(|p| self.since(p, number)));
+            self.order = order;
+        }
         while self.pages > self.most {
-            let Some((from, n)) = self.order.pop_front() else { return };
-            if n == 1 {
-                if self.take(from, n) {
-                    gone(from, 1);
+            let Some((from, n, number)) = self.order.pop_front() else { return };
+            // (Pages that came back again since then have a later turn. Mostly it is all of them or none.)
+            let mut at = from;
+            while at < from + n {
+                let its = self.came[at as usize] == number;
+                let end = (at + 1..from + n).find(|&p| (self.came[p as usize] == number) != its).unwrap_or(from + n);
+                if its {
+                    self.release(at, end - at, &mut gone);
                 }
-                continue;
+                at = end;
             }
-            self.release(from, n, &mut gone);
         }
     }
 

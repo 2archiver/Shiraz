@@ -589,6 +589,32 @@ fn only_the_exposures_sums_wait_for_their_empty_histogram() {
     }
 }
 
+/// The programs that make a picture on the card and pack it into blocks: the one that paints a tile of the ground, the one that puts a skin together, and
+/// the packers (BC1 fast and slow, BC3, BC5, BC7).
+const PAINTS_A_TILE: u64 = 0x7684_dd77_8f02_c82f;
+const MAKES_BLOCKS: [u64; 6] =
+    [0x829c_b781_768e_05c0, 0x542c_f11d_9113_c8ad, 0x4e29_6b18_85c3_7b29, 0x9598_8cc1_e16f_1d89, 0xa2fb_d6dd_5d79_1513, 0xba2e_a928_faff_d2b0];
+
+/// Whether a draw or dispatch waits for all in front of it because it makes blocks. Tile after tile and map after map go through the same few textures:
+/// painted, packed, copied to where they stay. The engine's own barriers do not hold these steps apart, and single blocks of one map stood in another
+/// (coloured squares on the ground, blocks in tattoos). [`Recorder::texels`] waits for what was packed. Found by thelunt, after FrameHarbor's for tattoos.
+fn waits_for_blocks([compute, _, pixel]: [Option<u64>; 3], dispatch: bool) -> bool {
+    let waits = if dispatch { compute.is_some_and(|hash| MAKES_BLOCKS.contains(&hash)) } else { pixel == Some(PAINTS_A_TILE) };
+    if waits {
+        BLOCKS_MADE.fetch_max(super::frames::now() + 1, Relaxed);
+    }
+    waits
+}
+
+/// The frame after the last one in which blocks were made. (Shiraz: only copies out of what shaders write around then wait for all in front of them, for
+/// each wait costs the card a moment, and nearly all of these copies have nothing to do with blocks.)
+static BLOCKS_MADE: AtomicU64 = AtomicU64::new(0);
+
+/// Whether blocks were made in this frame or one of the last few: lists are recorded side by side, and what is packed late in one is copied early in the next.
+fn blocks_are_made(now: u64) -> bool {
+    BLOCKS_MADE.load(Relaxed) > now.saturating_sub(4) && BLOCKS_MADE.load(Relaxed) != 0
+}
+
 /// Where a table's entry leads.
 #[derive(Clone, Copy, Debug)]
 struct Cell {
@@ -1260,7 +1286,7 @@ impl Recorder {
                 self.write_down(Pipe::Graphics, "LEFT OUT (arguments)", None, None, None);
                 return;
             }
-            if waits_for_windows(self.hashes()[2], work) {
+            if waits_for_windows(self.hashes()[2], work) || waits_for_blocks(self.hashes(), false) {
                 self.tracker.memory();
             }
             if self.emit_apart(&list) {
@@ -1422,7 +1448,7 @@ impl Recorder {
                 self.write_down(pipe, "LEFT OUT (arguments)", None, None, None);
                 return;
             }
-            if sums_exposure(self.hashes()[0]) {
+            if sums_exposure(self.hashes()[0]) || waits_for_blocks(self.hashes(), true) {
                 self.tracker.memory();
             }
             if self.emit_apart(&list) {

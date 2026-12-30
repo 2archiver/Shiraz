@@ -15,7 +15,7 @@ use super::super::layouts::{Layout, Range};
 use super::super::resources::{self, What};
 use super::super::{rings, rows_asked};
 use super::super::targets;
-use super::super::textures::{Rows, Shape, Tex};
+use super::super::textures::{Rows, Shape, Tex, UNORDERED};
 use super::*;
 
 /// Memory the processor puts the bytes of its own copies into: pieces that go round.
@@ -667,6 +667,10 @@ impl Recorder {
         unsafe {
             let from_side = self.side(get(from + end::OBJECT), false)?;
             let to_side = self.side(get(to + end::OBJECT), true)?;
+            // (What shaders wrote into it may not be there yet, and the engine does not always say so: see `waits_for_blocks`.)
+            if blocks_are_made(super::super::frames::now()) && matches!(&from_side, Side::Ours(t) if t.title.flags & UNORDERED != 0) {
+                self.tracker.memory();
+            }
             let (n_to, n_from) = (get::<u32>(to + end::PART), get::<u32>(from + end::PART));
             let all = n_to == u32::MAX || n_from == u32::MAX;
             if all
