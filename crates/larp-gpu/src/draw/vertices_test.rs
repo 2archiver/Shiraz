@@ -48,6 +48,8 @@ impl Depth {
         const ROW: u32 = 256;
         assert_eq!(ROW, SIDE * 4);
         let list = host.new_list().unwrap();
+        // (A list that nothing is known to be in is not sent.)
+        list.note_gpu_work();
         let to = host.read_back_buffer(crate::hostmem::Pool::Bind, u64::from(ROW * SIDE)).unwrap();
         // SAFETY: an open list, and resources that live until it has run.
         unsafe {
@@ -133,6 +135,7 @@ fn ran(host: &Host, what: &str) {
 fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) -> Vec<f32> {
     let depth = Depth::new(host);
     let list = host.new_list().unwrap();
+    list.note_gpu_work();
     let mut state = Box::<State>::default();
     state.reset(pipeline);
     // (The title sets its heaps before it draws anything.)
