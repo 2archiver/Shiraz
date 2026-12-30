@@ -43,6 +43,8 @@ pub(super) struct Turn {
     wanted: Option<Worth>,
     /// So many times in a row the card was not through soon enough.
     late: u32,
+    /// Something went wrong with it: no more of it in this run.
+    over: bool,
     /// Since the start: how often, bytes of heaps that went, bytes that moved, how often it was not through, and the milliseconds it all took.
     times: u64,
     went: u64,
@@ -54,7 +56,7 @@ pub(super) struct Turn {
 impl Default for Turn {
     fn default() -> Turn {
         let now = Instant::now();
-        Turn { look: now + EVERY, play: now + PLAYED.pause, wanted: None, late: 0, times: 0, went: 0, moved: 0, not: 0, took: 0.0 }
+        Turn { look: now + EVERY, play: now + PLAYED.pause, wanted: None, late: 0, over: false, times: 0, went: 0, moved: 0, not: 0, took: 0.0 }
     }
 }
 
@@ -107,6 +109,9 @@ impl Space {
 
     fn wants_denser_if(&self, menu: bool) -> Option<Duration> {
         let (mut turn, now) = (self.turn(), Instant::now());
+        if turn.over {
+            return None;
+        }
         let worth = if menu { IN_A_MENU } else { PLAYED };
         if turn.wanted.is_some_and(|w| w != worth) {
             turn.wanted = None;
@@ -154,8 +159,9 @@ impl Space {
                 }
             }
             Err(why) => {
+                turn.over = true;
                 drop(turn);
-                tracing::warn!(why, "PC renderer: buffers did not move together");
+                tracing::warn!(why, "PC renderer: buffers did not move together, and stay where they are from now on");
             }
         }
     }
@@ -207,6 +213,7 @@ impl Space {
         if let Err(why) = self.map(&mut b, runs.0) {
             // (Only a window that is not there fails, and these are.)
             tracing::error!(why, "PC renderer: memory of buffers that moved together is not shown everywhere");
+            self.turn().over = true;
         }
         let heaps: Vec<Heap> = going.iter().filter_map(|&n| self.nothing_leads_to(&mut b, n)).collect();
         self.mapper.settle();
