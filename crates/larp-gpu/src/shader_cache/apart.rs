@@ -141,7 +141,8 @@ mod tests {
     fn the_translations_of_4_1_are_still_good() {
         let mut hash = blake3::Hasher::new();
         for source in larp_shader::sources().iter().copied().chain([include_str!("../shader_cache.rs")]) {
-            let kept = without_shapes(source);
+            // (Git on Windows gives texts over several lines other ends of lines, in 4.1's build as in this one.)
+            let kept = without_shapes(source).replace("\r\n", "\n");
             if !kept.is_empty() {
                 hash_source_normalized(&mut hash, &kept);
             }

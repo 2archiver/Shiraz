@@ -1008,10 +1008,12 @@ mod tests {
             let from = s.find(name).unwrap_or_else(|| panic!("{name}"));
             s[from..from + s[from..].find("\n#endif").unwrap()].to_owned()
         };
+        // (Git on Windows gives a file other ends of lines than the compiler gives a text in the code.)
+        let before = BEFORE_4_2.replace("\r\n", "\n");
         for name in ["#ifdef PLACE", "#ifdef GATHER", "#if defined(REFLECT) || defined(RAISE)", "#ifdef AIR", "#ifdef REFLECT"] {
-            assert_eq!(part(SOURCE, name), part(BEFORE_4_2, name), "{name}");
+            assert_eq!(part(SOURCE, name), part(&before, name), "{name}");
         }
-        let was = part(BEFORE_4_2, "#ifdef KEEP");
+        let was = part(&before, "#ifdef KEEP");
         let (from, to) = (was.find("// Shiraz 3.1 bounce light").unwrap(), was.find("groupshared float3 gs_mean").unwrap());
         assert_eq!(part(SOURCE, "#ifdef KEEP"), format!("{}{}", &was[..from], &was[to..]));
         assert!(!SOURCE.contains("bounce_") && !SOURCE.contains("nearby"));
