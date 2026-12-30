@@ -21,6 +21,9 @@ use windows::core::Interface;
 pub(super) const OLD: u32 = 3600;
 /// A picture of the frame's size that is none of the frame's is over with sooner: the frame's own are written in every one.
 pub(super) const OLD_PICTURE: u32 = 1200;
+/// Shiraz: one of the engine's pool is over with after so many (ten seconds at twelve a second), if what lies on the same memory of the console's by turns
+/// with it was written since ([`turns_over`]).
+pub(super) const OLD_TURN: u32 = 120;
 /// After so many frames they are looked for again.
 const EVERY: u32 = 600;
 /// Written lately: within so many.
@@ -171,17 +174,35 @@ pub(super) fn over_with(all: &[Lies], now: u32) -> Vec<bool> {
     all.iter().map(|l| (now.saturating_sub(l.last) >= OLD_PICTURE && picture(l)) || (is_old(l.last, now) && (larger(l) || over(l)))).collect()
 }
 
-/// One of those that may go beside the card: its bytes, when it was last written, and how often it came back from there.
+/// Which of these are over with because their turn is: the engine lays some 640 of its pictures over one another, on pages of 64 KiB, and what is on a page
+/// is whose was written there last. `pages`: the numbers of each one's (none: it is not of that pool). Nothing written over at an address of the
+/// engine's is seen by [`over_with`] there: each of them has addresses of its own.
+///
+/// (That the engine's pages tell so is Tequila's finding, 2e1260be, GPL-3.0-or-later. There such a picture is given up; here it goes beside the card
+/// with all that is in it, like the others, so nothing is lost where a rule is wrong.)
+pub(super) fn turns_over<'a>(all: &[Lies], pages: impl Fn(usize) -> &'a [u32], now: u32) -> Vec<bool> {
+    let most = (0..all.len()).flat_map(|n| pages(n)).max().map_or(0, |&page| page as usize + 1);
+    let mut last = vec![0u32; most];
+    for (n, l) in all.iter().enumerate() {
+        pages(n).iter().for_each(|&page| last[page as usize] = last[page as usize].max(l.last));
+    }
+    // (Two that were written in one frame have no order.)
+    all.iter().enumerate().map(|(n, l)| now.saturating_sub(l.last) >= OLD_TURN && pages(n).iter().any(|&page| last[page as usize] > l.last + 1)).collect()
+}
+
+/// One of those that may go beside the card: its bytes, for how long nobody may have written it, when it was last written, and how often it came back
+/// from there.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Idle {
     pub(super) bytes: u64,
+    pub(super) old: u32,
     pub(super) last: u32,
     pub(super) back: u32,
 }
 
-/// Which of these go beside the card now: those nobody wrote for [`OLD`], the largest first. One that came back stays twice as long each time.
+/// Which of these go beside the card now: those nobody wrote for as long as it takes, the largest first. One that came back stays twice as long each time.
 pub(super) fn go_beside(all: &[Idle], now: u32) -> Vec<usize> {
-    let mut old: Vec<usize> = (0..all.len()).filter(|&i| now.saturating_sub(all[i].last) >= OLD << all[i].back.min(8)).collect();
+    let mut old: Vec<usize> = (0..all.len()).filter(|&i| now.saturating_sub(all[i].last) >= all[i].old << all[i].back.min(8)).collect();
     old.sort_by_key(|&i| std::cmp::Reverse(all[i].bytes));
     let mut bytes = 0;
     old.retain(|&i| {
@@ -248,6 +269,23 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_whose_page_another_has_now_is_over_with_soon() {
+        let map = [1024, 1024];
+        // By turns on page 3; alone on 5 and 6; both of a frame on 7; on 8 the older one was written last but one frame before; on no page.
+        let pages: [&[u32]; 9] = [&[1, 2, 3], &[3, 4], &[5, 6], &[7], &[7], &[8], &[8], &[], &[3]];
+        let ago = [OLD_TURN, 0, 9 * OLD, OLD_TURN, OLD_TURN, OLD_TURN + 1, OLD_TURN, 9 * OLD, OLD_TURN - 1];
+        let all: Vec<Lies> = ago.iter().map(|&ago| lies(0, map, ago)).collect();
+        assert_eq!(turns_over(&all, |n| pages[n], NOW_IS), [true, false, false, false, false, false, false, false, false]);
+        assert!(turns_over(&[], |_| &[], NOW_IS).is_empty());
+    }
+
+    #[test]
+    fn one_whose_turn_is_over_goes_sooner_and_later_each_time_it_came_back() {
+        let idle = |ago: u32, back: u32| Idle { bytes: 1 << 20, old: OLD_TURN, last: NOW_IS - ago, back };
+        assert_eq!(go_beside(&[idle(OLD_TURN, 0), idle(OLD_TURN - 1, 0), idle(OLD_TURN, 1), idle(2 * OLD_TURN, 1)], NOW_IS), [0, 3]);
+    }
+
+    #[test]
     fn an_old_picture_as_large_as_the_frames_is_over_with() {
         let (frame, other, map) = ([2560, 1440], [1920, 1080], [2048, 2048]);
         let mut all: Vec<Lies> = (0..PICTURES as u64).flat_map(|i| [lies(0, frame, 1), lies(0, map, 1), lies(0x10_0000 * i, [64, 32], 1)]).collect();
@@ -309,7 +347,7 @@ mod tests {
     #[test]
     fn the_largest_old_ones_go_beside_the_card_a_few_at_a_time() {
         const MIB: u64 = 1 << 20;
-        let idle = |mib: u64, ago: u32, back: u32| Idle { bytes: mib * MIB, last: NOW_IS - ago, back };
+        let idle = |mib: u64, ago: u32, back: u32| Idle { bytes: mib * MIB, old: OLD, last: NOW_IS - ago, back };
         let all = [idle(8, OLD, 0), idle(60, OLD - 1, 0), idle(16, 2 * OLD, 0), idle(12, OLD, 0), idle(20, OLD, 1), idle(1, 9 * OLD, 0)];
         assert_eq!(go_beside(&all, NOW_IS), [2, 3, 5], "32 MiB at a time, and what is written or came back lately stays");
         assert_eq!(go_beside(&[idle(20, 2 * OLD, 1), idle(20, 2 * OLD, 2), idle(20, 4 * OLD, 2)], NOW_IS), [0]);

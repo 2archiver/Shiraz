@@ -801,11 +801,18 @@ impl Textures {
             // Shiraz: only what is surely over with ([`stale::over_with`]). Of the rest nobody knows whether it is read in every frame, as a lamp's
             // shadows are, and over the bus that takes the card many times as long.
             let all = self.all();
-            let over = stale::over_with(&lies(&all), now);
+            let these_lie = lies(&all);
+            let (over, turns) = (stale::over_with(&these_lie, now), turns_over(&these_lie, now));
             // (What the title's processor reads in place is written for it; one with samples is no picture that waits for anybody.)
             let may = |t: &Tex| !t.beside && t.in_place.is_none() && t.title.samples == 1;
-            let all: Vec<_> = all.into_iter().zip(over).filter(|((_, t), over)| *over && may(t)).map(|(t, _)| t).collect();
-            let idle: Vec<_> = all.iter().map(|(_, t)| stale::Idle { bytes: t.bytes, last: t.used.last(), back: t.back }).collect();
+            let (all, idle): (Vec<_>, Vec<_>) = (all.into_iter().zip(over.into_iter().zip(turns)))
+                .filter(|((_, t), (over, turn))| (*over || *turn) && may(t))
+                .map(|((object, t), (_, turn))| {
+                    let old = if turn { stale::OLD_TURN } else { stale::OLD };
+                    let idle = stale::Idle { bytes: t.bytes, old, last: t.used.last(), back: t.back };
+                    ((object, t), idle)
+                })
+                .unzip();
             let go = stale::go_beside(&idle, now);
             if super::limit::ordinary_has(go.iter().map(|&i| idle[i].bytes).sum()) {
                 these.extend(go.into_iter().map(|i| all[i].clone()));
@@ -1133,7 +1140,9 @@ impl Textures {
     fn old_ones(&self) -> String {
         let all = self.all();
         let now = all.iter().map(|(_, t)| t.used.last()).max().unwrap_or(0);
-        let over_with = stale::over_with(&lies(&all), now);
+        let these_lie = lies(&all);
+        let over_with = stale::over_with(&these_lie, now);
+        let turn = all.iter().zip(turns_over(&these_lie, now)).filter(|((_, t), over)| *over && !t.beside).fold([0; 2], |[n, bytes], ((_, t), _)| [n + 1, bytes + t.bytes]);
         let away = all.iter().filter(|(_, t)| t.used.is_least()).fold([0; 2], |[n, bytes], (_, t)| [n + 1, bytes + t.all_bytes()]);
         let beside = all.iter().filter(|(_, t)| t.beside).fold([0; 2], |[n, bytes], (_, t)| [n + 1, bytes + t.bytes]);
         let moved = [&self.counts.moved[1], &self.counts.moved[0], &self.counts.moved_bytes, &LATE].map(|n| n.load(Relaxed));
@@ -1153,7 +1162,7 @@ impl Textures {
         kinds.sort_by_key(|&(_, _, bytes)| std::cmp::Reverse(bytes));
         let most: Vec<String> = kinds.iter().take(8).map(|([w, h, d, f], n, bytes)| format!("{n}x {w}x{h}x{d} f{f} {}", bytes >> 20)).collect();
         format!(
-            "; {} with {} MiB nobody wrote for {} frames ({}), {} of them with {} MiB are surely over with; {} with {} MiB at the bottom of what stays on the card; {} with {} MiB lie beside it ({} went there, {} came back, {} MiB in all, {} written too late)",
+            "; {} with {} MiB nobody wrote for {} frames ({}), {} of them with {} MiB are surely over with; {} with {} MiB at the bottom of what stays on the card; {} with {} MiB lie beside it ({} went there, {} came back, {} MiB in all, {} written too late); {} on the card with {} MiB had their turn in the engine's pool",
             old[0],
             old[1] >> 20,
             stale::OLD,
@@ -1167,7 +1176,9 @@ impl Textures {
             moved[0],
             moved[1],
             moved[2] >> 20,
-            moved[3]
+            moved[3],
+            turn[0],
+            turn[1] >> 20
         )
     }
 
@@ -1242,13 +1253,29 @@ pub(crate) fn as_desc<T, const N: usize>(words: &[u32; N]) -> T {
     unsafe { words.as_ptr().cast::<T>().read_unaligned() }
 }
 
-/// Where these lie in the engine's memory, how large they are, and when each was last written.
+/// Which of these had their turn on the pages of the engine's pool ([`stale::turns_over`]; `SHIRAZ_NATIVE_TURNS=0`: that is not looked at).
+fn turns_over(these: &[stale::Lies], now: u32) -> Vec<bool> {
+    if !shiraz_fixes::careful::new("SHIRAZ_NATIVE_TURNS") {
+        return vec![false; these.len()];
+    }
+    let (mut pages, mut of) = (Vec::new(), Vec::with_capacity(these.len()));
+    for l in these {
+        let from = pages.len();
+        if l.at != 0 {
+            crate::system::memory::pool_pages(l.at, l.bytes, &mut pages);
+        }
+        of.push(from..pages.len());
+    }
+    stale::turns_over(these, |n| &pages[of[n].clone()], now)
+}
+
 /// Whether what is surely over with makes room on a full card (`SHIRAZ_NATIVE_STALE_AWAY=0`: not).
 fn stale_away() -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
     *ASKED.get_or_init(|| std::env::var("SHIRAZ_NATIVE_STALE_AWAY").map_or(true, |v| v.trim() != "0"))
 }
 
+/// Where these lie in the engine's memory, how large they are, and when each was last written.
 fn lies(all: &[(usize, Arc<Tex>)]) -> Vec<stale::Lies> {
     all.iter()
         .map(|(object, t)| {
