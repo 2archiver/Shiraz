@@ -294,7 +294,7 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_RAYS_IN_ORDER` | on | Default, on ray tracing cards: rays look at the game's own address for a scene Shiraz doesn't know to be built yet. `0`: they find nothing for that frame, as up to 3.9. |
 | `SHIRAZ_MESH_ROOM` | on | Both renderers, NVIDIA cards: a mesh program hands on only what its pixel program reads. `0`: every program stays as it is. `all`: also pairs where little is saved. |
 
-### After 4.0 (not released yet)
+### New in 4.1
 
 | Variable | Default | What it does |
 | --- | --- | --- |

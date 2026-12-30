@@ -1,4 +1,4 @@
-# Shiraz 4.0: what is Shiraz's own, and what is ported
+# Shiraz 4.1: what is Shiraz's own, and what is ported
 
 Shiraz has two renderers: Default, built on VODKA, and Native, experimental. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
@@ -6,7 +6,7 @@ by part, what Shiraz wrote, what it took and changed, and what it took as it was
 
 **Share of the code.** In 3.9, of about 490,100 lines of Rust under `native/`, about 7,300 (1.49%) were Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. After 4.0 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. The fixes both
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. The fixes both
 renderers share (`crates/shiraz-fixes`) are not under `native/` either: about 2,100 lines of 3.9's there are Shiraz's own, and are not in the share.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
@@ -29,13 +29,13 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | What it is | Where |
 | --- | --- | --- |
-| After 4.0: work beside the drawing | The game's own asynchronous compute is on again on PCs with up to 12 processor threads, and is measured in play: all of it, a part of it and none take turns, and what is faster stays. In both renderers. The word that says which work may go there is known from Hustler V1 and Tequila; the measuring and the choice are Shiraz's. | `crates/shiraz-fixes/src/beside.rs` |
-| After 4.0: empty jobs | Without ray tracing, the jobs that shade what rays hit are left out where the card itself has said they have nothing to do. In both renderers. | `crates/shiraz-fixes/src/empty_jobs.rs` |
-| After 4.0: buffers on the card | Default: what the card reads all through a frame stays on it, also when its memory is full. | `larp-gpu/src/cardmem.rs`, `ownedslab.rs` |
-| After 4.0: pictures at rest | Default: pictures the game made and nothing uses any more no longer stand on a full card before what each frame needs. | `larp-gpu/src/resting.rs` |
-| After 4.0: the shared picture memory in pieces | Default: the one block the game's drawing targets share is cut into pieces of about 16 MB, and those nothing uses give way on a full card. | `larp-gpu/src/poolpieces.rs`, `poolheap.rs` |
-| After 4.0: textures by use | Native: on a full card the textures the picture reads a lot lie in memory of their own and stay. What counts as a lot is clancy-larp's rule; where the line lies, the sorting and the ranks are Shiraz's. | `render/files_heat.rs`, `render/files_card.rs` |
-| After 4.0: new parts that stand back | After two bad ends in a row the next starts go without what is new, and it comes back if it wasn't to blame. In both renderers. | `crates/shiraz-fixes/src/careful.rs` |
+| 4.1: work beside the drawing | The game's own asynchronous compute is on again on PCs with up to 12 processor threads, and is measured in play: all of it, a part of it and none take turns, and what is faster stays. In both renderers. The word that says which work may go there is known from Hustler V1 and Tequila; the measuring and the choice are Shiraz's. | `crates/shiraz-fixes/src/beside.rs` |
+| 4.1: empty jobs | Without ray tracing, the jobs that shade what rays hit are left out where the card itself has said they have nothing to do. In both renderers. | `crates/shiraz-fixes/src/empty_jobs.rs` |
+| 4.1: buffers on the card | Default: what the card reads all through a frame stays on it, also when its memory is full. | `larp-gpu/src/cardmem.rs`, `ownedslab.rs` |
+| 4.1: pictures at rest | Default: pictures the game made and nothing uses any more no longer stand on a full card before what each frame needs. | `larp-gpu/src/resting.rs` |
+| 4.1: the shared picture memory in pieces | Default: the one block the game's drawing targets share is cut into pieces of about 16 MB, and those nothing uses give way on a full card. | `larp-gpu/src/poolpieces.rs`, `poolheap.rs` |
+| 4.1: textures by use | Native: on a full card the textures the picture reads a lot lie in memory of their own and stay. What counts as a lot is clancy-larp's rule; where the line lies, the sorting and the ranks are Shiraz's. | `render/files_heat.rs`, `render/files_card.rs` |
+| 4.1: new parts that stand back | After two bad ends in a row the next starts go without what is new, and it comes back if it wasn't to blame. In both renderers. | `crates/shiraz-fixes/src/careful.rs` |
 | F10 menu | Shiraz 3.5's settings menu, rebuilt on native: 3.5's order, words and wine-red look, Picture and Controls pages, Reset to defaults. Darner's menu and logo are never painted. | `panels/f1/shiraz_menu.rs`, `panels/shiraz/` |
 | F9 | Shiraz 3.5's performance panel, fed by native's numbers. | `panels/shiraz/perf_look.rs`, `panels/overlay/mod.rs` |
 | Prepare Shaders | One button: the shader pack, then the pipelines play uses (after 3.8; all 115,000 before): what Native drew with, what Default drew with on this PC, and what a first run asks for. The rest is made while the game loads, never in play; an update remakes only the shaders that changed and reuses the rest; a stopped run goes on from where it was; 3.5's list of pipelines is used once. Darner's pack maker does the converting; Shiraz gives it a memory store per thread and the largest programs first. | `apps/start/src/main.rs`, `render/used.rs`, `render/prepare.rs`; Default notes what it uses in `larp-gpu/src/pipeline/created.rs` |
@@ -79,8 +79,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
 | The game's list of pipelines | Mandy's `pipeline-recipes.bin` | Turned into native's own list, carried in the start program and written beside the pack, for Prepare Shaders and for play without it. |
 | 14 fixes in the game's code | Mandy's classic renderer | Made into one crate both of Shiraz's renderers use, each fix with its own switch and none with a setting. |
-| After 4.0: XeSS frame generation beside the drawing | LarpCity `f68eda88` (JonasGMorsch, a branch LarpCity never merged) | The places in Intel's library are theirs. Written anew for both renderers, with a test that makes real frames on Windows' software card, and a way back if the card is lost. |
-| After 4.0: frame generation waits for the picture (Default) | Vodka Continued `a41228f0` (after xicvz) | Taken as it is. |
+| 4.1: XeSS frame generation beside the drawing | LarpCity `f68eda88` (JonasGMorsch, a branch LarpCity never merged) | The places in Intel's library are theirs. Written anew for both renderers, with a test that makes real frames on Windows' software card, and a way back if the card is lost. |
+| 4.1: frame generation waits for the picture (Default) | Vodka Continued `a41228f0` (after xicvz) | Taken as it is. |
 | 4.0: doors in sight, no model, sound effects, the loading screen's wait, textures near the camera | Mandy `0632053ef` (after Coroq), `8c0ff4c3e` (after PengVIn), `6a884d4ff` | Five changes in the crate both renderers use. The rule for textures goes together with Shiraz's own thinning by distance. |
 | 4.0: a lock that is never given back, a task deleted at work, a thing without a type | Bedrock 0.9.1 `420813b` (after Tequila, PengVIn, Suspect and QFV) | Three more in that crate, close to the source. Default alone: rays that look at the game's own address, the rule for its lowest threads (Darner's), two shaders for decals (Yotikz's), all written into Shiraz's code. |
 | 4.0: what is drawn once and kept is waited for (Default) | clancy-larp `45a05db`, `e4d137db` | Asked once for each shader, when it first comes. |
@@ -88,19 +88,19 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | 4.0: less copied without Resizable BAR | Mandy `6ef00b432`, `86ae13541`, `9f87631c2` | Close to the source, under Shiraz's names. |
 | 4.0: reads put into a stream at a bad moment, saves without a thread | Vodka Continued `a8a92705`, `147ba0ee` | Written into Shiraz's own reads and its end of the game. |
 | 4.0: 24 marches through fog and clouds (Default), the local exposure (both) | Tequila `337da2c`, `b2c6155` | As they are in Default; Native's exposure opens its views by the title's tables. |
-| After 4.0: three of the sun's shadow programs in Default (`ab5455fc`, `be6ce5d8`, `922e1d0e`) | Tequila (0.7.2, and the two of every second pixel from before its `ba9b1267`) | The title's own edge, not Tequila's averaged one. The words of the mask are read as integers. |
+| 4.1: three of the sun's shadow programs in Default (`ab5455fc`, `be6ce5d8`, `922e1d0e`) | Tequila (0.7.2, and the two of every second pixel from before its `ba9b1267`) | The title's own edge, not Tequila's averaged one. The words of the mask are read as integers. |
 | Pictures the frame no longer uses | Mandy `475b59b8d` | In place of Shiraz's first version; `SHIRAZ_NATIVE_STALE_AWAY` still turns it off. |
 | Buffer heaps of 4 MiB, less in reserve | Mandy `27f063eba`, `9546fef0c` | With Shiraz's order, the fullest heap first. What no hole takes goes beside the card only on cards of 5 to 8 GB. |
-| After 4.0: buffer memory packed together on a full card | Tequila (Ememas07 `df9a9679`, `547263fb`), read in Visix `3991679`, `13b6207` (GPL-3.0-or-later) | The copying of tiles is theirs. When it is worth it, how much at once, menus before play and the wait for a quiet card are Shiraz's, with tests of their own. |
-| After 4.0: 29 places of the game's that end it are stepped over (both) | Mandy | The places and what to do at each are Mandy's; the handler is Shiraz's. |
-| After 4.0: values for work beside the drawing, changes behind short textures, a second packing order, saves past a leftover file (Default) | LarpCity 1.4.2 `92cafd9d8` (after Suspect 2.2.1), `1fb4a3534`, `c2a2d2e3b` (after Mandy), `4ba40b1ec` | The first two close to the source, the other two written for Shiraz's own code. |
-| After 4.0: a save is let end when the game is closed (both) | Mandy `c8bfdef05` | The find and the function that answers are Mandy's; the asking and the waiting are written anew. |
-| After 4.0: five small fixes in the game's code (both), and three of Native's in Default too | Mandy, `648b9a4a5` for the idea of the latter | Close to the source. |
-| After 4.0: more room for jobs that are waited for (both) | Darner `284e2daf` | Only one of its two pools: Shiraz has its own for the other. |
-| After 4.0: squares on the ground, save slots, memory for streaming, the RAM copies of textures, menus with a low limit, standstills (Native) | Darner `f474a841`, `e3934468`, `9d348036`, `bdacf9c0`, `8f64136b`, `cb407e52`, `35ce526b` | The waits only in the frames after such work are Shiraz's; the rest is close to the source. |
-| After 4.0: the shader maker ends with the game, and views looked through in batches (Native) | Mandy `834af9090`, `47714461c` (after Tequila `11402730`) | As they are. |
-| After 4.0: no memory for pictures that are only wiped | Vodka Continued `5cb024cd` (GPL-3.0-or-later) | Close to the source, with a count in the log. |
-| After 4.0: reflections without rays gather no light that they don't read | Tequila `079c7f9d` | As it is. |
+| 4.1: buffer memory packed together on a full card | Tequila (Ememas07 `df9a9679`, `547263fb`), read in Visix `3991679`, `13b6207` (GPL-3.0-or-later) | The copying of tiles is theirs. When it is worth it, how much at once, menus before play and the wait for a quiet card are Shiraz's, with tests of their own. |
+| 4.1: 29 places of the game's that end it are stepped over (both) | Mandy | The places and what to do at each are Mandy's; the handler is Shiraz's. |
+| 4.1: values for work beside the drawing, changes behind short textures, a second packing order, saves past a leftover file (Default) | LarpCity 1.4.2 `92cafd9d8` (after Suspect 2.2.1), `1fb4a3534`, `c2a2d2e3b` (after Mandy), `4ba40b1ec` | The first two close to the source, the other two written for Shiraz's own code. |
+| 4.1: a save is let end when the game is closed (both) | Mandy `c8bfdef05` | The find and the function that answers are Mandy's; the asking and the waiting are written anew. |
+| 4.1: five small fixes in the game's code (both), and three of Native's in Default too | Mandy, `648b9a4a5` for the idea of the latter | Close to the source. |
+| 4.1: more room for jobs that are waited for (both) | Darner `284e2daf` | Only one of its two pools: Shiraz has its own for the other. |
+| 4.1: squares on the ground, save slots, memory for streaming, the RAM copies of textures, menus with a low limit, standstills (Native) | Darner `f474a841`, `e3934468`, `9d348036`, `bdacf9c0`, `8f64136b`, `cb407e52`, `35ce526b` | The waits only in the frames after such work are Shiraz's; the rest is close to the source. |
+| 4.1: the shader maker ends with the game, and views looked through in batches (Native) | Mandy `834af9090`, `47714461c` (after Tequila `11402730`) | As they are. |
+| 4.1: no memory for pictures that are only wiped | Vodka Continued `5cb024cd` (GPL-3.0-or-later) | Close to the source, with a count in the log. |
+| 4.1: reflections without rays gather no light that they don't read | Tequila `079c7f9d` | As it is. |
 | Memory, processor work, crash and picture fixes of 3.8 | Mandy, about 45 changes, named in the commits | Fitted to Shiraz's own handling of finished textures and heaps. A changed pack is remade once, only the programs that changed. |
 | Pipelines the game makes only while playing; a heap is emptied only where all of it fits | Vodka Continued `23176d0`, #631 | Joined to Shiraz's own list of what fades; the check counts only textures somebody still has. |
 | Six compute programs | LarpCity v1.4-rc.4 (five) and VODKA (one), as Shiraz 3.5 used them | Made into native's pack in place of the converted ones. |

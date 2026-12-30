@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 4.1 — Shiraz 4.1: lighting beside the drawing, more of what each frame needs on the card, fewer long shader freezes
+
+**Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.
 
 **Both renderers**
 
@@ -48,6 +50,10 @@
 - **The driver doesn't compile again behind your back either.** For the first 22 to 35 minutes of every Native session the graphics driver's own threads went on compiling shaders that were already finished, on 1.2 to 1.6 processors. Default has told it not to since 2.7, and in our logs those threads stood still from that second on. Native tells it the same now, as soon as you play. Windows only allows that with Developer Mode on; without it nothing changes. What it gives back in fps hasn't been measured.
 - **Things that fade in don't stop the game.** Fading needs a shader of its own. If that one has to be compiled and the plain one is on disk, the thing is drawn plain for a moment.
 - **The log names the shaders behind plants, roads and cars.** They're about half of a frame, and the log only said which pictures they were drawn into. Every second look at the card's time now names the programs that colour them. It also says how the time of some 740 small compute programs is spread, which is up to a third of a frame.
+
+**Still open:** 4.1 passes the checks on Windows, but it hasn't been played on a real graphics card yet, so none of what should make it faster is measured. The cars need a look in the game. One of Native's 1,209 renderer tests fails on the test PC's software graphics, as it has since 3.8.
+
+Thanks to Mandy, Darner, LarpCity, Suspect, Tequila, Vodka Continued, clancy-larp and Visix, whose work is in here. docs/CREDITS.md and UPSTREAMS.md name them, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
 
 ## 4.0 — Shiraz 4.0: less work for the card, menus without the city behind them, fewer freezes
 
