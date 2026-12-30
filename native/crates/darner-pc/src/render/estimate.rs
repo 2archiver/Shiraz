@@ -179,6 +179,9 @@ const CELLS: u64 = 64 * 36;
 const CELL_BYTES: u64 = (79 * CELLS + 2) * 16;
 const POINT_BYTES: u64 = (160 * 90 * 16 + 2) * 16;
 
+const PLACE: (Part, [u32; 2], u32) = (Part::Place, [8, 9], 1);
+const GATHER: (Part, [u32; 2], u32) = (Part::Gather, [5, 90], 1);
+
 struct Passes {
     signature: ID3D12RootSignature,
     parts: Vec<ID3D12PipelineState>,
@@ -446,7 +449,7 @@ impl Recorder {
     /// # Safety
     /// The dispatch was recorded just now, with [`Recorder::arguments`]; the context's thread.
     pub(super) unsafe fn follow(&mut self, list: &ID3D12GraphicsCommandList7, pipe: Pipe, plan: &Plan, role: Role) {
-        const GATHERED: [(Part, [u32; 2], u32); 3] = [(Part::Place, [8, 9], 1), (Part::Gather, [5, 90], 1), (Part::GatherMore, [450, 1], 1)];
+        const GATHERED: [(Part, [u32; 2], u32); 3] = [PLACE, GATHER, (Part::GatherMore, [450, 1], 1)];
         let wanted = Wanted::now();
         if !wanted.follows(role) || role == Role::Misses && ctx!(self, pipe.values().1, u32) > SEEN_THROUGH {
             return;
@@ -491,7 +494,9 @@ impl Recorder {
                     };
                     match depth {
                         Some(depth) => {
-                            let parts = [GATHERED[0], GATHERED[1], GATHERED[2], (Part::Reflect, groups, 1)];
+                            // Shiraz 4.1 (Tequila 079c7f9d, GPL-3.0): `reflect_light` reads a point's own surface alone, so those beside it, which only `raise`
+                            // reads and gathers for itself, are not lit once more here.
+                            let parts = [PLACE, GATHER, (Part::Reflect, groups, 1)];
                             self.run_passes(list, &image, depth.slot, [wanted.reflections, 0.0], depth.size(), &parts);
                         }
                         None => self.run_passes(list, &image, image.slot, [wanted.reflections, 0.0], size, &[(Part::Bound, groups, 1)]),
