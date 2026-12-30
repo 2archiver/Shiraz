@@ -4,8 +4,12 @@
 
 **Default**
 
-- **The sun's shadow through leaves and coloured glass costs less for the same picture.** Native has the faster program since 3.9, and Default has it now too. On a GTX 1650 it could give up to half a millisecond of a frame, an estimate from our logs. For cards that work in groups of 32 (NVIDIA). The way it finds its pictures is Tequila's, what it does with them is Native's.
+- **The sun's shadow costs less for the same picture.** Three of the programs that draw it, the one for leaves and coloured glass and two that draw every second pixel, have faster versions from Tequila now. The first runs in Native since 3.9. In our GTX 1650 logs they took about 1 to 1.5 ms of a frame where they ran, up to 5. How much of that comes back hasn't been measured. For cards that work in groups of 32 (NVIDIA).
 - **The log says where the card's time goes.** Every three minutes of play Shiraz looks at eight frames and writes one line: which shaders and draws took how long. Native does this already. Nothing on the screen, and nothing to set.
+
+**Native**
+
+- **The log names the shaders behind plants, roads and cars.** They're about half of a frame, and the log only said which pictures they were drawn into. Every second look at the card's time now names the programs that colour them.
 
 ## 4.0 — Shiraz 4.0: less work for the card, menus without the city behind them, fewer freezes
 

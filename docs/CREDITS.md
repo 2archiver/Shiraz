@@ -24,7 +24,7 @@ The [changelog](../CHANGELOG.md) names each one with its commit, and [UPSTREAMS.
 - **clancy-larp** (ka1qux): the galaxy clamp, shadow tile lists as integers, the anisotropy floor (after **VIctory Bogdy** by ByBogdy), phone photo layout, the queue wait fix. 4.0: what the game draws once and keeps is waited for (Default).
 - **PascalVODKA** (CheatoOfficial; hofnim, Ausbloke): the phone screen cap.
 - **funk-larp** (funkyraptorzz): the hair shadow tile fix, from **larp-frontier** (CuddlyBlanket), and the weather fix guard.
-- **Tequila** (recompdev; nerofrizzy), **larp-more-better** and **VODKA PR #1850** (motixo): hair shadow masks, tree tessellation. 4.0, all by recompdev: 24 marches through fog and clouds (Default), the local exposure, and the reading and writing of mesh programs behind `mesh_room.rs` (both renderers). After 4.0: how the sun's shadow through colours finds its pictures (Default).
+- **Tequila** (recompdev; nerofrizzy), **larp-more-better** and **VODKA PR #1850** (motixo): hair shadow masks, tree tessellation. 4.0, all by recompdev: 24 marches through fog and clouds (Default), the local exposure, and the reading and writing of mesh programs behind `mesh_room.rs` (both renderers). After 4.0: three of the sun's shadow programs (Default).
 - **Suspect** (DKSuspect): the particle emitter hang guard.
 - **Mothercore** (ERROR890): shader and memory fixes in 3.1.
 - **Bandaid** (dasidk) and **LarpCeption**: two speed-ups to the game's render code.

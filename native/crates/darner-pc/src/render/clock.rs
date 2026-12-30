@@ -34,6 +34,8 @@ const LATER: u64 = 12;
 const MARKS_THEN: usize = 2048;
 const LISTS_THEN: usize = 512;
 const NAMED_THEN: [usize; 2] = [24, 6];
+/// Shiraz: of every second look, whose draws go by their programs: so many of the programs that colour them are named.
+const COLOURED_THEN: usize = 30;
 
 /// The end of a list: what goes back to its layout between lists.
 pub(crate) const HOME: u64 = 1;
@@ -106,6 +108,12 @@ fn sort_of(name: &str) -> String {
         (n, true) => format!("draws to {n} with a depth"),
         (n, false) => format!("draws to {n}"),
     }
+}
+
+/// Shiraz: the last program of draws of this name, the pixel program where there is one ("draws ms=1 ps=2 to [...]"), if the name has any.
+fn last_program(name: &str) -> Option<&str> {
+    let (programs, _) = name.strip_prefix("draws ")?.split_once(" to [")?;
+    programs.split_whitespace().last()
 }
 
 impl Clock {
@@ -234,6 +242,22 @@ impl Clock {
                 let name = names.get(kind).map_or("?", |n| n.as_str());
                 text.push_str(&format!(" | {:.3} ms ({:.1}x) {name}", ms(*ticks), *count as f64 / frames));
             }
+            // (Shiraz: one pixel program colours the shapes of many pipelines, each of them too light to be named.)
+            let mut coloured: HashMap<&str, (u64, u64)> = HashMap::new();
+            for (ticks, count, kind) in &kinds {
+                if let Some(program) = names.get(kind).and_then(|n| last_program(n)) {
+                    let c = coloured.entry(program).or_default();
+                    (c.0, c.1) = (c.0 + ticks, c.1 + count);
+                }
+            }
+            if !coloured.is_empty() {
+                let mut coloured: Vec<_> = coloured.into_iter().collect();
+                coloured.sort_by(|a, b| b.1.0.cmp(&a.1.0).then_with(|| a.0.cmp(b.0)));
+                text.push_str(&format!("; the draws by their last program, of {}:", coloured.len()));
+                for (program, (ticks, count)) in coloured.iter().take(COLOURED_THEN) {
+                    text.push_str(&format!(" | {:.3} ms ({:.1}x) {program}", ms(*ticks), *count as f64 / frames));
+                }
+            }
             text.push(';');
         }
         text
@@ -280,6 +304,20 @@ fn variable() -> Option<u32> {
 /// 0: no clock is wanted for all frames.
 pub(crate) fn wanted() -> u32 {
     variable().unwrap_or(0)
+}
+
+/// Shiraz: the look that runs counts draws by their programs, not by their targets alone.
+static BY_PROGRAM: AtomicBool = AtomicBool::new(false);
+
+/// Whether draws are told apart by their programs now.
+pub(crate) fn by_program() -> bool {
+    wanted() > 1 || BY_PROGRAM.load(Relaxed)
+}
+
+/// Whether the look that begins with this frame goes by programs: every second one, for a list has room for so many marks only and a look by targets
+/// needs far fewer.
+fn goes_by_program(frame: u64) -> bool {
+    frame / EVERY % 2 == 0
 }
 
 /// Starts the clock, for all frames or for a few of them.
@@ -359,9 +397,13 @@ pub(crate) fn frame() -> Option<String> {
         clock.frame();
         return None;
     }
-    match then(FRAME.fetch_add(1, Relaxed)) {
+    let frame = FRAME.fetch_add(1, Relaxed);
+    match then(frame) {
         Then::Nothing => {}
-        Then::Begins => ON.store(true, Relaxed),
+        Then::Begins => {
+            BY_PROGRAM.store(goes_by_program(frame), Relaxed);
+            ON.store(true, Relaxed);
+        }
         Then::Seen(last) => {
             clock.frame();
             if last {
@@ -438,6 +480,15 @@ mod tests {
         for (name, sort) in sorts {
             assert_eq!(sort_of(name), sort);
         }
+    }
+
+    #[test]
+    fn draws_are_told_by_the_program_that_colours_them() {
+        assert_eq!(last_program("draws ms=1 ps=2 to [tex4:Target tex9:DepthRead]"), Some("ps=2"));
+        assert_eq!(last_program("draws ms=1 to [tex9:Depth]"), Some("ms=1"));
+        assert_eq!(last_program("draws  to [tex9:Depth]"), None);
+        assert_eq!(last_program("cs=34fb51b8a0312e82"), None);
+        assert_eq!([1, 2, 3, 4].map(|n| goes_by_program(n * EVERY)), [false, true, false, true]);
     }
 
     #[test]

@@ -187,6 +187,8 @@ const PROMOTIONS: &[(&str, [&str; 4])] = &[
     promotion_contract!("34fb51b8a0312e82.compute"),
     promotion_contract!("940c2635dc1312f4.compute"),
     promotion_contract!("ab5455fc6abb804f.compute"),
+    promotion_contract!("be6ce5d849d51127.compute"),
+    promotion_contract!("922e1d0ee1e19a85.compute"),
     promotion_contract!("f0c91b4d2578f5bf.compute"),
 ];
 
@@ -445,10 +447,11 @@ const GATHER_COMPUTE: [&str; 24] = [
     "dd1a1a8167ae636e", "df3aef23e6df0b24", "e5008781a83e9e6d", "ede59e0c382bd4d9",
 ];
 
-/// Shiraz: the sun's shadow in tiles with casters that let light through in a colour (`CS_ShadowRenderTiledCascadesAlpha`,
-/// from Tequila, GPL-3.0-or-later). It takes two waves of 32 lanes for a console wave, so it is for hosts of such waves, and
-/// NVIDIA's drivers 616 to 620 are said to make it wrong for Blackwell cards: there the translation runs.
-const SUN_THROUGH_COLOUR: &str = "ab5455fc6abb804f";
+/// Shiraz: the sun's shadow in tiles, from Tequila (GPL-3.0-or-later): with casters that let light through in a colour
+/// (`CS_ShadowRenderTiledCascadesAlpha`), and of every second pixel, without such casters and with them (`...CB`, `...AlphaCB`). They take two waves
+/// of 32 lanes for a console wave, so they are for hosts of such waves, and NVIDIA's drivers 616 to 620 are said to compile their like badly for
+/// Blackwell cards: there the translations run.
+const SUN_IN_TILES: [&str; 3] = ["ab5455fc6abb804f", "be6ce5d849d51127", "922e1d0ee1e19a85"];
 
 /// Pixel replacements that read the view heap without the first-lane
 /// fallback (LarpCity v1.4-rc.4): where the translation takes that fallback,
@@ -456,7 +459,7 @@ const SUN_THROUGH_COLOUR: &str = "ab5455fc6abb804f";
 const HEAP_FIRST_LANE_FALLBACK_PIXEL: [&str; 2] = ["19acd330dacc8f32", "6539386abadf88c7"];
 
 fn wave_profile_allowed(hash: &str, stage: &str, host_wave32: bool) -> bool {
-    host_wave32 || stage != "compute" || !(WAVE32_ONLY_COMPUTE.contains(&hash) || GATHER_COMPUTE.contains(&hash) || hash == SUN_THROUGH_COLOUR)
+    host_wave32 || stage != "compute" || !(WAVE32_ONLY_COMPUTE.contains(&hash) || GATHER_COMPUTE.contains(&hash) || SUN_IN_TILES.contains(&hash))
 }
 
 fn heap_first_lane_allowed(hash: &str, stage: &str, heap_first_lane: bool) -> bool {
@@ -468,7 +471,7 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
     if !wave_profile_allowed(hash, stage, larp_shader::emit::host_uses_wave32())
         || !heap_first_lane_allowed(hash, stage, larp_shader::emit::heap_first_lane_enabled())
-        || hash == SUN_THROUGH_COLOUR && crate::host::shadow_od()
+        || SUN_IN_TILES.contains(&hash) && crate::host::shadow_od()
     {
         return None;
     }
@@ -2265,15 +2268,18 @@ mod tests {
             assert!(dwords <= 64, "{hash}: {dwords} words of a root signature");
         }
 
-        // The sun's shadow through colours: twelve words of user data, the list of its views (t252), and no room to spare.
-        let at = |kind: &str| replace_dir.join(format!("{}.compute.{kind}", super::SUN_THROUGH_COLOUR));
-        let (cbvs, tuavs) = (super::read_cbvs(&at("cbvs")).unwrap(), super::read_tuavs(&at("tuavs")).unwrap());
-        let ((shift, srvs), (_, tsrvs)) = (super::read_srvs(&at("srvs")).unwrap(), super::read_tsrvs(&at("tsrvs")).unwrap());
-        let own: Vec<u8> = cbvs.iter().map(|c| c.0).collect();
-        let raw: Vec<u8> = srvs.iter().map(|t| t.0).chain([larp_shader::emit::SLOT_TABLES]).collect();
-        let tables = larp_shader::emit::promoted_tables_of(tsrvs.len(), 0, 0, tuavs.len());
-        assert_eq!((shift, larp_shader::emit::root_dwords_of(12, &own, &raw, &[], tables)), (8, 63));
-        assert!(super::wave_profile_allowed(super::SUN_THROUGH_COLOUR, "compute", true));
-        assert!(!super::wave_profile_allowed(super::SUN_THROUGH_COLOUR, "compute", false));
+        // The sun's shadow in tiles: twelve words of user data, the list of its views (t252), and hardly room to spare. What says of each pixel
+        // whether it is wanted holds integers.
+        for (hash, words) in super::SUN_IN_TILES.into_iter().zip([63, 61, 61]) {
+            let at = |kind: &str| replace_dir.join(format!("{hash}.compute.{kind}"));
+            let (cbvs, tuavs) = (super::read_cbvs(&at("cbvs")).unwrap(), super::read_tuavs(&at("tuavs")).unwrap());
+            let ((shift, srvs), (_, tsrvs)) = (super::read_srvs(&at("srvs")).unwrap(), super::read_tsrvs(&at("tsrvs")).unwrap());
+            let own: Vec<u8> = cbvs.iter().map(|c| c.0).collect();
+            let raw: Vec<u8> = srvs.iter().map(|t| t.0).chain([larp_shader::emit::SLOT_TABLES]).collect();
+            let tables = larp_shader::emit::promoted_tables_of(tsrvs.len(), 0, 0, tuavs.len());
+            assert_eq!((shift, larp_shader::emit::root_dwords_of(12, &own, &raw, &[], tables)), (8, words), "{hash}");
+            assert!(tsrvs.iter().any(|t| (t.1, t.2, t.3) == (0, 5, 10 | 0x80)), "{hash}");
+            assert!(super::wave_profile_allowed(hash, "compute", true) && !super::wave_profile_allowed(hash, "compute", false));
+        }
     }
 }

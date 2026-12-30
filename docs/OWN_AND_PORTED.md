@@ -79,7 +79,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | 4.0: less copied without Resizable BAR | Mandy `6ef00b432`, `86ae13541`, `9f87631c2` | Close to the source, under Shiraz's names. |
 | 4.0: reads put into a stream at a bad moment, saves without a thread | Vodka Continued `a8a92705`, `147ba0ee` | Written into Shiraz's own reads and its end of the game. |
 | 4.0: 24 marches through fog and clouds (Default), the local exposure (both) | Tequila `337da2c`, `b2c6155` | As they are in Default; Native's exposure opens its views by the title's tables. |
-| After 4.0: the sun's shadow through colours in Default (`ab5455fc`) | Tequila (0.7.2) for its bindings, Darner's program (in Native since 3.9) for its shadow | Put together from the two: Native's picture, read the way Default finds its views. |
+| After 4.0: three of the sun's shadow programs in Default (`ab5455fc`, `be6ce5d8`, `922e1d0e`) | Tequila (0.7.2, and the two of every second pixel from before its `ba9b1267`) | The title's own edge, not Tequila's averaged one. The words of the mask are read as integers. |
 | Pictures the frame no longer uses | Mandy `475b59b8d` | In place of Shiraz's first version; `SHIRAZ_NATIVE_STALE_AWAY` still turns it off. |
 | Buffer heaps of 4 MiB, less in reserve | Mandy `27f063eba`, `9546fef0c` | With Shiraz's order, the fullest heap first. What no hole takes goes beside the card only on cards of 5 to 8 GB. |
 | Memory, processor work, crash and picture fixes of 3.8 | Mandy, about 45 changes, named in the commits | Fitted to Shiraz's own handling of finished textures and heaps. A changed pack is remade once, only the programs that changed. |

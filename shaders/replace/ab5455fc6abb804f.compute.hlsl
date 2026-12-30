@@ -51,7 +51,7 @@ Texture2D<float4> tex_0_520 : register(t16, space2);        // nearest and farth
 Texture2DArray<float4> tex_0_5e0 : register(t17, space2);   // noise
 Texture2D<float4> tex_0_720 : register(t18, space2);
 Texture2D<float4> tex_0_760 : register(t19, space2);
-Buffer<float4> tex_0_a0 : register(t20, space2);            // a bit a pixel
+Buffer<uint4> tex_0_a0 : register(t20, space2);             // a bit a pixel, as integers (R32_UINT)
 Texture2D<float4> tex_0_2c0 : register(t21, space2);
 Texture2D<uint4> tex_0_320 : register(t22, space2);         // .y: kind of surface
 Texture2D<float4> tex_0_3c0 : register(t23, space2);        // .w: material
@@ -876,7 +876,7 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
             {
                 // Region A2: Overlay / wetness / hair decal normal blending (0x0a10..0x0fdc).
                 uint lin_idx = uint(fmad(target_w, float(py), float(px)));
-                uint mask_bit = (1u << (lin_idx & 31u)) & asuint(tex_0_a0.Load(min(lin_idx >> 5u, MAX_INDEX)).x);
+                uint mask_bit = (1u << (lin_idx & 31u)) & tex_0_a0.Load(min(lin_idx >> 5u, MAX_INDEX)).x;
                 float4 gb480 = tex_0_480.Load(pix_coord);
                 float4 gb740 = tex_0_740.Load(pix_coord);
 
