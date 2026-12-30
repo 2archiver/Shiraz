@@ -6,7 +6,7 @@ by part, what Shiraz wrote, what it took and changed, and what it took as it was
 
 **Share of the code.** In 3.9, of about 490,100 lines of Rust under `native/`, about 7,300 (1.49%) were Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. The fixes both
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. In 4.2 it is about 11,700 of 497,800 lines (2.3%), without the taking apart of mesh programs, which is SlopFactory's and Visix's. The fixes both
 renderers share (`crates/shiraz-fixes`) are not under `native/` either: about 2,100 lines of 3.9's there are Shiraz's own, and are not in the share.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
