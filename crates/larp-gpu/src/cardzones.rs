@@ -83,11 +83,15 @@
 //! behind its last timestamp. That last is measured: one
 //! close in [`PROBE_EVERY`] reads its timestamps back twice with a
 //! timestamp between, and the report scales what the first took.
+//!
+//! Shiraz: in every run a short look at the same ([`step`]): eight frames of
+//! play every few minutes, and one line in the log for them ([`look_report`]).
+//! Between two looks no list takes a timestamp. `SHIRAZ_CARD_LOOK=0`: none.
 
 use crate::host::HostList;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_HEAP_FLAG_NONE, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_READBACK, D3D12_QUERY_HEAP_DESC,
@@ -122,7 +126,96 @@ fn times_init(on: &OnceLock<bool>) -> bool {
 /// Whether lists take timestamps at all in this run.
 #[inline(always)]
 fn on() -> bool {
-    larp_tracy::ON || times()
+    larp_tracy::ON || times() || LOOK.load(Ordering::Relaxed) != RESTS
+}
+
+/// Shiraz: where the short look stands ([`step`]).
+static LOOK: AtomicU8 = AtomicU8::new(RESTS);
+/// No list takes timestamps.
+const RESTS: u8 = 0;
+/// Lists begun now take them.
+const LOOKS: u8 = 1;
+/// No more lists take them; those that did come back from the card.
+const LANDS: u8 = 2;
+/// Frames of play a look takes in. (Lists are recorded ahead of the frame that ends, so of the first and the last only a part is.)
+const LOOKED_AT: u32 = 8;
+/// Frames after them until all their lists are back.
+const LANDING: u32 = 40;
+/// From one look to the next, and to the first one.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(180);
+/// A frame with fewer draws is a menu or a loading screen.
+const PLAY_DRAWS: u64 = 500;
+
+/// Whether lists begun now take timestamps for a short look.
+#[inline(always)]
+fn looking() -> bool {
+    LOOK.load(Ordering::Relaxed) == LOOKS
+}
+
+/// Whether what lands is summed by what ran.
+fn summed() -> bool {
+    times() || LOOK.load(Ordering::Relaxed) != RESTS
+}
+
+/// What the end of a frame makes of the look at `state`, `frames` frames into it: the new two, and whether the look is over and to be told.
+/// `due`: the time between two looks has passed; `play`: the frame was one of play.
+fn step(state: u8, frames: u32, due: bool, play: bool) -> (u8, u32, bool) {
+    match state {
+        RESTS if due && play => (LOOKS, 0, false),
+        RESTS => (RESTS, 0, false),
+        LOOKS if frames + 1 < LOOKED_AT => (LOOKS, frames + 1, false),
+        LOOKS => (LANDS, 0, false),
+        _ if frames + 1 < LANDING => (LANDS, frames + 1, false),
+        _ => (RESTS, 0, true),
+    }
+}
+
+/// At each frame presented, with the short looks on: the next step of the look ([`step`]).
+fn look() {
+    static ON: OnceLock<bool> = OnceLock::new();
+    static FRAMES_IN: AtomicU32 = AtomicU32::new(0);
+    static DRAWN: AtomicU64 = AtomicU64::new(0);
+    /// When the last look began, and how long its frames took, in ms.
+    static SINCE: Mutex<Option<(std::time::Instant, f64)>> = Mutex::new(None);
+    // (A profiler's build, or one that sums all the time, has the numbers already.)
+    if !*ON.get_or_init(|| {
+        !larp_tracy::ON
+            && !times()
+            && !std::env::var("SHIRAZ_CARD_LOOK").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"))
+    }) {
+        return;
+    }
+    let drawn = crate::draw::drawn();
+    let play = drawn.saturating_sub(DRAWN.swap(drawn, Ordering::Relaxed)) >= PLAY_DRAWS;
+    let state = LOOK.load(Ordering::Relaxed);
+    let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    let (began, _) = *since.get_or_insert((now, 0.0));
+    let (next, frames, over) = step(state, FRAMES_IN.load(Ordering::Relaxed), now - began >= LOOK_EVERY, play);
+    FRAMES_IN.store(frames, Ordering::Relaxed);
+    if next == state {
+        return;
+    }
+    match next {
+        LOOKS => {
+            for queue in 0..2 {
+                *SUMS[queue].lock().unwrap_or_else(|e| e.into_inner()) = None;
+                let mut spans = SPANS[queue].lock().unwrap_or_else(|e| e.into_inner());
+                spans.spans.clear();
+                (spans.reach, spans.submission) = (0, 0);
+            }
+            FULL.store(0, Ordering::Relaxed);
+            *since = Some((now, 0.0));
+        }
+        LANDS => *since = Some((began, (now - began).as_secs_f64() * 1e3 / f64::from(LOOKED_AT))),
+        _ => {}
+    }
+    LOOK.store(next, Ordering::Relaxed);
+    if over {
+        let ms = since.map_or(0.0, |(_, ms)| ms);
+        drop(since);
+        look_report(ms);
+    }
 }
 
 /// Whether a draw is marked by its pipeline and not by its targets.
@@ -131,10 +224,23 @@ pub(crate) fn draws_by_pipeline() -> bool {
     times()
 }
 
+/// The same for the mark itself, which a short look takes by pipeline too.
+#[inline(always)]
+pub(crate) fn marks_by_pipeline() -> bool {
+    !larp_tracy::ON || times()
+}
+
 /// Marks a list keeps: one timestamp each and one at the close. By
 /// pipeline a list marks far more often than for the profiler's zones.
 fn limit() -> usize {
-    if times() { 4095 } else { 255 }
+    if times() {
+        4095
+    } else if larp_tracy::ON {
+        255
+    } else {
+        // (A short look's: with the close's and one to spare its read-back fills 32 KiB.)
+        2046
+    }
 }
 
 /// Marks not taken since the last report because their list was full.
@@ -151,6 +257,7 @@ pub(crate) fn frame() {
     if times() {
         FRAMES.fetch_add(1, Ordering::Relaxed);
     }
+    look();
 }
 
 thread_local! {
@@ -219,7 +326,8 @@ impl OnList {
 
     /// For a list taken into use again.
     pub(crate) fn reset(&self) {
-        if !on() {
+        // (Shiraz: by its own marks, not by `on`: a short look may be over by now.)
+        if self.key.load(Ordering::Relaxed) == 0 {
             return;
         }
         self.key.store(0, Ordering::Relaxed);
@@ -299,7 +407,7 @@ fn marked(
     zones.key.store(key, Ordering::Relaxed);
     let mut m = zones.marks();
     if m.marks.is_empty() {
-        m.on = times() || larp_tracy::connected();
+        m.on = times() || looking() || larp_tracy::connected();
         if m.on && m.stamps.is_none() {
             m.stamps = stamps(limit() as u32 + 2);
             m.on = m.stamps.is_some();
@@ -407,7 +515,7 @@ static SPARE: Mutex<Vec<Layer>> = Mutex::new(Vec::new());
 /// goes to the graphics queue at once, ahead of the submission's lists;
 /// else it runs among them. [`layer_close`] takes its last.
 pub(crate) fn layer(list: &ID3D12GraphicsCommandList, ahead: bool, name: &'static str) {
-    if !on() || !(times() || larp_tracy::connected()) {
+    if !on() || !(times() || looking() || larp_tracy::connected()) {
         return;
     }
     let spare = SPARE.lock().unwrap_or_else(|e| e.into_inner()).pop();
@@ -673,7 +781,7 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     // SAFETY: the mapped buffer the list's run copied `closed` timestamps
     // into; the run is over.
     let t = unsafe { std::slice::from_raw_parts(stamps.at, m.closed + usize::from(m.probed)) };
-    if times() {
+    if summed() {
         sum(queue, &m.marks, t);
         // The list's end: its close, or behind the read-back a close that
         // measured it took first, so that the time to the next list holds
@@ -982,6 +1090,92 @@ pub(crate) fn report() {
     }
 }
 
+/// Shiraz: a short look's line in the log ([`step`]), whose frames took `whole` ms each: per queue the work by its sorts, the time between lists, then
+/// the programs of dispatches and the draws by their last stage's program, the heaviest first.
+fn look_report(whole: f64) {
+    let frames = f64::from(LOOKED_AT);
+    let mut text = String::new();
+    for queue in 0..2 {
+        let gaps = between(queue, 0);
+        let sums = SUMS[queue].lock().unwrap_or_else(|e| e.into_inner()).take();
+        let hz = crate::host::host().and_then(|h| h.queue_clock(queue)).map_or(0, |(_, hz)| hz);
+        let Some(sums) = sums.filter(|s| hz != 0 && !s.is_empty()) else {
+            continue;
+        };
+        let ms = |ticks: u64| ticks as f64 * 1e3 / hz as f64 / frames;
+        let told = Told::of(&sums);
+        text.push_str(&format!(
+            " the {} queue worked {:.2} ms, with {:.2} ms between its lists: {};",
+            ["graphics", "compute"][queue],
+            ms(told.all),
+            ms(gaps.all.ticks),
+            told.sorts.iter().map(|(name, ticks, kinds)| format!("{:.2} ms {name} ({kinds})", ms(*ticks))).collect::<Vec<_>>().join(", "),
+        ));
+        for (what, heaviest, shown) in [("programs", &told.programs, [24, 6]), ("draws by their pixel program", &told.draws, [24, 6]), ("our own", &told.own, [6, 3])] {
+            if heaviest.is_empty() {
+                continue;
+            }
+            text.push_str(&format!(" {what}:"));
+            for (name, ticks, count) in heaviest.iter().take(shown[queue]) {
+                text.push_str(&format!(" | {:.2} ({:.1}x) {name}", ms(*ticks), *count as f64 / frames));
+            }
+            text.push(';');
+        }
+    }
+    if text.is_empty() {
+        return;
+    }
+    tracing::info!(
+        "the card's time per frame over {LOOKED_AT} frames of {whole:.1} ms, {:.0} marks not taken (SHIRAZ_CARD_LOOK=0 leaves these looks out):{text}",
+        FULL.swap(0, Ordering::Relaxed)
+    );
+}
+
+/// What a short look's line tells of one queue, ticks each, the most first.
+#[derive(Default)]
+struct Told {
+    all: u64,
+    /// Sort of work, ticks, how many kinds.
+    sorts: Vec<(&'static str, u64, usize)>,
+    /// Of dispatches the program, ticks, stretches.
+    programs: Vec<(String, u64, u64)>,
+    /// The draws of all pipelines with the same last stage.
+    draws: Vec<(String, u64, u64)>,
+    /// The layer's own work by its name.
+    own: Vec<(String, u64, u64)>,
+}
+
+impl Told {
+    fn of(sums: &std::collections::HashMap<String, Sum>) -> Self {
+        let mut told = Told::default();
+        let mut sorts = [("draws", 0, 0), ("dispatches", 0, 0), ("our own work", 0, 0), ("clears, copies and waits before them", 0, 0)];
+        let mut draws: std::collections::HashMap<&str, (u64, u64)> = Default::default();
+        for (name, s) in sums {
+            let sort = if let Some(programs) = name.strip_prefix(DRAWS) {
+                let of = draws.entry(programs.rsplit(" + ").next().unwrap_or(programs)).or_default();
+                (of.0, of.1) = (of.0 + s.ticks, of.1 + s.stretches);
+                0
+            } else if let Some(own) = name.strip_prefix("layer: ") {
+                told.own.push((own.to_owned(), s.ticks, s.stretches));
+                2
+            } else if name == START {
+                3
+            } else {
+                told.programs.push((name.strip_prefix("compute ").unwrap_or(name).to_owned(), s.ticks, s.stretches));
+                1
+            };
+            told.all += s.ticks;
+            (sorts[sort].1, sorts[sort].2) = (sorts[sort].1 + s.ticks, sorts[sort].2 + 1);
+        }
+        told.sorts = sorts.into_iter().filter(|s| s.2 > 0).collect();
+        told.draws = draws.into_iter().map(|(name, (ticks, count))| (name.strip_prefix("pixel ").unwrap_or(name).to_owned(), ticks, count)).collect();
+        for all in [&mut told.programs, &mut told.draws, &mut told.own] {
+            all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        }
+        told
+    }
+}
+
 /// What the name of a graphics pipeline's work starts with ([`pipeline`];
 /// [`report`] finds the draws by it).
 const DRAWS: &str = "draws: ";
@@ -1022,5 +1216,48 @@ pub(crate) fn program(stage: &str, hash: &str) -> Cow<'static, str> {
         Some(name) if times() => Cow::Owned(format!("{name} [{stage} {hash}]")),
         Some(name) => Cow::Owned(name.clone()),
         None => Cow::Owned(format!("{stage} {hash}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A look comes in play only, takes its frames, waits for their lists and is told once.
+    #[test]
+    fn a_short_look_runs_its_course() {
+        let (mut state, mut frames) = (RESTS, 0);
+        for (due, play) in [(false, true), (true, false)] {
+            assert_eq!(step(state, frames, due, play), (RESTS, 0, false));
+        }
+        let (mut looked, mut told) = (0, 0);
+        for n in 0..LOOKED_AT + LANDING + 1 {
+            let over;
+            (state, frames, over) = step(state, frames, n == 0, true);
+            looked += u32::from(state == LOOKS);
+            told += u32::from(over);
+        }
+        assert_eq!((state, looked, told), (RESTS, LOOKED_AT, 1));
+    }
+
+    /// The line's sums: draws of several pipelines under their pixel program, dispatches by theirs, the rest by its sort.
+    #[test]
+    fn a_short_look_tells_its_sorts() {
+        let sum = |ticks| Sum { stretches: 2, ticks, longest: ticks };
+        let sums = [
+            ("draws: mesh aa + pixel cc", sum(5)),
+            ("draws: mesh bb + pixel cc", sum(7)),
+            ("draws: vertex dd", sum(20)),
+            ("compute ee", sum(3)),
+            ("compute ff", sum(4)),
+            ("layer: texture uploads", sum(1)),
+            (START, sum(2)),
+        ];
+        let told = Told::of(&sums.into_iter().map(|(name, s)| (name.to_owned(), s)).collect());
+        assert_eq!(told.all, 42);
+        assert_eq!(told.sorts, [("draws", 32, 3), ("dispatches", 7, 2), ("our own work", 1, 1), ("clears, copies and waits before them", 2, 1)]);
+        assert_eq!(told.draws, [("vertex dd".to_owned(), 20, 2), ("cc".to_owned(), 12, 4)]);
+        assert_eq!(told.programs, [("ff".to_owned(), 4, 2), ("ee".to_owned(), 3, 2)]);
+        assert_eq!(told.own, [("texture uploads".to_owned(), 1, 2)]);
     }
 }

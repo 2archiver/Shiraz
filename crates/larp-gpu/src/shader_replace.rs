@@ -186,6 +186,7 @@ const PROMOTIONS: &[(&str, [&str; 4])] = &[
     promotion_contract!("2dc364df5d3278b8.compute"),
     promotion_contract!("34fb51b8a0312e82.compute"),
     promotion_contract!("940c2635dc1312f4.compute"),
+    promotion_contract!("ab5455fc6abb804f.compute"),
     promotion_contract!("f0c91b4d2578f5bf.compute"),
 ];
 
@@ -444,13 +445,18 @@ const GATHER_COMPUTE: [&str; 24] = [
     "dd1a1a8167ae636e", "df3aef23e6df0b24", "e5008781a83e9e6d", "ede59e0c382bd4d9",
 ];
 
+/// Shiraz: the sun's shadow in tiles with casters that let light through in a colour (`CS_ShadowRenderTiledCascadesAlpha`,
+/// from Tequila, GPL-3.0-or-later). It takes two waves of 32 lanes for a console wave, so it is for hosts of such waves, and
+/// NVIDIA's drivers 616 to 620 are said to make it wrong for Blackwell cards: there the translation runs.
+const SUN_THROUGH_COLOUR: &str = "ab5455fc6abb804f";
+
 /// Pixel replacements that read the view heap without the first-lane
 /// fallback (LarpCity v1.4-rc.4): where the translation takes that fallback,
 /// the translation is used.
 const HEAP_FIRST_LANE_FALLBACK_PIXEL: [&str; 2] = ["19acd330dacc8f32", "6539386abadf88c7"];
 
 fn wave_profile_allowed(hash: &str, stage: &str, host_wave32: bool) -> bool {
-    host_wave32 || stage != "compute" || !(WAVE32_ONLY_COMPUTE.contains(&hash) || GATHER_COMPUTE.contains(&hash))
+    host_wave32 || stage != "compute" || !(WAVE32_ONLY_COMPUTE.contains(&hash) || GATHER_COMPUTE.contains(&hash) || hash == SUN_THROUGH_COLOUR)
 }
 
 fn heap_first_lane_allowed(hash: &str, stage: &str, heap_first_lane: bool) -> bool {
@@ -462,6 +468,7 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
     if !wave_profile_allowed(hash, stage, larp_shader::emit::host_uses_wave32())
         || !heap_first_lane_allowed(hash, stage, larp_shader::emit::heap_first_lane_enabled())
+        || hash == SUN_THROUGH_COLOUR && crate::host::shadow_od()
     {
         return None;
     }
@@ -2257,5 +2264,16 @@ mod tests {
             let dwords = larp_shader::emit::root_dwords_of(8, &own, &raw, &[], tables);
             assert!(dwords <= 64, "{hash}: {dwords} words of a root signature");
         }
+
+        // The sun's shadow through colours: twelve words of user data, the list of its views (t252), and no room to spare.
+        let at = |kind: &str| replace_dir.join(format!("{}.compute.{kind}", super::SUN_THROUGH_COLOUR));
+        let (cbvs, tuavs) = (super::read_cbvs(&at("cbvs")).unwrap(), super::read_tuavs(&at("tuavs")).unwrap());
+        let ((shift, srvs), (_, tsrvs)) = (super::read_srvs(&at("srvs")).unwrap(), super::read_tsrvs(&at("tsrvs")).unwrap());
+        let own: Vec<u8> = cbvs.iter().map(|c| c.0).collect();
+        let raw: Vec<u8> = srvs.iter().map(|t| t.0).chain([larp_shader::emit::SLOT_TABLES]).collect();
+        let tables = larp_shader::emit::promoted_tables_of(tsrvs.len(), 0, 0, tuavs.len());
+        assert_eq!((shift, larp_shader::emit::root_dwords_of(12, &own, &raw, &[], tables)), (8, 63));
+        assert!(super::wave_profile_allowed(super::SUN_THROUGH_COLOUR, "compute", true));
+        assert!(!super::wave_profile_allowed(super::SUN_THROUGH_COLOUR, "compute", false));
     }
 }

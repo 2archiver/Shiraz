@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**Default**
+
+- **The sun's shadow through leaves and coloured glass costs less for the same picture.** Native has the faster program since 3.9, and Default has it now too. On a GTX 1650 it could give up to half a millisecond of a frame, an estimate from our logs. For cards that work in groups of 32 (NVIDIA). The way it finds its pictures is Tequila's, what it does with them is Native's.
+- **The log says where the card's time goes.** Every three minutes of play Shiraz looks at eight frames and writes one line: which shaders and draws took how long. Native does this already. Nothing on the screen, and nothing to set.
+
 ## 4.0 — Shiraz 4.0: less work for the card, menus without the city behind them, fewer freezes
 
 **Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.
