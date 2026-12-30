@@ -1748,10 +1748,11 @@ impl HostPipeline {
             let mut made = match as_before {
                 Some((ms, ps)) => {
                     let made = make(ms, ps);
-                    // (The list of what is ready has it under the other's name, and that is still to be made.)
-                    let _ = super::blobs::take_last_name();
-                    if made.is_ok() {
-                        shiraz_fixes::mesh_room::as_before();
+                    // (Passed over at the start: it is on disk, so there is nothing to make.)
+                    if made.is_ok() || super::blobs::passed_over() {
+                        if made.is_ok() {
+                            shiraz_fixes::mesh_room::as_before();
+                        }
                         made
                     } else {
                         make(code(0), code(1))

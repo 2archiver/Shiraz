@@ -22,6 +22,7 @@ pub fn set_people(asked: Option<f32>) {
     let share = share(asked);
     PEOPLE.store(share.to_bits(), Release);
     ROOM.store(share.min(1.0).to_bits(), Release);
+    shiraz_fixes::cars_in_view::people(share);
 }
 
 /// Cars, on the road and parked.

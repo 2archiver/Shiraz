@@ -307,6 +307,7 @@ pub fn save_pipelines_on_launcher_stop() {
             return;
         }
         tracing::info!("Stop pressed in the launcher: saving compiled pipelines before the game is closed");
+        shiraz_fixes::settings_pages::all_is_well();
         super::xgamesave::flush_on_console_event();
         larp_gpu::pipeline::save_pipeline_cache();
         // SAFETY: as above.

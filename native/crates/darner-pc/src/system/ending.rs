@@ -97,6 +97,7 @@ fn when_stopped(name: &str, stopped: impl FnOnce(usize) + Send + 'static) -> boo
     let wait = move || {
         // SAFETY: an event of this process's, never closed.
         if unsafe { WaitForSingleObject(asked as HANDLE, INFINITE) } == 0 {
+            shiraz_fixes::settings_pages::all_is_well();
             stopped(saved);
         }
     };

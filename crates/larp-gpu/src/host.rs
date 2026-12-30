@@ -17246,7 +17246,8 @@ impl Meter {
                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
                  {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions; over the \
-                 last {seconds} s, the slowest second {slowest_fps:.1} fps ({slowest_ms:.1} ms/frame)",
+                 last {seconds} s, the slowest second {slowest_fps:.1} fps ({slowest_ms:.1} ms/frame); {shares}",
+                shares = shiraz_fixes::cars_in_view::shares(),
                 making = crate::pipeline::making(),
                 seconds = w.seconds,
             );

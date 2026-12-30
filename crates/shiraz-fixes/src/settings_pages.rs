@@ -180,8 +180,19 @@ static LEAVES: AtomicBool = AtomicBool::new(false);
 static RESTING: AtomicBool = AtomicBool::new(false);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
-/// There while something is left out.
+/// There while it isn't sure yet that a frame without its city works: a game that ends meanwhile draws it the next time.
 static MARK: OnceLock<PathBuf> = OnceLock::new();
+
+/// So many frames without the city, some five seconds: longer than Windows gives a card that hangs.
+const WORKS: u32 = 300;
+
+/// A game that ends from here on doesn't end because of what was left out: it has worked for a while, it is over, or somebody asked the game to close
+/// (Stop in the launcher). In 4.0 a Stop on a settings page counted as a crash, and the next start drew the city behind those pages again.
+pub fn all_is_well() {
+    if let Some(mark) = MARK.get() {
+        let _ = std::fs::remove_file(mark);
+    }
+}
 
 /// Whether the engine is to record this stretch of the frame: each time it is about to.
 pub fn records(id: u32) -> bool {
@@ -235,6 +246,9 @@ fn begins(base: usize) {
     let now = Now { before, paused, camera, at: Instant::now() };
     let said = watch.begins(&now);
     RESTING.store(watch.rests(), Relaxed);
+    if watch.leaves && watch.frames == WORKS {
+        all_is_well();
+    }
     if said.is_none() {
         return;
     }
@@ -256,9 +270,7 @@ fn begins(base: usize) {
             );
         }
         Some(Said::Ends(frames, ms)) => {
-            if let Some(mark) = MARK.get() {
-                let _ = std::fs::remove_file(mark);
-            }
+            all_is_well();
             tracing::info!(frames, frame_ms = ms, camera_moved = watch.moved, "settings pages: over; the whole frame is drawn again");
         }
         None => {}
@@ -285,7 +297,7 @@ fn parts(base: usize) -> Vec<u32> {
     table().map_or_else(Vec::new, |table| table.chunks_exact(16).filter_map(shows).take(24).collect())
 }
 
-/// Before the game runs. `folder`: where a file says that something is left out, as long as it is.
+/// Before the game runs. `folder`: where a file says that something is left out, until it is sure that this works.
 pub fn install(blake3_hex: &str, base: usize, folder: Option<&Path>) {
     if blake3_hex != crate::BUILD {
         return;
@@ -296,7 +308,7 @@ pub fn install(blake3_hex: &str, base: usize, folder: Option<&Path>) {
     }
     if let Some(mark) = folder.map(|folder| folder.join("settings-pages.tried")) {
         if std::fs::remove_file(&mark).is_ok() {
-            tracing::warn!("settings pages: the last run ended while the city behind them was left out: in this one it is drawn");
+            tracing::warn!("settings pages: the last run ended just after the city behind them was left out: in this one it is drawn");
             return;
         }
         let _ = MARK.set(mark);
@@ -393,6 +405,16 @@ mod tests {
         game.frames(10, CITY, true, 1.0);
         assert_eq!(game.watch.menus, MENUS);
         assert!(game.watch.leaves && !game.watch.kept().has(22) && game.watch.kept().has(29));
+    }
+
+    #[test]
+    fn a_game_that_is_asked_to_close_leaves_no_mark() {
+        let mark = std::env::temp_dir().join(format!("settings-pages-{}.tried", std::process::id()));
+        std::fs::write(&mark, b"").unwrap();
+        assert!(MARK.set(mark.clone()).is_ok(), "no other test has one");
+        all_is_well();
+        assert!(!mark.exists());
+        all_is_well();
     }
 
     #[test]

@@ -98,7 +98,13 @@ fn rate(times: &mut [f32], all: Duration, draws: u64) -> Option<[String; 2]> {
             at(99),
             times[last]
         ),
-        format!("{:.1} fps, {:.1} ms/frame, {} draws/frame", each / seconds, seconds * 1000.0 / each, draws / n as u64),
+        format!(
+            "{:.1} fps, {:.1} ms/frame, {} draws/frame; {}",
+            each / seconds,
+            seconds * 1000.0 / each,
+            draws / n as u64,
+            shiraz_fixes::cars_in_view::shares()
+        ),
     ])
 }
 
@@ -134,7 +140,7 @@ mod tests {
         let mut times: Vec<f32> = (0..100).map(|n| if n == 50 { 300.0 } else if n % 25 == 3 { 40.0 } else { 20.0 }).collect();
         let [presents, fps] = rate(&mut times, Duration::from_secs(5), 512_345).unwrap();
         assert_eq!(presents, "times between presents over 100 frames: shortest 20.0 ms, median 20.0, 95th percentile 20.0, 99th 40.0, longest 300.0");
-        assert_eq!(fps, "20.0 fps, 50.0 ms/frame, 5123 draws/frame");
+        assert_eq!(fps.split_once("; ").unwrap(), ("20.0 fps, 50.0 ms/frame, 5123 draws/frame", &*shiraz_fixes::cars_in_view::shares()));
         assert!(rate(&mut [], Duration::from_secs(5), 1).is_none());
         let memory = in_use([7249 << 20, 11175 << 20, 898 << 20]);
         assert_eq!(memory, "card memory: the card's own in use 7249 MB of a budget of 11175 MB, the PC's shared with the card in use 898 MB");

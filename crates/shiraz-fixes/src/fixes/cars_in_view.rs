@@ -211,6 +211,19 @@ pub fn share(asked: f32, tell: fn(f32)) {
     tell(asked);
 }
 
+static PEOPLE: AtomicU32 = AtomicU32::new(1f32.to_bits());
+
+/// The player's share of people is `asked` from now on: only for the log.
+pub fn people(asked: f32) {
+    PEOPLE.store(asked.to_bits(), Relaxed);
+}
+
+/// The two shares, for the line with the frame rate: as many draws with other shares don't cost the same, and a log that is read later doesn't tell.
+pub fn shares() -> String {
+    let [cars, people] = [&ASKED, &PEOPLE].map(|share| f32::from_bits(share.load(Relaxed)) * 100.0);
+    format!("traffic {cars:.0}%, crowd {people:.0}%")
+}
+
 fn give(others: usize, kept: usize) {
     let now = thinned(f32::from_bits(ASKED.load(Relaxed)), others, kept);
     let was = f32::from_bits(GIVEN.load(Relaxed));

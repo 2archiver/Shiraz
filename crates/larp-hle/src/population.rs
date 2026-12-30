@@ -65,6 +65,16 @@ impl PopulationState {
         self.crowd_hooked.store(crowd, Ordering::Release);
         self.traffic_hooked.store(traffic, Ordering::Release);
         self.sync_targets();
+        self.tell_the_fixes();
+    }
+
+    /// (The settings are read before the hooks are in: told only then, the player's share of traffic was 100% for whoever keeps cars, whatever they
+    /// had chosen.)
+    fn tell_the_fixes(&self) {
+        if std::ptr::eq(self, &STATE) {
+            shiraz_fixes::cars_in_view::people(self.effective_crowd());
+            shiraz_fixes::cars_in_view::share(self.effective_traffic(), Self::traffic_to_game);
+        }
     }
 
     /// (The game makes fewer while cars in view are kept: `shiraz_fixes::cars_in_view`.)
@@ -89,6 +99,7 @@ impl PopulationState {
         self.crowd_cap_scale_bits.store(cap, Ordering::Release);
         self.crowd_scale_bits.store(dens, Ordering::Release);
         self.sync_targets();
+        self.tell_the_fixes();
     }
 
     fn crowd(&self) -> f32 {
@@ -123,9 +134,7 @@ impl PopulationState {
         let dens = clamp_scale(scale).to_bits();
         self.traffic_scale_bits.store(dens, Ordering::Release);
         self.sync_targets();
-        if std::ptr::eq(self, &STATE) {
-            shiraz_fixes::cars_in_view::share(self.effective_traffic(), Self::traffic_to_game);
-        }
+        self.tell_the_fixes();
     }
 
     fn traffic(&self) -> f32 {
@@ -240,6 +249,14 @@ mod tests {
         assert_eq!(traffic(), 1.5);
         set_traffic(Some(f32::INFINITY));
         assert_eq!(traffic(), 1.0);
+
+        // Shiraz: the settings come first at a start, and the hooks after them. (Here, for no two tests may set these at once.)
+        set_traffic(Some(0.25));
+        set_crowd(Some(0.4));
+        mark_hooked(true, true);
+        assert_eq!(shiraz_fixes::cars_in_view::shares(), "traffic 25%, crowd 40%");
+        mark_hooked(false, false);
+        assert_eq!(shiraz_fixes::cars_in_view::shares(), "traffic 100%, crowd 100%");
 
         set_crowd(None);
         set_traffic(None);

@@ -475,13 +475,11 @@ pub(crate) fn take_last_name() -> Option<String> {
     LAST_NAME.with(|name| name.borrow_mut().take())
 }
 
-/// Shiraz: whether a draw takes the pipeline `whole` in place of `less`, the same without what nobody reads (`shiraz_fixes::mesh_room`): it waits for it
-/// now, and only the whole one is on disk, as versions before 4.0 made it. The other would take the driver up to five seconds on a GTX 1650, in which the
-/// game stands still.
+/// Shiraz: whether the pipeline `whole` is taken in place of `less`, the same without what nobody reads (`shiraz_fixes::mesh_room`): only the whole one is on
+/// disk, as versions before 4.0 made it. It draws the same. 4.0 made every one of them anew: 16,900 on a GTX 1650, 24 minutes at the first start after the
+/// update, and up to five seconds of standing still for one that was drawn before its turn came.
 pub(super) fn whole_is_at_hand(less: &str, whole: &str) -> bool {
-    // (The title's own threads make only what they wait for.)
-    let waits = ASKED_FOR.get() || !WAITS_FOR_ROOM.get();
-    waits && !WARMING.get().0 && !on_disk(less) && on_disk(whole)
+    !on_disk(less) && on_disk(whole)
 }
 
 /// The folder this run's blobs are kept in, if a cache folder is configured.
@@ -1628,7 +1626,7 @@ mod tests {
         }
     }
 
-    /// Shiraz: a draw that waits takes the whole pair if only that is kept; whoever makes things ahead makes the one with less.
+    /// Shiraz: what an earlier version made is taken as it is, by a draw that waits and at the start, where it is passed over.
     #[test]
     fn a_draw_takes_what_an_earlier_version_made() {
         let [less, whole] = ["less of a pair, for a test", "the whole pair, for a test"];
@@ -1640,16 +1638,16 @@ mod tests {
         assert!(!whole_is_at_hand(less, whole), "neither is kept");
         queue(whole, true);
         assert!(whole_is_at_hand(less, whole));
-        assert!(!unless_on_disk(true, || whole_is_at_hand(less, whole)).0, "made for its blob alone");
-        waits_for_room();
-        assert!(!whole_is_at_hand(less, whole), "a worker, and nobody waits");
-        asked_for(true);
-        assert!(whole_is_at_hand(less, whole));
+        let (_, passed) = unless_on_disk(true, || {
+            assert!(!pass_over_if_on_disk("mesh", less));
+            assert!(whole_is_at_hand(less, whole) && pass_over_if_on_disk("mesh", whole));
+        });
+        assert!(passed, "nothing is made at the start");
+        assert_eq!(take_last_name().as_deref(), Some(whole), "and the list of what is ready knows it");
         queue(less, true);
         assert!(!whole_is_at_hand(less, whole), "the one with less is there");
         queue(less, false);
         queue(whole, false);
-        asked_for(false);
     }
 
     #[test]

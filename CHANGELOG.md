@@ -5,7 +5,10 @@
 **Both renderers**
 
 - **Freezes of up to five seconds while a shader was made.** 4.0 made shapes lighter for NVIDIA cards, and with that thousands of finished shaders counted as new. If one was needed that wasn't ready, the game stood still until the driver had compiled it: 3.6, 4.3 and 5.0 seconds in one 4.0 session on a GTX 1650. The finished one from before draws the same picture and is still on your disk, so that's used now and the lighter one is made before a later start.
+- **An update keeps the shaders you already have.** 4.0 made some 16,900 of them again at its first start, though the finished ones drew the same picture: 24 minutes on an i7-10750H with a GTX 1650, where 3.9 was ready in one. They're taken as they are now. If you've been through that with 4.0, nothing of it is made again.
 - **Cars that vanish in front of you: in 4.0 the fix never looked at a car.** It found the game's list of cars, held the size of an entry for wrong and left it alone. It now takes the size the game itself gives and checks every car by the number the game has for it. If it still can't read the list, the log says what it found there. Not proven in play yet.
+- **Stop on a settings page doesn't undo the faster settings pages.** If the game ended while the city behind those pages was left out, the next start took that for a crash and drew it again, in either renderer. Stop in the launcher doesn't count any more, nor does anything that happens once a page has worked for five seconds.
+- **The log says traffic and crowd beside the frame rate**, so two sessions can be compared for what they are.
 
 **Launcher**
 
