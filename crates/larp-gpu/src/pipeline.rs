@@ -952,6 +952,8 @@ struct Pipeline {
     /// start if the list had it (`make::listed`), else queued when a draw
     /// first asks for it.
     quad: OnceLock<Arc<make::Pending>>,
+    /// Shiraz: the one that draws the same shapes with vertices ([`vertices`]), if the start had one made.
+    vertices: OnceLock<Option<Arc<make::Pending>>>,
     /// One of the ray-tracing structure builder's ([`of_builder`]): never made nor run.
     builder: bool,
     /// Shiraz 1.9.8: what it draws of the phone ([`phone::role_of`]).
@@ -1036,6 +1038,20 @@ pub(crate) fn quad_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     }
     let p = pipeline(this);
     make::ready(p.quad.get_or_init(|| make::shared(make::Pending::quad_of(&p.host))))
+}
+
+/// Shiraz: the host pipeline that draws what the title's mesh pipeline does with the vertex program its mesh program once was (`crate::corners`);
+/// `None` if there is none (yet). Never waits, and has none made.
+pub(crate) fn vertices<'a>(this: This) -> Option<&'a host::HostPipeline> {
+    if this.is_null() {
+        return None;
+    }
+    let p = pipeline(this);
+    if let Some(known) = p.vertices.get() {
+        return known.as_ref().and_then(make::peek);
+    }
+    // (Asked for once the start has queued them all.)
+    make::listed_all().then(|| p.vertices.get_or_init(|| make::vertices(&p.host)).as_ref().and_then(make::peek))?
 }
 
 /// Shiraz 1.9.8: the phone's screen in a pipeline of its own, Shiraz's own code.
@@ -1283,6 +1299,7 @@ pub(crate) mod phone {
             packet: [0; 8],
             host,
             quad: OnceLock::new(),
+            vertices: OnceLock::new(),
             builder: false,
             shaders,
             bound: std::sync::atomic::AtomicBool::new(false),
@@ -1479,6 +1496,7 @@ fn hand_out(
         packet: [0; 8],
         host,
         quad,
+        vertices: OnceLock::new(),
         builder,
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
@@ -1647,6 +1665,8 @@ pub(crate) mod host;
 pub(crate) mod samplers;
 mod make;
 mod manifest;
+#[cfg(test)]
+pub(crate) mod strip;
 
 pub use host::compiler_guard::with_offline_shader;
 

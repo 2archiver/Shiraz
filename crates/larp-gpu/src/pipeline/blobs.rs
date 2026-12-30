@@ -63,6 +63,8 @@ static DIR: OnceLock<PathBuf> = OnceLock::new();
 /// Keeps compiled pipelines and the lists of the title's creations in
 /// `dir` from now on.
 pub fn use_pipeline_cache(dir: PathBuf) {
+    // Shiraz: what this PC was found to draw the game's shapes faster with stands there too.
+    shiraz_fixes::shapes::begins(Some(&dir), "default");
     let _ = DIR.set(dir);
 }
 

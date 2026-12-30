@@ -1691,7 +1691,7 @@ pub(crate) fn wait_for_copy(list: &HostList, phase: Wait, src: &ID3D12Resource, 
             crate::passes::by(phase.site());
         }
         list.note_gpu_barrier_work();
-        list.bump_indirect_epoch();
+        list.moved_on();
         record_buffers(list, &barriers[..count]);
     } else {
         wait(list, phase);
@@ -1715,7 +1715,7 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
     #[cfg(feature = "diagnostics")]
     crate::passes::by(wait.site());
     list.note_gpu_barrier_work();
-    list.bump_indirect_epoch();
+    list.moved_on();
     let global = wait.global();
     let global = if list.compute { sanitize_compute_global(&global) } else { global };
     record(&list.list7, &[global], &[]);
@@ -1779,7 +1779,7 @@ pub(crate) fn exposure_wait(list: &HostList, hash: &str) {
     #[cfg(feature = "diagnostics")]
     list.note_op(|| format!("wait (ours, before the exposure histograms' sums): global {}", EXPOSURE_WAIT.text()));
     list.note_gpu_barrier_work();
-    list.bump_indirect_epoch();
+    list.moved_on();
     let global = if list.compute { sanitize_compute_global(&EXPOSURE_WAIT) } else { EXPOSURE_WAIT };
     record(&list.list7, &[global], &[]);
 }
@@ -2198,7 +2198,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
             } else {
                 list.note_gpu_barrier_work();
             }
-            list.bump_indirect_epoch();
+            list.moved_on();
             if !(read.zeroed.is_empty() && read.copied.is_empty()) {
                 // Shiraz: discarded targets are zeroed with their barriers,
                 // recorded now, after any the list still holds.
@@ -2955,7 +2955,7 @@ pub(crate) fn sync_wait(list: &HostList) {
     #[cfg(feature = "diagnostics")]
     crate::passes::by(stats::SITE_SYNC);
     list.note_barriers(&[FULL], &[]);
-    list.bump_indirect_epoch();
+    list.moved_on();
     if coalesce_list_barriers() {
         list.queue_barriers(&[FULL], &[]);
     } else {

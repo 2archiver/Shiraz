@@ -29,6 +29,8 @@ use crate::shadow::UploadUnavailable;
 use crate::tablefill::Described;
 
 mod water;
+#[cfg(all(test, windows))]
+mod vertices_test;
 
 /// A missing copy may have a defined fallback. A refused upload must
 /// instead drop the bind so the next draw can retry it.
@@ -6264,7 +6266,7 @@ impl State {
         // advance after the last CBV/SRV lookup, so none survive into the
         // next draw. Dispatch advances its epoch when recorded.
         if writes_buffers && !compute {
-            list.bump_indirect_epoch();
+            list.moved_on();
         }
         #[cfg(feature = "diagnostics")]
         if CAST_USE.with_borrow(|c| c.both) {
@@ -7954,6 +7956,19 @@ impl State {
         let [x, y, z] = groups.map(|n| n.min(65_535));
         #[cfg(feature = "diagnostics")]
         self.trace("mesh", x, 0);
+        // Shiraz: with the vertex program that is in the mesh program, where there is one.
+        if [y, z] == [1, 1]
+            && let Some(p) = crate::pipeline::peek_host_pipeline(self.pipeline as This).filter(|p| p.mesh)
+            && self.draws_vertices(p).is_some()
+            && let Some((gpu, to)) = list.scratch(12)
+        {
+            // SAFETY: so much room, which the list keeps until it has run.
+            unsafe { to.cast::<[u32; 3]>().write_unaligned([x, 1, 1]) };
+            if self.draw_vertices(list, p, (gpu, 0)) {
+                self.queried(list, true);
+                return;
+            }
+        }
         let ran = self.prepare_for(list, true).is_some();
         if ran {
             #[cfg(feature = "diagnostics")]
@@ -7967,7 +7982,7 @@ impl State {
             #[cfg(feature = "diagnostics")]
             let recorded = self.record_before(list, false, || format!("mesh {x}"));
             list.note_gpu_work();
-            list.bump_indirect_epoch();
+            list.moved_on();
             // SAFETY: an open list with everything set. List7 inherits DispatchMesh.
             unsafe { list.list7.DispatchMesh(x, y, z) };
             #[cfg(feature = "diagnostics")]
@@ -11180,6 +11195,117 @@ impl State {
     }
 }
 
+/// Shiraz: draws of mesh programs with the vertex programs in them (`crate::corners`).
+impl State {
+    /// The pipeline that draws what the bound mesh pipeline `p` does with vertices, if it is to and can.
+    fn draws_vertices(&mut self, p: &HostPipeline) -> Option<&'static HostPipeline> {
+        if !crate::corners::on() || shiraz_fixes::shapes::as_meshes() {
+            return None;
+        }
+        // SAFETY: a list keeps what it is drawn with; the reference goes no further than the draw.
+        let v = unsafe { std::mem::transmute::<Option<&HostPipeline>, Option<&'static HostPipeline>>(crate::pipeline::vertices(self.pipeline as This)) }?;
+        let corners = crate::corners::get()?;
+        if self.quad_mask.is_some() && !matches!(self.quad_class(p), Quad::Whole) {
+            corners.kept(crate::corners::Kept::Masked);
+            return None;
+        }
+        Some(v)
+    }
+
+    /// Whether the mesh draw that comes next wants a host list of its own to begin with: the programs that run in front of the list (`crate::corners`)
+    /// may read what it wrote, or there is no more room in front of it.
+    pub(crate) fn wants_new_list(&mut self, list: &HostList) -> bool {
+        let Some(p) = crate::pipeline::peek_host_pipeline(self.pipeline as This).filter(|p| p.mesh) else { return false };
+        if self.draws_vertices(p).is_none() {
+            return false;
+        }
+        list.wrote_buffers() || crate::corners::get().is_some_and(|corners| !corners.reserve(list, &mut list.front()))
+    }
+
+    /// Draws as many groups of the bound mesh pipeline `p` as stand at `arguments` (the card's address of a buffer, and where in it) with vertices.
+    /// False: it is to be drawn as ever.
+    fn draw_vertices(&mut self, list: &HostList, p: &HostPipeline, arguments: (u64, u32)) -> bool {
+        use crate::corners::{Is, Kept};
+        let (Some(corners), Some(v)) = (crate::corners::get(), self.draws_vertices(p)) else { return false };
+        let Some(program) = v.corners else { return false };
+        if list.wrote_buffers() {
+            corners.kept(Kept::Wrote);
+            return false;
+        }
+        if !corners.reserve(list, &mut list.front()) {
+            corners.kept(Kept::Ring);
+            return false;
+        }
+        if !self.prepare_with(
+            list,
+            v,
+            false,
+            #[cfg(feature = "diagnostics")]
+            PrepPath::Indirect,
+        ) {
+            return false;
+        }
+        // Its values are those the list was just given: the same parameters, in front of the list.
+        let sent = &self.sent.had[0];
+        let own_views = list.views_of_copies();
+        let given = |values: &mut crate::corners::Values<'_>| {
+            program.reads.iter().all(|&param| {
+                let Some(had) = sent.get(param as usize) else { return false };
+                let is = match had.kind {
+                    k if k == Arg::Srv as u8 => Is::Srv,
+                    k if k == Arg::Cbv as u8 => Is::Cbv,
+                    k if k == Arg::Table as u8 => Is::Table,
+                    k if k == Arg::Constants as u8 => {
+                        values.put(param, Is::Constants, had.words());
+                        return true;
+                    }
+                    _ => return false,
+                };
+                // (What the list copies for its draws is not there yet when the program in front of it runs.)
+                if if is == Is::Table { own_views } else { list.copies_to(had.value) } {
+                    return false;
+                }
+                values.put(param, is, &[had.value as u32, (had.value >> 32) as u32]);
+                true
+            })
+        };
+        let heaps = self.host_heaps;
+        let host_heaps = || {
+            let mut all = [None, None];
+            let hosts = heaps.iter().filter(|&&h| h != 0).filter_map(|&h| crate::descriptor::heap(h as This).host());
+            all.iter_mut().zip(hosts).for_each(|(to, host)| *to = Some(host.heap.clone()));
+            all
+        };
+        let Some(at) = corners.take(&mut list.front(), arguments, program, (heaps, host_heaps), given) else {
+            corners.kept(Kept::Copied);
+            return false;
+        };
+        const TRIANGLES: u32 = 4;
+        #[cfg(feature = "diagnostics")]
+        list.note_op(|| self.op_text("mesh as vertices".to_owned(), false));
+        #[cfg(not(feature = "diagnostics"))]
+        list.note_program(|| self.program_text("mesh as vertices"));
+        list.note_gpu_work();
+        list.moved_on();
+        self.rect_indirect_cache = None;
+        let was = self.host_topology;
+        self.input_index = None;
+        // SAFETY: an open list with everything set; the pool lives as long as the process.
+        unsafe {
+            if was != Some(TRIANGLES) {
+                list.list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(TRIANGLES as i32));
+            }
+            list.list.IASetIndexBuffer(Some(&corners.numbers()));
+            list.list.ExecuteIndirect(&corners.one, 1, &corners.pool, at, None, 0);
+            if let Some(was) = was.filter(|&t| t != TRIANGLES) {
+                list.list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(was as i32));
+            }
+        }
+        inc_drawn();
+        true
+    }
+}
+
 impl State {
     /// Indirect execution of a one-argument signature of `kind` (PC
     /// numbering: 0 draw, 1 indexed draw, 2 dispatch, 10 mesh dispatch) with
@@ -11283,6 +11409,18 @@ impl State {
             },
             None => None,
         };
+        // Shiraz: with the vertex program that is in the mesh program, where there is one (`crate::corners`).
+        if kind == MESH && (stride, max) == (12, 1) && count.is_none() && self.draws_vertices(p).is_some() {
+            let at = args.offset(arguments);
+            // SAFETY: a live buffer.
+            let base = unsafe { args.buffer.GetGPUVirtualAddress() };
+            if at.is_multiple_of(4) && u32::try_from(at).is_ok() {
+                args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
+                if self.draw_vertices(list, p, (base, at as u32)) {
+                    return true;
+                }
+            }
+        }
         // Keep the refresh, bounds checks, capture and dispatch on the same record.
         let water = if kind == DISPATCH && max == 1 && count.is_none() {
             self.water_arguments(p, &records, args.span())
@@ -11447,7 +11585,11 @@ impl State {
         }
         // Any dispatch/mesh or storing draw could modify indirect buffers read later.
         if matches!(kind, DISPATCH | MESH) || p.stages.iter().any(|s| s.translated().stores) {
-            list.bump_indirect_epoch();
+            if kind == DISPATCH {
+                list.bump_indirect_epoch();
+            } else {
+                list.moved_on();
+            }
             self.rect_indirect_cache = None;
         }
         list.note_gpu_work();
@@ -11712,7 +11854,7 @@ fn has_host_signature(kind: u32, stride: u32) -> bool {
 
 /// Returns a cloned host command signature for `(kind, stride)` from the
 /// thread-local cache (creating once under the global lock on first sight).
-fn host_signature_cloned(kind: u32, stride: u32) -> Option<ID3D12CommandSignature> {
+pub(crate) fn host_signature_cloned(kind: u32, stride: u32) -> Option<ID3D12CommandSignature> {
     if !has_host_signature(kind, stride) {
         return None;
     }

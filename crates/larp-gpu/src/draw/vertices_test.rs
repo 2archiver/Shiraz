@@ -1,0 +1,170 @@
+//! The whole way of a mesh draw through this renderer, on Windows' software card: with the mesh program and with the vertex program in it
+//! (`crate::corners`) it makes the same picture.
+use super::*;
+use crate::host::{Host, HostList};
+use windows::Win32::Graphics::Direct3D12::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+
+const SIDE: u32 = 64;
+
+struct Depth {
+    texture: ID3D12Resource,
+    _heap: ID3D12DescriptorHeap,
+    view: D3D12_CPU_DESCRIPTOR_HANDLE,
+}
+
+impl Depth {
+    fn new(host: &Host) -> Depth {
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: u64::from(SIDE),
+            Height: SIDE,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: DXGI_FORMAT_D32_FLOAT,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+            ..Default::default()
+        };
+        let card = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+        let mut texture: Option<ID3D12Resource> = None;
+        // SAFETY: descriptions that live for the calls; the view is of the texture just made.
+        unsafe {
+            host.device
+                .CreateCommittedResource(&card, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, None, &mut texture)
+                .expect("a depth texture");
+            let texture = texture.unwrap();
+            let heap: ID3D12DescriptorHeap = host
+                .device
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_DSV, NumDescriptors: 1, ..Default::default() })
+                .expect("a heap");
+            let view = heap.GetCPUDescriptorHandleForHeapStart();
+            host.device.CreateDepthStencilView(&texture, None, view);
+            Depth { texture, _heap: heap, view }
+        }
+    }
+
+    /// Every pixel's depth.
+    fn read(&self, host: &Host) -> Vec<f32> {
+        const ROW: u32 = 256;
+        assert_eq!(ROW, SIDE * 4);
+        let list = host.new_list().unwrap();
+        let to = host.read_back_buffer(crate::hostmem::Pool::Bind, u64::from(ROW * SIDE)).unwrap();
+        // SAFETY: an open list, and resources that live until it has run.
+        unsafe {
+            let mut from = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::ManuallyDrop::new(Some(self.texture.clone())),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+            };
+            let footprint = D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT_R32_TYPELESS, Width: SIDE, Height: SIDE, Depth: 1, RowPitch: ROW };
+            let mut into = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::ManuallyDrop::new(Some(to.clone())),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: 0, Footprint: footprint } },
+            };
+            self.goes(&list, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            list.list.CopyTextureRegion(&into, 0, 0, 0, &from, None);
+            self.goes(&list, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            std::mem::ManuallyDrop::drop(&mut from.pResource);
+            std::mem::ManuallyDrop::drop(&mut into.pResource);
+        }
+        list.close();
+        host.execute(&[&list]);
+        let mut p = std::ptr::null_mut();
+        // SAFETY: a buffer of so many bytes that the card is through with.
+        let read = unsafe {
+            to.Map(0, None, Some(&mut p)).unwrap();
+            let read = std::slice::from_raw_parts(p.cast::<f32>(), (SIDE * SIDE) as usize).to_vec();
+            to.Unmap(0, None);
+            read
+        };
+        list.release();
+        read
+    }
+
+    fn goes(&self, list: &HostList, from: D3D12_RESOURCE_STATES, to: D3D12_RESOURCE_STATES) {
+        let mut barrier = D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+            Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+            Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                    pResource: std::mem::ManuallyDrop::new(Some(self.texture.clone())),
+                    Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                    StateBefore: from,
+                    StateAfter: to,
+                }),
+            },
+        };
+        // SAFETY: an open list, a live texture; its count is given back behind the call.
+        unsafe {
+            list.list.ResourceBarrier(std::slice::from_ref(&barrier));
+            std::mem::ManuallyDrop::drop(&mut (*barrier.Anonymous.Transition).pResource);
+        }
+    }
+}
+
+/// One list with the draws `(right, triangles, groups)`, behind a dispatch or a copy if it `wrote`: what is in the depth texture then.
+fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) -> Vec<f32> {
+    let depth = Depth::new(host);
+    let list = host.new_list().unwrap();
+    let mut state = Box::<State>::default();
+    state.reset(pipeline);
+    if wrote {
+        list.bump_indirect_epoch();
+    }
+    // SAFETY: an open list and a live view.
+    unsafe {
+        list.list.ClearDepthStencilView(depth.view, D3D12_CLEAR_FLAG_DEPTH, 1.0, 0, None);
+        list.list.OMSetRenderTargets(0, None, false, Some(&depth.view));
+    }
+    state.set_topology(&list, 4);
+    let side = SIDE as f32;
+    state.set_viewports(&list, &[D3D12_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: side, Height: side, MinDepth: 0.0, MaxDepth: 1.0 }]);
+    state.set_scissors(&list, &[RECT { left: 0, top: 0, right: SIDE as i32, bottom: SIDE as i32 }]);
+    for &(right, triangles, groups) in draws {
+        state.set_constants(false, 0, &[right.to_bits(), triangles, 0, 0], 0);
+        state.dispatch_mesh(&list, [groups, 1, 1]);
+    }
+    list.close();
+    host.execute(&[&list]);
+    let read = depth.read(host);
+    list.release();
+    read
+}
+
+/// Run alone, with `SHIRAZ_TEST_HOST=warp` and `SHIRAZ_SHAPES=1`.
+#[test]
+#[ignore = "requires a process of its own and Windows' software card"]
+fn a_mesh_program_and_its_vertex_program_draw_the_same() {
+    let host = crate::host::host().expect("a device");
+    assert!(host.mesh_shaders(), "no mesh programs");
+    let [meshes, vertices] = crate::pipeline::strip::pipelines();
+    assert!(crate::corners::on());
+    let drawn = || crate::corners::get().expect("what the lists share").drawn();
+    let covered = |p: &[f32]| p.iter().filter(|&&z| z == 0.0).count();
+
+    let whole = [(0.0, 62, 1)];
+    let want = picture(host, meshes, &whole, false);
+    assert_eq!(drawn(), [0, 0]);
+    // (The left half but for a last strip: 62 of 64 columns' worth.)
+    println!("{} of {} pixels", covered(&want), want.len());
+    assert!((want.len() / 3..want.len() * 2 / 3).contains(&covered(&want)), "{}", covered(&want));
+    assert!(want == picture(host, vertices, &whole, false), "another picture");
+    assert_eq!(drawn(), [1, 1]);
+
+    // Two draws with other constants, the first of two groups; more of them than a stretch of slots has.
+    let two = [(0.0, 20, 2), (1.0, 31, 1)];
+    let want = picture(host, meshes, &two, false);
+    assert!(want == picture(host, vertices, &two, false), "another picture of two draws");
+    assert_eq!(drawn(), [3, 2]);
+    let many: Vec<_> = (0..200).map(|n| (n as f32 / 100.0, n % 62, 1 + n % 3)).collect();
+    let want = picture(host, meshes, &many, false);
+    assert!(want == picture(host, vertices, &many, false), "another picture of many draws");
+    assert_eq!(drawn(), [203, 3]);
+
+    // A list that wrote a buffer keeps the mesh program: what ran in front of it would not see that.
+    let want = picture(host, meshes, &whole, true);
+    assert!(want == picture(host, vertices, &whole, true), "another picture behind a write");
+    assert_eq!(drawn(), [203, 3]);
+}

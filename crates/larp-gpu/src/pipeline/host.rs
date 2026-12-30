@@ -100,6 +100,24 @@ impl Default for GraphicsState {
     }
 }
 
+#[cfg(test)]
+impl GraphicsState {
+    /// Every triangle's depth, and nothing else.
+    pub(crate) fn depth_alone() -> GraphicsState {
+        let mut g = GraphicsState { depth_format: DXGI_FORMAT_D32_FLOAT, ..Default::default() };
+        g.rasterizer.FillMode = D3D12_FILL_MODE_SOLID;
+        g.rasterizer.CullMode = D3D12_CULL_MODE_NONE;
+        g.rasterizer.DepthClipEnable = true.into();
+        g.depth.DepthEnable = true.into();
+        g.depth.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+        g.depth.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+        g.depth.StencilEnable = false.into();
+        g.topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        g.targets.NumRenderTargets = 0;
+        g
+    }
+}
+
 impl GraphicsState {
     /// Whether this pipeline draws depth-tested color world geometry that is
     /// safe to compile asynchronously on background workers while skipping
@@ -901,11 +919,98 @@ pub(crate) struct HostPipeline {
     /// A quad mask variant (`super::quad_pipeline`) of a title pipeline with
     /// no pixel stage, which it was given (`super::quad_mask_stage`).
     pub(crate) quad_stage: bool,
+    /// Shiraz: it draws what a mesh pipeline does with the vertex program that was in there ([`HostPipeline::as_vertices`]), behind this one.
+    pub(crate) corners: Option<&'static Corners>,
     /// What the card's time spent in it goes under (`crate::cardzones::pipeline`): made at its
     /// first mark and kept for the run.
     pub(crate) card_name: std::sync::OnceLock<&'static str>,
     /// Precomputed `(root_param, dword_index)` for `USER_GROUP_BASE` on compute pipelines.
     pub(crate) group_base: Option<(u32, u32)>,
+}
+
+/// Shiraz: the compute program that writes the numbers of a mesh program's corners for the vertex program it was (`crate::corners`). Its root parameters are
+/// those of the graphics pipeline's first stage, in their places, and three of its own behind them.
+pub(crate) struct Corners {
+    pub(crate) pso: ID3D12PipelineState,
+    pub(crate) root: ID3D12RootSignature,
+    /// The first stage's root parameters that it reads.
+    pub(crate) reads: Vec<u32>,
+    /// The first of its own: the draw's slot, the slots, and the numbers.
+    pub(crate) own: u32,
+}
+// SAFETY: free-threaded objects of D3D12's.
+unsafe impl Send for Corners {}
+// SAFETY: as above.
+unsafe impl Sync for Corners {}
+
+impl Corners {
+    /// `params`: the first stage's; `code`: the program, which reads `reads` of them ([`larp_shader::emit::AsVertices`]). Many pipelines share one.
+    fn new(device: &ID3D12Device, params: &[D3D12_ROOT_PARAMETER1], code: &[u8], reads: &[(u32, u32, u8)]) -> Option<&'static Corners> {
+        const SPACE: u32 = 7;
+        let read = |p: &D3D12_ROOT_PARAMETER1| {
+            // SAFETY: the union's member the parameter's type names; its ranges live.
+            unsafe {
+                match p.ParameterType {
+                    D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS => reads.contains(&(p.Anonymous.Constants.ShaderRegister, p.Anonymous.Constants.RegisterSpace, 2)),
+                    D3D12_ROOT_PARAMETER_TYPE_CBV => reads.contains(&(p.Anonymous.Descriptor.ShaderRegister, p.Anonymous.Descriptor.RegisterSpace, 2)),
+                    D3D12_ROOT_PARAMETER_TYPE_SRV => reads.contains(&(p.Anonymous.Descriptor.ShaderRegister, p.Anonymous.Descriptor.RegisterSpace, 0)),
+                    D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE => {
+                        let of = p.Anonymous.DescriptorTable;
+                        std::slice::from_raw_parts(of.pDescriptorRanges, of.NumDescriptorRanges as usize).iter().any(|range| {
+                            range.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+                                && reads.iter().any(|&(register, space, class)| {
+                                    class == 0 && space == range.RegisterSpace && register.wrapping_sub(range.BaseShaderRegister) < range.NumDescriptors
+                                })
+                        })
+                    }
+                    _ => false,
+                }
+            }
+        };
+        let which: Vec<u32> = (0..).zip(params).filter(|(_, p)| read(p)).map(|(n, _)| n).collect();
+        // (Its programs come from the same translation: one that reads something else has no pipeline.)
+        let mut all: Vec<D3D12_ROOT_PARAMETER1> = params.iter().map(|p| D3D12_ROOT_PARAMETER1 { ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL, ..*p }).collect();
+        let own = all.len() as u32;
+        all.push(D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 1, RegisterSpace: SPACE, Num32BitValues: 1 } },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        });
+        for kind in [D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_ROOT_PARAMETER_TYPE_UAV] {
+            all.push(D3D12_ROOT_PARAMETER1 {
+                ParameterType: kind,
+                Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                    Descriptor: D3D12_ROOT_DESCRIPTOR1 { ShaderRegister: 0, RegisterSpace: SPACE, Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE },
+                },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+            });
+        }
+        if root_param_dwords(&all) > larp_shader::emit::ROOT_SIGNATURE_DWORDS {
+            return None;
+        }
+        let (root, blob) = root_signature(device, &all, &[], root_flags(true, false, false, false, true)).ok()?;
+        let name = super::blobs::name("compute", &blob, &[code], "");
+        static MADE: std::sync::Mutex<Option<std::collections::HashMap<String, &'static Corners>>> = std::sync::Mutex::new(None);
+        if let Some(made) = MADE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|all| all.get(&name)) {
+            return Some(made);
+        }
+        let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            // SAFETY: a borrowed pointer the description never releases.
+            pRootSignature: unsafe { std::mem::transmute_copy(&root) },
+            CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+            ..Default::default()
+        };
+        // SAFETY: the description points at live data; the cached blob outlives the call.
+        let pso = super::blobs::pipeline(&name, "compute", |attempt| unsafe {
+            let desc = with_cached(&desc, attempt.cached, |d, c| d.CachedPSO = c);
+            attempt.create(PipelineDesc::Compute(device, &desc))
+        })
+        .ok()?;
+        crate::host::name(&pso, || "Shiraz: numbers of a mesh program's corners".to_owned());
+        let mut all = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        // (Some hundreds of them, for as long as the game runs. Another thread may have been faster.)
+        Some(*all.get_or_insert_default().entry(name).or_insert_with(|| Box::leak(Box::new(Corners { pso, root, reads: which, own }))))
+    }
 }
 
 /// The sun-tile depth pass and classifier can misclassify whole 16x16 tiles
@@ -990,7 +1095,13 @@ impl HostPipeline {
                 tracing::info!(?shaders, "v0.7.3 NVIDIA sun-tile guard active: using unpromoted bindings");
             });
         }
-        Self::build(shaders, g, quad, false, if guarded { LeanStages::All } else { LeanStages::None })
+        Self::build(shaders, g, quad, false, if guarded { LeanStages::All } else { LeanStages::None }, false)
+    }
+
+    /// Shiraz: a pipeline that draws what the mesh pipeline of `shaders` does with the vertex program its mesh program once was (`crate::corners`).
+    /// `None`: it has none.
+    pub(crate) fn as_vertices(shaders: &[Arc<Shader>], g: &GraphicsState) -> Option<HostPipeline> {
+        shaders.iter().any(|s| s.stage == "mesh").then(|| Self::build(shaders, Some(g), false, false, LeanStages::None, true))?
     }
 
     /// With `fallback`, replaced stages run their translation instead; with
@@ -1002,6 +1113,7 @@ impl HostPipeline {
         quad: bool,
         fallback: bool,
         lean: LeanStages,
+        vertices: bool,
     ) -> Option<HostPipeline> {
         let _zone = larp_tracy::zone!("host pipeline", "{shaders:?}");
         // For the report when the host device is removed: what this thread
@@ -1036,6 +1148,7 @@ impl HostPipeline {
             vec![(cs, D3D12_SHADER_VISIBILITY_ALL, false)]
         } else {
             let first = match (mesh, find("vertex")) {
+                (Some(ms), _) if vertices => (ms, D3D12_SHADER_VISIBILITY_VERTEX, false),
                 (Some(ms), _) => (ms, D3D12_SHADER_VISIBILITY_MESH, false),
                 (None, Some(vs)) => (vs, D3D12_SHADER_VISIBILITY_VERTEX, false),
                 (None, None) => return refuse("no vertex or mesh shader", shaders),
@@ -1073,6 +1186,30 @@ impl HostPipeline {
             tracing::warn!(?shaders, "host pipeline: shader DXIL unavailable");
             return None;
         }
+        // Shiraz: the two programs in the place of the mesh program's one, for the same pixel program.
+        let mut apart = None;
+        if vertices && let Some(ms) = mesh {
+            let original = translation(ms, false, fallback, lean.of(0))?;
+            if original.replaced || ms.container.is_empty() {
+                return None;
+            }
+            let of = larp_shader::emit::mesh_as_vertices;
+            #[cfg(test)]
+            let of = if ms.container == super::strip::CONTAINER { super::strip::apart } else { of };
+            match of(&ms.container, dxils[0].as_deref()?, dxils.get(1).and_then(|d| d.as_deref()), lean.of(0)) {
+                Ok(mut two) => {
+                    let code = std::mem::take(&mut two.vertex.dxil);
+                    if two.vertex != original.host {
+                        return refuse("the vertex program in a mesh program reads other things", shaders);
+                    }
+                    apart = Some((code, std::mem::take(&mut two.corners.dxil), two.reads));
+                }
+                Err(why) => {
+                    tracing::debug!(?shaders, why, "a mesh program that is no vertex program");
+                    return None;
+                }
+            }
+        }
         if let Some(ms) = mesh.filter(|_| dxils.len() == 2) {
             let original = translation(ms, false, fallback, lean.of(0))?;
             if !original.replaced && !ms.container.is_empty() {
@@ -1106,6 +1243,9 @@ impl HostPipeline {
                 }
             }
         }
+        if let Some((vertex, ..)) = &mut apart {
+            dxils[0] = Some(Arc::from(std::mem::take(vertex)));
+        }
         if compute.is_none() && g.is_none() {
             return refuse("graphics state not kept (plain description)", shaders);
         }
@@ -1114,6 +1254,7 @@ impl HostPipeline {
         // the driver refuse the one with less.
         let mut whole = None;
         if mesh.is_some()
+            && !vertices
             && let [Some(ms), Some(ps)] = &dxils[..]
             && let Some(less) = shiraz_fixes::mesh_room::trim(if larp_shader::emit::host_nvidia() { shiraz_fixes::mesh_room::NVIDIA } else { 0 }, ms, ps)
         {
@@ -1153,6 +1294,8 @@ impl HostPipeline {
         // Where the driver keeps the static samplers (`super::samplers`).
         let mut places: Vec<u8> = Vec::new();
         let mut bound = Vec::new();
+        // (How many of them are the first stage's.)
+        let mut first_params = None;
         for (i, &(shader, visibility, quad)) in stages.iter().enumerate() {
             let stage_lean = lean.of(i);
             let translated = translation(shader, quad, fallback, stage_lean)?;
@@ -1541,6 +1684,7 @@ impl HostPipeline {
                 });
             }
             bound.push(stage);
+            first_params.get_or_insert(params.len());
         }
         let has_pixel = stages.iter().any(|&(_, vis, _)| vis == D3D12_SHADER_VISIBILITY_PIXEL);
         let zero_gs_rect = compute.is_none()
@@ -1555,9 +1699,14 @@ impl HostPipeline {
             });
         let has_inputs =
             compute.is_none() && mesh.is_none() && !zero_gs_rect && g.is_some_and(|g| !g.inputs.is_empty());
-        let flags = root_flags(compute.is_some(), mesh.is_some(), has_pixel, has_inputs, host.mesh_shaders());
+        let flags = root_flags(compute.is_some(), mesh.is_some() && !vertices, has_pixel, has_inputs, host.mesh_shaders());
         let root_dwords = root_param_dwords(&params);
         let can_reduce = bound.iter().any(|stage| !stage.lean && stage.translated().host.has_promotions());
+        if vertices && root_dwords > larp_shader::emit::ROOT_SIGNATURE_DWORDS {
+            return None;
+        }
+        // (The mesh pipeline tried the other ways already; this one has no other than that.)
+        let (can_reduce, can_fallback) = (can_reduce && !vertices, can_fallback && !vertices);
         if root_dwords > larp_shader::emit::ROOT_SIGNATURE_DWORDS {
             if lean != LeanStages::All && larp_shader::emit::root_budget_guard() {
                 let pair = mesh.is_none() && compute.is_none() && find("pixel").is_some();
@@ -1572,10 +1721,10 @@ impl HostPipeline {
                     SAID.call_once(|| {
                         tracing::warn!(?shaders, root_dwords, ?next, "host root signature: retrying over-budget layout");
                     });
-                    return Self::build(shaders, g, quad, fallback, next);
+                    return Self::build(shaders, g, quad, fallback, next, vertices);
                 }
                 if pair && can_fallback {
-                    return Self::build(shaders, g, quad, true, LeanStages::None);
+                    return Self::build(shaders, g, quad, true, LeanStages::None, vertices);
                 }
             }
             return refuse("root signature still exceeds 64 DWORDs", shaders);
@@ -1588,7 +1737,7 @@ impl HostPipeline {
                     ?shaders,
                     "host root signature: refused with a shader replacement, retrying with the translation"
                 );
-                return Self::build(shaders, g, quad, true, LeanStages::None);
+                return Self::build(shaders, g, quad, true, LeanStages::None, vertices);
             }
             Err(e) if retry_lean(can_reduce, &e) => {
                 tracing::warn!(
@@ -1599,7 +1748,7 @@ impl HostPipeline {
                     samplers = samplers.len(),
                     "host root signature: retrying invalid layout without promotions"
                 );
-                return Self::build(shaders, g, quad, fallback, LeanStages::All);
+                return Self::build(shaders, g, quad, fallback, LeanStages::All, vertices);
             }
             Err(e) => {
                 tracing::warn!(
@@ -1623,10 +1772,10 @@ impl HostPipeline {
             host.log_messages();
             if can_fallback {
                 tracing::warn!(%error, ?shaders, kind, "host pipeline: retrying without shader replacements");
-                Self::build(shaders, g, quad, true, LeanStages::None)
+                Self::build(shaders, g, quad, true, LeanStages::None, vertices)
             } else if retry_lean(can_reduce, &error) {
                 tracing::warn!(%error, ?shaders, kind, root_dwords, quad, "host pipeline: retrying without promotions");
-                Self::build(shaders, g, quad, fallback, LeanStages::All)
+                Self::build(shaders, g, quad, fallback, LeanStages::All, vertices)
             } else {
                 tracing::warn!(%error, ?shaders, kind, "host pipeline: refused");
                 None
@@ -1641,12 +1790,7 @@ impl HostPipeline {
             combined.extend_from_slice(&places);
             Cow::Owned(combined)
         };
-        let bytecode = |code: Option<&[u8]>| {
-            code.map_or(D3D12_SHADER_BYTECODE::default(), |bytes| D3D12_SHADER_BYTECODE {
-                pShaderBytecode: bytes.as_ptr().cast(),
-                BytecodeLength: bytes.len(),
-            })
-        };
+        let bytecode = code_of;
         let code = |i: usize| bytecode(dxils.get(i).and_then(|o| o.as_deref()));
         if compute.is_some() {
             let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
@@ -1701,6 +1845,7 @@ impl HostPipeline {
                 samples: 1,
                 sample_mask: u32::MAX,
                 quad_stage: false,
+                corners: None,
                 card_name: std::sync::OnceLock::new(),
                 group_base,
             });
@@ -1731,6 +1876,74 @@ impl HostPipeline {
         } else {
             Cow::Borrowed(g.describe())
         };
+        if let Some((_, code, reads)) = &apart {
+            let corners = Corners::new(&host.device, &params[..first_params?], code, reads)?;
+            let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+                // SAFETY: a borrowed pointer the description never releases.
+                pRootSignature: unsafe { std::mem::transmute_copy(&root) },
+                VS: code_of(dxils[0].as_deref()),
+                PS: code_of(dxils.get(1).and_then(|o| o.as_deref())),
+                BlendState: host_blend(&g.blend, &g.targets),
+                SampleMask: sample_mask,
+                RasterizerState: g.rasterizer,
+                DepthStencilState: g.depth,
+                PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                NumRenderTargets: g.targets.NumRenderTargets,
+                RTVFormats: g.targets.RTFormats,
+                DSVFormat: g.depth_format,
+                SampleDesc: g.samples,
+                ..Default::default()
+            };
+            let name = super::blobs::name("vertices of a mesh", &root_blob, &[code_bytes(&desc.VS), code_bytes(&desc.PS)], &state);
+            let made = if depth_bounds {
+                graphics_depth_bounds_pipeline(&host.device, &root, &desc, g.depth1(), &name)
+            } else {
+                super::blobs::pipeline(
+                    &name,
+                    "graphics",
+                    // SAFETY: the description points at live data; the cached blob outlives the call.
+                    |attempt| unsafe {
+                        let desc = with_cached(&desc, attempt.cached, |d, c| d.CachedPSO = c);
+                        attempt.create(PipelineDesc::Graphics(&host.device, &desc))
+                    },
+                )
+            };
+            let pso = match made {
+                Ok(pso) => pso,
+                Err(why) => {
+                    if !super::blobs::not_made_now() {
+                        host.log_messages();
+                        tracing::warn!(?shaders, %why, "host pipeline: no vertex program in the place of its mesh program");
+                    }
+                    return None;
+                }
+            };
+            crate::host::name(&pso, || format!("{shaders:?} as vertices"));
+            let pso_unk = pso.cast::<windows::core::IUnknown>().ok();
+            let root_unk = root.cast::<windows::core::IUnknown>().ok();
+            return Some(HostPipeline {
+                bind_trace: BindTrace::new(name),
+                compute: false,
+                mesh: false,
+                pso,
+                root,
+                pso_unk,
+                root_unk,
+                stages: bound,
+                name: format!("{shaders:?} as vertices").into(),
+                slots: 0,
+                inputs: Arc::from([]),
+                input_ranges: [(0, 0); 32],
+                rects: RectMode::None,
+                state: String::new(),
+                samples: g.samples.Count.max(1),
+                sample_mask: g.sample_mask,
+                quad_stage: false,
+                corners: Some(corners),
+                card_name: std::sync::OnceLock::new(),
+                group_base: None,
+            });
+        }
         if mesh.is_some() {
             // "triangles": the stream names its topology (`mesh_pipeline`).
             let named = |ms: &D3D12_SHADER_BYTECODE, ps: &D3D12_SHADER_BYTECODE| {
@@ -1793,6 +2006,7 @@ impl HostPipeline {
                 samples: g.samples.Count.max(1),
                 sample_mask: g.sample_mask,
                 quad_stage: quad_stage.is_some(),
+                corners: None,
                 card_name: std::sync::OnceLock::new(),
                 group_base: None,
             });
@@ -1946,6 +2160,7 @@ impl HostPipeline {
             samples: g.samples.Count.max(1),
             sample_mask: g.sample_mask,
             quad_stage: quad_stage.is_some(),
+            corners: None,
             card_name: std::sync::OnceLock::new(),
             group_base: None,
             state: {
@@ -2187,6 +2402,14 @@ fn mesh_pipeline(
     }
 }
 
+/// A stage's code (none for an absent stage).
+fn code_of(code: Option<&[u8]>) -> D3D12_SHADER_BYTECODE {
+    code.map_or(D3D12_SHADER_BYTECODE::default(), |bytes| D3D12_SHADER_BYTECODE {
+        pShaderBytecode: bytes.as_ptr().cast(),
+        BytecodeLength: bytes.len(),
+    })
+}
+
 /// The bytes of shader code (none for an absent stage).
 fn code_bytes<'a>(code: &'a D3D12_SHADER_BYTECODE) -> &'a [u8] {
     if code.pShaderBytecode.is_null() {
@@ -2352,7 +2575,7 @@ pub(crate) fn root_param_dwords(params: &[D3D12_ROOT_PARAMETER1]) -> u32 {
         .sum()
 }
 
-fn root_signature(
+pub(crate) fn root_signature(
     device: &ID3D12Device,
     params: &[D3D12_ROOT_PARAMETER1],
     samplers: &[D3D12_STATIC_SAMPLER_DESC],

@@ -29,6 +29,7 @@ mod barriers;
 /// Shiraz 3.4: buffers' copies made ahead of the draw (`SHIRAZ_BUFFER_AHEAD`).
 mod bufahead;
 mod byteviews;
+mod corners;
 mod cullfirst;
 pub mod nvprofile;
 mod pix;

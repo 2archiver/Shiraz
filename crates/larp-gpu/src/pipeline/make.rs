@@ -389,6 +389,8 @@ pub(crate) struct Pending {
     /// The quad mask variant of this one's pipeline ([`Pending::quad_of`]),
     /// made with its graphics state.
     base: Option<Arc<Pending>>,
+    /// Shiraz: not the quad mask variant of `base`, but what draws its shapes with the vertex program in its mesh program ([`Pending::vertices_of`]).
+    vertices: bool,
     /// Shiraz 1.6: [`NOT_DEFERRED`], [`TO_REQUEUE`] or [`DEFERRED_ONCE`]
     /// ([`Pending::deferrable`]).
     deferral: AtomicU8,
@@ -451,6 +453,7 @@ impl Pending {
             #[cfg(feature = "diagnostics")]
             evidence: DropEvidence::default(),
             base: None,
+            vertices: false,
             deferral: AtomicU8::new(NOT_DEFERRED),
             early: AtomicBool::new(false),
         }
@@ -476,9 +479,20 @@ impl Pending {
             #[cfg(feature = "diagnostics")]
             evidence: DropEvidence::default(),
             base: Some(base.clone()),
+            vertices: false,
             deferral: AtomicU8::new(NOT_DEFERRED),
             early: AtomicBool::new(false),
         }
+    }
+
+    /// Shiraz: what draws the shapes of `base`, a mesh pipeline, with the vertex program that is in its mesh program (`crate::corners`).
+    pub(crate) fn vertices_of(base: &Arc<Pending>) -> Pending {
+        Pending { key: vertices_key(&base.key), vertices: true, ..Pending::quad_of(base) }
+    }
+
+    /// Whether it is a pipeline with a mesh program (and no variant of one).
+    fn draws_meshes(&self) -> bool {
+        self.base.is_none() && self.shaders.iter().any(|s| s.stage == "mesh")
     }
 
     fn preload_tier(&self) -> u8 {
@@ -567,6 +581,11 @@ impl Pending {
                 None
             }
             None => HostPipeline::new(&self.shaders, self.graphics.as_deref(), false),
+            Some(base) if self.vertices => {
+                let made = base.graphics.as_deref().and_then(|g| HostPipeline::as_vertices(&self.shaders, g));
+                crate::corners::pipeline_made(made.is_some());
+                made
+            }
             Some(base) => {
                 let made = HostPipeline::new(&self.shaders, base.graphics.as_deref(), true);
                 if let Some(p) = &made {
@@ -1006,6 +1025,14 @@ static WAITING: AtomicU64 = AtomicU64::new(0);
 /// Pipelines queued and not made yet (for the frame line).
 pub(crate) fn waiting() -> u64 {
     WAITING.load(Ordering::Relaxed)
+}
+
+/// A pipeline that is there already.
+#[cfg(test)]
+pub(crate) fn made_already(shaders: Vec<Arc<Shader>>, host: HostPipeline) -> Arc<Pending> {
+    let p = Pending::new(shaders, None);
+    assert!(p.made.set(Some(host)).is_ok());
+    Arc::new(p)
 }
 
 /// Non-blocking peek: returns the host pipeline only if already compiled,
@@ -1971,6 +1998,17 @@ fn quad_key(key: &str) -> String {
     blake3::hash(format!("{key} quad mask").as_bytes()).to_hex()[..32].to_owned()
 }
 
+/// The key of the pipeline that draws with vertices what the one with `key` does ([`Pending::vertices_of`]).
+fn vertices_key(key: &str) -> String {
+    blake3::hash(format!("{key} vertices").as_bytes()).to_hex()[..32].to_owned()
+}
+
+/// Shiraz: the pipeline that draws with vertices what `base`, a mesh pipeline, does; none unless the start queued it: one is made for each that an
+/// earlier run drew with, and never while the game is played.
+pub(crate) fn vertices(base: &Arc<Pending>) -> Option<Arc<Pending>> {
+    SHARED.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&vertices_key(&base.key)).cloned()
+}
+
 /// Title pipelines by key: the title's creation of one the list named
 /// gets the one queued or made already, and so does a second creation of
 /// the same.
@@ -2280,7 +2318,7 @@ fn listed(lazy: bool, replay_drawn: bool, plan: Predictions) {
         let selected = list.len();
         let stored_shaders = containers.len();
         let mut target_sets = HashSet::new();
-        let [mut queued, mut variants, mut without_shader, mut drawn_marked] = [0u64; 4];
+        let [mut queued, mut variants, mut without_shader, mut drawn_marked, mut with_vertices] = [0u64; 5];
         let resolved = list.into_iter().filter_map(|listed| {
             let shaders: Option<Vec<Arc<Shader>>> = listed
                 .shaders
@@ -2330,6 +2368,12 @@ fn listed(lazy: bool, replay_drawn: bool, plan: Predictions) {
             }
             queue(&p);
             queued += 1;
+            if !lazy && p.draws_meshes() && drawn_keys.contains(p.key()) && crate::corners::on() {
+                let v = shared(Pending::vertices_of(&p));
+                v.mark_preload_drawn();
+                queue(&v);
+                with_vertices += 1;
+            }
             if variant {
                 let q = shared(Pending::quad_of(&p));
                 if lazy || drawn_keys.contains(q.key()) {
@@ -2366,6 +2410,7 @@ fn listed(lazy: bool, replay_drawn: bool, plan: Predictions) {
             stored_shaders,
             queued,
             quad_mask_variants = variants,
+            with_vertices,
             drawn_preloads = drawn_marked,
             their_target_sets = target_sets.len(),
             without_a_stored_shader = without_shader,
@@ -2396,7 +2441,17 @@ impl<'a> Listing<'a> {
 impl Drop for Listing<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
+        LISTED.store(true, Ordering::Release);
     }
+}
+
+/// The reader is through.
+static LISTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether everything an earlier run named is queued by now.
+#[inline]
+pub(crate) fn listed_all() -> bool {
+    LISTED.load(Ordering::Acquire)
 }
 
 fn phases_pending(listing: &AtomicBool, waiting: &AtomicU64) -> bool {

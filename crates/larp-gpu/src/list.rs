@@ -135,6 +135,8 @@ struct Recorded {
     // queue detaches them. Keep those allocations alive until reset.
     borrowed: bool,
     pins: Vec<Arc<HostLease>>,
+    /// Shiraz: how often it went on in a new host list for `crate::corners`.
+    divided: u32,
 }
 
 /// SAFETY: only the exclusive recorder or translator may use this projection.
@@ -658,6 +660,45 @@ fn end_at_write(this: This, address: u64, what: Written, bytes: usize) {
     write(WRITE_ENDED);
 }
 
+/// Shiraz: the title's next call on `list` is a mesh draw that is drawn with vertices (`crate::corners`) and wants a host list that wrote nothing yet:
+/// the recording goes on in a new one, if the last one did. Not for ever: a list that writes between any two draws keeps the mesh programs.
+fn makes_room_for_corners(list: &mut Recorded) {
+    let Some(current) = list.host.as_ref() else { return };
+    if !crate::corners::on() || !list.state.wants_new_list(current) || list.divided >= crate::corners::DIVIDES {
+        return;
+    }
+    list.state.flush_kept(current);
+    if current.untouched() {
+        return;
+    }
+    let Some(fresh) = fresh_list(current.compute) else { return };
+    // The title's queries open here go on in the next part.
+    let open = crate::query::hand_over(current);
+    current.close();
+    list.divided += 1;
+    if let Some(done) = list.host.replace(HostLease::new(fresh)) {
+        let waits = std::mem::take(&mut list.gate);
+        list.earlier.push(Part { waits, host: done });
+    }
+    // What the title set so far, on the new host list.
+    if let Some(host) = list.host.as_ref() {
+        list.state.replay(host);
+        if !open.is_empty() {
+            host.note_gpu_work();
+        }
+        crate::query::take_over(host, open);
+    }
+    if let Some(corners) = crate::corners::get() {
+        corners.divided();
+    }
+}
+
+/// Whether `signature` is of one mesh dispatch.
+fn draws_meshes(signature: This) -> bool {
+    const MESH: u32 = 10;
+    matches!(crate::signature::layout(signature), Some((_, [[MESH, ..]])))
+}
+
 /// Whether title list `list` recorded a wait for a memory value: then a
 /// submission gives it to its queue part by part ([`detach_parts`]).
 fn waits_in(list: &Recorded) -> bool {
@@ -1017,6 +1058,7 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
         list.earlier.clear();
         list.gate.clear();
         list.pins.clear();
+        list.divided = 0;
         list.borrowed = false;
         list.taken = false;
         list.worked = false;
@@ -1144,7 +1186,7 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
             }
             if !host.is_empty() {
                 list.note_gpu_work();
-                list.bump_indirect_epoch();
+                list.moved_on();
                 #[cfg(feature = "diagnostics")]
                 crate::barriers::other_barrier(list);
                 use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_BARRIER;
@@ -1868,7 +1910,7 @@ extern "system" fn resolve(
         #[cfg(feature = "diagnostics")]
         list.note_op(|| format!("resolve {src:?} to {dst:?} format {format}"));
         list.note_gpu_work();
-        list.bump_indirect_epoch();
+        list.moved_on();
         // SAFETY: an open list and live textures; the region is inside both.
         unsafe {
             let (a, b) = (to.GetDesc(), from.GetDesc());
@@ -1948,7 +1990,7 @@ extern "system" fn clear_rtv(
     const RENDER_TARGET: u32 = 0x4;
     let rtv = host.rtv(0, Some(texture), record.desc().as_ref());
     list.note_gpu_work();
-    list.bump_indirect_epoch();
+    list.moved_on();
     // SAFETY: an open list, a fresh view of a live texture.
     unsafe {
         uses(list, record.resource, RENDER_TARGET);
@@ -2003,7 +2045,7 @@ extern "system" fn clear_dsv(
     }
     let dsv = host.dsv(texture, record.depth_desc().as_ref());
     list.note_gpu_work();
-    list.bump_indirect_epoch();
+    list.moved_on();
     // SAFETY: an open list, a fresh view of a live texture.
     unsafe {
         list.list
@@ -2769,6 +2811,9 @@ fn execute_indirect_back(
     count_offset: u64,
 ) {
     let _zone = larp_tracy::zone_fine!("list: ExecuteIndirect");
+    if draws_meshes(signature) {
+        makes_room_for_corners(back);
+    }
     execute_indirect_with(
         |step| with_back_state(back, |list, s| step(list, s)),
         signature,
@@ -2800,6 +2845,13 @@ extern "system" fn execute_indirect(
 ) {
     let _zone = larp_tracy::zone_fine!("list: ExecuteIndirect");
     count_draw();
+    if draws_meshes(signature) {
+        let this = thin::for_external(this);
+        if !this.is_null() {
+            // SAFETY: the title passes one of our lists; a list is recorded by one thread at a time and is not submitted while it records.
+            makes_room_for_corners(unsafe { recording(this) });
+        }
+    }
     execute_indirect_with(
         |step| with_state(this, |list, s| step(list, s)),
         signature,

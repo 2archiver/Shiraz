@@ -43,6 +43,8 @@ pub struct Prepared {
 struct Job {
     pending: Pending,
     variant: bool,
+    /// ... and the one that draws the same with vertices (`crate::corners`): the game drew with it in an earlier run.
+    vertices: bool,
 }
 
 /// Makes, for its blob, every pipeline the title created in earlier runs
@@ -85,12 +87,13 @@ pub(crate) fn prepare_listed(threads: usize, only_drawn: bool, progress: &(dyn F
         let pending = Pending::new(shaders, listed.graphics());
         if seen.insert(pending.key().to_owned()) {
             let variant = variant && !pending.computes();
-            jobs.push(Job { pending, variant });
+            let vertices = drawn.contains(pending.key()) && pending.draws_meshes() && crate::corners::on();
+            jobs.push(Job { pending, variant, vertices });
         }
     }
     drop(containers);
     drop(seen);
-    let total = jobs.iter().map(|job| 1 + u64::from(job.variant)).sum::<u64>();
+    let total = jobs.iter().map(|job| 1 + u64::from(job.variant) + u64::from(job.vertices)).sum::<u64>();
     out.listed = total;
     let next = AtomicUsize::new(0);
     let counts = Counts::default();
@@ -98,9 +101,12 @@ pub(crate) fn prepare_listed(threads: usize, only_drawn: bool, progress: &(dyn F
     let threads = threads.clamp(1, jobs.len().max(1));
     let work = || {
         while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-            counts.make(job, false);
+            counts.make(job, Which::Itself);
             if job.variant {
-                counts.make(job, true);
+                counts.make(job, Which::Quad);
+            }
+            if job.vertices {
+                counts.make(job, Which::Vertices);
             }
         }
     };
@@ -141,6 +147,13 @@ pub(crate) fn prepare_listed(threads: usize, only_drawn: bool, progress: &(dyn F
     out
 }
 
+#[derive(Clone, Copy)]
+enum Which {
+    Itself,
+    Quad,
+    Vertices,
+}
+
 #[derive(Default)]
 struct Counts {
     done: AtomicU64,
@@ -150,13 +163,16 @@ struct Counts {
 }
 
 impl Counts {
-    /// Makes `job`'s pipeline (or its quad mask variant) for its blob,
+    /// Makes `job`'s pipeline (or another of its) for its blob,
     /// unless the blob is on disk, and lets it go.
-    fn make(&self, job: &Job, quad: bool) {
+    fn make(&self, job: &Job, which: Which) {
         forget_described();
         let p = &job.pending;
         let (pipeline, passed) = super::super::blobs::unless_on_disk(true, || {
-            HostPipeline::new(&p.shaders, p.graphics.as_deref(), quad)
+            match which {
+                Which::Itself | Which::Quad => HostPipeline::new(&p.shaders, p.graphics.as_deref(), matches!(which, Which::Quad)),
+                Which::Vertices => p.graphics.as_deref().and_then(|g| HostPipeline::as_vertices(&p.shaders, g)),
+            }
         });
         let counter = if passed {
             &self.on_disk

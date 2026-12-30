@@ -2638,6 +2638,17 @@ type SelectedDevice = (ID3D12Device, IDXGIAdapter1, DXGI_ADAPTER_DESC1);
 /// Wine versions only provide EnumAdapters1, in display order. Prefer
 /// dedicated memory there, and keep a usable UMA device as a fallback.
 fn select_device(usage: HostUse) -> Result<SelectedDevice, DeviceFailure> {
+    // Shiraz: a test of the whole renderer on Windows' software card, where there is no other (GitHub's).
+    #[cfg(test)]
+    if std::env::var("SHIRAZ_TEST_HOST").is_ok_and(|v| v == "warp") {
+        // SAFETY: plain DXGI calls.
+        let (adapter, desc) = unsafe {
+            let adapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))?.EnumWarpAdapter::<IDXGIAdapter1>()?;
+            let desc = adapter.GetDesc1()?;
+            (adapter, desc)
+        };
+        return checked_device(&adapter, desc.VendorId, usage).map(|(device, _)| (device, adapter, desc));
+    }
     // SAFETY: each interface and descriptor is returned by this factory.
     let factory = unsafe { CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))? };
     let preferred = factory.cast::<IDXGIFactory6>().ok();
@@ -3282,7 +3293,15 @@ pub(crate) struct HostList {
     /// recorded from, held until that recording is done with: the list
     /// is opened again, given back ([`HostList::release`]) or dropped. The
     /// list's is `None` once given back: it holds nothing to run then.
-    leases: Mutex<[Option<crate::allocators::Lease>; 2]>,
+    leases: Mutex<[Option<crate::allocators::Lease>; 3]>,
+    /// Shiraz: what runs in front of this list, in the same submission (`crate::corners`), the list it is recorded into when this one closes, and
+    /// whether it has something this time.
+    front: Mutex<crate::corners::Front>,
+    in_front: OnceLock<Option<ID3D12GraphicsCommandList7>>,
+    has_front: std::sync::atomic::AtomicBool,
+    /// Shiraz: a dispatch or a copy of this list may have written a buffer ([`HostList::wrote_buffers`]), and [`HostList::views_of_copies`].
+    wrote: std::sync::atomic::AtomicBool,
+    copies_viewed: std::sync::atomic::AtomicBool,
     /// The pipelines the list binds, for reports of slow submissions.
     /// Stored as `Vec<Arc<str>>` (deduplicated lazily on slow/crash logs) to
     /// avoid `BTreeSet<String>` balancing and heap allocation on pipeline switches.
@@ -3437,6 +3456,7 @@ impl SubmissionTail<'_> {
 /// The places in [`HostList::leases`].
 const LEASE_LIST: usize = 0;
 const LEASE_BEHIND: usize = 1;
+const LEASE_FRONT: usize = 2;
 
 const GPU_EMPTY: u8 = 0;
 const GPU_BARRIERS: u8 = 1;
@@ -4274,6 +4294,12 @@ struct CardConstants {
 }
 
 impl CardConstants {
+    /// Whether the card's address lies in one of them.
+    fn has(&self, address: u64) -> bool {
+        // SAFETY: live buffers.
+        self.slabs.iter().any(|(slab, size)| address.wrapping_sub(unsafe { slab.GetGPUVirtualAddress() }) < *size)
+    }
+
     fn alloc(&mut self, host: &Host, room: u64) -> Option<(&ID3D12Resource, u64, bool)> {
         if let Some((_, cap)) = self.slabs.last()
             && self.used + room <= *cap
@@ -9050,7 +9076,12 @@ impl Host {
                 uses_changed: std::sync::atomic::AtomicU64::new(0),
                 texture_writes: std::sync::atomic::AtomicU64::new(0),
                 behind: OnceLock::new(),
-                leases: Mutex::new([lease, None]),
+                leases: Mutex::new([lease, None, None]),
+                front: Mutex::default(),
+                in_front: OnceLock::new(),
+                has_front: Default::default(),
+                wrote: Default::default(),
+                copies_viewed: Default::default(),
                 pipelines: Mutex::default(),
                 budget: OnceLock::new(),
                 card_budget: OnceLock::new(),
@@ -12735,6 +12766,9 @@ impl Host {
                 // Its title barriers run, in this order: the layouts they
                 // leave are the textures' from here.
                 list.layouts_submitted();
+                if let Some(front) = list.front_list() {
+                    lists.push(Some(front));
+                }
                 lists.push(Some((*list.list).clone()));
             }
             if send_title_list && can_append_prelude(unique && fold_barriers, write_mark, separate) && list.pending_close() {
@@ -13695,6 +13729,7 @@ impl HostList {
 
     fn prepare_close(&self) {
         self.flush_pending_barriers();
+        self.close_front();
         crate::query::close(self);
         self.card_budget_out();
         // The fills held for the close (`crate::fillclose`), on the thread
@@ -13760,7 +13795,7 @@ impl HostList {
     pub(crate) fn release(&self) {
         self.finish_pending_close();
         self.clear();
-        *self.leases.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
+        *self.leases.lock().unwrap_or_else(|e| e.into_inner()) = [None, None, None];
     }
 
     /// Whether the list was given back ([`HostList::release`]) and not
@@ -13817,6 +13852,10 @@ impl HostList {
             self.pending_barriers.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
         self.indirect_epoch.store(0, Ordering::Relaxed);
+        self.wrote.store(false, Ordering::Relaxed);
+        self.copies_viewed.store(false, Ordering::Relaxed);
+        self.has_front.store(false, Ordering::Relaxed);
+        self.front().clear();
         {
             let mut deferred = self.deferred();
             let had_held = !deferred.copies_held.is_empty();
@@ -14030,7 +14069,60 @@ impl HostList {
     /// indirect argument buffers.
     #[inline(always)]
     pub(crate) fn bump_indirect_epoch(&self) {
+        self.wrote.store(true, Ordering::Relaxed);
+        self.moved_on();
+    }
+
+    /// Shiraz: [`Self::bump_indirect_epoch`] for a command that writes no buffer another program reads as its input: a barrier, a clear, a draw.
+    #[inline(always)]
+    pub(crate) fn moved_on(&self) {
         self.indirect_epoch.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Shiraz: whether a dispatch or a copy of this list may have written a buffer.
+    #[inline(always)]
+    pub(crate) fn wrote_buffers(&self) -> bool {
+        self.wrote.load(Ordering::Relaxed)
+    }
+
+    /// Shiraz: what runs in front of this list (`crate::corners`).
+    pub(crate) fn front(&self) -> std::sync::MutexGuard<'_, crate::corners::Front> {
+        self.front.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Shiraz: whether the list made views of what it copies itself ([`HostList::card_constants_at`]).
+    pub(crate) fn views_of_copies(&self) -> bool {
+        self.copies_viewed.load(Ordering::Relaxed)
+    }
+
+    /// Shiraz: whether the list itself copies what is at this address of the card's ([`HostList::card_constants`]).
+    pub(crate) fn copies_to(&self, address: u64) -> bool {
+        self.has_dirty(DIRTY_CARD_CONSTANTS) && self.card_constants.lock().unwrap_or_else(|e| e.into_inner()).has(address)
+    }
+
+    /// Shiraz: records what runs in front of this list, which closes ([`HostList::front`]).
+    fn close_front(&self) {
+        let mut front = self.front();
+        if front.is_empty() {
+            return;
+        }
+        let made = self.in_front.get_or_init(|| host().and_then(|h| h.closed_list(crate::allocators::DIRECT)?.cast().ok()));
+        let Some(list) = made else { fail(format_args!("no host list for what runs in front of another")) };
+        if let Err(e) = self.open_side(LEASE_FRONT, list) {
+            fail(format_args!("a host list for what runs in front of another did not open ({e})"));
+        }
+        crate::corners::record(list, &mut front);
+        // SAFETY: this thread opened the list and owns the recording.
+        if let Err(e) = unsafe { list.Close() } {
+            fail(format_args!("a host list for what runs in front of another did not close ({e})"));
+        }
+        self.closed_side(LEASE_FRONT);
+        self.has_front.store(true, Ordering::Relaxed);
+    }
+
+    /// Shiraz: the list that runs in front of this one, if one does.
+    fn front_list(&self) -> Option<ID3D12CommandList> {
+        self.has_front.load(Ordering::Relaxed).then(|| self.in_front.get()?.as_ref()?.cast().ok())?
     }
 
     /// Current indirect-argument invalidation epoch for this recording.
@@ -14604,7 +14696,7 @@ impl HostList {
     /// shaders wrote without the wait; title writes to them reach the copy
     /// first, through its refresh.
     pub(crate) fn card_constants(&self, shadow: &crate::shadow::Shadow, address: u64, len: u64) -> Option<u64> {
-        let (buffer, at) = self.card_constants_at(shadow, address, len)?;
+        let (buffer, at) = self.card_constants_put(shadow, address, len)?;
         // SAFETY: a live buffer.
         Some(unsafe { buffer.GetGPUVirtualAddress() } + at)
     }
@@ -14618,6 +14710,11 @@ impl HostList {
         address: u64,
         len: u64,
     ) -> Option<(ID3D12Resource, u64)> {
+        self.copies_viewed.store(true, Ordering::Relaxed);
+        self.card_constants_put(shadow, address, len)
+    }
+
+    fn card_constants_put(&self, shadow: &crate::shadow::Shadow, address: u64, len: u64) -> Option<(ID3D12Resource, u64)> {
         let host = host()?;
         let offset = shadow.offset_in(address)?;
         if len == 0 || shadow.left(address) < len {
@@ -16891,6 +16988,7 @@ impl Meter {
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
         shiraz_fixes::menu_button::drawn(u32::try_from(frame_draws).unwrap_or(u32::MAX));
         crate::resting::frame(frame_draws);
+        crate::corners::frame(frame_draws);
         let thresh = hitch_threshold_us();
         let [copies, back] = if thresh != 0 {
             [

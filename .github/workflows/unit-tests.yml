@@ -63,6 +63,14 @@ jobs:
           Expand-Archive $zip "$env:RUNNER_TEMP\xess-sdk"
           cargo test --locked -p larp-gpu --lib -- --nocapture --test-threads=1 works_in_our_memory
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The whole of Default's renderer on Windows' software card, in a process of its own.
+      - name: A mesh program and its vertex program draw the same
+        env:
+          SHIRAZ_TEST_HOST: warp
+          SHIRAZ_SHAPES: 1
+        run: |
+          cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture draw::vertices_test::a_mesh_program_and_its_vertex_program_draw_the_same
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # The user looks at every F9 and F10 screen before a release. Default's here, Native's in native.yml.
       - name: Pictures of the F9 and F10 screens
         env:

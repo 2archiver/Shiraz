@@ -178,6 +178,7 @@ static ASKED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static STAYS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static LEAVES: AtomicBool = AtomicBool::new(false);
 static RESTING: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 /// There while it isn't sure yet that a frame without its city works: a game that ends meanwhile draws it the next time.
@@ -230,11 +231,17 @@ pub fn leaves() -> bool {
     LEAVES.load(Relaxed)
 }
 
+/// Whether the game said it is paused when its last frame began.
+pub fn paused() -> bool {
+    PAUSED.load(Relaxed)
+}
+
 fn begins(base: usize) {
     FRAMES.fetch_add(1, Relaxed);
     let before = Set(std::array::from_fn(|i| ASKED[i].swap(0, Relaxed)));
     let mut byte = [0];
     let paused = crate::mem::read(base + REASONS, &mut byte) && byte[0] & 1 != 0;
+    PAUSED.store(paused, Relaxed);
     let mut camera = [0; CAMERA_BYTES];
     let camera = (paused && crate::mem::read(base + CAMERA, &mut camera))
         .then(|| std::array::from_fn(|i| f32::from_le_bytes([camera[4 * i], camera[4 * i + 1], camera[4 * i + 2], camera[4 * i + 3]])));
