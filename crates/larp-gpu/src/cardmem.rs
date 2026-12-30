@@ -765,6 +765,8 @@ pub(crate) fn may_place(bytes: u64) -> bool {
 /// [`may_place`] from the first minute on, and since 1.7.2 every buffer object's copy, some 220 MB, was made in the PC's memory there: the card fetched them
 /// over the bus for every draw, at any size of the picture (its bus counter said some 155 MB a frame of which 33 were uploads). Textures that lie there
 /// instead are read far less, and those not looked at not at all.
+/// Beside that a copy in the PC's memory isn't a plain buffer, so what changed in it took the copy queue, and 2 to 7 submissions a frame waited behind
+/// that (`crate::host`, `plain_buffer`): the 4.0 logs count the same 2.4 MB a frame as "buffer objects" and as "not plain buffers" there.
 const KEPT_SMALL: u64 = 320 << 20;
 const KEPT: u64 = 512 << 20;
 
