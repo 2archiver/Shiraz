@@ -4,7 +4,7 @@
 //! ([`super::device::described`]). An object's address is used again when it is gone, so the description decides: another one at the same address
 //! is another pipeline.
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -52,7 +52,36 @@ pub(crate) struct Program {
     pub(crate) role: Option<super::recorder::estimate::Role>,
     /// Its dispatches are held to what a card may be given ([`super::runaway`]).
     pub(crate) bounded: bool,
+    /// Shiraz: it draws things of the world into the pictures they are lit from ([`solid`]), and a draw stopped waiting for it ([`Programs::most`]).
+    solid: bool,
+    late: AtomicBool,
 }
+
+/// Shiraz: how long something of the world waits for its pipeline while somebody plays, all of them in a frame together: a quarter of a second, as with the
+/// Default renderer (`SHIRAZ_LATE_PIPELINE_WAIT_MS`). It is left out behind that until the driver is through with it. Before, each waited five seconds:
+/// frames of 5.2, 7.9 and 11.7 s in 33 minutes of an RTX 2050 (4.1).
+const SOON: Duration = Duration::from_millis(250);
+
+/// Whether what such a pipeline draws is drawn again in the next frame: it goes into three pictures and more behind a depth test, as all solid things of the
+/// world do. Nothing else is ever left out for being late: a dispatch, a full picture, shadows, and what goes into one or two pictures, for the engine
+/// draws some of that once and keeps it (tables of its lighting, a character's tattoos and dirt, the map).
+fn solid(of: &Pipeline) -> bool {
+    of.compute.is_none() && of.pixel.is_some() && of.graphics.as_ref().is_some_and(|g| g.depth.DepthEnable.as_bool() && g.depth_format.0 != 0 && g.targets.NumRenderTargets >= 3)
+}
+
+/// What of [`SOON`] is left in `frame`, and what was waited in it.
+struct Waited(u64, Duration);
+
+impl Waited {
+    fn left(&mut self, frame: u64) -> Duration {
+        if self.0 != frame {
+            *self = Waited(frame, Duration::ZERO);
+        }
+        SOON.saturating_sub(self.1)
+    }
+}
+
+static WAITED: Mutex<Waited> = Mutex::new(Waited(0, Duration::ZERO));
 
 /// The words the engine described an object with.
 pub(crate) type Describe = Box<dyn Fn(usize) -> Option<Arc<[u8]>> + Send + Sync>;
@@ -115,6 +144,12 @@ impl Program {
         }
         names.join(" ")
     }
+}
+
+/// `SHIRAZ_NATIVE_LATE_SHAPES=0`: solid things wait as long for their pipelines as all others.
+fn late_shapes() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| shiraz_fixes::careful::new("SHIRAZ_NATIVE_LATE_SHAPES"))
 }
 
 /// The wait of a draw for its pipeline in Benchmark mode: none is too long.
@@ -252,6 +287,8 @@ impl Programs {
                     light,
                     role: super::recorder::estimate::role_of(&of),
                     bounded: super::runaway::bounds(of.compute),
+                    solid: solid(&of),
+                    late: AtomicBool::new(false),
                     of,
                     words: words.clone(),
                     whole,
@@ -285,6 +322,14 @@ impl Programs {
             }
             return None;
         }
+        // (Shiraz: its vertex form is being compiled and nobody waits for that any more. The mesh program's own would only be compiled beside it.)
+        if self.is_late(p) && p.way.get() == Some(&true) && !self.has_mesh(p, quad) {
+            let failed = [&p.vertex_whole, &p.vertex_quad, &p.writes].into_iter().filter_map(OnceLock::get).any(|m| m.failed().is_some());
+            if !failed {
+                self.counts.late.fetch_add(1, Relaxed);
+                return None;
+            }
+        }
         // (Until it is made, and if it never is, the usual one goes on.)
         if let Some(raw) = p.raw.as_ref().filter(|_| super::rr::raw()) {
             if self.pipelines.want(raw) {
@@ -306,6 +351,9 @@ impl Programs {
         };
         let made = if quad { p.quad.get_or_init(with_mask) } else { p.whole.get_or_init(|| self.pipelines.get(&p.of, false)) };
         if self.pipelines.want(made) {
+            if p.late.load(Relaxed) {
+                p.late.store(false, Relaxed);
+            }
             return Some(made);
         }
         if let Some(why) = made.failed() {
@@ -336,7 +384,7 @@ impl Programs {
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
         self.beside(&p.of, quad);
-        let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { !self.wait.is_zero() && self.stand(made) };
+        let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { self.stand(p, [Some(made), None]) };
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Programs, began.elapsed());
@@ -355,12 +403,41 @@ impl Programs {
 
     /// Shiraz: waits for `made`. What takes longer than usual stands at the lock of Windows' file, which the driver's own threads hold while they put
     /// something in there; those run only where nobody else wants the processor, and in play somebody always does. So for that time they go first.
-    fn stand(&self, made: &Made) -> bool {
+    fn stand(&self, p: &Program, these: [Option<&Made>; 2]) -> bool {
         const USUAL: Duration = Duration::from_millis(6);
-        made.wait(USUAL.min(self.wait)).is_some() || made.failed().is_none() && {
-            let _first = super::driver::first();
-            made.wait(self.wait.saturating_sub(USUAL)).is_some()
+        let (most, soon) = self.most(p);
+        let one = |made: &Made, most: Duration| {
+            made.wait(USUAL.min(most)).is_some() || made.failed().is_none() && most > USUAL && {
+                let _first = super::driver::first();
+                made.wait(most - USUAL).is_some()
+            }
+        };
+        let began = Instant::now();
+        let there = !most.is_zero() && these.into_iter().flatten().all(|made| one(made, if soon { most.saturating_sub(began.elapsed()) } else { most }));
+        if soon {
+            WAITED.lock().unwrap_or_else(|e| e.into_inner()).1 += began.elapsed();
+            if !there && !p.late.swap(true, Relaxed) {
+                static SAID: AtomicU64 = AtomicU64::new(0);
+                let n = SAID.fetch_add(1, Relaxed) + 1;
+                if n.is_power_of_two() {
+                    tracing::info!(n, of = p.names(), "PC renderer: something of the world is left out until its pipeline is compiled, and the game goes on (SHIRAZ_NATIVE_LATE_SHAPES=0: it waits)");
+                }
+            }
         }
+        there
+    }
+
+    /// How long a draw with `p` waits now at the most, and whether that is what is left of [`SOON`].
+    fn most(&self, p: &Program) -> (Duration, bool) {
+        if !p.solid || self.wait == WITHOUT_LIMIT || self.wait <= SOON || !super::frames::somebody_plays() || !late_shapes() {
+            return (self.wait, false);
+        }
+        let left = WAITED.lock().unwrap_or_else(|e| e.into_inner()).left(super::frames::now());
+        (if p.late.load(Relaxed) { Duration::ZERO } else { left }, true)
+    }
+
+    fn is_late(&self, p: &Program) -> bool {
+        p.late.load(Relaxed) && self.most(p) == (Duration::ZERO, true)
     }
 
     /// Benchmark mode (gate G1a): the draw stands until its pipeline is made or the driver refuses it, however long that takes, and the log says so
@@ -450,7 +527,7 @@ impl Programs {
         }
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
-        let there = !self.wait.is_zero() && [Some(one), writes].into_iter().flatten().all(|m| self.stand(m));
+        let there = self.stand(p, [Some(one), writes]);
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Programs, began.elapsed());
@@ -563,5 +640,47 @@ impl Programs {
             shiraz_fixes::mesh_room::line(),
             super::driver::line()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_late_in_a_frame_shares_a_quarter_of_a_second() {
+        let mut w = Waited(0, Duration::ZERO);
+        assert_eq!(w.left(7), SOON);
+        w.1 += Duration::from_millis(200);
+        assert_eq!(w.left(7), Duration::from_millis(50));
+        w.1 += Duration::from_millis(100);
+        assert_eq!([w.left(7), w.left(8)], [Duration::ZERO, SOON]);
+    }
+
+    #[test]
+    fn only_solid_things_of_the_world_may_be_late() {
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_UNKNOWN};
+        let of = |targets: u32, depth: bool| {
+            let mut g = super::super::desc::Graphics {
+                blend: Default::default(),
+                sample_mask: 1,
+                rasterizer: Default::default(),
+                depth: Default::default(),
+                inputs: Vec::new(),
+                strip_cut: Default::default(),
+                topology: 4,
+                targets: Default::default(),
+                depth_format: if depth { DXGI_FORMAT_D32_FLOAT } else { DXGI_FORMAT_UNKNOWN },
+                samples: Default::default(),
+            };
+            g.depth.DepthEnable = depth.into();
+            g.targets.NumRenderTargets = targets;
+            Pipeline { compute: None, mesh: Some(1), vertex: None, pixel: Some(2), graphics: Some(g) }
+        };
+        assert!(solid(&of(6, true)) && solid(&of(3, true)));
+        // The map and what else goes into two, one picture, shadows, and a full picture.
+        assert!([of(2, true), of(1, true), of(0, true), of(6, false)].iter().all(|p| !solid(p)));
+        assert!(!solid(&Pipeline { pixel: None, ..of(6, true) }));
+        assert!(!solid(&Pipeline { compute: Some(1), mesh: None, vertex: None, pixel: None, graphics: None }));
     }
 }

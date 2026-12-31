@@ -560,20 +560,20 @@ pub(super) fn beside_the_game(device: &ID3D12Device, places: &Places) -> bool {
         return false;
     }
     let Some(folder) = folder(places).filter(|folder| roomy(folder)) else { return false };
-    // (Such a process takes a gigabyte, and the game has yet to load.)
-    if Memory::now().is_none_or(|m| m.free < 6 << 30 || m.promise < 10 << 30) {
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let Some(threads) = Memory::now().and_then(|m| threads_beside(m.free, m.promise, processors)) else {
         tracing::info!("PC renderer: what play has not used yet is not made beside the game: too little memory is free");
         return false;
-    }
+    };
     let Ok(program) = std::env::current_exe() else { return false };
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 4).max(1);
     let mut other = Command::new(&program);
     other.env(COMPILES, if threads == 1 { "one".into() } else { threads.to_string() }).env(BESIDE, "1");
     other.envs(card::chosen().map(|which| (card::CHOSEN_BY, which)));
     let (began, mut last) = (Instant::now(), Far::default());
     let came = by_another(other, true, &mut |far| {
         last = far;
-        !frames::world_drawn()
+        // (The game has loaded by and by, and what is left is for it.)
+        !frames::world_drawn() && Memory::now().is_none_or(|m| m.free > 2 << 30 && m.promise > 4 << 30)
     });
     let seconds = began.elapsed().as_secs_f64();
     match came {
@@ -595,6 +595,28 @@ pub(super) fn beside_the_game(device: &ID3D12Device, places: &Places) -> bool {
         }
     }
     true
+}
+
+/// On how many threads that is made with so much memory free, by itself and with the page file. Such a process takes a gigabyte on several, a third of
+/// that on one, and the game has yet to load. (Shiraz: a player's PC with 16 GB had less than six free both times, so nothing was made there: 193 of them were
+/// compiled in the middle of 33 minutes of play, 4.1.)
+fn threads_beside(free: u64, promise: u64, processors: usize) -> Option<usize> {
+    const GIB: u64 = 1 << 30;
+    if free >= 6 * GIB && promise >= 10 * GIB {
+        Some((processors / 4).max(1))
+    } else {
+        (free >= 4 * GIB && promise >= 8 * GIB).then_some(1)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_pc_with_16_gb_makes_some_on_one_thread() {
+    const GIB: u64 = 1 << 30;
+    assert_eq!(threads_beside(20 * GIB, 30 * GIB, 16), Some(4));
+    assert_eq!(threads_beside(5 * GIB, 15 * GIB, 16), Some(1));
+    assert_eq!([threads_beside(3 * GIB, 15 * GIB, 16), threads_beside(8 * GIB, 7 * GIB, 16)], [None, None]);
+    assert_eq!(threads_beside(20 * GIB, 30 * GIB, 2), Some(1));
 }
 
 /// `0`: the finished programs are read from the drive one by one, as draws want them.

@@ -656,13 +656,33 @@ impl Textures {
 
     /// Memory of the card's for a texture (or `beside` it in the PC's own), and the texture in it.
     fn create(&self, title: &Shape, format: u32, flags: u32, casts: &[u32], beside: bool) -> windows::core::Result<Option<ID3D12Resource>> {
+        self.create_so(title, format, flags, casts, beside, D3D12_HEAP_FLAG_NONE)
+    }
+
+    /// Shiraz: the same on the card, for a picture that comes back to one that is full. Windows decides where memory lies when the card first gets it, and
+    /// what it puts outside then it leaves there: a page of the pause menu whose 191 MiB came back took 73 ms a frame for three minutes, and 20 when they
+    /// were new (4.1, an RTX 2050 with 4 GB at 1.5 times its limit). So these get no memory at first, are said to count most, and only then get it.
+    fn create_first(&self, title: &Shape, format: u32, flags: u32, casts: &[u32]) -> windows::core::Result<Option<ID3D12Resource>> {
+        let made = self.create_so(title, format, flags, casts, false, D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT)?;
+        let Some(r) = &made else { return Ok(None) };
+        let page: ID3D12Pageable = r.cast()?;
+        let device: ID3D12Device1 = self.cards.device.cast()?;
+        // SAFETY: a live texture no list knows yet; both lists live for the calls. When the second one is over the card has it.
+        unsafe {
+            device.SetResidencyPriority(1, &Some(page.clone()), &D3D12_RESIDENCY_PRIORITY_MAXIMUM)?;
+            device.MakeResident(&[Some(page)])?;
+        }
+        Ok(made)
+    }
+
+    fn create_so(&self, title: &Shape, format: u32, flags: u32, casts: &[u32], beside: bool, how: D3D12_HEAP_FLAGS) -> windows::core::Result<Option<ID3D12Resource>> {
         let list: Vec<DXGI_FORMAT> = casts.iter().map(|&f| DXGI_FORMAT(f as i32)).collect();
         let mut r: Option<ID3D12Resource> = None;
         // SAFETY: a plain creation; the descriptions and the list live for the call.
         unsafe {
             self.cards.device.CreateCommittedResource3(
                 &if beside { super::limit::ordinary() } else { D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() } },
-                D3D12_HEAP_FLAG_NONE,
+                how,
                 &Self::describe(title, format, flags),
                 D3D12_BARRIER_LAYOUT_COMMON,
                 None,
@@ -743,14 +763,21 @@ impl Textures {
 
     /// Makes a texture for a description.
     pub(crate) fn make(&self, title: Shape) -> Result<Tex, String> {
-        self.make_there(title, false)
+        self.make_there(title, false, false)
     }
 
-    /// The same in the card's memory, or `beside` it in the PC's own.
-    fn make_there(&self, title: Shape, beside: bool) -> Result<Tex, String> {
+    /// The same in the card's memory, or `beside` it in the PC's own; `first` if it is to have its place before others ([`Self::create_first`]).
+    fn make_there(&self, title: Shape, beside: bool, first: bool) -> Result<Tex, String> {
         let (format, mut casts, flags) = self.plan(&title);
         let mut used = format;
-        let mut made = self.create(&title, format, flags, &casts, beside);
+        let mut made = Ok(None);
+        if first && !beside {
+            made = self.create_first(&title, format, flags, &casts);
+        }
+        // (Where Windows can't do that it is made as any other.)
+        if !matches!(made, Ok(Some(_))) {
+            made = self.create(&title, format, flags, &casts, beside);
+        }
         if !matches!(made, Ok(Some(_))) && !casts.is_empty() {
             // Typeless shows as all of its family; only what other families read is lost.
             casts.clear();
@@ -824,7 +851,8 @@ impl Textures {
     /// One like `t` for its place, beside the card if that lies on it, and on the card if not. (Nothing is in it yet.)
     pub(super) fn elsewhere(&self, t: &Tex) -> Result<Arc<Tex>, String> {
         let beside = !t.beside;
-        let new = self.make_there(t.title, beside)?;
+        let first = !beside && shiraz_fixes::careful::new("SHIRAZ_NATIVE_BACK_FIRST");
+        let new = self.make_there(t.title, beside, first)?;
         Ok(Arc::new(Tex { laid: t.laid, used: stale::Used::of_another(t.used.last(), beside), back: t.back + u32::from(t.beside), ..new }))
     }
 
