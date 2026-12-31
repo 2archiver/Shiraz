@@ -52,21 +52,21 @@ pub(crate) struct Program {
     pub(crate) role: Option<super::recorder::estimate::Role>,
     /// Its dispatches are held to what a card may be given ([`super::runaway`]).
     pub(crate) bounded: bool,
-    /// Shiraz: it draws things of the world into the pictures they are lit from ([`solid`]), and a draw stopped waiting for it ([`Programs::most`]).
+    /// Shiraz: it draws things of the world ([`solid`]), and a draw stopped waiting for it ([`Programs::most`]).
     solid: bool,
     late: AtomicBool,
 }
 
 /// Shiraz: how long something of the world waits for its pipeline while somebody plays, all of them in a frame together: a quarter of a second, as with the
 /// Default renderer (`SHIRAZ_LATE_PIPELINE_WAIT_MS`). It is left out behind that until the driver is through with it. Before, each waited five seconds:
-/// frames of 5.2, 7.9 and 11.7 s in 33 minutes of an RTX 2050 (4.1).
+/// frames of 5.2, 7.9 and 11.7 s in 33 minutes of an RTX 2050, and up to 26.7 s with 29 waits one behind the other on a GTX 1660 Ti (4.1).
 const SOON: Duration = Duration::from_millis(250);
 
-/// Whether what such a pipeline draws is drawn again in the next frame: it goes into three pictures and more behind a depth test, as all solid things of the
-/// world do. Nothing else is ever left out for being late: a dispatch, a full picture, shadows, and what goes into one or two pictures, for the engine
-/// draws some of that once and keeps it (tables of its lighting, a character's tattoos and dirt, the map).
+/// Whether what such a pipeline draws is drawn again in the next frame: a shape of the world, with a mesh program, into pictures and behind a depth test.
+/// Nothing else is ever left out for being late: a dispatch, a full picture, shadows, and what the engine draws once and keeps (tables of its lighting, a
+/// character's tattoos and dirt). None of the twelve programs known for that has a depth test in the engine's list of its pipelines.
 fn solid(of: &Pipeline) -> bool {
-    of.compute.is_none() && of.pixel.is_some() && of.graphics.as_ref().is_some_and(|g| g.depth.DepthEnable.as_bool() && g.depth_format.0 != 0 && g.targets.NumRenderTargets >= 3)
+    of.mesh.is_some() && of.pixel.is_some() && of.graphics.as_ref().is_some_and(|g| g.depth.DepthEnable.as_bool() && g.depth_format.0 != 0 && g.targets.NumRenderTargets > 0)
 }
 
 /// What of [`SOON`] is left in `frame`, and what was waited in it.
@@ -677,9 +677,10 @@ mod tests {
             g.targets.NumRenderTargets = targets;
             Pipeline { compute: None, mesh: Some(1), vertex: None, pixel: Some(2), graphics: Some(g) }
         };
-        assert!(solid(&of(6, true)) && solid(&of(3, true)));
-        // The map and what else goes into two, one picture, shadows, and a full picture.
-        assert!([of(2, true), of(1, true), of(0, true), of(6, false)].iter().all(|p| !solid(p)));
+        assert!(solid(&of(6, true)) && solid(&of(1, true)));
+        // Shadows, a full picture, and what is drawn into a texture that is kept.
+        assert!([of(0, true), of(6, false), of(5, false)].iter().all(|p| !solid(p)));
+        assert!(!solid(&Pipeline { mesh: None, vertex: Some(1), ..of(6, true) }));
         assert!(!solid(&Pipeline { pixel: None, ..of(6, true) }));
         assert!(!solid(&Pipeline { compute: Some(1), mesh: None, vertex: None, pixel: None, graphics: None }));
     }

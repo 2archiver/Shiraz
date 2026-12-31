@@ -9,9 +9,13 @@
 //! * [`EARLY`]: what two first runs of VODKA's asked for from the loading screen to some minutes into the first mission, the programs of compute among
 //!   them, which the Default renderer's lists leave out.
 //!
-//! Both name a pipeline by a sum over the programs and all of the fixed state as the Default renderer writes it out ([`key`]). So here the same words
+//! * [`WAITED`]: the pairs of programs that draws of this renderer stood still for in the logs of players (4.1 and before), because the driver compiled them
+//!   in the middle of play: 578 pairs, 1,332 pipelines, 93 % of all that waiting. They are named by their hashes alone, and every form the engine has of a
+//!   pair counts. (Left out: 59 pairs with more than four forms each.)
+//!
+//! The first two name a pipeline by a sum over the programs and all of the fixed state as the Default renderer writes it out ([`key`]). So here the same words
 //! are written, from the same description.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -28,7 +32,12 @@ pub(super) const COMPUTES: &str = "default-computes.txt";
 /// (VODKA's, GPL-3.0-or-later: names alone, for the build of the game this program is for.)
 const EARLY: &str = include_str!("../../../darner-game/src/early_pipelines/b99f876b74d4a77f.txt");
 
+/// A program for shapes or compute, its pixel program or `-`, and `q` if it was wanted in the form with the quad mask too.
+const WAITED: &str = include_str!("waited.txt");
+
 type Key = u128;
+/// A mesh, vertex or compute program and the pixel program with it (0: none).
+type Pair = [u64; 2];
 
 /// What the lists say.
 #[derive(Default)]
@@ -37,6 +46,8 @@ pub(super) struct Used {
     keys: HashSet<Key>,
     /// Drawn with in the form with the quad mask: the names of the whole forms.
     quads: HashSet<Key>,
+    /// [`WAITED`], and whether in the form with the quad mask as well.
+    waited: HashMap<Pair, bool>,
     /// So many the Default renderer drew with on this PC.
     pub(super) by_default: usize,
 }
@@ -50,6 +61,17 @@ fn keys(text: &str) -> HashSet<Key> {
     text.lines().map(str::trim).filter(|line| line.len() == 32).filter_map(|line| Key::from_str_radix(line, 16).ok()).collect()
 }
 
+fn waited(text: &str) -> HashMap<Pair, bool> {
+    let hash = |word: &str| u64::from_str_radix(word, 16).ok();
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let (first, pixel) = (hash(words.next()?)?, words.next()?);
+            Some(([first, if pixel == "-" { 0 } else { hash(pixel)? }], words.next() == Some("q")))
+        })
+        .collect()
+}
+
 impl Used {
     /// The lists in `folder`, as far as they are there, and [`EARLY`].
     pub(super) fn read(folder: &Path) -> Used {
@@ -58,7 +80,7 @@ impl Used {
         let by_default = all.len();
         all.extend(list(COMPUTES));
         all.extend(keys(EARLY));
-        Used { keys: all, quads, by_default }
+        Used { keys: all, quads, waited: waited(WAITED), by_default }
     }
 
     /// In which forms `of` is among them: whole, and with the quad mask.
@@ -67,6 +89,9 @@ impl Used {
         for key in of_default(of).into_iter().flatten() {
             has[0] |= self.keys.contains(&key);
             has[1] |= self.quads.contains(&key) || self.keys.contains(&with_the_mask(key));
+        }
+        if let Some(&quad) = of.mesh.or(of.vertex).or(of.compute).and_then(|first| self.waited.get(&[first, of.pixel.unwrap_or(0)])) {
+            has = [true, has[1] || quad];
         }
         has[1] &= of.graphics.is_some();
         has
@@ -193,7 +218,8 @@ mod tests {
         let mut list = Vec::new();
         std::io::Read::read_to_end(&mut flate2::read::DeflateDecoder::new(&packed[..]), &mut list).unwrap();
         let (all, _) = crate::render::created::list(&list).unwrap();
-        let used = Used::read(Path::new("there is no such folder"));
+        let mut used = Used::read(Path::new("there is no such folder"));
+        let waited = std::mem::take(&mut used.waited);
         assert_eq!((used.by_default, used.keys.len()), (0, 1970));
         let began = std::time::Instant::now();
         let found = used.among(&all, &[]);
@@ -201,6 +227,14 @@ mod tests {
         let computes = found.iter().filter(|(p, _)| p.compute.is_some()).count();
         assert_eq!((found.len(), computes), (1587, 989));
         assert!(used.among(&all, &found).is_empty(), "each once");
+        // What players' draws waited for: every pair is one of the engine's, and they are not many more to make.
+        assert_eq!(waited.len(), 578);
+        let pairs: HashSet<Pair> = all.iter().filter_map(|p| Some([p.mesh.or(p.vertex).or(p.compute)?, p.pixel.unwrap_or(0)])).collect();
+        assert!(waited.keys().all(|pair| pairs.contains(pair)));
+        used.waited = waited;
+        let more = used.among(&all, &found);
+        println!("{} more that draws waited for", more.len());
+        assert!((900..=1332).contains(&more.len()), "{}", more.len());
     }
 
     #[test]

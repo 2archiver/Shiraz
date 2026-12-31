@@ -190,15 +190,21 @@ impl Slow {
 
 /// What a long frame's time went to: of each kind the longest one, for those side by side do not add up, and how many there were. What is left when
 /// the usual time and the longest of all are taken away is the engine's own, the card's or Windows'.
+///
+/// (Shiraz: and how long all of a kind took together, if there were several. One thread's stand one behind the other: 33 waits for programs made a frame
+/// of 20 s, of which the longest was 5, and the rest read as if nobody knew.)
 fn went_to(number: u64, took: Duration, usual: Duration, longest: &[Duration; NAMES.len()], of: &Sums) -> String {
-    let mut held: Vec<_> = longest.iter().zip(of).zip(NAMES).map(|((&time, &[_, n]), name)| (time, n, name)).filter(|h| h.0 >= LITTLE).collect();
+    let mut held: Vec<_> = longest.iter().zip(of).zip(NAMES).map(|((&time, &[all, n]), name)| (time, (all, n), name)).filter(|h| h.0 >= LITTLE).collect();
     held.sort_by_key(|h| std::cmp::Reverse(h.0));
     let left = took.saturating_sub(usual).saturating_sub(held.first().map_or(Duration::ZERO, |h| h.0));
     let mut line = format!("long frame {number}: {:.1} ms, usual {:.1}; the longest of each kind:", ms(took), ms(usual));
-    for (time, n, name) in &held {
-        let _ = write!(line, " {name} {:.1} ms ({n}),", ms(*time));
+    for (time, (all, n), name) in &held {
+        let _ = match Duration::from_nanos(*all) {
+            all if *n > 1 && all > *time + LITTLE => write!(line, " {name} {:.1} ms ({n}, together {:.1}),", ms(*time), ms(all)),
+            _ => write!(line, " {name} {:.1} ms ({n}),", ms(*time)),
+        };
     }
-    let _ = write!(line, " unexplained {:.1} ms", ms(left));
+    let _ = write!(line, " not in the longest one {:.1} ms", ms(left));
     line
 }
 
@@ -262,12 +268,12 @@ mod tests {
         spent(On::Pages, Duration::from_micros(40));
         slow.frame(3, ms(48), ms(16));
         slow.frame(4, ms(49), ms(16));
-        // One that is felt has a line at once, with the longest of each kind and not the sum. (Others' tests may add to what is unexplained here.)
+        // One that is felt has a line at once, with the longest of each kind, and all of a kind together if there were several.
         spent(On::Compiled, ms(300));
         spent(On::Compiled, ms(290));
         let line = slow.frame(5, ms(340), ms(16)).expect("a line");
-        assert!(line.starts_with("long frame 5: 340.0 ms, usual 16.0; the longest of each kind: compiling programs 300.0 ms (2),"), "{line}");
-        assert!(line.ends_with(" unexplained 24.0 ms"), "{line}");
+        assert!(line.starts_with("long frame 5: 340.0 ms, usual 16.0; the longest of each kind: compiling programs 300.0 ms (2, together 590.0),"), "{line}");
+        assert!(line.ends_with(" not in the longest one 24.0 ms"), "{line}");
         assert!(slow.frame(6, ms(45), ms(16)).is_none(), "long, but not felt");
         let told = slow.told();
         assert_eq!(told.len(), 2, "not the one that had its line: {told:?}");

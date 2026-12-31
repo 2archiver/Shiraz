@@ -1027,7 +1027,7 @@ sleeps until the card is so far. When the window shows a frame that took half as
 last frame is kept; with the rate, every five seconds, the log has the two longest that had no line yet, and how many more there were: their number, how long they took, when they were over, and what there
 was of each kind. All threads count together, so it can be more than the frame took. What is usual is the middle one of the last ninety.
 
-A frame of the world over 50 ms has a line at once, one in five seconds and those that stand out (three times the usual and a quarter of a second), `long frame <n>`: the longest wait of each kind and how many there were, what is left unexplained
+A frame of the world over 50 ms has a line at once, one in five seconds and those that stand out (three times the usual and a quarter of a second), `long frame <n>`: the longest wait of each kind, how many there were and how long they took together, and how much of the frame is not in the longest one
 when the usual time and the longest of all are taken away, the card's memory against its budget, and how much the driver's own threads work (they compile
 again what it learnt: `DARNER_PC_RENDER_LEARN=0`). Then what the PC did meanwhile: the longest of the engine's last ticks and how much of it its thread was
 at work (`tick.rs`), and (`meanwhile.rs`) how many processors this program and all others had, the pages Windows put in place for it and what it read. Many
