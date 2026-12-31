@@ -125,6 +125,11 @@ fn ran(host: &Host, what: &str) {
         let fence: ID3D12Fence = host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("a fence");
         host.run_own(&behind.list, &fence, 1).expect("a signal");
         let _ = fence.SetEventOnCompletion(1, Default::default());
+        // (A device that goes ends every fence at once, and says why a moment later.)
+        if fence.GetCompletedValue() != 1 {
+            println!("lost: {what}");
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
     }
     stands(host, what);
     println!("ran: {what}");
@@ -168,6 +173,62 @@ fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) 
     read
 }
 
+/// What the strip's draws cover, by hand: `Some` for a pixel whose centre is not just on the edge of one.
+fn by_hand(draws: &[(f32, u32, u32)]) -> Vec<Option<bool>> {
+    let side = SIDE as f64;
+    let mut all = Vec::new();
+    for row in 0..SIDE {
+        // How far down the row is; corner `n` is at the target's lower edge if `n` is even, else at the upper one, a 64th of its width behind the last.
+        let down = (f64::from(row) + 0.5) / side;
+        let edge = |n: u32, right: f32| {
+            let x = |n: u32| (f64::from(n) / 64.0 + f64::from(right)) * side / 2.0;
+            let (lower, upper) = if n % 2 == 0 { (n, n + 1) } else { (n + 1, n) };
+            x(upper) + (x(lower) - x(upper)) * down
+        };
+        for column in 0..SIDE {
+            let at = f64::from(column) + 0.5;
+            let mut pixel = Some(false);
+            for &(right, triangles, _) in draws.iter().filter(|d| d.1 > 0) {
+                let (left, end) = (edge(0, right), edge(triangles, right));
+                if left < at && at < end {
+                    pixel = Some(true);
+                    break;
+                }
+                if at == left || at == end {
+                    pixel = None;
+                }
+            }
+            all.push(pixel);
+        }
+    }
+    all
+}
+
+fn as_by_hand(picture: &[f32], draws: &[(f32, u32, u32)]) {
+    let wrong = picture.iter().zip(by_hand(draws)).filter(|&(&z, want)| want.is_some_and(|want| want != (z == 0.0))).count();
+    let covered = picture.iter().filter(|&&z| z == 0.0).count();
+    println!("{} draws cover {covered} of {} pixels, {wrong} of them wrong", draws.len(), picture.len());
+    assert_eq!(wrong, 0);
+}
+
+/// Run alone, with `SHIRAZ_TEST_HOST=warp` and `SHIRAZ_SHAPES=1`: the vertex program draws what the title's mesh program says, reckoned by hand.
+#[test]
+#[ignore = "requires a process of its own and Windows' software card"]
+fn a_vertex_program_draws_what_the_mesh_program_says() {
+    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).with_writer(std::io::stdout).try_init();
+    let host = crate::host::host().expect("a device");
+    let [_, vertices] = crate::pipeline::strip::pipelines();
+    assert!(crate::corners::on());
+    let drawn = || crate::corners::get().expect("what the lists share").drawn();
+    let whole = vec![(0.0, 62, 1)];
+    let two = vec![(0.0, 20, 2), (1.0, 31, 1)];
+    let many: Vec<_> = (0..200).map(|n| (n as f32 / 100.0, n % 62, 1 + n % 3)).collect();
+    for (draws, after) in [(whole, [1, 1]), (two, [3, 2]), (many, [203, 3])] {
+        as_by_hand(&picture(host, vertices, &draws, false), &draws);
+        assert_eq!(drawn(), after);
+    }
+}
+
 /// Run alone, with `SHIRAZ_TEST_HOST=warp` and `SHIRAZ_SHAPES=1`.
 #[test]
 #[ignore = "requires a process of its own and Windows' software card"]
@@ -188,6 +249,7 @@ fn a_mesh_program_and_its_vertex_program_draw_the_same() {
     let whole = [(0.0, 62, 1)];
     let want = picture(host, meshes, &whole, false);
     assert_eq!(drawn(), [0, 0]);
+    as_by_hand(&want, &whole);
     // (The left half but for a last strip: 62 of 64 columns' worth.)
     println!("{} of {} pixels", covered(&want), want.len());
     assert!((want.len() / 3..want.len() * 2 / 3).contains(&covered(&want)), "{}", covered(&want));
