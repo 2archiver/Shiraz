@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
       # The whole of Default's renderer on Windows' software card, in a process of its own.
-      - name: A mesh program and its vertex program draw the same
+      - name: A vertex program draws what the mesh program says
         env:
           SHIRAZ_TEST_HOST: warp
           SHIRAZ_SHAPES: 1
@@ -41,12 +41,8 @@ jobs:
           # (Windows' own checks of what goes to the card; without them the test is the same, it only says less when it fails.)
           dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0 /norestart /quiet
           Write-Host "Graphics Tools: $LASTEXITCODE"
-          $bad = 0
-          foreach ($test in 'a_vertex_program_draws_what_the_mesh_program_says', 'a_mesh_program_and_its_vertex_program_draw_the_same') {
-            cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture "draw::vertices_test::$test"
-            if ($LASTEXITCODE -ne 0) { $bad = $LASTEXITCODE }
-          }
-          if ($bad -ne 0) { exit $bad }
+          cargo test --locked -p larp-gpu --lib -- --ignored --exact --nocapture draw::vertices_test::a_vertex_program_draws_what_the_mesh_program_says
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run the chosen tests
         env:
           # On a push: the tests of the work in the next update.

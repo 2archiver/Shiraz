@@ -1,5 +1,9 @@
-//! The whole way of a mesh draw through this renderer, on Windows' software card: with the mesh program and with the vertex program in it
-//! (`crate::corners`) it makes the same picture.
+//! The whole way of a mesh draw through this renderer, on Windows' software card: the vertex program that is in the mesh program (`crate::corners`) draws
+//! what the mesh program says.
+//!
+//! What is right is reckoned by hand. The mesh program itself, with no pixel program behind it and only depths to write, makes that card go away behind
+//! the draw (Windows Server 2025's), so it cannot say. Native's test (`a_converted_mesh_program_and_its_vertex_program_draw_the_same`) has both of them
+//! draw there, with a pixel program.
 use super::*;
 use crate::host::{Host, HostList};
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -136,9 +140,8 @@ fn ran(host: &Host, what: &str) {
     behind.release();
 }
 
-/// One list with the draws `(right, triangles, groups)`, behind a dispatch or a copy if it `wrote`: what is in the depth texture then.
-fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) -> Vec<f32> {
-    let depth = Depth::new(host);
+/// One list with the draws `(right, triangles, groups)`, behind a dispatch or a copy if it `wrote`, into `depth`. Not sent.
+fn recorded(host: &Host, depth: &Depth, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) -> HostList {
     let list = host.new_list().unwrap();
     list.note_gpu_work();
     let mut state = Box::<State>::default();
@@ -166,6 +169,13 @@ fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)], wrote: bool) 
     stands(host, "the draws in the list");
     list.close();
     stands(host, "the end of the list with the draws");
+    list
+}
+
+/// What is in the depth texture behind such a list.
+fn picture(host: &Host, pipeline: This, draws: &[(f32, u32, u32)]) -> Vec<f32> {
+    let depth = Depth::new(host);
+    let list = recorded(host, &depth, pipeline, draws, false);
     host.execute(&[&list]);
     ran(host, "the draws on the card");
     let read = depth.read(host);
@@ -217,57 +227,22 @@ fn as_by_hand(picture: &[f32], draws: &[(f32, u32, u32)]) {
 fn a_vertex_program_draws_what_the_mesh_program_says() {
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).with_writer(std::io::stdout).try_init();
     let host = crate::host::host().expect("a device");
-    let [_, vertices] = crate::pipeline::strip::pipelines();
+    let [meshes, vertices] = crate::pipeline::strip::pipelines();
     assert!(crate::corners::on());
     let drawn = || crate::corners::get().expect("what the lists share").drawn();
     let whole = vec![(0.0, 62, 1)];
     let two = vec![(0.0, 20, 2), (1.0, 31, 1)];
     let many: Vec<_> = (0..200).map(|n| (n as f32 / 100.0, n % 62, 1 + n % 3)).collect();
-    for (draws, after) in [(whole, [1, 1]), (two, [3, 2]), (many, [203, 3])] {
-        as_by_hand(&picture(host, vertices, &draws, false), &draws);
+    // (Nothing drawn: what stands behind the draws works by itself.)
+    as_by_hand(&picture(host, vertices, &[]), &[]);
+    for (draws, after) in [(&whole, [1, 1]), (&two, [3, 2]), (&many, [203, 3])] {
+        as_by_hand(&picture(host, vertices, draws), draws);
         assert_eq!(drawn(), after);
     }
-}
-
-/// Run alone, with `SHIRAZ_TEST_HOST=warp` and `SHIRAZ_SHAPES=1`.
-#[test]
-#[ignore = "requires a process of its own and Windows' software card"]
-fn a_mesh_program_and_its_vertex_program_draw_the_same() {
-    // What the renderer says of it, for the log of the checks.
-    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).with_writer(std::io::stdout).try_init();
-    let host = crate::host::host().expect("a device");
-    stands(host, "its beginning");
-    assert!(host.mesh_shaders(), "no mesh programs");
-    let [meshes, vertices] = crate::pipeline::strip::pipelines();
-    stands(host, "making the pipelines");
-    assert!(crate::corners::on());
-    let drawn = || crate::corners::get().expect("what the lists share").drawn();
-    let covered = |p: &[f32]| p.iter().filter(|&&z| z == 0.0).count();
-
-    // (Nothing drawn: what stands behind the draws works by itself.)
-    assert_eq!(covered(&picture(host, meshes, &[], false)), 0);
-    let whole = [(0.0, 62, 1)];
-    let want = picture(host, meshes, &whole, false);
-    assert_eq!(drawn(), [0, 0]);
-    as_by_hand(&want, &whole);
-    // (The left half but for a last strip: 62 of 64 columns' worth.)
-    println!("{} of {} pixels", covered(&want), want.len());
-    assert!((want.len() / 3..want.len() * 2 / 3).contains(&covered(&want)), "{}", covered(&want));
-    assert!(want == picture(host, vertices, &whole, false), "another picture");
-    assert_eq!(drawn(), [1, 1]);
-
-    // Two draws with other constants, the first of two groups; more of them than a stretch of slots has.
-    let two = [(0.0, 20, 2), (1.0, 31, 1)];
-    let want = picture(host, meshes, &two, false);
-    assert!(want == picture(host, vertices, &two, false), "another picture of two draws");
-    assert_eq!(drawn(), [3, 2]);
-    let many: Vec<_> = (0..200).map(|n| (n as f32 / 100.0, n % 62, 1 + n % 3)).collect();
-    let want = picture(host, meshes, &many, false);
-    assert!(want == picture(host, vertices, &many, false), "another picture of many draws");
-    assert_eq!(drawn(), [203, 3]);
-
-    // A list that wrote a buffer keeps the mesh program: what ran in front of it would not see that.
-    let want = picture(host, meshes, &whole, true);
-    assert!(want == picture(host, vertices, &whole, true), "another picture behind a write");
-    assert_eq!(drawn(), [203, 3]);
+    // A list that wrote a buffer keeps the mesh program: what runs in front of it would not see that. And so does a pipeline without the other one.
+    let depth = Depth::new(host);
+    for (pipeline, wrote) in [(vertices, true), (meshes, false)] {
+        recorded(host, &depth, pipeline, &whole, wrote).release();
+        assert_eq!(drawn(), [203, 3]);
+    }
 }
