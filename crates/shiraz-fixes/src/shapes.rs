@@ -120,7 +120,7 @@ pub fn frame(at: Instant, paused: bool) -> bool {
     let mut all = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(state) = all.as_mut() else { return false };
     if !state.there {
-        if paused || crate::beside::measures() {
+        if paused || crate::beside::measures() || crate::early::is_measured() {
             state.since = None;
         }
         let since = *state.since.get_or_insert(at);
@@ -129,7 +129,7 @@ pub fn frame(at: Instant, paused: bool) -> bool {
         return wants;
     }
     // (Two things measured at a time say nothing of either.)
-    let other = crate::beside::measures() && !state.trial.going;
+    let other = (crate::beside::measures() || crate::early::is_measured()) && !state.trial.going;
     let verdict = state.trial.frame(at, paused || other);
     AS_MESHES.store(state.trial.may(paused) == MESHES, Relaxed);
     MEASURES.store(state.trial.going, Relaxed);

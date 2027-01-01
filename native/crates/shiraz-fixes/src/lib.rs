@@ -14,6 +14,8 @@ pub mod beside;
 pub mod careful;
 #[path = "../../../../crates/shiraz-fixes/src/drive.rs"]
 pub mod drive;
+#[path = "../../../../crates/shiraz-fixes/src/early.rs"]
+pub mod early;
 #[path = "../../../../crates/shiraz-fixes/src/empty_jobs.rs"]
 pub mod empty_jobs;
 #[path = "../../../../crates/shiraz-fixes/src/held_reads.rs"]

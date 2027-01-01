@@ -7,6 +7,7 @@ pub mod beat;
 pub mod beside;
 pub mod careful;
 pub mod drive;
+pub mod early;
 pub mod empty_jobs;
 mod fixes;
 pub mod held_reads;

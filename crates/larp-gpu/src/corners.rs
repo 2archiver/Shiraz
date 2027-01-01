@@ -58,6 +58,11 @@ fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether a frame of so many draws is one of play.
+pub(crate) fn plays(draws: u64) -> bool {
+    draws >= WORLD && !shiraz_fixes::settings_pages::paused() && !crate::pipeline::startup_active()
+}
+
 /// Whether this run draws that way.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -595,7 +600,7 @@ pub(crate) fn frame(draws: u64) {
     if let Some(corners) = corners {
         corners.looks();
     }
-    let paused = draws < WORLD || shiraz_fixes::settings_pages::paused() || crate::pipeline::startup_active();
+    let paused = !plays(draws);
     if shiraz_fixes::shapes::frame(std::time::Instant::now(), paused) {
         // (The mesh pipelines are there in any case.)
         shiraz_fixes::shapes::fetched(corners.is_some() && PIPELINES[0].load(Relaxed) >= ENOUGH);

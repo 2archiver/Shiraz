@@ -4976,6 +4976,71 @@ fn plain_buffer(buffer: &ID3D12Resource) -> bool {
     unsafe { buffer.GetHeapProperties(Some(&mut heap), None) }.is_ok() && heap.Type == D3D12_HEAP_TYPE_DEFAULT
 }
 
+/// Shiraz 4.2: a copy queue for what goes early ([`crate::heapfeed::early`]), whose thread alone uses it, one list at a time.
+pub(crate) struct EarlyQueue {
+    queue: ID3D12CommandQueue,
+    allocator: ID3D12CommandAllocator,
+    list: ID3D12GraphicsCommandList,
+    fence: ID3D12Fence,
+    event: usize,
+    sent: AtomicU64,
+}
+
+impl EarlyQueue {
+    pub(crate) fn fence(&self) -> &ID3D12Fence {
+        &self.fence
+    }
+
+    /// The value behind the last send.
+    pub(crate) fn sent(&self) -> u64 {
+        self.sent.load(Ordering::Acquire)
+    }
+
+    /// Sends `copies`, where the last one of a byte counts: the value behind them, how many they came to and their bytes. The list before has run
+    /// ([`Self::waits`]), and the caller keeps what they name until these have.
+    pub(crate) fn send(&self, copies: &[CopyUp<&ID3D12Resource>]) -> (u64, u64, u64) {
+        let upload = |i: usize| copies[i].upload();
+        let plan = copy_stream::prepare(copies.len(), upload);
+        let value = self.sent() + 1;
+        let (mut n, mut bytes) = (0, 0);
+        // SAFETY: the list's last flight is over; live buffers, disjoint writes.
+        let sent = unsafe {
+            (|| -> windows::core::Result<()> {
+                self.allocator.Reset()?;
+                self.list.Reset(&self.allocator, None)?;
+                plan.emit(upload, |i, at, offset, len| {
+                    self.list.CopyBufferRegion(copies[i].to, at, copies[i].from, offset, len);
+                    n += 1;
+                    bytes += len;
+                });
+                self.list.Close()?;
+                self.queue.ExecuteCommandLists(&[Some(self.list.cast()?)]);
+                self.queue.Signal(&self.fence, value)
+            })()
+        };
+        if let Err(e) = sent {
+            fail(format_args!("early copies could not be sent ({e})"));
+        }
+        self.sent.store(value, Ordering::Release);
+        (value, n, bytes)
+    }
+
+    /// Waits on this thread until `value` is reached. False: the card is gone.
+    pub(crate) fn waits(&self, value: u64) -> bool {
+        // SAFETY: our fence and event.
+        unsafe {
+            while self.fence.GetCompletedValue() < value {
+                if self.fence.SetEventOnCompletion(value, HANDLE(self.event as *mut _)).is_err() {
+                    return false;
+                }
+                WaitForSingleObject(HANDLE(self.event as *mut _), 1000);
+            }
+            // (A card that is gone has reached every value there is.)
+            self.fence.GetCompletedValue() != u64::MAX
+        }
+    }
+}
+
 /// The graphics fence value behind the prelude copies sent last, and the
 /// value the copy queue was told to wait for: a buffer a prelude wrote may
 /// be written next on the copy queue (a drain too large for a prelude, or
@@ -9480,6 +9545,8 @@ impl Host {
     /// scatters on graphics and the other uploads on the copy queue.
     fn heap_send(&self, number: u64, mut prelude: Option<&mut PreludeSends>, batch: &mut CopyBatch) {
         crate::heapfeed::send(number, |copies| {
+            // Shiraz 4.2: bytes sent early are older than these.
+            self.behind_early(crate::queues::GRAPHICS);
             if self.heap_scatter_send(number, copies, prelude.as_deref_mut(), batch) {
                 return;
             }
@@ -9511,6 +9578,7 @@ impl Host {
                 scatter.before_heap_copy(self);
             }
             self.copies_behind_prelude();
+            self.copies_behind_early();
             batch.record(self, copies, false);
         });
     }
@@ -9843,6 +9911,12 @@ impl Host {
     /// under the lock of [`Host::copy_waited`], so that whatever any thread
     /// sends to the queue after it returns is behind the copies.
     fn behind_copies(&self, queue: usize) {
+        self.behind_early(queue);
+        self.behind_copies_alone(queue);
+    }
+
+    /// The same for a list that reads nothing of the title's (the present's copy): what went early is for later lists.
+    fn behind_copies_alone(&self, queue: usize) {
         self.signal_copies();
         let value = self.copy_sent.load(Ordering::Acquire);
         let mut waited = self.copy_waited.lock().unwrap_or_else(|e| e.into_inner());
@@ -9862,6 +9936,55 @@ impl Host {
         }
         COPY_WAITS[1].fetch_add(1, Ordering::Relaxed);
         crate::cardzones::behind(queue, crate::cardzones::WAIT_COPY);
+    }
+
+    /// Shiraz 4.2: host queue `queue` runs nothing sent to it from here on before what went early
+    /// (`crate::heapfeed::early`) is there. Under the submission lock.
+    fn behind_early(&self, queue: usize) {
+        static WAITED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+        let Some((fence, value)) = crate::heapfeed::early::sent() else { return };
+        if WAITED[queue].fetch_max(value, Ordering::AcqRel) >= value {
+            return;
+        }
+        // SAFETY: a plain query.
+        let waits = unsafe { fence.GetCompletedValue() } < value;
+        crate::heapfeed::early::went_behind(waits);
+        if waits {
+            // SAFETY: our queue and a fence of ours, at a value whose signal is on its queue.
+            if let Err(e) = unsafe { self.queues[queue].Wait(fence, value) } {
+                fail(format_args!("a host queue could not be told to wait for the early copies ({e})"));
+            }
+            crate::cardzones::behind(queue, crate::cardzones::WAIT_COPY);
+        }
+    }
+
+    /// The same for the copy queue, which may write bytes again that went early.
+    fn copies_behind_early(&self) {
+        if let Some((fence, value)) = crate::heapfeed::early::sent()
+            // SAFETY: a plain query; our queue and a fence of ours, whose signal is on its queue.
+            && unsafe { fence.GetCompletedValue() } < value
+            && let Err(e) = unsafe { self.copy_queue.Wait(fence, value) }
+        {
+            fail(format_args!("the copy queue could not be told to wait for the early copies ({e})"));
+        }
+    }
+
+    /// The queue for [`crate::heapfeed::early`].
+    pub(crate) fn early_queue(&self) -> windows::core::Result<EarlyQueue> {
+        // SAFETY: plain creations.
+        unsafe {
+            let queue: ID3D12CommandQueue = self.device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                Type: D3D12_COMMAND_LIST_TYPE_COPY,
+                ..Default::default()
+            })?;
+            let allocator: ID3D12CommandAllocator = self.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY)?;
+            let list: ID3D12GraphicsCommandList =
+                self.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, &allocator, None)?;
+            list.Close()?;
+            let fence = self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?;
+            let event = CreateEventW(None, false, false, None)?;
+            Ok(EarlyQueue { queue, allocator, list, fence, event: event.0 as usize, sent: AtomicU64::new(0) })
+        }
     }
 
     /// Ahead of submission `number`'s lists and of everything else of it:
@@ -12902,7 +13025,9 @@ impl Host {
         }
         // Drain the fed-heap writes announced during preparation. The
         // submission's lists run behind both the scatter and copy queues.
-        if crate::heapfeed::queued() {
+        // (Shiraz 4.2: the present's copy reads none of it; with early copies
+        // what is queued by then is the next frame's, and stays for it.)
+        if crate::heapfeed::queued() && !(own && crate::heapfeed::early::on()) {
             self.heap_send(this_submission, prelude_sends.as_mut(), &mut copy_batch);
         }
         copy_batch.flush(self, this_submission);
@@ -13015,7 +13140,11 @@ impl Host {
                 // staging arenas to `this_submission`'s completion on `queue`.
                 // Skipping this wait on `own` lets a 0.05 ms Present finish and
                 // reset/free copy-queue allocators & buffers mid-DMA (0x887A0006).
-                self.behind_copies(queue);
+                if own {
+                    self.behind_copies_alone(queue);
+                } else {
+                    self.behind_copies(queue);
+                }
                 self.send_groups(&mut submitted, queue, &lists, &ends)
             });
             cut_executed.fire();
@@ -17009,6 +17138,7 @@ impl Meter {
         shiraz_fixes::menu_button::drawn(u32::try_from(frame_draws).unwrap_or(u32::MAX));
         crate::resting::frame(frame_draws);
         crate::corners::frame(frame_draws);
+        crate::heapfeed::early::frame(frame_draws);
         let thresh = hitch_threshold_us();
         let [copies, back] = if thresh != 0 {
             [

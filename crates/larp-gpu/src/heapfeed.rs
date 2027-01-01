@@ -62,6 +62,8 @@ use crate::staging::{Made, Piece, Staging, Want};
 
 /// `LARP_HEAP_DIRECT`: write announcements in place on supported hosts.
 mod direct;
+/// Shiraz 4.2: the large ones ahead of the submission, on a copy queue of their own.
+pub(crate) mod early;
 
 // Most announcements cover a single range. Spill only when the card's
 // own ranges split a write into more than four pieces.
@@ -314,6 +316,8 @@ struct Queued {
     pieces: u32,
     /// Mapped bytes available through the end of the last cut's padding.
     room: u64,
+    /// Shiraz 4.2: may go up ahead of the submission ([`early`]).
+    early: bool,
 }
 
 /// A later upload can update the last staged snapshot in place if it
@@ -1128,7 +1132,7 @@ impl Feed {
         }
         let was_empty = self.queued.is_empty();
         let source = Upload::Direct { buffer, data: data as usize };
-        self.queued.push(Queued { seq, source, offset, arena, at, len, pieces: 1, room });
+        self.queued.push(Queued { seq, source, offset, arena, at, len, pieces: 1, room, early: false });
         if was_empty {
             QUEUED.store(true, Ordering::Release);
         }
@@ -1672,6 +1676,7 @@ fn flush_sharded_batch(
                 len: len as u64,
                 pieces: u32::from(rel == 0),
                 room: room as u64,
+                early: false,
             });
             rel += room;
         }
@@ -1800,6 +1805,8 @@ fn written_sharded(address: usize, end: usize, start: usize, stop: usize, event:
     let (index, shard) = my_shard(shards);
     let writing = &SHARD_WRITING[index].0;
     let coalesce = coalesce_on();
+    let early = early::may(event);
+    let mut early_bytes = 0;
     let mut made: Option<Made> = None;
     let mut pending: [Option<Pending>; 4] = [const { None }; 4];
     let mut i = 0;
@@ -1849,6 +1856,7 @@ fn written_sharded(address: usize, end: usize, start: usize, stop: usize, event:
                                 prev.room = prev.len + room;
                                 prev.len = merged;
                                 prev.pieces += 1;
+                                prev.early &= early;
                                 true
                             } else {
                                 false
@@ -1856,11 +1864,12 @@ fn written_sharded(address: usize, end: usize, start: usize, stop: usize, event:
                         });
                         if !merged {
                             let source = Upload::Direct { buffer, data: data as usize };
-                            s.queued.push(Queued { seq, source, offset, arena, at, len, pieces: 1, room });
+                            s.queued.push(Queued { seq, source, offset, arena, at, len, pieces: 1, room, early });
                         }
                         pending[n] = Some(Pending { src: a, dst: data, len: byte_len, writer: &writing[generation] });
                         n += 1;
                         i += 1;
+                        early_bytes += len;
                         s.counts[2 * event as usize] += 1;
                         s.counts[2 * event as usize + 1] += byte_len as u64;
                     }
@@ -1878,6 +1887,9 @@ fn written_sharded(address: usize, end: usize, start: usize, stop: usize, event:
             if let Some(p) = p.take() {
                 p.take();
             }
+        }
+        if early && early_bytes != 0 {
+            early::queued(std::mem::take(&mut early_bytes));
         }
         drop(made.take());
         if let Some(w) = want {
@@ -3617,6 +3629,8 @@ pub(crate) fn send(number: u64, send: impl FnOnce(&[CopyUp<&ID3D12Resource>])) {
         static SPARE: std::cell::RefCell<Vec<Queued>> = const { std::cell::RefCell::new(Vec::new()) };
         static CHUNKS: std::cell::RefCell<Vec<Piece>> = const { std::cell::RefCell::new(Vec::new()) };
     }
+    // Shiraz 4.2: what goes early is on its queue, with its signal, or still here.
+    let mut ahead = early::behind_it();
     let mut queued = SPARE.take();
     let mut made = None;
     let (mut guard, held) = loop {
@@ -3777,6 +3791,10 @@ pub(crate) fn send(number: u64, send: impl FnOnce(&[CopyUp<&ID3D12Resource>])) {
         SPARE.set(queued);
         return;
     }
+    if let Some(ahead) = ahead.as_mut() {
+        ahead.goes(number, queued.iter().map(|q| (q.at, q.len)));
+    }
+    drop(ahead);
     if crate::cardzones::times() {
         lie(&queued, &chunks);
     }

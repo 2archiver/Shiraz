@@ -175,7 +175,7 @@ fn handed_over(_: usize, _: usize) {
     let mut trial = TRIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(trial) = trial.as_mut() else { return };
     // (Two things measured at a time say nothing of either.)
-    let verdict = trial.frame(Instant::now(), paused || !trial.going && crate::shapes::is_measured());
+    let verdict = trial.frame(Instant::now(), paused || !trial.going && (crate::shapes::is_measured() || crate::early::is_measured()));
     let may = trial.may(paused);
     MEASURES.store(trial.going, Relaxed);
     LAST.store(may, Relaxed);

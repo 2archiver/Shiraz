@@ -1689,6 +1689,11 @@ pub fn stacks_at_stall(dump: fn()) {
     crate::stall::stacks_with(dump);
 }
 
+/// Shiraz: the folder pipelines are kept in, and what this PC was found to be faster with.
+pub(crate) fn folder() -> Option<&'static std::path::Path> {
+    blobs::dir().map(std::path::PathBuf::as_path)
+}
+
 /// Keeps compiled host pipelines, and the list of the pipelines the title
 /// creates, in `dir` (a folder of the cache) across runs.
 pub fn use_pipeline_cache(dir: std::path::PathBuf) {
