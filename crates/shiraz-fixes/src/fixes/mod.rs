@@ -15,6 +15,7 @@ pub(crate) mod code;
 mod constant_room;
 mod detail_points;
 mod draw_records;
+mod drawn_beside;
 mod from_native;
 mod guard;
 mod in_place;
@@ -46,6 +47,7 @@ pub(crate) mod switch;
 mod tables;
 mod task_end;
 mod texture_room;
+mod wheel_contacts;
 mod world_clear;
 
 /// The BLAKE3 of the one program the places are known in (1.0.2.1).
@@ -81,6 +83,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("spare_jobs", spare_jobs::install),
         ("late_mark", late_mark::install),
         ("world_clear", world_clear::install),
+        ("wheel_contacts", wheel_contacts::install),
         ("late_pass", late_pass::install),
         ("light_cache", light_cache::install),
         ("texture_room", texture_room::install),
@@ -107,6 +110,10 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
             ("record_sets", record_sets::install),
             ("from_native", from_native::install),
         ]);
+    }
+    if has == Has::DrawRoom {
+        // (It changes how the light around a shop's shelves looks: Default's stays as it is.)
+        fixes.push(("drawn_beside", drawn_beside::install));
     }
     crate::look::install(blake3_hex, base);
     for (_, install) in &fixes {

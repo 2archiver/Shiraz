@@ -11,7 +11,8 @@
 //! without the title getting on. The handler only counts; [`notice`] has another thread say it.
 //!
 //! From Mandy classic 2.2.6 (`crates/leonida-loader/src/title_faults.rs`, GPL-3.0-or-later), whose handler of crashes asks it; here it has one of its own,
-//! before all others, so that both renderers have the same.
+//! before all others, so that both renderers have the same. Twelve places more, a vehicle without its items, a part and a junction that are gone, are from
+//! its 2.2.7 (8aa5ec8e3, 56024e93f, d12057681).
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -87,6 +88,18 @@ struct Bytes([f32; 16]);
 static NO_ROOM: Bytes = Bytes([1., 1., 1., 0., -1., -1., -1., 0., 0., 0., 0., 0., 0., 0., 0., 0.]);
 static ZEROS: Bytes = Bytes([0.; 16]);
 
+/// The part with a vehicle's items as the title makes it new, before it fills it in from the vehicle's model: memory set to 0,
+/// and then what +0x32fc90 writes (the list at 0x320) and, called by it, +0xb9850 and +0xb98f0 (the rest). Of that, what the
+/// title reads where it gets this one ([`Answer::AsNew`]), and 0 for the rest.
+#[repr(C, align(64))]
+struct Items([u32; 0x330 / 4]);
+static NEW_ITEMS: Items = {
+    let mut items = [0; 0x330 / 4];
+    items[0x64 / 4] = u32::MAX; // none of the looks its model has
+    items[0x1a4 / 4] = 1000_f32.to_bits();
+    Items(items)
+};
+
 /// How the title goes on.
 enum Answer {
     /// At this place, `eax` with this in it where the title reads one there.
@@ -95,6 +108,8 @@ enum Answer {
     ByAnswer(usize, usize),
     /// With the same read, of these bytes: the register then holds their address.
     Instead(&'static Bytes),
+    /// With the same read, in [`NEW_ITEMS`]: as far into them as the register is behind nothing.
+    AsNew,
     /// At this place, once the caller of the search for a name in a full set has been told that the name is not new.
     NameLeftOut(usize),
     /// At this place once this is so, which is asked for [`WAIT`] at the most; if it does not come, not at all.
@@ -127,6 +142,17 @@ const fn legs(at: usize, code: &'static [(usize, Code)]) -> Place {
         code,
         what: "a character's shape was gone as its legs were set on the ground: height 0",
     }
+}
+
+/// A read of the part with a vehicle's items, which the title's lookup gives from 0x10 on: without one it gives 0x10.
+const fn items(at: usize, field: u64, code: &'static [(usize, Code)], what: &'static str) -> Place {
+    Place { name: "dirt", at, fault: Fault::Reads { register: rax, holds: 0x10, field }, answer: Answer::Instead(&ZEROS), code, what }
+}
+
+/// A read of that part as a vehicle's look is made and kept up, through a register that is `holds` behind where it would be.
+const fn look(at: usize, register: Register, holds: u64, field: u64, code: &'static [(usize, Code)]) -> Place {
+    let what = "a vehicle had not the part with its items as its look was asked for: as with a new one";
+    Place { name: "look", at, fault: Fault::Reads { register, holds, field }, answer: Answer::AsNew, code, what }
 }
 
 /// Whether the parent in `rsi` has room for the object in `rdi` from its first matrix on: for this one frame its parts
@@ -177,7 +203,12 @@ fn context_free(ctx: &CONTEXT) -> bool {
         && u64::from_le_bytes(head) & 0xffff_ffff != NONE_FREE
 }
 
-static PLACES: [Place; 31] = [
+/// A read of the way into a road junction, where the title has not looked whether the lookup found one.
+const fn junction(at: usize, then: usize, code: &'static [(usize, Code)], what: &'static str) -> Place {
+    Place { name: "junction", at, fault: reads(rax, 0x8c), answer: Answer::At(then, None), code, what }
+}
+
+static PLACES: [Place; 43] = [
     // The kind of a streamed object: three tables are asked for its number, and only the first two answers are tested.
     // Met at the end of the loading, on some PCs at every start. The caller asks a table with the kind; 255 is the one
     // number that table answers "none" for, and the caller then leaves by its own way out. (But for one caller.)
@@ -448,6 +479,89 @@ static PLACES: [Place; 31] = [
         ],
         what: "a thread came to help with moving bodies when that work was over and gone: it leaves again",
     },
+    // The dirt on a vehicle. How it lies is left to chance, which begins at a number of the part with the vehicle's items,
+    // and whether the vehicle gets any is asked of what that part names. The title reads both without a look whether there
+    // is such a part. (A caller of it does look, for a use of its own, and goes on to here without one.) With 0 chance
+    // begins at 1, which is what the title makes of a 0 there, and the title takes its own way for a vehicle that gets no
+    // dirt: once as the dirt is made, and once as it is put on, right after. None of the three uses the register again.
+    // (A vehicle that has the part is asked for it a second time. Should it be gone by then, 0 is no answer, for the title
+    // reads through what it finds there: that stays a crash.)
+    items(
+        0x96_79b9,
+        0x1c,
+        &[(0x96_79b4, Code::new(21, 0x09d5_af8a_5123_2581))],
+        "a vehicle had not the part with its items as its dirt was made: chance begins at 0",
+    ),
+    items(
+        0x96_7af3,
+        0x10,
+        &[(0x96_7aee, Code::new(12, 0xc4ae_8afa_a933_2d19))],
+        "a vehicle had not the part with its items as its dirt was made: it gets none",
+    ),
+    items(
+        0x96_7c4e,
+        0x10,
+        &[(0x96_7c49, Code::new(12, 0x42f9_3310_7095_5756))],
+        "a vehicle had not the part with its items as dirt was put on it: it gets none",
+    ),
+    // The look of such a vehicle. No report names these four. The first two follow for the same vehicle on one of the ways to the three above, where
+    // the title makes its look right after its dirt; the last two read the part as the title keeps the look up, and whether it does that for such a
+    // vehicle is not known. As the look is made the title takes some numbers of the part over, and leaves that out where it has no vehicle at all: so
+    // it does here, and what was there before stays. The others find the part as the title makes it new: nothing named in it, none of its model's
+    // looks, an empty list. The third goes on through the register to the function called next, which leaves at once for "none". (0 in the three
+    // above is what a new part has there, too.) Other reads of the part stay a crash, as +0x37d850, +0x1f7f95d, +0x967b01 and +0x967c5c.
+    Place {
+        name: "look",
+        at: 0x82_d167,
+        fault: Fault::Reads { register: rdx, holds: 0x10, field: 0x54 },
+        answer: Answer::At(0x82_d215, None),
+        code: &[(0x82_d160, Code::new(10, 0x3c01_2317_8c5c_e6a5)), (0x82_d215, Code::new(12, 0x865e_42be_bd9c_4dcf))],
+        what: "a vehicle had not the part with its items as its look was made: as it was before",
+    },
+    look(0x374_bb68, rdi, 0x10, 0x10, &[(0x374_bb63, Code::new(14, 0x546d_5a6d_b2c1_37e0))]),
+    look(0x1d_b5c5, rcx, 0x60, 0x144, &[(0x1d_b5c0, Code::new(19, 0xe7d5_c515_048c_7cd4))]),
+    look(0x4e6_80f7, rax, 0, 0x324, &[(0x4e6_80f2, Code::new(18, 0xee10_3957_43aa_17fe))]),
+    // A walk over the parts of an object. The title looks whether a part is there for its first question and then reads what the part belongs to all the same.
+    // Met right after a teleport out of a fight. It goes on to the next part, as where the part belongs to nothing.
+    Place {
+        name: "gone",
+        at: 0xf4_e711,
+        fault: reads(rax, 0x58),
+        answer: Answer::At(0xf4_e887, None),
+        code: &[
+            (0xf4_e6ed, Code::new(39, 0x8082_ea3b_1b2b_cc2f)),
+            (0xf4_e887, Code::new(11, 0x807d_ae4b_6e30_63a6)),
+        ],
+        what: "a part of an object was gone as the title went through them: the next one",
+    },
+    // How far a vehicle is from the junction it drives to, and when it will be there. The way into the junction is looked up, and is none once the junction
+    // is no longer loaded, as after the player was put somewhere else. Others who ask look at the answer; this function reads it at once, at four places. The
+    // first is about the time alone, which stays as the title set it at the start, and the distance is right. The next two leave by its "not known". The last
+    // goes where the function itself goes for a vehicle that has no way in.
+    junction(
+        0x4f4_a401,
+        0x4f4_a419,
+        &[(0x4f4_a3e3, Code::new(54, 0xaf6f_dd43_f9a4_feec)), (0x4f4_a419, Code::new(5, 0xa239_e021_3023_331d))],
+        "a vehicle's junction was gone as the time to it was worked out: no time",
+    ),
+    junction(
+        0x4f4_a598,
+        0x4f4_a4a3,
+        &[(0x4f4_a593, Code::new(56, 0x2d84_589a_31a3_2e09)), (0x4f4_a4a3, Code::new(4, 0x2b8f_63ee_33d5_a5df))],
+        "a vehicle's junction was gone as the way to it was worked out: not known",
+    ),
+    junction(
+        0x4f4_a5bb,
+        0x4f4_a4a3,
+        &[(0x4f4_a593, Code::new(56, 0x2d84_589a_31a3_2e09)), (0x4f4_a4a3, Code::new(4, 0x2b8f_63ee_33d5_a5df))],
+        "a vehicle's junction was gone as the time to it was worked out: not known",
+    ),
+    junction(
+        0x4f4_a603,
+        0x4f4_a742,
+        &[(0x4f4_a5ee, Code::new(55, 0xacb3_67ff_494c_009a)), (0x4f4_a742, Code::new(7, 0x5236_6b1c_4c91_b3f1))],
+        "a vehicle's junction was gone as the vehicle set out for it: as one without a way in",
+    ),
 ];
 
 /// Where the known image is, 0 without it or with the guard off.
@@ -608,6 +722,10 @@ fn answer(
             let (Fault::Reads { register, .. } | Fault::ReadsWhere { register, .. }) = place.fault else { return false };
             *register(ctx) = bytes.0.as_ptr() as u64;
         }
+        Answer::AsNew => {
+            let Fault::Reads { register, holds, .. } = place.fault else { return false };
+            *register(ctx) = &raw const NEW_ITEMS as u64 + holds;
+        }
         // `rax` is where the answer goes, `rdx` the set's count of groups of 16 and `r9` the first of them.
         Answer::NameLeftOut(then) => {
             const SAID: usize = 17;
@@ -752,6 +870,91 @@ mod tests {
     #[test]
     fn an_object_of_no_known_kind_has_the_title_s_kind_for_none() {
         assert_eq!(goes_on(0x56_edab), (0x56_edae, 0xff));
+    }
+
+    /// A vehicle without the part with its items: the reads are 0x10 behind nothing, and find 0. Behind 0 itself, or in other
+    /// code, they are another fault.
+    #[test]
+    fn a_vehicle_without_its_items_has_no_seed_and_gets_no_dirt() {
+        for (at, field) in [(0x96_79b9, 0x1c), (0x96_7af3, 0x10), (0x96_7c4e, 0x10)] {
+            let place = place(at);
+            let asked = |holds: u64, address: u64, stands: fn(usize, &Code) -> bool| {
+                let (mut fault, mut ctx) = faulting(place);
+                (ctx.Rax, fault.ExceptionInformation[1]) = (holds, address as usize);
+                let goes = answer(place, BASE_AT, &fault, &mut ctx, stands);
+                assert_eq!(ctx.Rip, (BASE_AT + at) as u64, "the same read again, or none");
+                assert_eq!(ctx.Rax, if goes { ZEROS.0.as_ptr() as u64 } else { holds });
+                goes
+            };
+            assert!(asked(0x10, 0x10 + field, there), "{at:#x}");
+            assert!(field as usize + 8 <= size_of::<Bytes>(), "{at:#x}: as far as there are zeros");
+            assert!(!asked(0, field, there) && !asked(0, 0x10 + field, there), "{at:#x}: nothing itself");
+            assert!(!asked(0x10, 0x10 + field, |_, _| false), "{at:#x}: other code");
+        }
+    }
+
+    /// A vehicle without the part with its items, as its look is made and kept up: once the title leaves by the end it has, and
+    /// then it reads the part as it would be new. Behind another number, or in other code, it is another fault.
+    #[test]
+    fn a_vehicle_without_its_items_looks_as_with_new_ones() {
+        let new = &raw const NEW_ITEMS as u64;
+        for (at, register, holds, field, goes) in [
+            (0x82_d167, rdx as Register, 0x10, 0x54, None),
+            (0x374_bb68, rdi, 0x10, 0x10, Some(new + 0x10)),
+            (0x1d_b5c5, rcx, 0x60, 0x144, Some(new + 0x60)),
+            (0x4e6_80f7, rax, 0, 0x324, Some(new)),
+        ] {
+            let place = place(at);
+            let asked = |held: u64, address: u64, stands: fn(usize, &Code) -> bool| {
+                let (mut fault, mut ctx) = faulting(place);
+                *register(&mut ctx) = held;
+                fault.ExceptionInformation[1] = address as usize;
+                let answered = answer(place, BASE_AT, &fault, &mut ctx, stands);
+                let on = if answered && goes.is_none() { 0x82_d215 } else { at };
+                assert_eq!(ctx.Rip, (BASE_AT + on) as u64, "{at:#x}");
+                assert_eq!(*register(&mut ctx), goes.filter(|_| answered).unwrap_or(held), "{at:#x}");
+                answered
+            };
+            assert!(asked(holds, holds + field, there), "{at:#x}");
+            for other in [holds + 0x10, holds ^ 0x40, 0x7777] {
+                assert!(!asked(other, other + field, there) && !asked(other, holds + field, there), "{at:#x}: {other:#x}");
+            }
+            assert!(!asked(holds, holds + field, |_, _| false), "{at:#x}: other code");
+        }
+    }
+
+    /// What those reads find, each at the field the title reads.
+    #[test]
+    fn new_items_are_none() {
+        let word = |at: usize| NEW_ITEMS.0[at / 4];
+        assert_eq!((word(0x10 + 0x10), word(0x10 + 0x14)), (0, 0), "+0x374bb68: nothing is named");
+        assert_eq!(f32::from_bits(word(0x60 + 0x144)), 1000., "+0x1db5c5: how far away it changes");
+        assert_eq!((word(0x60 + 0x130), word(0x60 + 0x4)), (0, u32::MAX), "+0x1db5cd, +0x3775906: no marks, and none of the looks");
+        assert_eq!((word(0x324), word(0x328), word(0x32c)), (0, 0, 0), "+0x4e680f7, +0x4e680fd: a list with nothing in it");
+        assert_eq!(size_of_val(&NEW_ITEMS.0), 0x330, "as far as is read");
+    }
+
+    /// A part that is gone, and the way into a junction that is: each goes on where the title does without one, and nowhere else.
+    #[test]
+    fn a_part_and_a_junction_that_are_gone_are_gone_without() {
+        for (at, field, on) in [
+            (0xf4_e711, 0x58, 0xf4_e887),
+            (0x4f4_a401, 0x8c, 0x4f4_a419),
+            (0x4f4_a598, 0x8c, 0x4f4_a4a3),
+            (0x4f4_a5bb, 0x8c, 0x4f4_a4a3),
+            (0x4f4_a603, 0x8c, 0x4f4_a742),
+        ] {
+            assert_eq!(goes_on(at), (on, 0));
+            let place = place(at);
+            for (holds, address) in [(0u64, field + 8), (0x7777, 0x7777 + field)] {
+                let (mut fault, mut ctx) = faulting(place);
+                (ctx.Rax, fault.ExceptionInformation[1]) = (holds, address as usize);
+                assert!(!answer(place, BASE_AT, &fault, &mut ctx, there), "{at:#x}: {holds:#x} {address:#x}");
+                assert_eq!(ctx.Rip, (BASE_AT + at) as u64);
+            }
+            let (fault, mut ctx) = faulting(place);
+            assert!(!answer(place, BASE_AT, &fault, &mut ctx, |_, _| false), "{at:#x}: other code");
+        }
     }
 
     /// The list of contacts is gone: the two that ask for the ground answer no, the search its first place.
