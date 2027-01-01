@@ -218,7 +218,7 @@ impl Default for LaunchOptions {
             // 6 on a 6-core/12-thread CPU, 8 from 16 threads up).
             subrender_workers: 0,
             lazy_pipelines: false,
-            quick_start: true,
+            quick_start: false,
             // Shiraz 1.6: the galaxy eyes fix is on by default (the user's
             // choice). 1.6's translator changed, so its first launch rebuilds
             // the shaders anyway and the fix adds no second rebuild.
@@ -347,10 +347,12 @@ pub struct Config {
 /// Shiraz: bumped when an improvement is turned on by default, so a config
 /// saved by an older Shiraz gets it once ([`Config::load`]); turned off
 /// after that, it stays off.
-/// 1 (1.5): quick start, 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
+/// 1 (1.5): 0.5 ms timer, and spare RAM on a PC with 24 GB or more.
 /// 2 (1.6): the galaxy eyes fix (`clamp_hdr`).
 /// 3 (2.0): the rain fix (`rain_fix`), so free roam rains as it should.
-pub const SHIRAZ_DEFAULTS: u32 = 3;
+/// 4 (4.2): Quick Start off, as the Shiraz author asked. 1.5 had turned it on for everybody, and a saved config
+/// doesn't tell who chose it, so it goes off once for all; turned on after that, it stays on.
+pub const SHIRAZ_DEFAULTS: u32 = 4;
 
 /// Spare RAM is on by default with 24 GB or more: it keeps about 2 GB more
 /// in memory, which a 16 GB PC running the game cannot spare.
@@ -377,22 +379,6 @@ impl Default for Config {
             engine_taken: None,
         }
     }
-}
-
-/// Shiraz 3.8: Quick Start on a new install. Small cards, and cards nothing is known of, begin with it, as before. From 6 GB
-/// (such a card tells a little less) the game waits for its shaders first, so that nothing is left out of its pictures
-/// (`larp-gpu`'s `waits_in_full`); Prepare Shaders does that waiting ahead. The switch is the player's as ever.
-fn quick_start_on_a_new_install(vram: Option<usize>) -> bool {
-    vram.is_none_or(|bytes| bytes < 11 << 29)
-}
-
-#[cfg(test)]
-#[test]
-fn quick_start_begins_on_with_small_cards_only() {
-    assert!(quick_start_on_a_new_install(None));
-    assert!(quick_start_on_a_new_install(Some(3935 << 20)));
-    assert!(!quick_start_on_a_new_install(Some(5955 << 20)));
-    assert!(!quick_start_on_a_new_install(Some(7951 << 20)));
 }
 
 impl Config {
@@ -497,7 +483,6 @@ impl Config {
                     dirty = true;
                 }
                 if config.shiraz_defaults < 1 {
-                    config.launch.quick_start = true;
                     config.launch.fine_timer = true;
                     config.launch.use_spare_ram |= spare_ram_default();
                 }
@@ -506,6 +491,9 @@ impl Config {
                 }
                 if config.shiraz_defaults < 3 {
                     config.launch.rain_fix = true;
+                }
+                if config.shiraz_defaults < 4 {
+                    config.launch.quick_start = false;
                 }
                 if config.shiraz_defaults < SHIRAZ_DEFAULTS {
                     config.shiraz_defaults = SHIRAZ_DEFAULTS;
@@ -517,9 +505,7 @@ impl Config {
                 Ok(config)
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let mut config = Self::initial(base);
-                config.launch.quick_start = quick_start_on_a_new_install(crate::hardware::detect().vram_bytes);
-                Ok(config)
+                Ok(Self::initial(base))
             }
             Err(error) => Err(error).with_context(|| format!("Opening {}", path.display())),
         }
@@ -927,6 +913,22 @@ mod tests {
         fs::write(&path, format!(r#"{{"shirazDefaults": {SHIRAZ_DEFAULTS}, "launch": {{"rainFix": false}}}}"#)).unwrap();
         assert!(!Config::load(dir.path()).unwrap().launch.rain_fix);
         assert!(LaunchOptions::default().rain_fix);
+    }
+
+    /// Shiraz 4.2: off for everybody once, the default that 1.5 to 4.1 gave included; on again is a player's own choice and stays.
+    #[test]
+    fn quick_start_goes_off_once_and_stays_where_it_is_put() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-config.json");
+        for defaults in 0..4 {
+            fs::write(&path, format!(r#"{{"shirazDefaults": {defaults}, "launch": {{"quickStart": true}}}}"#)).unwrap();
+            assert!(!Config::load(dir.path()).unwrap().launch.quick_start, "from {defaults}");
+        }
+        fs::write(&path, format!(r#"{{"shirazDefaults": {SHIRAZ_DEFAULTS}, "launch": {{"quickStart": true}}}}"#)).unwrap();
+        assert!(Config::load(dir.path()).unwrap().launch.quick_start);
+        assert!(!LaunchOptions::default().quick_start);
+        fs::remove_file(&path).unwrap();
+        assert!(!Config::load(dir.path()).unwrap().launch.quick_start, "a new install");
     }
 
     #[test]

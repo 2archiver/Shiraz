@@ -34,7 +34,7 @@ The game draws the phone, TVs and shop screens with one program that follows the
 - **No pointless moves.** Shiraz stops shuffling textures around video memory when it frees nothing.
 - **Memory priorities** tell Windows which memory to keep on the card.
 - **No long freezes for a new shader.** Something in the world waits a quarter of a second at most, then catches up a moment later.
-- **Quick Start.** The loading screen waits up to 30 seconds for shaders, then the rest build in the background.
+- **Quick Start, off unless you want it.** The loading screen waits for every shader, and shows how many are left and for about how long. With Quick Start it waits 30 seconds at most, and the rest build in the background.
 
 ## Picture fixes
 

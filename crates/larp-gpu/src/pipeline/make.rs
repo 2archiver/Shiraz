@@ -1176,45 +1176,11 @@ fn wait_until_ready(p: &Arc<Pending>, frame: u64) {
 }
 
 /// Shiraz 3.8: whether every draw waits for its own pipeline until it is made, world geometry
-/// and shadows too, so that nothing is left out of a picture. In Benchmark mode, and in normal
-/// play on cards with room (from 6 GB): there a pipeline no earlier run had made takes the driver
-/// a part of a second. A GTX 1650 took 11 to 18 s over some while its PC was short of memory
-/// ([`late_wait_cap`]), so a small card goes on without them. Where the player chose quick start,
-/// the world begins before the shaders are ready and draws what is, as that setting says.
+/// and shadows too, so that nothing is left out of a picture. In Benchmark mode alone: from 3.8 to
+/// 4.1 normal play did so too on cards from 6 GB without quick start, and a shader that the driver
+/// takes seconds over stopped the game for as long ([`late_wait_cap`] has the rest).
 fn waits_in_full() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    if let Some(&on) = ON.get() {
-        return on;
-    }
-    if crate::bench::on() {
-        return *ON.get_or_init(|| true);
-    }
-    let Some(host) = crate::host::made_host() else { return false };
-    *ON.get_or_init(|| {
-        let memory = host.adapter_memory();
-        let on = waits_in_full_for(memory, quick_start().is_some());
-        tracing::info!(
-            on,
-            memory_mb = memory >> 20,
-            "pipelines: whether every draw waits until its own pipeline is made (cards from 6 GB, without quick start)"
-        );
-        on
-    })
-}
-
-/// [`waits_in_full`] for a card of `memory` bytes (one of 6 GB tells a little less).
-fn waits_in_full_for(memory: u64, quick_start: bool) -> bool {
-    memory >= 11 << 29 && !quick_start
-}
-
-#[cfg(test)]
-#[test]
-fn draws_wait_in_full_on_cards_with_room() {
-    const MB: u64 = 1 << 20;
-    assert!(waits_in_full_for(7951 * MB, false));
-    assert!(waits_in_full_for(5955 * MB, false));
-    assert!(!waits_in_full_for(3935 * MB, false), "a GTX 1650 plays on, as before");
-    assert!(!waits_in_full_for(7951 * MB, true), "the player chose to start early");
+    crate::bench::on()
 }
 
 /// `LARP_WAIT_PIPELINES=1` forces synchronous waits even on depth-tested world
@@ -2638,11 +2604,12 @@ pub(super) fn bulk_priority() -> bool {
     if PLAYING_EARLY.load(Ordering::Relaxed) {
         return false;
     }
-    // Shiraz quick start: at the menu (the startup hold) the title's own
+    // At the menu (the startup hold) the title's own
     // threads come first, so its intro video, audio and menu keep pace on
     // a 6-core laptop while the queue is made below them. Only the loading
-    // screen's wait (the render phases) builds at normal priority.
-    if quick_start().is_some() {
+    // screen's wait (the render phases) builds at normal priority. Since 4.2
+    // without quick start too: an idle menu leaves the processor to them anyway.
+    if !crate::bench::on() {
         return AT_PHASES.load(Ordering::Relaxed);
     }
     bulk_building()
@@ -2947,6 +2914,7 @@ fn progress() {
         let mut shown = None;
         let mut reported = None;
         let mut stall = StallWatch::default();
+        let mut pace = Pace::default();
         loop {
             std::thread::sleep(Duration::from_millis(250));
             report_workers(&mut reported);
@@ -2987,7 +2955,9 @@ fn progress() {
                 empty_since = None;
             }
             let at_phases = AT_PHASES.load(Ordering::Relaxed);
-            let hidden = hide_banner || BANNER_OFF.load(Ordering::Relaxed);
+            // (A long wait on the loading screen is shown whatever the launcher says: it would look like a game that is stuck. F3 hides it.)
+            let long_wait = at_phases && waiting >= LONG_WAIT && quick_start().is_none();
+            let hidden = hide_banner && !long_wait || BANNER_OFF.load(Ordering::Relaxed);
             let visible = pipeline_banner_visible(&banner, hidden, hold, at_phases, waiting, of);
             BANNER_ON_SCREEN.store(visible, Ordering::Relaxed);
             // Read the actual admission decision, including its recovery
@@ -3005,13 +2975,20 @@ fn progress() {
             // 1.6.2: not once the world plays; in a 1.6.1 run the hint
             // stayed on in the world with 71,188 of 100,307 made.
             let playing = PLAYING_EARLY.load(Ordering::Relaxed);
-            let hint = hold && !at_phases && !playing && quick_start().is_some();
+            let hint = if playing || crate::bench::on() {
+                Hint::None
+            } else if quick_start().is_none() && (hold || at_phases) {
+                // Shiraz 4.2: without it the world waits for all of them, minutes at a first start.
+                Hint::Waits(pace.minutes_left(Instant::now(), finished, waiting))
+            } else if hold && !at_phases {
+                Hint::StartNow
+            } else {
+                Hint::None
+            };
             if visible && shown != Some((made, of, pressure, hint)) {
                 shown = Some((made, of, pressure, hint));
                 let mut panel = progress_panel(made, of, pressure);
-                if hint {
-                    panel.rows.extend(quick_start_rows());
-                }
+                panel.rows.extend(hint_rows(hint));
                 crate::overlay::show_at_top(panel);
             } else if !visible && shown.take().is_some() {
                 crate::overlay::hide_top();
@@ -3048,20 +3025,78 @@ pub(crate) fn toggle_banner() {
 /// Shiraz 1.6: the lines under the count at the menu with quick start on.
 /// 1.6.1: one line ("Quick start: press Start to play") read as vague, so
 /// they say that the count need not be waited for, and what to do instead.
-fn quick_start_rows() -> Vec<crate::overlay::Row> {
+/// 4.2: with quick start off, what is waited for and for how long.
+fn hint_rows(hint: Hint) -> Vec<crate::overlay::Row> {
     use crate::overlay::{Band, Row, Span, Tone};
-    QUICK_START_LINES
-        .iter()
+    let lines: Vec<std::borrow::Cow<'static, str>> = match hint {
+        Hint::None => Vec::new(),
+        Hint::StartNow => QUICK_START_LINES.map(Into::into).to_vec(),
+        Hint::Waits(left) => {
+            let left = match left {
+                None => "THE WORLD STARTS WHEN THIS IS DONE".into(),
+                Some(0 | 1) => "STARTS IN ABOUT A MINUTE".into(),
+                Some(minutes) => format!("STARTS IN ABOUT {minutes} MINUTES").into(),
+            };
+            vec![left, WAITS_LINES[0].into(), WAITS_LINES[1].into()]
+        }
+    };
+    lines
+        .into_iter()
         .enumerate()
         .map(|(i, text)| Row {
             band: Band::Plain,
-            spans: vec![Span {
-                column: 0,
-                text: (*text).into(),
-                tone: if i == 0 { Tone::Value } else { Tone::Text },
-            }],
+            spans: vec![Span { column: 0, text: text.into_owned(), tone: if i == 0 { Tone::Value } else { Tone::Text } }],
         })
         .collect()
+}
+
+/// What stands under the count.
+#[derive(Clone, Copy, PartialEq)]
+enum Hint {
+    None,
+    StartNow,
+    /// The world waits, for about so many minutes more, if that can be told yet.
+    Waits(Option<u64>),
+}
+
+/// So many pipelines on the loading screen are a long wait.
+const LONG_WAIT: u64 = 200;
+
+/// At most 40 characters each, as below.
+const WAITS_LINES: [&str; 2] = ["Long only at a first start or an update.", "Quick Start in the launcher skips it."];
+
+/// How fast pipelines are finished, over the last minute or two.
+#[derive(Default)]
+struct Pace(std::collections::VecDeque<(Instant, u64)>);
+
+impl Pace {
+    fn minutes_left(&mut self, now: Instant, finished: u64, waiting: u64) -> Option<u64> {
+        const LOOK: Duration = Duration::from_secs(5);
+        const LOOKS: usize = 24;
+        if self.0.back().is_none_or(|last| now.duration_since(last.0) >= LOOK) {
+            self.0.push_back((now, finished));
+            if self.0.len() > LOOKS {
+                self.0.pop_front();
+            }
+        }
+        let &(since, had) = self.0.front()?;
+        let (took, made) = (now.duration_since(since), finished.saturating_sub(had));
+        if took < Duration::from_secs(20) || made == 0 {
+            return None;
+        }
+        Some((took.as_secs_f64() * waiting as f64 / made as f64 / 60.0).ceil() as u64)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_long_wait_says_how_long() {
+    let (mut pace, from) = (Pace::default(), Instant::now());
+    assert_eq!(pace.minutes_left(from, 1000, 24_000), None);
+    // 20 a second: 24,000 take 20 minutes, and fewer as they go.
+    assert_eq!(pace.minutes_left(from + Duration::from_secs(10), 1200, 23_800), None);
+    assert_eq!(pace.minutes_left(from + Duration::from_secs(100), 3000, 22_000), Some(19));
+    assert!(WAITS_LINES.iter().chain(&QUICK_START_LINES).all(|line| line.len() <= 40));
 }
 
 /// At most 40 characters each, the panel's width.
@@ -4576,7 +4611,7 @@ mod tests {
         for line in QUICK_START_LINES {
             assert!(line.len() <= 40, "{line}");
         }
-        assert_eq!(quick_start_rows().len(), QUICK_START_LINES.len());
+        assert_eq!(hint_rows(Hint::StartNow).len(), QUICK_START_LINES.len());
     }
 
     #[test]

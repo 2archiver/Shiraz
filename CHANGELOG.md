@@ -2,7 +2,7 @@
 
 ## 4.2 — Shiraz 4.2: shorter shader freezes, more cars in view, better light in Native without ray tracing
 
-**Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting.
+**Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting. One setting changes by itself: Quick Start is off now, see Default.
 
 **Both renderers**
 
@@ -18,6 +18,9 @@
 **Default**
 
 - **Shorter freezes when a shader is missing.** If something in the world needed a shader nobody had made yet, everything waited for it, a second at most. In a tester's log those were the freezes of 0.35 to 0.85 seconds. It's a quarter of a second now, and the thing is there a moment later.
+- **Quick Start is off now.** With it on, the world started after 30 seconds and the rest of the shaders were made while you played, with things missing or popping in until they were there. Now the loading screen waits for all of them first. On the first start after installing or updating that can take long, over 20 minutes on a laptop in the worst case we've seen; later starts are short. The bar on the screen says how many are left and about how many minutes that is, even if you've hidden it for play (F3 puts it away). The update turns Quick Start off once for everybody, because the settings file doesn't say who picked it and who just had it. If you want it, turn it on again in Advanced, and it stays on. Native never had it.
+- **Cards with 6 GB or more don't stand still for a slow shader.** Since 3.8 they waited however long it took if Quick Start was off. Now it's a quarter of a second for every card, and only Benchmark mode waits for all.
+- **What the game writes for a frame goes to the card early, beside the drawing.** Shiraz used to copy it, some 30 MB, at the start of each frame while the card drew nothing. On a player's GTX 1660 Ti that took 4 to 6 ms of each frame, about a tenth. It now goes over on a queue of its own while the frame before is still being drawn. Both ways take turns while you play, and the faster one stays; the log says which ("early copies:"). Only on NVIDIA cards. How much it gives isn't measured yet. `SHIRAZ_EARLY_COPIES=0` turns it off.
 - **Bounce light is gone.** It never lit anything: every log says 0 %, on High too. The setting is out of the launcher and F10. The rest of the light without ray tracing is exactly 4.1's, compared picture against picture. An old settings file that still has it loads as before.
 - **Shaders aren't made twice any more on NVIDIA cards.** When the driver had its hands full, a lighter shape was put off for a moment. Shiraz took that for a refusal and made the heavier one as well. One player's log has that 3,489 times.
 - **Closing the game gives it two seconds to put itself away, not one.** A tester's PC needed longer than one. Saves were waited for already.
