@@ -261,8 +261,13 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | `SHIRAZ_NATIVE_TURNS` | on | Native, on a full card: pictures the game lays over one another leave the card ten seconds after their turn is over. `0`: only by the older rules, minutes later. |
 | `SHIRAZ_COMPUTE_PAGES`, `SHIRAZ_TEXTURE_OVERLAPS`, `SHIRAZ_ALIAS_REPACK` | on | Default: three changes after LarpCity 1.4.2: values for lighting work beside the drawing are sent with it, a change reaches a long texture behind a short one, and the drawing targets of the game's own upscaler are packed in the smaller of two orders. `0` leaves one out. |
 | `SHIRAZ_TEXTURES_BY_USE` | on | Native, on a full card: textures the picture reads a lot lie together and stay, the others leave first. `0`: Windows chooses, as in 4.0. |
-| `SHIRAZ_CAREFUL` | on | Both renderers: after two crashes or card hangs in a row the next five starts go without what is new in 4.1. `0`: never. A switch of a new part set to `1` keeps that part. |
-| `SHIRAZ_FAULT_GUARD` | on | Both renderers: 29 known places where the game's own code reads what is gone are stepped over. `0`: they end the game. `SHIRAZ_FAULT_GUARD_SKIP` with places (hexadecimal, commas) leaves single ones out. |
+| `SHIRAZ_CAREFUL` | on | Both renderers: after two crashes or card hangs in a row the next five starts go without what is new in this version. `0`: never. A switch of a new part set to `1` keeps that part. |
+| `SHIRAZ_WHEEL_CONTACTS` | on | Both renderers: what a vehicle's wheels touch is let go of once, also when two threads do it at the same time. `0`: the game's code. (Mandy) |
+| `SHIRAZ_DRAWN_BESIDE` | on | Native: a thing drawn beside its own place, as on a shop's shelf, doesn't count as moving, so the light around it doesn't flicker. `0`: the game's code. (Mandy) |
+| `SHIRAZ_PROBE_LIGHT` | on | Native without ray tracing: the game's light probes get the light last seen where they look, not the sky's. `0`: the light of 4.1. |
+| `SHIRAZ_BEAT` | on | Both renderers: long frames that come at even distances get a line in the log, with what took longer in them. `0`: no such line. |
+| `SHIRAZ_STUCK_START` | on | Native: a start that shows nothing and has stopped moving says so after 90 seconds and offers to start again; the log says where it stands. `0`: neither. |
+| `SHIRAZ_FAULT_GUARD` | on | Both renderers: 43 known places where the game's own code reads what is gone are stepped over. `0`: they end the game. `SHIRAZ_FAULT_GUARD_SKIP` with places (hexadecimal, commas) leaves single ones out. |
 | `SHIRAZ_SAVE_LET_END` | on | Both renderers: a save the game is making as you close it is waited for, 4 seconds at most. `0`: it isn't. |
 | `SHIRAZ_JOB_ROOM` | on | Both renderers: four times the room for jobs the game waits for (Darner). `0`: as the game has it. |
 | `SHIRAZ_BATCH_FILL`, `SHIRAZ_SOUND_FLAGS`, `SHIRAZ_FILE_BLOCKS`, `SHIRAZ_SLEEP_MARK`, `SHIRAZ_ASSET_STOP` | on | Both renderers: five small fixes in the game's code from Mandy. `0` leaves one out. |

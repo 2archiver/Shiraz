@@ -817,6 +817,13 @@ passes of ours follow right behind them in the same list; with rays on none of t
 | measures light at places (a phone's screen has its light from there) | no less than three times the light around | |
 | makes a mirror's mask, then draws the sky into the mirror's view | the light around on the colours of what the mirror shows | `mirror_light` (1) |
 
+The engine also keeps light at points in the room (its probes) and sends rays from them. Without rays each of those got the sky's light, in a cellar too, and
+what has no other light of its own took it over, metal above all. Ours (`remember`, `surround`, `view` and `answer`) keep the light that was last seen around the camera by
+its direction, and the probes' rays get what was seen where they go; where nothing was seen yet, the mean. From Darner (2ecab05c and the four after it).
+`SHIRAZ_PROBE_LIGHT=0` leaves the sky there, as 4.1 did.
+
+The programs beside the source (`shaders/estimate_*.dxil`) are made from it by the Native checks' job `programs`, as the build has no compiler.
+
 A light of the engine's without end counts as the brightest there is, and one that is no number as none: dimmed as it was it became no number, and that spread.
 
 The settings count from the next frame on; their variables are `DARNER_AMBIENT`, `DARNER_PROBE_NEUTRAL`, `DARNER_AMBIENT_AIR`, `DARNER_AMBIENT_SPECULAR` and
@@ -1045,6 +1052,18 @@ compiled behind our back while the game ran.)
 
 Nothing slow happens under a lock that every draw needs: textures of the engine's are made outside the book's lock and only entered under it (two threads
 may make the same one at once; the first in stays), and each of the engine's shared tables has a lock of its own while it is written (`engine/tables.rs`).
+
+### A start without a picture
+
+`render/stuck.rs`. A start may get nowhere: the engine's frames go on with a few draws each, and nothing is drawn into the picture. Time alone is no sign of that, for many
+pipelines or a slow disk take minutes. So it counts only while no picture came, no draw waits for a pipeline and no file is asked for. After 60 and 75 seconds of it the log has
+the place of every thread, and after 90 the player is asked: Retry starts the game again, Cancel waits. The question goes away by itself if a picture comes.
+`SHIRAZ_STUCK_START=0`: nothing of it.
+
+### A stutter with a beat
+
+`crates/shiraz-fixes/src/beat.rs`, for both renderers. Where long frames come at even distances, one line says how far apart they are, how long they and the frames between take,
+and which waits are longer in them. `SHIRAZ_BEAT=0`: no such line.
 
 ## Looking at it
 

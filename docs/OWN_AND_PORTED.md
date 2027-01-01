@@ -1,4 +1,4 @@
-# Shiraz 4.1: what is Shiraz's own, and what is ported
+# Shiraz 4.2: what is Shiraz's own, and what is ported
 
 Shiraz has two renderers: Default, built on VODKA, and Native, experimental. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
@@ -6,7 +6,7 @@ by part, what Shiraz wrote, what it took and changed, and what it took as it was
 
 **Share of the code.** In 3.9, of about 490,100 lines of Rust under `native/`, about 7,300 (1.49%) were Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. In 4.2 it is about 11,700 of 497,800 lines (2.3%), without the taking apart of mesh programs, which is SlopFactory's and Visix's. The fixes both
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. In 4.2 it is about 11,900 of 499,200 lines (2.4%), without the taking apart of mesh programs, which is SlopFactory's and Visix's, and without the light for probes, which is Darner's. The fixes both
 renderers share (`crates/shiraz-fixes`) are not under `native/` either: about 2,100 lines of 3.9's there are Shiraz's own, and are not in the share.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
@@ -30,6 +30,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Part | What it is | Where |
 | --- | --- | --- |
 | 4.2: which way shapes are drawn | The game's mesh programs or the vertex programs inside them, measured in play on each PC, and the faster way stays; nothing is compiled in play for it. How the numbers of the corners get to the draws is written for each renderer. In both. (Taking the programs apart is under "Ported and changed".) | `crates/shiraz-fixes/src/shapes.rs`, `trial.rs`, `larp-gpu/src/corners.rs`, `render/corners.rs` |
+| 4.2: a stutter with a beat | Long frames that come at even distances are found while you play, and the log says what took longer in them than in the frames between. In both renderers. | `crates/shiraz-fixes/src/beat.rs` |
+| 4.2: a start without a picture | Native sees that a start has stopped moving, writes down where every thread stands, tells the player and starts again if they want. | `render/stuck.rs` |
 | 4.2: an update keeps the translations | Default: what a new version adds to the shader translator without changing any translation is marked, and left out of what the kept translations go by. A test holds it to 4.1's. | `larp-gpu/src/shader_cache/apart.rs` |
 | 4.1: work beside the drawing | The game's own asynchronous compute is on again on PCs with up to 12 processor threads, and is measured in play: all of it, a part of it and none take turns, and what is faster stays. In both renderers. The word that says which work may go there is known from Hustler V1 and Tequila; the measuring and the choice are Shiraz's. | `crates/shiraz-fixes/src/beside.rs` |
 | 4.1: empty jobs | Without ray tracing, the jobs that shade what rays hit are left out where the card itself has said they have nothing to do. In both renderers. | `crates/shiraz-fixes/src/empty_jobs.rs` |
@@ -83,6 +85,8 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | 4.2: pictures whose turn is over (Native) | Tequila, read in Visix | The find is theirs; it is joined to Shiraz's own rule for pictures that lie over one another. |
 | 4.2: two more crash places (Default), a fence signalled once more (Default), half a pixel of shake for XeSS and a pad's presses (both), a second helper for a sound that runs dry (Native) | Mandy `05a824376`, `d84b64cc7`, `98e94cbd7`, `cb1b7d8d8`, `133ef09b4`, `30b4d72ed` | Close to the source, fitted to Shiraz's code. |
 | 4.2: textures into the fullest block, a start with low addresses in many pieces (Native) | Vodka Continued `ab9a2d7e`, `436d603c` | The ideas; written for Shiraz's own code. |
+| 4.2: light for the game's probes without ray tracing (Native) | Darner `2ecab05c`, `6abf3f3a`, `ee044498`, `7628c111`, `4bb7a86e` | Taken as it is, without a row in the settings. Joined with 3.8's guard against light that is no number, and every program of the light estimate made anew from the source here. |
+| 4.2: twelve more crash places and a vehicle's wheels (both), light around shelves (Native) | Mandy 2.2.7 `8aa5ec8e3`, `56024e93f`, `d12057681`, `29c90f52c`, `ac613d16b` | Close to the source. The one about light is in Native alone, because Default's lighting stays as it is. |
 | XeSS upscaling | Tequila's native renderer (recompdev/tequila) | Fitted to Darner's upscaler slots and Shiraz's settings; no DLSS note or step on cards without DLSS. |
 | DittoSR frame generation | Shiraz 3.5's DittoSR library and `dittosr.ini`, on native's FSR frame generation path | Kept as a frame generator only, as in 3.5; 3.5's saved upscaler and generator carried over. |
 | The game's list of pipelines | Mandy's `pipeline-recipes.bin` | Turned into native's own list, carried in the start program and written beside the pack, for Prepare Shaders and for play without it. |
