@@ -1,7 +1,6 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
   "Renderer": "渲染器",
-  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "默认是 Shiraz 一直使用的渲染器。Native 更新：它有自己的着色器，因此会为它重新准备着色器。开始游戏使用此处选择的渲染器。",
   "How Shiraz draws the game. Each has its own shaders.": "Shiraz 绘制游戏的方式。两者各有自己的着色器。",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "尚未为此版本准备。请先准备着色器，否则首次启动会更久。",
@@ -632,7 +631,7 @@ export default {
   "NVIDIA shader cache profile applied.": "已应用 NVIDIA 着色器缓存配置。",
   "NVIDIA shader profile needs no changes": "NVIDIA 着色器配置无需修改",
   "NVIDIA shader profile requires administrator rights": "应用 NVIDIA 着色器配置需要管理员权限",
-  "Native": "原生",
+  "Native": "Native",
   "Native / DLAA": "原生 / DLAA",
   "Native 1:1 Mouse Aim": "原生 1:1 鼠标瞄准",
   "Native DLSS frame generation and Reflex (RTX 40/50 native; RTX 20/30 with MFG-Unlocker).": "原生 DLSS 帧生成和 Reflex（RTX 40/50 原生支持，RTX 20/30 需要 MFG-Unlocker）。",

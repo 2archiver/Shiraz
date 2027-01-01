@@ -1,7 +1,6 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
   "Renderer": "Рендерер",
-  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "По умолчанию — рендерер, который Shiraz использовал всегда. Native новее: у него свои шейдеры, поэтому подготовка шейдеров запускается для него заново. «Играть» использует выбранный здесь.",
   "How Shiraz draws the game. Each has its own shaders.": "Как Shiraz рисует игру. У каждого свои шейдеры.",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Ещё не подготовлен для этой версии. Сначала подготовьте шейдеры, иначе первый запуск займёт больше времени.",
@@ -662,7 +661,7 @@ export default {
   "NVIDIA shader cache profile applied.": "Профиль кэша шейдеров NVIDIA применён.",
   "NVIDIA shader profile needs no changes": "Профиль шейдеров NVIDIA менять не нужно",
   "NVIDIA shader profile requires administrator rights": "Для применения профиля шейдеров NVIDIA нужны права администратора",
-  "Native": "Исходное разрешение",
+  "Native": "Native",
   "Native / DLAA": "Исходное разрешение / DLAA",
   "Native 1:1 Mouse Aim": "Прямое прицеливание мышью 1:1",
   "Native DLSS frame generation and Reflex (RTX 40/50 native; RTX 20/30 with MFG-Unlocker).": "Генерация кадров DLSS и Reflex. RTX 40/50 поддерживаются напрямую, RTX 20/30 — через MFG-Unlocker.",
