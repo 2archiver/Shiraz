@@ -13,7 +13,7 @@
 - A Direct3D 12 graphics card. The experimental Native renderer also needs Shader Model 6.6, Resource Binding Tier 3, Tiled Resources Tier 2, mesh shaders and enhanced barriers; the GTX 1650 has all of them.
 - Microsoft Edge WebView2, for the launcher. Most Windows PCs already have it.
 
-Shiraz is tested on one PC: a GTX 1650 4 GB laptop with an i7-10750H and 32 GB of RAM. AMD, Intel and RTX cards may work but are untested.
+Shiraz is built for a GTX 1650 4 GB laptop with an i7-10750H and 32 GB of RAM. Players also test it on other GTX 16 and RTX cards. AMD and Intel cards may work but have had little or no testing.
 
 ## Get started
 
