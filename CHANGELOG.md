@@ -16,6 +16,8 @@
 - **Lighting beside the drawing starts off now, until your card says it helps.** 4.1 began with it on and measured it while you play. The first GTX 16 to answer, a player's 1660 Ti, was 1.5 % slower with it and went back. So a new PC now begins without it. Once a card has given the same answer three times, Shiraz stops asking, because asking costs a little too.
 - **No thin bright line around sunlit clouds.** It came from sharpening, with XeSS: where red and blue in the sky were equally strong, the filter took that for an edge and made it up to 17 % brighter. A player's pictures show it on Series S and Series X alike. Sharpening is as strong as before. The find is Darner's, and both renderers have the fix.
 - **Fourteen more places where the game used to end** are stepped over, 43 in all now. Most have to do with vehicles and with places you've just left. The same goes for a vehicle whose wheels were put away twice at once, which closed the game too. All are known from Mandy.
+- **Twenty-eight more places where the game closed, stood still for good or freed something twice** are guarded before anything goes wrong: a model, a person, a vehicle or a part that's gone the moment the game asks for it, two searches of a full list that never ended, lists with no room left, and two threads that gave back the same thing. They only act where the game would have failed, and the log counts them ("gone things:"). Found by VIcious Cycle. `SHIRAZ_GONE_THINGS=0`, `SHIRAZ_FULL_LISTS=0` and `SHIRAZ_GIVEN_BACK=0` turn them off.
+- **No black specks beside bright lights at night.** An upscaler can leave a pixel there a hair below black, and the game's last pass over the picture made it a black dot. Every other pixel comes out as before. Found by VIcious Cycle.
 - **The log names a stutter that keeps time.** A player's picture showed one frame of about 160 ms in every ten, and no log could say what it was. When long frames come at even distances, the log now says how often, how long, and what took longer in them than in the others.
 - **Benchmark mode follows activity.wtf's gate rubric v4.** Runs say that they belong to the native-enhanced track, and the two parts of Shiraz that alter how the card's work is given out rest while it's on. Nothing changes outside Benchmark mode.
 - **XeSS never gets more than half a pixel of camera shake**, and what you press on a pad isn't taken for the keyboard.
@@ -34,6 +36,9 @@
 **Native**
 
 - **Rooms and metal get the light that's around them, not the sky's.** Without ray tracing the game's light probes found nothing and took the sky for it, indoors too. That made things too bright, and it's likely why a player saw metal poles in a gym turn white. They now get the light last seen in the direction they look. This changes how Native looks, and Default stays as it is. From Darner. `SHIRAZ_PROBE_LIGHT=0` is the light of 4.1.
+- **Phones, TVs and shop screens can be read in daylight.** Default has made them up to four times brighter at noon since 1.9.7, and Native never had that. At night they stay as they are.
+- **The card can't hang on particles with a broken count.** One program took its counts as they came, and a wrong one could keep the card busy until Windows reset it. Default has had that guard since 3.2, from Suspect.
+- **No small squares on burning objects where two of them meet**, as in Default. Known from Yotikz.
 - **A start that gets nowhere tells you.** On one player's PC Native sometimes started without ever showing a picture. We don't know the cause yet. If nothing has shown and nothing has moved for 90 seconds, Native now says so and can start the game again for you, and the log says where it stood. `SHIRAZ_STUCK_START=0` turns it off.
 - **No flickering light around shop shelves.** Caps, bags and the like counted as moving in every frame, so the light near them began anew each time. Known from Mandy.
 - **Much shorter freezes when a shader is missing.** Native waited up to five seconds for each new shader, and a street full of them stood one behind the other: 33 of them made one frame of 20 seconds on a player's GTX 1660 Ti, and others 26.7 seconds there and 11.7 on an RTX 2050. Shapes in the world now wait a quarter of a second at most, all of them together and not in each frame anew, and appear once their shader is there. Lighting, shadows and what the game draws only once still wait, because leaving those out would show. `SHIRAZ_NATIVE_LATE_SHAPES=0` turns it off.
@@ -47,7 +52,7 @@
 
 **Still open:** 4.2 passes the checks on Windows, but it hasn't been played on a real graphics card yet, so what it gives in fps isn't measured. Why Native sometimes starts without a picture on one player's PC is still unknown. In Benchmark mode Native still fails one check, the one about loop limits. One of Native's renderer tests fails on the test PC's software graphics, as it has since 3.8.
 
-Thanks to Mandy, Darner, SlopFactory, Visix, Tequila and Vodka Continued, whose work is in here, and to the players who sent logs and pictures. docs/CREDITS.md and UPSTREAMS.md name the work, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
+Thanks to Mandy, Darner, VIcious Cycle, SlopFactory, Visix, Tequila and Vodka Continued, whose work is in here, and to the players who sent logs and pictures. docs/CREDITS.md and UPSTREAMS.md name the work, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
 
 ## 4.1 — Shiraz 4.1: lighting beside the drawing, more of what each frame needs on the card, fewer long shader freezes
 

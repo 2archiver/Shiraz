@@ -17,6 +17,7 @@ mod detail_points;
 mod draw_records;
 mod drawn_beside;
 mod from_native;
+mod gone_things;
 mod guard;
 mod in_place;
 mod job_room;
@@ -74,6 +75,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("job_room", job_room::install),
         ("in_place", in_place::install),
         ("known_faults", known_faults::install),
+        ("gone_things", gone_things::install),
         ("pool_take", pool_take::install),
         ("child_guard", child_guard::install),
         ("late_unsubscribe", late_unsubscribe::install),
@@ -133,7 +135,7 @@ fn names(fixes: &[(&str, fn(&str, usize))]) -> String {
 fn tell() {
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        for line in [list_search::notice(), detail_points::notice(), spare_jobs::notice(), known_faults::notice()].into_iter().flatten() {
+        for line in [list_search::notice(), detail_points::notice(), spare_jobs::notice(), known_faults::notice(), gone_things::notice()].into_iter().flatten() {
             tracing::warn!("{line}");
         }
     }

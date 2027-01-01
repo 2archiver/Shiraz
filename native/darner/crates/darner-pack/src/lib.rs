@@ -315,11 +315,16 @@ const BALANCE: u64 = 0x7b2c_3c1d_b229_8f44;
 /// Three that come out otherwise since a subnormal constant proves nothing about a sum (`emit/bitcode/opt/lean.rs`): found by comparing whole packs.
 const SUBNORMAL: [u64; 3] = [0x7421_5959_5de9_348f, 0xb732_4d93_c0a2_2cfd, 0xe9cd_8f41_b9ec_3aa5];
 
+/// Shiraz 4.2: the phone's and the other screens, the sorting of burning pixels' tiles, and the last pass over the picture, which have rules now (the
+/// converter's own: the end of `by_hash/code.rs`). The emitters' counts there (0x369c) are among [`IDLE_SINCE`].
+const SCREENS: [u64; 3] = [0x909d_7b7a_f414_d9e0, 0x41aa_4d3d_5109_4531, 0x6318_f669_e4f1_7d65];
+
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before.
 fn anew(hash: u64) -> bool {
     COUNTS.contains(&hash) || TILES.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || IDLE_SINCE.contains(&hash)
         || PLANTS.contains(&hash)
         || SUBNORMAL.contains(&hash)
+        || SCREENS.contains(&hash)
         || [GRID, LIGHTS, FENCED, BALANCE].contains(&hash)
         || STOPS.binary_search(&hash).is_ok()
 }

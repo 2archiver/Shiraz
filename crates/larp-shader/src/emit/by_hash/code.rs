@@ -2066,5 +2066,18 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
         every_host: false,
         words: &[0xBF8A_0000], // s_barrier
     },
+    // Shiraz 4.2: black specks beside bright lights at night. The last pass over the picture (6318f669e4f17d65) takes the logarithm of each colour's
+    // brightness, plus 1e-8, for its local exposure. The filter of an upscaler leaves pixels beside a bright light a little below 0: their logarithm is no
+    // number, and neither are the exposure and the three channels after it, and the last `max(0, ..)` makes the pixel black. The brightness goes in without
+    // its sign here: every colour from 0 up comes out to the bit as it did, and a channel below 0 is still made 0 at the end. From VIcious Cycle
+    // (BvtterFvcker, 20bfe76, GPL-3.0).
+    Code {
+        len: 5952,
+        fnv: 0xd615_4469_48ff_59d1,
+        from: 0xa8c,
+        to: 0xa94,
+        every_host: true,
+        words: &[0xD5A7_010C, 0x0000_010C], // v_log_f32 v12, abs(v12) (v_log_f32 v12, v12 and a wait in the title's code)
+    },
 ]
 }

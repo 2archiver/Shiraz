@@ -2248,5 +2248,124 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
         every_host: false,
         words: &[0xBF8A_0000], // s_barrier
     },
+    // Shiraz 4.2, as in the other renderer since 3.2: from Suspect (DKSus17/Suspect v2.1.0 d0ef59b, GPL-3.0,
+    // engine/crates/suspect-shader/src/emit/by_hash/code.rs), unchanged:
+    // CS_Visibility (369cbe906ea72764), the particle emitters' counts. Its two nested loops run
+    // over counts read from constants (512 emitters in groups of 64, 3 views): with counts of
+    // other data in their place, 4,096 x 4,096 rounds held the card in one thread group until
+    // Windows reset it. The groups of emitters end at 64 (s_min_u32 s94, s94, 64 after the
+    // title's own two instructions, moved up over the s_waitcnt before them), the views at 32
+    // (their bit is taken from the index's low 5 bits). No count the title makes changes.
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x98, to: 0xa4, every_host: true, words: &[0x8102_BF25, 0x905E_8602, 0x83DE_C05E] },
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x114, to: 0x118, every_host: true, words: &[0x83A4_A024] },
+    // And its three reads of an emitter's alive count, from which the collision programs
+    // subtract the particles they kill: an emitter whose update did not run would be below 0,
+    // which as unsigned asks for 2^26 groups in the next frame. Each takes max(count, 0) as
+    // signed (v_max_i32 of v3, v13, v4) in the place of an s_waitcnt.
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x3a0, to: 0x3a4, every_host: true, words: &[0x2406_0680] },
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x418, to: 0x41c, every_host: true, words: &[0x241A_1A80] },
+    Code { len: 1792, fnv: 0xab7f_5616_e2ee_8cca, from: 0x55c, to: 0x560, every_host: true, words: &[0x2408_0880] },
+    // Shiraz 4.2, as in the other renderer since 1.9.7: the phone's screen (and the other emissive screens drawn by the same program: TVs,
+    // shop screens). Ported from PascalVODKA (CheatoOfficial/pascalvodka, GPL-3.0): first in
+    // cicicitroen's GTX 10 pack v1.2, carried into PascalVODKA by Ausbloke (29a22dc9e), then
+    // capped by hofnim (PascalVODKA PR #36, ab32ddd21, shipped in PascalVODKA 0.9.0). The words
+    // below are hofnim's, unchanged.
+    //
+    // 909d7b7af414d9e0 (PS_DeferredTextured) writes the screen's emissive as its colour times
+    // 1/L, the lux buffer's second dword; L (ComputeLuxCompressionInfoSmooth, up to 256) rises
+    // with the scene's brightness, and the lighting multiplies the emissive back by L. On
+    // screen that leaves the colour times the exposure alone: readable in the evening, about a
+    // thousand times darker at noon. The replacement takes max(1/L, min(L/4096, 1/64)) in place
+    // of 1/L, in both of the program's ways to the emissive (0x1638 and 0x172c/0x176c): never
+    // below 1/L, so evenings and nights are unchanged; at L = 256 it gives 1/64 where the game
+    // gives 1/256, four times brighter. L/4096 is taken on the bits (exponent less 12, 0 if that
+    // borrows); the lux values are positive, so the unsigned min and max of their bits are those
+    // of the numbers. (PascalVODKA's comment calls 0x3C800000 1/32; it is 1/64.) For lack of
+    // room the channels lose their `v_min_f32 .., 65000`: the `v_med3_f32 .., 0, 65408` after it
+    // still clamps them. The original pack's L^1.5/512 made the screen blown-out white
+    // (PascalVODKA #19, #39), so it is not used.
+    Code {
+        len: 7040,
+        fnv: 0x9d88_3fda_e7bb_eed0,
+        from: 0x1638,
+        to: 0x166c,
+        every_host: true,
+        words: &[
+            0xF424_019C, // s_buffer_load_dwordx2 s[6:7], s[56:59], 0x0: L, 1/L
+            0xFA00_0000,
+            0x7E38_0284, // v_mov_b32 v28, 4 (the title's)
+            0xBF8C_C07F, // s_waitcnt lgkmcnt(0)
+            0x8086_FF06, // s_sub_u32 s6, s6, lit: L / 2^12
+            0x0600_0000, //   12 << 23
+            0x8506_0680, // s_cselect_b32 s6, 0, s6
+            0x8386_FF06, // s_min_u32 s6, s6, lit: the cap
+            0x3C80_0000, //   1/64
+            0x8486_0706, // s_max_u32 s6, s6, s7
+            0x0E20_2606, // v_mul_legacy_f32 v16, s6, v19
+            0x0E22_2806, // v_mul_legacy_f32 v17, s6, v20
+            0x0E24_2C06, // v_mul_legacy_f32 v18, s6, v22
+        ],
+    },
+    // The same program, its other way (the emissive with the normal packed beside it): the
+    // load (s4 in the title's) into s[6:7]...
+    Code {
+        len: 7040,
+        fnv: 0x9d88_3fda_e7bb_eed0,
+        from: 0x172c,
+        to: 0x1734,
+        every_host: true,
+        words: &[
+            0xF424_019C, // 172c s_buffer_load_dwordx2 s[6:7], s[56:59], 0x0: L, 1/L
+            0xFA00_0000, // 1730
+        ],
+    },
+    // ...and the factor where it is used.
+    Code {
+        len: 7040,
+        fnv: 0x9d88_3fda_e7bb_eed0,
+        from: 0x176c,
+        to: 0x1798,
+        every_host: true,
+        words: &[
+            0xBF8C_C07F, // s_waitcnt lgkmcnt(0)
+            0x8086_FF06, // s_sub_u32 s6, s6, lit: L / 2^12
+            0x0600_0000,
+            0x8506_0680, // s_cselect_b32 s6, 0, s6
+            0x8386_FF06, // s_min_u32 s6, s6, lit: the cap
+            0x3C80_0000,
+            0x8486_0706, // s_max_u32 s6, s6, s7
+            0x0E26_2606, // v_mul_legacy_f32 v19, s6, v19
+            0x0E28_2806, // v_mul_legacy_f32 v20, s6, v20
+            0x0E2C_2C06, // v_mul_legacy_f32 v22, s6, v22
+            0x0E40_3B1B, // v_mul_legacy_f32 v32, v27, v29
+        ],
+    },
+    // Shiraz 4.2, as in the other renderer: small squares on burning objects where two of them meet. CS_EntityFireClassify (41aa4d3d51094531)
+    // sorts tiles of 8x8 pixels, a console wave of 64 lanes each, into those with one record for all their pixels and those with several, by
+    // the record of the wave's first marked lane. A wave of 32 lanes is half a tile, and each half asked its own first lane: a tile with one
+    // record in its first half and another in the second passed for a tile of one. The answer is always "several" here, whose program reads the
+    // record of each pixel and is right for a tile of one record too. The word is Yotikz's (yotikz_0, by_hash/code.rs), by way of Bedrock 0.9.1
+    // (both GPL-3.0-or-later). The same test for decals has a program of our own (`render/renewed.rs`).
+    Code {
+        len: 768,
+        fnv: 0xe912_9e71_94fa_7de5,
+        from: 0x1ac,
+        to: 0x1b0,
+        every_host: false,
+        words: &[0xBE84_0380], // s_mov_b32 s4, 0 (s_cselect_b32 s4, 1, 0 in the title's code)
+    },
+    // Shiraz 4.2: black specks beside bright lights at night. The last pass over the picture (6318f669e4f17d65) takes the logarithm of each colour's
+    // brightness, plus 1e-8, for its local exposure. The filter of an upscaler leaves pixels beside a bright light a little below 0: their logarithm is no
+    // number, and neither are the exposure and the three channels after it, and the last `max(0, ..)` makes the pixel black. The brightness goes in without
+    // its sign here: every colour from 0 up comes out to the bit as it did, and a channel below 0 is still made 0 at the end. From VIcious Cycle
+    // (BvtterFvcker, 20bfe76, GPL-3.0).
+    Code {
+        len: 5952,
+        fnv: 0xd615_4469_48ff_59d1,
+        from: 0xa8c,
+        to: 0xa94,
+        every_host: true,
+        words: &[0xD5A7_010C, 0x0000_010C], // v_log_f32 v12, abs(v12) (v_log_f32 v12, v12 and a wait in the title's code)
+    },
 ]
 }
