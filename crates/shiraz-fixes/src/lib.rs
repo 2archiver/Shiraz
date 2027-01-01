@@ -15,6 +15,7 @@ pub mod look;
 pub mod menu_button;
 pub mod menus;
 pub mod mesh_room;
+pub mod patience;
 pub mod playing;
 pub mod reads;
 pub mod saving;

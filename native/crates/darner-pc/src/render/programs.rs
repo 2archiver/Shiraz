@@ -58,7 +58,7 @@ pub(crate) struct Program {
 }
 
 /// Shiraz: how long something of the world waits for its pipeline while somebody plays, all of them in a frame together: a quarter of a second, as with the
-/// Default renderer (`SHIRAZ_LATE_PIPELINE_WAIT_MS`). It is left out behind that until the driver is through with it. Before, each waited five seconds:
+/// Default renderer (`SHIRAZ_LATE_PIPELINE_WAIT_MS`), and far less in the frames after one that took it (`shiraz_fixes::patience`). It is left out behind that until the driver is through with it. Before, each waited five seconds:
 /// frames of 5.2, 7.9 and 11.7 s in 33 minutes of an RTX 2050, and up to 26.7 s with 29 waits one behind the other on a GTX 1660 Ti (4.1).
 const SOON: Duration = Duration::from_millis(250);
 
@@ -69,19 +69,8 @@ fn solid(of: &Pipeline) -> bool {
     of.mesh.is_some() && of.pixel.is_some() && of.graphics.as_ref().is_some_and(|g| g.depth.DepthEnable.as_bool() && g.depth_format.0 != 0 && g.targets.NumRenderTargets > 0)
 }
 
-/// What of [`SOON`] is left in `frame`, and what was waited in it.
-struct Waited(u64, Duration);
-
-impl Waited {
-    fn left(&mut self, frame: u64) -> Duration {
-        if self.0 != frame {
-            *self = Waited(frame, Duration::ZERO);
-        }
-        SOON.saturating_sub(self.1)
-    }
-}
-
-static WAITED: Mutex<Waited> = Mutex::new(Waited(0, Duration::ZERO));
+/// What of [`SOON`] is left.
+static WAITED: Mutex<shiraz_fixes::patience::Patience> = Mutex::new(shiraz_fixes::patience::Patience::new());
 
 /// The words the engine described an object with.
 pub(crate) type Describe = Box<dyn Fn(usize) -> Option<Arc<[u8]>> + Send + Sync>;
@@ -415,7 +404,7 @@ impl Programs {
         let began = Instant::now();
         let there = !most.is_zero() && these.into_iter().flatten().all(|made| one(made, if soon { most.saturating_sub(began.elapsed()) } else { most }));
         if soon {
-            WAITED.lock().unwrap_or_else(|e| e.into_inner()).1 += began.elapsed();
+            WAITED.lock().unwrap_or_else(|e| e.into_inner()).spent(super::frames::now(), Instant::now(), began.elapsed(), SOON);
             if !there && !p.late.swap(true, Relaxed) {
                 static SAID: AtomicU64 = AtomicU64::new(0);
                 let n = SAID.fetch_add(1, Relaxed) + 1;
@@ -432,7 +421,7 @@ impl Programs {
         if !p.solid || self.wait == WITHOUT_LIMIT || self.wait <= SOON || !super::frames::somebody_plays() || !late_shapes() {
             return (self.wait, false);
         }
-        let left = WAITED.lock().unwrap_or_else(|e| e.into_inner()).left(super::frames::now());
+        let left = WAITED.lock().unwrap_or_else(|e| e.into_inner()).left(super::frames::now(), Instant::now(), SOON);
         (if p.late.load(Relaxed) { Duration::ZERO } else { left }, true)
     }
 
@@ -646,16 +635,6 @@ impl Programs {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_is_late_in_a_frame_shares_a_quarter_of_a_second() {
-        let mut w = Waited(0, Duration::ZERO);
-        assert_eq!(w.left(7), SOON);
-        w.1 += Duration::from_millis(200);
-        assert_eq!(w.left(7), Duration::from_millis(50));
-        w.1 += Duration::from_millis(100);
-        assert_eq!([w.left(7), w.left(8)], [Duration::ZERO, SOON]);
-    }
 
     #[test]
     fn only_solid_things_of_the_world_may_be_late() {

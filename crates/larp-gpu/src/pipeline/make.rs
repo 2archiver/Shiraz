@@ -1290,8 +1290,9 @@ fn parse_late_wait(value: Option<&str>) -> Option<u64> {
 static IN_WORLD: AtomicBool = AtomicBool::new(false);
 
 /// What one frame may spend in all its capped waits together: three
-/// new pipelines in a frame wait one cap between them, not three.
-static FRAME_WAIT: Mutex<(u64, Duration)> = Mutex::new((u64::MAX, Duration::ZERO));
+/// new pipelines in a frame wait one cap between them, not three. Shiraz 4.2:
+/// nor do frames in a row wait one each.
+static FRAME_WAIT: Mutex<shiraz_fixes::patience::Patience> = Mutex::new(shiraz_fixes::patience::Patience::new());
 
 /// Pipelines a draw already stopped waiting for: later frames draw without
 /// them until they are made, and do not wait again (a pipeline the driver
@@ -1305,13 +1306,7 @@ fn wait_capped(p: &Pending, cap: Duration, frame: u64) {
     if gave_up.lock().unwrap_or_else(|e| e.into_inner()).contains(p.key()) {
         return;
     }
-    let left = {
-        let mut spent = FRAME_WAIT.lock().unwrap_or_else(|e| e.into_inner());
-        if spent.0 != frame {
-            *spent = (frame, Duration::ZERO);
-        }
-        cap.saturating_sub(spent.1)
-    };
+    let left = FRAME_WAIT.lock().unwrap_or_else(|e| e.into_inner()).left(frame, Instant::now(), cap);
     feeder();
     let started = Instant::now();
     if !left.is_zero() {
@@ -1321,12 +1316,7 @@ fn wait_capped(p: &Pending, cap: Duration, frame: u64) {
         until_made(p, left);
     }
     let waited = started.elapsed();
-    {
-        let mut spent = FRAME_WAIT.lock().unwrap_or_else(|e| e.into_inner());
-        if spent.0 == frame {
-            spent.1 += waited;
-        }
-    }
+    FRAME_WAIT.lock().unwrap_or_else(|e| e.into_inner()).spent(frame, Instant::now(), waited, cap);
     crate::host::note_hitch_us(crate::host::HITCH_PSO_WAIT, waited.as_micros() as u64);
     if p.made.get().is_none() {
         gave_up.lock().unwrap_or_else(|e| e.into_inner()).insert(p.key().to_string());
