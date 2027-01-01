@@ -149,7 +149,7 @@ pub struct LaunchOptions {
     /// to the runtime (half the logical CPUs, 2 to 8).
     pub thin_threads: String,
     pub prepare_mode: String,
-    /// Shiraz 3.7: which renderer Play and Prepare Shaders run. "compatibility" (the default, 3.5's vodka.exe) or "native" (experimental,
+    /// Shiraz 3.7: which renderer Play and Prepare Shaders run. "compatibility" (the default, 3.5's vodka.exe) or "native" (
     /// `native\shiraz-native-start.exe`). There is no fallback: the one chosen is the one that runs, each with its own shaders and data.
     pub renderer: String,
     pub perf_overlay: bool,
@@ -331,6 +331,10 @@ pub struct Config {
     /// ([`SHIRAZ_DEFAULTS`]); 0 in a config saved before 1.5.
     #[serde(default, rename = "shirazDefaults")]
     pub shiraz_defaults: u32,
+    /// Shiraz 4.2: the version of Shiraz each renderer's shaders were last prepared for, by the renderer's name. The Play page says so where that
+    /// isn't this one.
+    #[serde(rename = "preparedFor")]
+    pub prepared_for: std::collections::BTreeMap<String, String>,
     /// For one start only: the folder both renderers save in, and what the log says of it ([`crate::shared_saves`]).
     #[serde(skip)]
     pub saves: Option<PathBuf>,
@@ -373,6 +377,7 @@ impl Default for Config {
             theme: Theme::default(),
             language: default_language(),
             shiraz_defaults: SHIRAZ_DEFAULTS,
+            prepared_for: Default::default(),
             saves: None,
             saves_line: None,
             flow_picked: false,

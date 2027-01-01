@@ -1,7 +1,9 @@
 export default {
   "Renderer": "Renderizador",
-  "Native (experimental)": "Native (experimental)",
-  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Padrão é o renderizador que o Shiraz sempre usou. Native é mais novo e experimental: tem seus próprios shaders, então a preparação de shaders roda de novo para ele. Jogar usa o escolhido aqui.",
+  "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Padrão é o renderizador que o Shiraz sempre usou. Native é mais novo: tem seus próprios shaders, então a preparação de shaders roda de novo para ele. Jogar usa o escolhido aqui.",
+  "How Shiraz draws the game. Each has its own shaders.": "Como o Shiraz desenha o jogo. Cada um tem seus próprios shaders.",
+  "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Ainda não preparado para esta versão. Prepare os shaders primeiro, ou o primeiro início demora mais.",
+  "Can't be changed while the game runs or shaders are being prepared.": "Não pode ser alterado enquanto o jogo roda ou os shaders são preparados.",
   "Automatic controller layout": "Layout automático do controle",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Adapta os comandos do teclado a pé ao layout do controle no jogo. Desative para usar diretamente as teclas que você atribuiu.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "As atribuições de teclas foram alteradas no disco. Sua alteração não foi salva. Recarregue as atribuições e tente novamente.",

@@ -2,8 +2,10 @@
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
   "Renderer": "렌더러",
-  "Native (experimental)": "Native (실험적)",
-  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "기본값은 Shiraz가 항상 사용해 온 렌더러입니다. Native는 더 새롭고 실험적입니다. 자체 셰이더가 있으므로 셰이더 준비를 다시 실행합니다. 플레이는 여기서 고른 렌더러를 사용합니다.",
+  "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "기본값은 Shiraz가 항상 사용해 온 렌더러입니다. Native는 더 새롭습니다. 자체 셰이더가 있으므로 셰이더 준비를 다시 실행합니다. 플레이는 여기서 고른 렌더러를 사용합니다.",
+  "How Shiraz draws the game. Each has its own shaders.": "Shiraz가 게임을 그리는 방식입니다. 각각 자체 셰이더가 있습니다.",
+  "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "이 버전용으로 아직 준비되지 않았습니다. 먼저 셰이더를 준비하지 않으면 첫 시작이 더 오래 걸립니다.",
+  "Can't be changed while the game runs or shaders are being prepared.": "게임이 실행 중이거나 셰이더를 준비하는 동안에는 바꿀 수 없습니다.",
   "Automatic controller layout": "컨트롤러 레이아웃 자동 적용",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "도보 이동 시 키보드 조작을 게임 내 컨트롤러 레이아웃에 맞춥니다. 끄면 지정한 키를 그대로 사용합니다.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "디스크의 키 설정이 변경되어 수정 사항을 저장하지 못했습니다. 키 설정을 다시 불러온 후 다시 시도하세요.",

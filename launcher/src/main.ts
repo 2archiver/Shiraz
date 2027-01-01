@@ -467,7 +467,28 @@ function generatorIdleText(): string {
     : t('No generated frames with Game Default (TAAU). Choose FSR or XeSS as the upscaler, or Optical flow.')
 }
 
+/** Shiraz 4.2: whether the picked renderer's shaders were prepared (or played with for a while) since the last update. */
+function shadersPrepared(): boolean {
+  return config.preparedFor?.[config.launch.renderer] === boot.appVersion
+}
+
+/** What counts as prepared without Prepare Shaders: by then play has made what it needs. */
+const PLAYED_IN_MS = 10 * 60 * 1000
+
+function notePrepared(ended: ProcessStatus): void {
+  const played = telemetry.startedAt ? Date.now() - telemetry.startedAt : 0
+  const done = ended.kind === 'shaders' ? !ended.failed && !ended.cancelled : played >= PLAYED_IN_MS
+  if (!done || shadersPrepared()) return
+  config.preparedFor = { ...config.preparedFor, [config.launch.renderer]: boot.appVersion }
+  void saveConfig().catch(() => undefined)
+}
+
 function getFieldDimState(key: string): { disabled: boolean; offHint?: string } {
+  if (key === 'renderer') {
+    return isBusyProcess()
+      ? { disabled: true, offHint: t("Can't be changed while the game runs or shaders are being prepared.") }
+      : { disabled: false }
+  }
   if (config.launch.renderer === 'native' && onlyDefault.has(key)) {
     return { disabled: true, offHint: t('Only with the Default renderer.') }
   }
@@ -1372,17 +1393,30 @@ function renderQuickGraphicsInner(): string {
   const generatorDisabled = getFieldDimState('frame_generator').disabled
   const gen = settingValue('frame_generator')
 
-  const row = (label: string, hint: string, control: string): string => `
+  const renderer = getFieldDimState('renderer')
+
+  const row = (label: string, hint: string, control: string, warn = false): string => `
       <div class="quick-item">
         <div class="quick-copy">
           <span class="quick-label">${esc(label)}</span>
-          <small class="quick-hint">${esc(hint)}</small>
+          <small class="quick-hint${warn ? ' is-warn' : ''}">${warn ? '<span class="dot warn"></span>' : ''}${esc(hint)}</small>
         </div>
         <div class="quick-pair">${control}</div>
       </div>`
 
   return `
     <div class="quick-grid">
+      ${row(
+        t('Renderer'),
+        renderer.offHint ?? (shadersPrepared()
+          ? t('How Shiraz draws the game. Each has its own shaders.')
+          : t('Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.')),
+        renderSegmentedHtml('option', 'renderer', config.launch.renderer, [
+          { value: 'compatibility', label: 'Default' },
+          { value: 'native', label: 'Native' },
+        ], renderer.disabled),
+        !renderer.disabled && !shadersPrepared(),
+      )}
       ${row(
         t('Console profile'),
         t('Series S uses less video memory. Series X shows more detail.'),
@@ -1447,10 +1481,6 @@ function renderFactsBarInner(): string {
       <span class="dot ok"></span>
       <span>${esc(gpuLine)}</span>
     </span>
-    <button type="button" class="fact-item clickable" id="fact-renderer" data-jump-settings="game">
-      <span class="dot ok"></span>
-      <span>${esc(`${t('Renderer')}: ${config.launch.renderer === 'native' ? t('Native (experimental)') : t('Default')}`)}</span>
-    </button>
     <button type="button" class="fact-item clickable" id="fact-game" data-jump-settings="game" data-focus-path="gameDir" title="${esc(config.paths.gameDir)}">
       ${icons.folder}
       <span>${esc(gameName)}</span>
@@ -4629,6 +4659,7 @@ function wireEvents(): void {
         const kind = button.dataset.segKind
         const key = button.dataset.segKey
         const val = button.dataset.segValue
+        if (kind === 'option' && key === 'renderer' && isBusyProcess()) return
         if (kind === 'setting') {
           saveTitleSetting(key, val)
           refreshSettingsViewPreservingFocus()
@@ -5149,6 +5180,7 @@ async function main(): Promise<void> {
           shaderStats.compileLimit = null
           shaderResult = { interrupted: process.cancelled || process.failed }
         }
+        if (wasActive) notePrepared(process)
         telemetry.startedAt = null
         if (process.failed && process.message) {
           const refined = refineFailureNotice(process)
@@ -5162,6 +5194,8 @@ async function main(): Promise<void> {
         }
       }
       updateChrome()
+      // (The renderer can't be changed meanwhile, and its hint says what there is to do.)
+      if (wasActive !== process.active && (tab === 'Play' || settingsTab === 'game')) refreshSettingsViewPreservingFocus()
     }),
     listen<LogLine[]>('process-log', ({ payload }) => {
       const currentKind = process?.kind

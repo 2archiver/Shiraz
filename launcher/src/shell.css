@@ -969,6 +969,16 @@ html[dir="rtl"] .select-native[data-option="resolution"]:has(option:checked:not(
   color: var(--fg-subtle);
 }
 
+.quick-hint.is-warn {
+  color: var(--warn);
+}
+
+.quick-hint .dot {
+  display: inline-block;
+  margin-inline-end: 7px;
+  vertical-align: 1px;
+}
+
 .quick-pair {
   flex: 0 1 auto;
   min-width: 0;

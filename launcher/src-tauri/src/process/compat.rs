@@ -1,5 +1,5 @@
 //! Shiraz 3.7: the compatibility renderer, 3.5's vodka.exe, and how the launcher runs it (Play, Prepare Shaders and the NVIDIA profile).
-//! It is the default; the native renderer ([`super::native_run`]) is the experimental one. Whichever is chosen is the one that runs.
+//! It is the default; the native renderer is [`super::native_run`]. Whichever is chosen is the one that runs.
 use std::{
     fs::{self, File},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},

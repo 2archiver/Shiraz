@@ -11,9 +11,9 @@ const src = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts'
 const names = [
   'saveTitleSetting', 'formatChoiceLabel', 'settingValue', 'frameGenerationOptions', 'isNvidiaGpu', 'isIntelGpu',
   'detectHardware', 'compactGpuName', 'getFieldDimState', 'renderQuickGraphicsInner', 'renderTitleSettingRow', 'refreshSettings',
-  'generatorIdle', 'flowPicked', 'generatorNotices', 'generatorIdleText',
+  'generatorIdle', 'flowPicked', 'generatorNotices', 'generatorIdleText', 'isBusyProcess', 'shadersPrepared', 'notePrepared',
 ]
-const variables = ['TITLE_CASE', 'hardwarePending']
+const variables = ['TITLE_CASE', 'hardwarePending', 'PLAYED_IN_MS']
 const parts = src.statements.filter(node =>
   (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) ||
   (ts.isVariableStatement(node) && variables.includes(node.declarationList.declarations[0].name.getText(src))))
@@ -30,7 +30,7 @@ function launcher(hardware, saved) {
       ['hdr', { label: 'HDR' }], ['display_mode', { label: 'Display mode' }], ['texture_detail', { label: 'Texture detail' }],
     ]),
     segmentedTitleControls, titleSwitchOff, t: text => text, flashes: [],
-    vendor, hardware, config: { launch: {} }, notice: undefined,
+    vendor, hardware, config: { launch: {} }, notice: undefined, boot: { appVersion: '4.2.0' }, starting: false, process: undefined,
     setNotice(text) { state.notice = text && { text } },
     flushSettingWrites(message) {
       state.flashes.push(message)
@@ -211,4 +211,39 @@ test('a generator that can make no frames is told of, on the renderer it is pick
   assert.match(app.notice.text, /Game Default \(TAAU\)/, 'its Auto is the game\'s own')
   app.saveTitleSetting('frame_generation', 'off')
   assert.equal(app.notice, undefined)
+})
+
+test('the Play page picks the renderer, says when its shaders are not prepared, and holds it while something runs', async () => {
+  const app = detecting('Play', {})
+  app.probe.resolve(nvidia)
+  await app.done
+  const shown = []
+  app.renderSegmentedHtml = (_kind, key, current, options, disabled) => {
+    if (key === 'renderer') shown.push([current, options.map(o => o.label).join(), !!disabled])
+    return ''
+  }
+  app.onlyDefault = new Set()
+  app.telemetry = { startedAt: null }
+  app.saves = 0
+  app.saveConfig = async () => { app.saves++ }
+  app.config.launch.renderer = 'native'
+  app.config.preparedFor = { compatibility: '4.2.0' }
+  const warns = () => { app.updateQuickGraphics(); return app.html.includes('Not prepared for this version yet') }
+  assert.equal(warns(), true)
+  assert.deepEqual(shown.at(-1), ['native', 'Default,Native', false])
+  // A preparation that was stopped, or a short game, changes nothing.
+  app.notePrepared({ kind: 'shaders', cancelled: true })
+  app.telemetry.startedAt = Date.now() - 60_000
+  app.notePrepared({ kind: 'play' })
+  assert.equal(warns(), true)
+  app.notePrepared({ kind: 'shaders' })
+  assert.equal(warns(), false)
+  assert.deepEqual({ ...app.config.preparedFor }, { compatibility: '4.2.0', native: '4.2.0' })
+  assert.equal(app.saves, 1)
+  app.boot.appVersion = '4.3.0'
+  assert.equal(warns(), true)
+  app.process = { active: true }
+  assert.equal(warns(), false)
+  assert.equal(shown.at(-1)[2], true)
+  assert.match(app.html, /Can't be changed while the game runs/)
 })

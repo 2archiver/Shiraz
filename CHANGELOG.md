@@ -2,7 +2,12 @@
 
 ## 4.2 — Shiraz 4.2: shorter shader freezes, more cars in view, better light in Native without ray tracing
 
-**Default is still the renderer you get**, and Native stays experimental. Nothing here needs a setting. One setting changes by itself: Quick Start is off now, see Default.
+**You pick the renderer on the Play page now**, Default or Native. Default is still the one you get. Nothing here needs a setting. One setting changes by itself: Quick Start is off now, see Default.
+
+**Launcher**
+
+- **Default and Native are on the Play page**, at the top of the quick settings. It's the same choice as in Settings, which keeps its row. If the one you pick hasn't been prepared for this version yet, the page says so before you start. While the game runs or shaders are being prepared, it can't be changed.
+- **Native isn't called experimental any more.**
 
 **Both renderers**
 

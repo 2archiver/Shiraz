@@ -299,9 +299,9 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'renderer',
     label: 'Renderer',
-    description: 'Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.',
+    description: 'Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.',
     control: 'select',
-    choices: [['compatibility', 'Default'], ['native', 'Native (experimental)']],
+    choices: [['compatibility', 'Default'], ['native', 'Native']],
   },
   {
     key: 'prepareMode',

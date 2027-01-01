@@ -2,8 +2,10 @@
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
   "Renderer": "Moteur de rendu",
-  "Native (experimental)": "Native (expérimental)",
-  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Par défaut est le moteur de rendu que Shiraz a toujours utilisé. Native est plus récent et expérimental : il a ses propres shaders, donc la préparation des shaders se relance pour lui. Jouer utilise celui choisi ici.",
+  "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Par défaut est le moteur de rendu que Shiraz a toujours utilisé. Native est plus récent : il a ses propres shaders, donc la préparation des shaders se relance pour lui. Jouer utilise celui choisi ici.",
+  "How Shiraz draws the game. Each has its own shaders.": "Comment Shiraz dessine le jeu. Chacun a ses propres shaders.",
+  "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Pas encore préparé pour cette version. Préparez d’abord les shaders, sinon le premier démarrage sera plus long.",
+  "Can't be changed while the game runs or shaders are being prepared.": "Ne peut pas être changé pendant que le jeu tourne ou que les shaders se préparent.",
   "Automatic controller layout": "Configuration automatique de la manette",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Adapte les touches du clavier à pied à la configuration de la manette dans le jeu. Désactivez cette option pour utiliser directement vos raccourcis.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Les commandes ont été modifiées sur le disque. Votre modification n’a pas été enregistrée. Rechargez les commandes et réessayez.",

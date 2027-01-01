@@ -13,16 +13,53 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/assets/**'
   workflow_dispatch:
+    inputs:
+      pictures:
+        description: 'Only make pictures of the launcher''s Play page, and print them'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-checks-${{ github.event.pull_request.number || github.ref }}
+  group: windows-checks-${{ github.event.pull_request.number || github.ref }}-${{ inputs.pictures }}
   cancel-in-progress: true
 
 jobs:
+  # Shiraz 4.2: the Play page as a browser shows it, with tests/pictures/stand-in.js in place of the launcher's own program.
+  pictures:
+    if: ${{ inputs.pictures }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: launcher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --global pnpm@11.21.0 && pnpm install --frozen-lockfile && pnpm exec vite build --base ./ --outDir /tmp/page --emptyOutDir
+      - name: Make and print them
+        run: |
+          cp tests/pictures/stand-in.js /tmp/page/
+          sed -i 's|<head>|<head><script src="stand-in.js"></script>|' /tmp/page/index.html
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory /tmp/page > /dev/null 2>&1 &
+          sleep 2
+          take() {
+            google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1180,820 \
+              --virtual-time-budget=6000 --screenshot="/tmp/$1.png" "http://127.0.0.1:8123/index.html?$2" 2>&1 | tail -3
+            base64 -w 3000 "/tmp/$1.png" | sed "s/^/PICTURE $1 /"
+          }
+          take default 'renderer=compatibility&prepared'
+          take native 'renderer=native'
+          take running 'renderer=native&prepared&running'
+
   check:
+    if: ${{ !inputs.pictures }}
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:

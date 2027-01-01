@@ -1,7 +1,9 @@
 export default {
   "Renderer": "المُصيِّر",
-  "Native (experimental)": "Native (تجريبي)",
-  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "الافتراضي هو المُصيِّر الذي استخدمه Shiraz دائمًا. Native أحدث وتجريبي: له ملفات تظليل خاصة به، لذا يعمل تجهيز التظليلات مرة أخرى من أجله. يستخدم التشغيل المُصيِّر المختار هنا.",
+  "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "الافتراضي هو المُصيِّر الذي استخدمه Shiraz دائمًا. Native أحدث: له ملفات تظليل خاصة به، لذا يعمل تجهيز التظليلات مرة أخرى من أجله. يستخدم التشغيل المُصيِّر المختار هنا.",
+  "How Shiraz draws the game. Each has its own shaders.": "كيف يرسم Shiraz اللعبة. لكل منهما تظليلاته الخاصة.",
+  "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "لم يُجهَّز لهذا الإصدار بعد. جهّز التظليلات أولًا، وإلا سيستغرق التشغيل الأول وقتًا أطول.",
+  "Can't be changed while the game runs or shaders are being prepared.": "لا يمكن تغييره أثناء تشغيل اللعبة أو تجهيز التظليلات.",
   "Automatic controller layout": "تخطيط وحدة التحكم التلقائي",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "يطابق مفاتيح التحكم أثناء السير مع تخطيط وحدة التحكم في اللعبة. عطّل هذا الخيار لاستخدام تعيينات الأزرار مباشرةً.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "تغيّرت تعيينات الأزرار على القرص. لم يُحفظ تعديلك. أعد تحميل التعيينات وحاول مجددًا.",

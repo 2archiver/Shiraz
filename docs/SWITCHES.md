@@ -197,7 +197,7 @@ These only change what the log says.
 | --- | --- |
 | `SHIRAZ_RAIN_STRENGTH` | Does nothing since 2.6, when Rain strength was taken out of F10. It made no visible difference on a GTX 1650. |
 
-## Native renderer (experimental)
+## Native renderer
 
 The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK` itself on every start, from its own settings.
 

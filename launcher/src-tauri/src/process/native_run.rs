@@ -1,4 +1,4 @@
-//! Shiraz 3.7: the native renderer, the experimental one, and how the launcher runs it. Play starts `native\shiraz-native-start.exe`
+//! Shiraz 3.7: the native renderer, and how the launcher runs it. Play starts `native\shiraz-native-start.exe`
 //! (native/apps/start/README.md); Prepare Shaders has it make its shader pack and the game's PC program and play nothing. Where it cannot start
 //! on a PC the launcher says why and starts nothing else: the compatibility renderer ([`super::compat`]) runs only when it is the one chosen.
 use std::{
@@ -134,7 +134,7 @@ fn ended(kind: Kind, report: &RunReport) -> Option<String> {
             return Some(format!("Prepare Shaders could not finish: {why}. What it made so far is kept."));
         }
         return Some(format!(
-            "Shiraz can't start on this PC: {why}. The native renderer is experimental: pick Default under Settings → Game & Paths → Renderer to play on this PC."
+            "Shiraz can't start on this PC: {why}. Pick Default as the renderer on the Play page to play on this PC."
         ));
     }
     let code = report

@@ -8,7 +8,7 @@ Benchmark mode is for testers who send runs to activity.wtf, whose reviewers che
 
 Normal play would not pass these checks either, and it isn't meant to: it is **non-parity**. It follows your settings and its fixes for the game stay on. Where a shader is missing it waits for a short time only and leaves that one thing out until the shader is there, because that plays better. Loops have a limit, as a guard against a card that hangs. On cards below DXR 1.1 it leaves out light jobs that the card itself says are empty, and it may draw the game's shapes with vertex programs in place of mesh programs.
 
-Shiraz has two renderers, and Play starts the one picked under **Settings → Game & Paths → Renderer**: Default (`vodka.exe`) or Native, experimental (`shiraz-game.exe`). Both write a receipt, but they don't count the same things: see [The native renderer](#the-native-renderer) below.
+Shiraz has two renderers, and Play starts the one picked as **Renderer** on the Play page: Default (`vodka.exe`) or Native (`shiraz-game.exe`). Both write a receipt, but they don't count the same things: see [The native renderer](#the-native-renderer) below.
 
 ## Where Shiraz stands
 

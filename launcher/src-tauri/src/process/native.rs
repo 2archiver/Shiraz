@@ -1,5 +1,5 @@
 //! Shiraz 3.7: the native renderer's start, `native\shiraz-native-start.exe` (native/apps/start/README.md), for Play and for Prepare Shaders
-//! (`prepare`: the shader pack and the game's PC program, and no game). It runs only when Native (experimental) is the renderer picked in the launcher.
+//! (`prepare`: the shader pack and the game's PC program, and no game). It runs only when Native is the renderer picked in the launcher.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

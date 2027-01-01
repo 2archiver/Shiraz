@@ -1025,7 +1025,7 @@ fn run_steps(steps: &mut Steps, config: &Config, root: &Path) -> Vec<Check> {
     checks.extend(check_driver(&facts));
     checks.extend(steps.run("pagefile", || check_pagefile(&facts)));
     if config.launch.renderer == crate::config::NATIVE {
-        // Shiraz 3.7: the native renderer (experimental) runs as `native\shiraz-game.exe`; the driver's profile for it is its own to set,
+        // Shiraz 3.7: the native renderer runs as `native\shiraz-game.exe`; the driver's profile for it is its own to set,
         // and the compatibility renderer's shader-replace folder is not read.
         let game = native_game(config);
         checks.extend(steps.run("GPU preference", || check_gpu_preference(&facts, &game)).flatten());

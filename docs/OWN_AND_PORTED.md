@@ -1,6 +1,6 @@
 # Shiraz 4.2: what is Shiraz's own, and what is ported
 
-Shiraz has two renderers: Default, built on VODKA, and Native, experimental. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
+Shiraz has two renderers: Default, built on VODKA, and Native. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
 by part, what Shiraz wrote, what it took and changed, and what it took as it was. It is kept as the work goes, and checked before a release.
 
@@ -56,7 +56,7 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 | Vice City and Ultimate Edition | Loaded by Shiraz's launcher switches only, as in 3.5. | `f3369a541` |
 | Fresh card memory | A buffer's new memory on the card begins with the game's own bytes at its addresses, as the console's chip would read there, not with what the tile held for another buffer. Aimed at shader loops that read a count before it is copied (the cause behind native's loop cut). `SHIRAZ_FRESH_AS_TITLE=0` turns it off. | `render/space.rs` |
 | Buffer memory packing | New card memory for buffers comes from the fullest heap that has room, so emptier heaps run empty and go back to the card; a heap with nothing in it is the first Windows puts away when the card is full. `SHIRAZ_TILES_FIRST=1` and `SHIRAZ_IDLE_HEAPS_FIRST=0` turn them off. (An earlier note here said a third of the buffer heaps in Darner 12.27's log held nothing: that figure counted heaps that are not dealt out in pieces, so it was wrong.) | `render/space.rs` |
-| Renderer choice | The launcher's Renderer row picks Default or Native (experimental); Play and Prepare Shaders run only the one picked, with no fallback, and each keeps its own shaders and data. | launcher `process.rs`, `process/compat.rs`, `process/native_run.rs` |
+| Renderer choice | The launcher's Renderer row, on the Play page since 4.2, picks Default or Native; Play and Prepare Shaders run only the one picked, with no fallback, and each keeps its own shaders and data. | launcher `process.rs`, `process/compat.rs`, `process/native_run.rs` |
 | Loop report | Every program but the pixel ones says which of its loops the limit stopped, into a buffer of Shiraz's in the processor's memory at a view slot of its own; the log names each loop once, and Benchmark mode's G4 counts them. Darner's converter had the store, behind a switch and at a slot native uses for something else. | `render/loops.rs`, `darner-pack` `set_card`, `darner-shader` `set_loop_report` |
 | Frame rate in menus | 60 frames a second in the start menu, the pause menu, its map, saves and settings, on both renderers, through the game's own frame limit so that its clock follows; the game's own limit in play. | `crates/shiraz-fixes/src/menus.rs` |
 | Stop | The launcher's Stop asks the game to close, waits for its saves, then ends everything the run started and says "Game stopped" only when no process of it is left. | launcher `process/closing.rs`, `system/ending.rs` |

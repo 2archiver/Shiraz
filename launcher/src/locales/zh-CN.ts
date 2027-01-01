@@ -1,8 +1,10 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
   "Renderer": "渲染器",
-  "Native (experimental)": "Native（实验性）",
-  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "默认是 Shiraz 一直使用的渲染器。Native 更新，仍属实验性：它有自己的着色器，因此会为它重新准备着色器。开始游戏使用此处选择的渲染器。",
+  "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "默认是 Shiraz 一直使用的渲染器。Native 更新：它有自己的着色器，因此会为它重新准备着色器。开始游戏使用此处选择的渲染器。",
+  "How Shiraz draws the game. Each has its own shaders.": "Shiraz 绘制游戏的方式。两者各有自己的着色器。",
+  "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "尚未为此版本准备。请先准备着色器，否则首次启动会更久。",
+  "Can't be changed while the game runs or shaders are being prepared.": "游戏运行或正在准备着色器时无法更改。",
   "Automatic controller layout": "自动匹配手柄布局",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "使步行时的键盘操作与游戏内的手柄布局一致。关闭后将直接使用你设置的按键绑定。",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "磁盘上的按键绑定已更改。你的修改未保存。请重新加载后再试。",

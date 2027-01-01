@@ -10,7 +10,7 @@
 
 - Windows 10 or 11, 64-bit.
 - A processor with AVX2 (x86-64-v3).
-- A Direct3D 12 graphics card. The experimental Native renderer also needs Shader Model 6.6, Resource Binding Tier 3, Tiled Resources Tier 2, mesh shaders and enhanced barriers; the GTX 1650 has all of them.
+- A Direct3D 12 graphics card. The Native renderer also needs Shader Model 6.6, Resource Binding Tier 3, Tiled Resources Tier 2, mesh shaders and enhanced barriers; the GTX 1650 has all of them.
 - Microsoft Edge WebView2, for the launcher. Most Windows PCs already have it.
 
 Shiraz is built for a GTX 1650 4 GB laptop with an i7-10750H and 32 GB of RAM. Players also test it on other GTX 16 and RTX cards. AMD and Intel cards may work but have had little or no testing.
@@ -25,7 +25,7 @@ Shiraz is built for a GTX 1650 4 GB laptop with an i7-10750H and 32 GB of RAM. P
 6. Open **PC Setup** once and follow what it suggests.
 7. Press **Prepare Shaders**, then **Play**.
 
-**Settings → Game & Paths → Renderer** picks how Shiraz draws. **Default** is the renderer Shiraz has always used. **Native (experimental)** makes the game's own program into a Windows program on your PC; it has its own shaders, saves folder and Prepare Shaders, and on its first start it copies your saves and in-game settings from the Default renderer. Play runs the one picked and nothing else.
+**Renderer**, at the top of the Play page's quick settings, picks how Shiraz draws. **Default** is the renderer Shiraz has always used. **Native** makes the game's own program into a Windows program on your PC; it has its own shaders, saves folder and Prepare Shaders, and on its first start it copies your saves and in-game settings from the Default renderer. Play runs the one picked and nothing else.
 
 To check your download, run `Get-FileHash -Algorithm SHA256 .\shiraz-win64.zip` in PowerShell and compare the result with `SHA256SUMS.txt` from the release.
 
@@ -40,7 +40,7 @@ Press **F10** or **F1** in the game to change picture and controller settings.
 
 ## What Shiraz does
 
-- **Two renderers.** Default, Shiraz's own compatibility renderer, and Native (experimental), Shiraz's build of Darner's native renderer.
+- **Two renderers.** Default, Shiraz's own compatibility renderer, and Native, Shiraz's build of Darner's native renderer.
 - **Is set up for 4 GB of video memory** and a game kept on a hard disk.
 - **Generates frames without an RTX card.**
 - **Keeps to itself.** Settings, saves and caches live in `%LOCALAPPDATA%\Shiraz`, and updates come only from this page.
@@ -86,6 +86,6 @@ You need Rust, the Visual Studio Build Tools, the DirectX Shader Compiler, Node.
 
 ## Credits and licence
 
-Shiraz's Default renderer and its launcher are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. Its experimental Native renderer is **Darner**'s (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
+Shiraz's Default renderer and its launcher are built on **VODKA** by skuza: the Xbox compatibility layer, shader translation, controls and the launcher. Its Native renderer is **Darner**'s (TrustNo1 and Darner's contributors), whose first form is **Hustler** by CoinTosser. It also carries work from LarpCity, clancy-larp, PascalVODKA, funk-larp, Tequila, Veshiru, AMD, Intel and many others. The [full credits](https://github.com/2archiver/Shiraz/blob/main/docs/CREDITS.md) name everyone, and [UPSTREAMS.md](https://github.com/2archiver/Shiraz/blob/main/UPSTREAMS.md) lists what came from where.
 
 Shiraz is free software under **GPL-3.0-or-later**, like VODKA. See [LICENSE](LICENSE). The complete source of every release is in this repository, as [section 6 of the GPL](https://www.gnu.org/licenses/gpl-3.0.html#section6) asks. Third-party code keeps its own licence and notices.

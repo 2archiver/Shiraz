@@ -34,6 +34,7 @@ function fixture() {
     process: { active: true }, stopping: false, telemetry: {}, setNotice() {}, updateChrome() {}, refreshSettings() {},
     el: id => id === 'kb-toolbar-path' ? toolbar : null,
     window: { clearTimeout() {} }, updateSyncPill() {}, flashSaved() {}, drawSettingsTabContent() {},
+    notePrepared() {}, refreshSettingsViewPreservingFocus() {},
     saveConfig() { saved.push(paths.bindings) }, reportSaveFailure(error) { state.failure = error },
     invoke(command, { bindingsPath, gameDir, dataDir, expected }) {
       calls.push([command, bindingsPath, gameDir, dataDir, structuredClone(expected)])

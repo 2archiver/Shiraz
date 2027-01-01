@@ -111,6 +111,8 @@ export interface Config {
   launch: LaunchOptions
   theme: Theme
   language: Language
+  /** Shiraz 4.2: the version each renderer's shaders were last prepared for. */
+  preparedFor: Partial<Record<string, string>>
 }
 
 export interface Definition {

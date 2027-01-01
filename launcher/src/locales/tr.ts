@@ -1,7 +1,9 @@
 export default {
   "Renderer": "Oluşturucu",
-  "Native (experimental)": "Native (deneysel)",
-  "Default is the renderer Shiraz has always used. Native is newer and experimental: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Varsayılan, Shiraz'ın her zaman kullandığı oluşturucudur. Native daha yeni ve deneyseldir: kendi gölgelendiricileri vardır, bu yüzden gölgelendirici hazırlığı onun için yeniden çalışır. Oyna, burada seçileni kullanır.",
+  "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Varsayılan, Shiraz'ın her zaman kullandığı oluşturucudur. Native daha yeni: kendi gölgelendiricileri vardır, bu yüzden gölgelendirici hazırlığı onun için yeniden çalışır. Oyna, burada seçileni kullanır.",
+  "How Shiraz draws the game. Each has its own shaders.": "Shiraz'ın oyunu nasıl çizdiği. Her birinin kendi gölgelendiricileri vardır.",
+  "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Bu sürüm için henüz hazırlanmadı. Önce gölgelendiricileri hazırla, yoksa ilk başlatma daha uzun sürer.",
+  "Can't be changed while the game runs or shaders are being prepared.": "Oyun çalışırken veya gölgelendiriciler hazırlanırken değiştirilemez.",
   "Automatic controller layout": "Otomatik kontrolcü düzeni",
   "Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.": "Yaya klavye kontrollerini oyundaki kontrolcü düzenine uyarlar. Kendi tuş atamalarınızı doğrudan kullanmak için kapatın.",
   "Bindings changed on disk. Your edit was not saved. Reload and try again.": "Diskteki tuş atamaları değişti. Düzenlemeniz kaydedilmedi. Atamaları yeniden yükleyip tekrar deneyin.",

@@ -1,5 +1,5 @@
 //! Shiraz 3.7: what the launcher runs. There are two renderers and the launcher's Renderer choice says which ([`Config`]'s
-//! `launch.renderer`): the compatibility renderer, 3.5's vodka.exe and the default ([`compat`]), or the native renderer, experimental
+//! `launch.renderer`): the compatibility renderer, 3.5's vodka.exe and the default ([`compat`]), or the native renderer
 //! ([`native_run`]). Play and Prepare Shaders run the chosen one and nothing else: there is no fallback from one to the other.
 use std::{
     path::{Path, PathBuf},
