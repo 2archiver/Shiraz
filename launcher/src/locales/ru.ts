@@ -1,6 +1,7 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
   "Renderer": "Рендерер",
+  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "По умолчанию — рендерер, который Shiraz использовал всегда. Native новее: у него свои шейдеры, поэтому подготовка шейдеров запускается для него заново. «Играть» использует выбранный здесь.",
   "How Shiraz draws the game. Each has its own shaders.": "Как Shiraz рисует игру. У каждого свои шейдеры.",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Ещё не подготовлен для этой версии. Сначала подготовьте шейдеры, иначе первый запуск займёт больше времени.",

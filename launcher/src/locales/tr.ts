@@ -1,5 +1,6 @@
 export default {
   "Renderer": "Oluşturucu",
+  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Varsayılan, Shiraz'ın her zaman kullandığı oluşturucudur. Native daha yeni: kendi gölgelendiricileri vardır, bu yüzden gölgelendirici hazırlığı onun için yeniden çalışır. Oyna, burada seçileni kullanır.",
   "How Shiraz draws the game. Each has its own shaders.": "Shiraz'ın oyunu nasıl çizdiği. Her birinin kendi gölgelendiricileri vardır.",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Bu sürüm için henüz hazırlanmadı. Önce gölgelendiricileri hazırla, yoksa ilk başlatma daha uzun sürer.",

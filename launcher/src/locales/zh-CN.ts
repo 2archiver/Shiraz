@@ -1,6 +1,7 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
   "Renderer": "渲染器",
+  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "默认是 Shiraz 一直使用的渲染器。Native 更新：它有自己的着色器，因此会为它重新准备着色器。开始游戏使用此处选择的渲染器。",
   "How Shiraz draws the game. Each has its own shaders.": "Shiraz 绘制游戏的方式。两者各有自己的着色器。",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "尚未为此版本准备。请先准备着色器，否则首次启动会更久。",

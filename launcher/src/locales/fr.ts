@@ -2,6 +2,7 @@
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
   "Renderer": "Moteur de rendu",
+  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Par défaut est le moteur de rendu que Shiraz a toujours utilisé. Native est plus récent : il a ses propres shaders, donc la préparation des shaders se relance pour lui. Jouer utilise celui choisi ici.",
   "How Shiraz draws the game. Each has its own shaders.": "Comment Shiraz dessine le jeu. Chacun a ses propres shaders.",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Pas encore préparé pour cette version. Préparez d’abord les shaders, sinon le premier démarrage sera plus long.",

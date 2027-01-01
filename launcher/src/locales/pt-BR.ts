@@ -1,5 +1,6 @@
 export default {
   "Renderer": "Renderizador",
+  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "Padrão é o renderizador que o Shiraz sempre usou. Native é mais novo: tem seus próprios shaders, então a preparação de shaders roda de novo para ele. Jogar usa o escolhido aqui.",
   "How Shiraz draws the game. Each has its own shaders.": "Como o Shiraz desenha o jogo. Cada um tem seus próprios shaders.",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "Ainda não preparado para esta versão. Prepare os shaders primeiro, ou o primeiro início demora mais.",

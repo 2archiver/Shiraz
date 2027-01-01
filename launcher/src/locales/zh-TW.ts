@@ -2,6 +2,7 @@
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
   "Renderer": "渲染器",
+  "Native": "Native",
   "Default is the renderer Shiraz has always used. Native is newer: it has its own shaders, so Prepare Shaders runs again for it. Play uses the one picked here.": "預設是 Shiraz 一直使用的渲染器。Native 較新：它有自己的著色器，因此會為它重新準備著色器。開始遊戲使用此處選擇的渲染器。",
   "How Shiraz draws the game. Each has its own shaders.": "Shiraz 繪製遊戲的方式。兩者各有自己的著色器。",
   "Not prepared for this version yet. Press Prepare Shaders first, or the first start takes longer.": "尚未為此版本準備。請先準備著色器，否則首次啟動會較久。",
