@@ -334,6 +334,8 @@ pub enum Light {
     Reflections,
     Air,
     Mirror,
+    /// Shiraz: whether rays of its probes and reflections get the light last seen where they go. It has no row: `SHIRAZ_PROBE_LIGHT=0` is off.
+    Probes,
 }
 
 impl Light {
@@ -341,7 +343,7 @@ impl Light {
         match self {
             Light::Rays => "hardware",
             Light::RaysBuild => "card",
-            Light::RaysTriangles | Light::DistantShadows | Light::Water => "on",
+            Light::RaysTriangles | Light::DistantShadows | Light::Water | Light::Probes => "on",
             Light::RaysCompaction => "title",
             Light::Passes => "run",
             Light::ShadowLift | Light::Neutral | Light::Reflections => "off",

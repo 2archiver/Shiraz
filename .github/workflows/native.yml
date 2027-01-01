@@ -14,17 +14,48 @@ on:
         description: 'Run the renderer tests alone, on this older commit: to see whether a failure is new'
         required: false
         default: ''
+      programs:
+        description: 'Only make the light estimate''s programs from their source, and print them'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-checks-${{ github.ref }}-${{ inputs.older }}
+  group: native-checks-${{ github.ref }}-${{ inputs.older }}-${{ inputs.programs }}
   cancel-in-progress: true
 
 jobs:
+  # Shiraz 4.2: native/crates/darner-pc/shaders/estimate*.dxil are committed, for the build has no compiler. This makes them from estimate.hlsl.
+  programs:
+    if: ${{ inputs.programs }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+        working-directory: native/crates/darner-pc/shaders
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Make and print them
+        run: |
+          $dxc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\dxc.exe' | Sort-Object FullName | Select-Object -Last 1
+          & $dxc.FullName --version
+          foreach ($program in Get-ChildItem estimate_*.dxil) {
+            $entry = $program.BaseName.Substring('estimate_'.Length)
+            $kind = @{ corner = 'vs_6_6'; mirror = 'ps_6_6' }[$entry]
+            if (-not $kind) { $kind = 'cs_6_6' }
+            & $dxc.FullName -nologo -HV 2018 -T $kind -E $entry -Fo "made_$entry.dxil" estimate.hlsl
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "made_$entry.dxil"))
+            Write-Host "PROGRAM $entry $([Convert]::ToBase64String($bytes))"
+          }
+
   native:
-    if: ${{ !inputs.older }}
+    if: ${{ !inputs.older && !inputs.programs }}
     runs-on: windows-2025
     timeout-minutes: 120
     defaults:
@@ -53,6 +84,7 @@ jobs:
 
   # Shiraz 3.8: the renderer's own tests. What needs a card or the game's files passes itself by where there is none.
   renderer-tests:
+    if: ${{ !inputs.programs }}
     runs-on: windows-2025
     timeout-minutes: 90
     defaults:
