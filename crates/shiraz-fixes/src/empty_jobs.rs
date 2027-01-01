@@ -114,7 +114,7 @@ static WORDS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::careful::new("SHIRAZ_EMPTY_JOBS"))
+    *ON.get_or_init(|| !crate::careful::benchmark() && crate::careful::new("SHIRAZ_EMPTY_JOBS"))
 }
 
 /// Whether the renderer still has to give the memory for the answers.

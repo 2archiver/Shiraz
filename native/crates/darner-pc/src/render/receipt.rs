@@ -1,6 +1,5 @@
 //! Shiraz's Benchmark mode in the native renderer (`SHIRAZ_BENCHMARK=1`, `docs/BENCHMARK.md`): a "Shiraz benchmark receipt" in the log at the end of
-//! the first frame and every [`EVERY`] after it, with the seven gates of the testers' rubric v3 (G0 to G6, G1 in its halves a and b) as far as this renderer counts them
-//! ([`gates`]). It counts and says, and changes nothing that is drawn, waited for or shown.
+//! the first frame and every [`EVERY`] after it, with the gates G0 to G6 of the testers' rubric v4 as far as this renderer counts them ([`gates`]). It counts and says, and changes nothing that is drawn, waited for or shown.
 //!
 //! The counters here are added to where something is not done as the console does it, which is never on the way of an ordinary draw; with Benchmark
 //! mode off the end of a frame costs one look at a kept answer ([`on`]).
@@ -24,7 +23,7 @@ const EVERY: Duration = Duration::from_secs(15);
 const LOOP_LIMIT: u64 = 1 << 12;
 
 /// The title's programs `render.pack` has a rewrite of ours for (`native/darner/shaders/replace`, `<hash>.<stage>.hlsl`), which runs in place of the
-/// translation (G1b). (Its own copy, as [`LOOP_LIMIT`]; the test below counts the folder.)
+/// translation: they put a run in the rubric's native-enhanced track. (Its own copy, as [`LOOP_LIMIT`]; the test below counts the folder.)
 const REWRITES: u64 = 101;
 
 #[cfg(test)]

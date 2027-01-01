@@ -80,8 +80,10 @@ fn told() -> bool {
 pub fn on(can: bool) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::careful::new("SHIRAZ_SHAPES") && (told() || can && earlier().0 != Found::Meshes);
+        let bench = crate::careful::benchmark();
+        let on = !bench && crate::careful::new("SHIRAZ_SHAPES") && (told() || can && earlier().0 != Found::Meshes);
         let why = match earlier() {
+            _ if bench => "Benchmark mode: as the game asks for them".to_owned(),
             _ if told() => "SHIRAZ_SHAPES says so".to_owned(),
             _ if !can => "only NVIDIA's cards were found to be faster with the other way".to_owned(),
             (Found::Nothing, _) => "nobody measured it on this PC yet".to_owned(),

@@ -84,6 +84,13 @@ static STANDS_BACK: AtomicBool = AtomicBool::new(false);
 /// Milliseconds played; from [`WELL`] on nobody counts.
 static PLAYED: AtomicU64 = AtomicU64::new(0);
 
+/// Whether this is a run in Benchmark mode (`SHIRAZ_BENCHMARK`, docs/BENCHMARK.md). There all of the game's work is done as the game asks for it, also
+/// where the card says that nothing comes of it, and its shapes are drawn with its mesh programs: the rubric counts the calls, not the pixels.
+pub fn benchmark() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SHIRAZ_BENCHMARK").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")))
+}
+
 /// Before anything that is new begins. `folder`: where a file of ours can be, one for each `renderer`.
 pub(crate) fn begins(folder: Option<&Path>, renderer: &str) {
     let Some(folder) = folder.filter(|_| switch::on_by_default("SHIRAZ_CAREFUL")) else { return };

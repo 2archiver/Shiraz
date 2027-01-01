@@ -205,7 +205,7 @@ The launcher sets `SHIRAZ_PREPARE_ONLY`, `SHIRAZ_IMPULSE` and `SHIRAZ_BENCHMARK`
 | --- | --- | --- |
 | `SHIRAZ_PREPARE_ONLY` | unset | Set by Prepare Shaders to a progress file: the game compiles the pipelines play waits for, writes its progress there and ends, with no window. |
 | `SHIRAZ_IMPULSE` | from Accurate Xbox Vibration | `1` or `0`: 3.5's trigger rumble on or off. `SHIRAZ_IMPULSE_STRENGTH` (percent), `SHIRAZ_IMPULSE_CAR=0` (none in cars) and `SHIRAZ_IMPULSE_OFF` come from the launcher's other vibration settings. |
-| `SHIRAZ_BENCHMARK` | off | Benchmark mode: the receipt in the log, and a draw waits for its pipeline as long as it takes. See [Benchmark mode](BENCHMARK.md). |
+| `SHIRAZ_BENCHMARK` | off | Benchmark mode: the receipt in the log, and a draw waits for its pipeline as long as it takes, the game's mesh programs draw its shapes, and no light job is left out. See [Benchmark mode](BENCHMARK.md). |
 | `SHIRAZ_FRESH_AS_TITLE` | on | New memory on the card for a buffer begins with the game's own bytes there, not another buffer's. `0` turns it off. |
 | `SHIRAZ_TILES_FIRST` | off | `1`: a buffer's new card memory comes from the first heap with room, as Darner does, not the fullest. |
 | `SHIRAZ_IDLE_HEAPS_FIRST` | on | `0`: buffer heaps with nothing in them keep the usual place in what stays on the card. |

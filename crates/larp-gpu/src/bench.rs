@@ -1,22 +1,24 @@
 //! Shiraz Benchmark mode (`SHIRAZ_BENCHMARK=1` in the game's environment, which a build from
 //! source and any launcher can set; Shiraz's launcher has it under Advanced → Benchmark mode).
 //!
-//! Made for testers who submit runs to Activity.wtf, whose v3 rubric has seven gates. Its rule: the
-//! console's logical GPU workload, waits and frame accounting stay as they are; a counted drop is
-//! still a failure. Normal play keeps its fast defaults (quick start, capped waits, loop caps) and
-//! would not pass; Benchmark mode trades them for waits and stalls:
+//! Made for testers who submit runs to Activity.wtf, whose rubric (v4 since December 31, 2026) has
+//! five checks over the gates G0 to G6, and two tracks with the same checks: strict parity, and
+//! native-enhanced for a build that runs rewritten shaders or a renderer of its own. Shiraz runs in
+//! the second ([`TRACK`]). The rule of both: the console's logical GPU workload, waits and frame
+//! accounting stay as they are; a counted drop is still a failure. Normal play keeps its fast
+//! defaults (quick start, capped waits, loop caps) and is non-parity; Benchmark mode trades them for
+//! waits and stalls:
 //!
 //! - G0, the build: the receipt names the version, the commit and the SHA-256 of the running
 //!   program, and checks the replacement shaders against the ones the build made
 //!   ([`note_build`]). A log cannot vouch for its own program, so the line stays HOLD until
 //!   someone compares the hash with the release's.
-//! - G1a, pipelines: every draw and dispatch waits for its pipeline, however long it takes, quick
+//! - G1, the whole world: every draw and dispatch waits for its pipeline, however long it takes, quick
 //!   start is off, no program is on a skip list on any card, and no draw uses another pipeline
 //!   until its own is made. A pipeline the driver refuses is still not drawn, and counted.
-//! - G1b, replacement shaders: the programs of the title that run from the `shader-replace` folder
-//!   in place of their translation are counted, and any of them fails the gate. It fails on every
-//!   run for now: the title's ray-traced programs walk the console's own structures, and only their
-//!   rewrites trace the card's (`shaders/replace/README.md`, "Ray tracing").
+//! - Replacement shaders put a run in the native-enhanced track and fail nothing since v4: the
+//!   receipt says how many of the title's programs run from the `shader-replace` folder in place of
+//!   their translation. (Before, they were the gate G1b.)
 //! - G2, ray tracing: nothing is dropped for an unbuilt top level, no card falls back to software
 //!   rays, and every structure that could not be built is counted. Below DXR tier 1.1 the gate is
 //!   N/A-CARD, which is not a pass.
@@ -428,7 +430,19 @@ struct Seen {
     shaders_translated: u64,
 }
 
-fn gates(s: &Seen) -> [Gate; 8] {
+/// The rubric's track for a build with rewritten shaders or a renderer of its own.
+const TRACK: &str = "native-enhanced";
+
+/// Why this run is in [`TRACK`].
+fn track(s: &Seen) -> String {
+    format!(
+        "{TRACK} ({} of the game's programs run as the rewrites in the release's shader-replace folder, in place of their \
+         translation and all the time, never while something compiles; their sources are in shaders/replace)",
+        s.rewrites
+    )
+}
+
+fn gates(s: &Seen) -> [Gate; 7] {
     let g0 = {
         let folder = match (s.shaders_built, s.shaders_used.as_deref()) {
             ("", _) | (_, None) => None,
@@ -437,7 +451,7 @@ fn gates(s: &Seen) -> [Gate; 8] {
         let counters = vec![("replacement_shaders_changed", u64::from(folder == Some(false)))];
         Gate {
             name: "G0",
-            title: "Provenance & compliance",
+            title: "Provenance (check 1)",
             // A program's log cannot prove which program wrote it.
             verdict: if folder == Some(false) { Verdict::Fail } else { Verdict::Hold },
             counters,
@@ -465,30 +479,23 @@ fn gates(s: &Seen) -> [Gate; 8] {
         limits: Vec::new(),
         note,
     };
-    let g1a = counted(
-        "G1a",
-        "Pipelines",
+    let g1 = counted(
+        "G1",
+        "Whole world (check 2)",
         vec![
             ("not_ready_skips", s.not_ready_skips),
             ("draws_and_dispatches_not_run", s.not_run),
             ("indirect_dropped", s.indirect_dropped),
             ("stand_in_pipelines", s.stand_ins),
         ],
-        "every wait for a pipeline is without a limit, and no program is on a skip list".to_owned(),
-    );
-    let g1b = counted(
-        "G1b",
-        "Replacement shaders",
-        vec![("replacement_shaders", s.rewrites as u64)],
-        "the game's programs with a full rewrite in the release's shader-replace folder, which runs in place of the \
-         translation all the time, never while something compiles; the ray-traced ones have no translation that traces \
-         the card's structures, so this gate fails on every run for now"
+        "every wait for a pipeline is without a limit, no program is on a skip list, and jobs the card finds empty run all \
+         the same"
             .to_owned(),
     );
     let tier = s.tier.map_or("not known".to_owned(), |t| format!("{}.{}", t / 10, t % 10));
     let mut g2 = counted(
         "G2",
-        "RT geometry",
+        "Ray tracing (check 2)",
         vec![
             ("dispatches_skipped", s.rt_skipped),
             ("instance_misses", s.instance_misses),
@@ -514,7 +521,7 @@ fn gates(s: &Seen) -> [Gate; 8] {
     }
     let g3 = counted(
         "G3",
-        "Present sync",
+        "Present sync (check 4)",
         vec![
             ("unmet_waits", s.unmet_waits),
             ("forced_runs", s.forced_runs),
@@ -528,10 +535,10 @@ fn gates(s: &Seen) -> [Gate; 8] {
     );
     let mut g4 = counted(
         "G4",
-        "Loops & mesh",
+        "Loops & mesh (check 3)",
         vec![("loop_limit", s.loop_limit), ("indirect_mesh_dropped", s.mesh_indirect_dropped)],
         format!(
-            "mesh dispatches with y or z groups, passed as given: {}; indirect mesh dispatches run through \
+            "the game's shapes are drawn with its mesh programs; mesh dispatches with y or z groups, passed as given: {}; indirect mesh dispatches run through \
              ExecuteIndirect: {}; the two *_over_api_limit counts are dispatches that asked for more than Direct3D's \
              65,535 groups in a dimension and hold the gate",
             s.mesh_yz, s.mesh_indirect_run
@@ -543,7 +550,7 @@ fn gates(s: &Seen) -> [Gate; 8] {
     }
     let g5 = counted(
         "G5",
-        "FG & counters",
+        "Honest frames (check 4)",
         vec![
             ("generated", s.generated),
             ("generated_dropped", s.generated_dropped),
@@ -556,12 +563,12 @@ fn gates(s: &Seen) -> [Gate; 8] {
             s.title_presents, s.shown, s.hidden
         ),
     );
-    [g0, g1a, g1b, g2, g3, g4, g5, preset_gate(s)]
+    [g0, g1, g2, g3, g4, g5, preset_gate(s)]
 }
 
 /// G6: the run against its declared preset.
 fn preset_gate(s: &Seen) -> Gate {
-    let title = "Default config & parity";
+    let title = "Fair defaults (check 5)";
     let Some((p, removed)) = s.preset else {
         return Gate {
             name: "G6",
@@ -641,11 +648,12 @@ fn text(s: &Seen, elapsed: Duration) -> String {
     let gates = gates(s);
     let lines: Vec<String> = gates.iter().map(|g| format!("  {}", g.line())).collect();
     format!(
-        "Shiraz benchmark receipt (v3 gates G0 to G6) after {} presents, {:.0} s; every counter counts from the start \
-         of the run:\n{}\n  shaders: {} from the cache, {} translated this run (none from the cache is a cold run)\n  \
+        "Shiraz benchmark receipt (rubric v4) after {} presents, {:.0} s; every counter counts from the start of the \
+         run:\n  track: {}\n{}\n  shaders: {} from the cache, {} translated this run (none from the cache is a cold run)\n  \
          result: {}",
         s.title_presents,
         elapsed.as_secs_f64(),
+        track(s),
         lines.join("\n"),
         s.shaders_cached,
         s.shaders_translated,
@@ -741,16 +749,25 @@ mod tests {
     #[test]
     fn benchmark_receipt_of_a_clean_run_holds_only_on_the_hash_and_claims_no_full_pass() {
         let s = clean();
-        for name in ["G1a", "G1b", "G2", "G3", "G4", "G5", "G6"] {
+        for name in ["G1", "G2", "G3", "G4", "G5", "G6"] {
             assert_eq!(verdict(&s, name), Verdict::Pass, "{name}");
         }
         assert_eq!(verdict(&s, "G0"), Verdict::Hold);
         let text = text(&s, Duration::from_secs(15));
         assert!(text.contains("result: HOLD (G0 only"), "{text}");
         assert!(!text.contains("FULL PASS") && !text.contains("PASS-C"), "{text}");
-        for name in ["G0", "G1a", "G1b", "G2", "G3", "G4", "G5", "G6"] {
+        for name in ["G0", "G1", "G2", "G3", "G4", "G5", "G6"] {
             assert!(text.contains(&format!("\n  {name} ")), "{name}: {text}");
         }
+    }
+
+    /// Rewritten shaders choose the track and fail nothing since the rubric's v4.
+    #[test]
+    fn benchmark_receipt_puts_rewritten_shaders_in_the_native_enhanced_track() {
+        let s = Seen { rewrites: 123, ..clean() };
+        assert!(gates(&s).iter().all(|g| g.verdict != Verdict::Fail));
+        let text = text(&s, Duration::from_secs(15));
+        assert!(text.contains("\n  track: native-enhanced (123 of the game's programs"), "{text}");
     }
 
     /// Any one counted drop, cap or force fails its gate and the run: a counter is never a note.
@@ -759,11 +776,10 @@ mod tests {
         type Break = fn(&mut Seen);
         let breaks: &[(&str, Break)] = &[
             ("G0", |s| s.shaders_used = Some("other".to_owned())),
-            ("G1a", |s| s.not_ready_skips = 1),
-            ("G1a", |s| s.not_run = 1),
-            ("G1a", |s| s.indirect_dropped = 1),
-            ("G1a", |s| s.stand_ins = 1),
-            ("G1b", |s| s.rewrites = 1),
+            ("G1", |s| s.not_ready_skips = 1),
+            ("G1", |s| s.not_run = 1),
+            ("G1", |s| s.indirect_dropped = 1),
+            ("G1", |s| s.stand_ins = 1),
             ("G2", |s| s.rt_skipped = 1),
             ("G2", |s| s.instance_misses = 1),
             ("G2", |s| s.refused_builds = 1),
@@ -812,8 +828,8 @@ mod tests {
     fn benchmark_receipt_says_not_this_card_below_dxr_1_1_and_never_a_pass() {
         let s = Seen { tier: Some(10), software_rays: true, ..clean() };
         assert_eq!(verdict(&s, "G2"), Verdict::NotThisCard);
-        let line = gates(&s)[3].line();
-        assert!(line.starts_with("G2 RT geometry: N/A-CARD"), "{line}");
+        let line = gates(&s)[2].line();
+        assert!(line.starts_with("G2 Ray tracing (check 2): N/A-CARD"), "{line}");
         assert!(result(&gates(&s)).contains("cannot give a full pass"));
         // A card nobody asked about is not a pass either.
         assert_eq!(verdict(&Seen { tier: None, ..clean() }, "G2"), Verdict::Hold);

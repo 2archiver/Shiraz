@@ -186,10 +186,19 @@ fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
-pub(super) fn gates(s: &Seen) -> [Gate; 8] {
+/// Why a run of this renderer is in the rubric's track for builds with a renderer of their own or rewritten shaders.
+fn track(s: &Seen) -> String {
+    format!(
+        "native-enhanced (a renderer of its own in the engine's place; {} of the game's programs run as the rewrites render.pack is made with, \
+         native/darner/shaders/replace, in place of their translation and all the time, never while something compiles)",
+        s.rewrites
+    )
+}
+
+pub(super) fn gates(s: &Seen) -> [Gate; 7] {
     let g0 = Gate {
         name: "G0",
-        title: "Provenance & compliance",
+        title: "Provenance (check 1)",
         // A program's log cannot prove which program wrote it.
         verdict: Verdict::Hold,
         counters: Vec::new(),
@@ -207,9 +216,9 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
         ),
     };
     let counted = |name, title, counters: Vec<(&'static str, u64)>, note| Gate { name, title, verdict: Verdict::of(&counters), counters, limits: Vec::new(), note };
-    let g1a = counted(
-        "G1a",
-        "Pipelines",
+    let g1 = counted(
+        "G1",
+        "Whole world (check 2)",
         vec![
             ("draws_and_dispatches_left_out", s.left_out),
             ("work_without_a_list", s.no_list),
@@ -220,7 +229,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
         format!(
             "of those left out: {} with no pipeline of the engine's yet, {} by a quad mask that leaves no pixel, {} in light passes the player left out, \
              {} whose pipeline was not there in time, {} whose pipeline the driver refused; lists the engine began anew and dropped itself: {}; \
-             every wait for a pipeline is without a limit in Benchmark mode",
+             every wait for a pipeline is without a limit in Benchmark mode, and jobs the card finds empty run all the same",
             s.not_made,
             s.masked,
             s.light_left_out,
@@ -229,19 +238,11 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
             s.lists_stale,
         ),
     );
-    let g1b = counted(
-        "G1b",
-        "Replacement shaders",
-        vec![("replacement_shaders", s.rewrites)],
-        "the game's programs render.pack has a rewrite for (native/darner/shaders/replace), which runs in place of the translation all the time, never \
-         while something compiles; the ray-traced ones have no translation that traces the card's structures, so this gate fails on every run for now"
-            .to_owned(),
-    );
     let tier = s.tier.map_or("not known".to_owned(), |t| format!("{}.{}", t / 10, t % 10));
     let g2 = if s.card_known && !s.traces {
         Gate {
             name: "G2",
-            title: "RT geometry",
+            title: "Ray tracing (check 2)",
             verdict: Verdict::NotThisCard,
             counters: Vec::new(),
             limits: Vec::new(),
@@ -264,7 +265,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
         };
         Gate {
             name: "G2",
-            title: "RT geometry",
+            title: "Ray tracing (check 2)",
             verdict,
             counters,
             limits: Vec::new(),
@@ -278,7 +279,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
         let counters = vec![("waits_not_made", s.waits_not_made)];
         Gate {
             name: "G3",
-            title: "Present sync",
+            title: "Present sync (check 4)",
             verdict: Verdict::at_best_held(&counters),
             counters,
             limits: Vec::new(),
@@ -294,7 +295,7 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
         let counters = vec![("loop_limit", s.loop_limit), ("loops_stopped", s.loops_stopped)];
         Gate {
             name: "G4",
-            title: "Loops & mesh",
+            title: "Loops & mesh (check 3)",
             verdict: Verdict::at_best_held(&counters),
             counters,
             limits: vec![("groups_over_api_limit", s.over_limit)],
@@ -302,14 +303,14 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
                    unless they count to a constant (darner-shader, made into the pack); \
                    loops_stopped is how many loops of vertex, mesh and compute programs the limit has stopped at least once, each named once in the \
                    log's loop report lines (pixel programs don't report, since a view written could cost them the early depth test); \
-                   direct dispatches and mesh draws are passed as given, none is cut or split, and the count is of those above Direct3D's 65,535 groups \
+                   the game's shapes are drawn with its mesh programs; direct dispatches and mesh draws are passed as given, none is cut or split, and the count is of those above Direct3D's 65,535 groups \
                    in a dimension; the groups of indirect ones lie in the card's memory and are not looked at"
                 .to_owned(),
         }
     };
     let g5 = counted(
         "G5",
-        "FG & counters",
+        "Honest frames (check 4)",
         vec![
             ("frame_generation_asked", u64::from(s.generation_asked)),
             ("generated", s.given_generated),
@@ -325,12 +326,12 @@ pub(super) fn gates(s: &Seen) -> [Gate; 8] {
             s.frames, s.shown, s.presents_taken, s.presents_hidden, s.given_real, s.given_generated
         ),
     );
-    [g0, g1a, g1b, g2, g3, g4, g5, preset_gate(s)]
+    [g0, g1, g2, g3, g4, g5, preset_gate(s)]
 }
 
 /// G6: the run against the preset `DARNER_CONSOLE` declares.
 fn preset_gate(s: &Seen) -> Gate {
-    let title = "Default config & parity";
+    let title = "Fair defaults (check 5)";
     let console = s.console.as_deref().unwrap_or("not set");
     let Some(p) = preset_of(s.console.as_deref()) else {
         return Gate {
@@ -418,10 +419,11 @@ pub(super) fn text(s: &Seen, elapsed: Duration) -> String {
     let gates = gates(s);
     let lines: Vec<String> = gates.iter().map(|g| format!("  {}", g.line())).collect();
     format!(
-        "Shiraz benchmark receipt (native renderer, v3 gates G0 to G6) after {} frames, {:.0} s; every counter counts from the start of the run:\n{}\n  \
+        "Shiraz benchmark receipt (native renderer, rubric v4) after {} frames, {:.0} s; every counter counts from the start of the run:\n  track: {}\n{}\n  \
          pipelines: {} from the disk, {} made this run (none from the disk is a cold run)\n  result: {}",
         s.frames,
         elapsed.as_secs_f64(),
+        track(s),
         lines.join("\n"),
         s.pipelines_loaded,
         s.pipelines_made,
@@ -464,7 +466,7 @@ mod tests {
     #[test]
     fn benchmark_receipt_of_a_clean_run_holds_on_the_hashes_and_the_waits_and_claims_no_pass() {
         let s = clean();
-        for name in ["G1a", "G1b", "G2", "G5", "G6"] {
+        for name in ["G1", "G2", "G5", "G6"] {
             assert_eq!(verdict(&s, name), Verdict::Pass, "{name}");
         }
         for name in ["G0", "G3", "G4"] {
@@ -473,7 +475,7 @@ mod tests {
         let text = text(&s, Duration::from_secs(15));
         assert!(text.contains("result: HOLD (G0, G3, G4); no violation counted so far"), "{text}");
         assert!(!text.to_ascii_lowercase().contains("full pass;") && !text.contains("PASS-C"), "{text}");
-        for name in ["G0", "G1a", "G1b", "G2", "G3", "G4", "G5", "G6"] {
+        for name in ["G0", "G1", "G2", "G3", "G4", "G5", "G6"] {
             assert!(text.contains(&format!("\n  {name} ")), "{name}: {text}");
         }
         assert!(text.contains("shiraz-game.exe SHA-256 00ff") && text.contains("shiraz_native.dll SHA-256 11ee"), "{text}");
@@ -485,11 +487,11 @@ mod tests {
         let s = Seen { loop_limit: 1 << 20, ..clean() };
         assert_eq!(verdict(&s, "G4"), Verdict::Fail);
         assert_eq!(result(&gates(&s)), "REJECT (G4)");
-        assert!(gates(&s)[5].line().contains("loop_limit=1048576"));
+        assert!(gates(&s)[4].line().contains("loop_limit=1048576"));
         // Direct3D's own limit is counted and only holds the gate, which is held at best anyway.
         let over = Seen { over_limit: 2, ..clean() };
         assert_eq!(verdict(&over, "G4"), Verdict::Hold);
-        assert!(gates(&over)[5].line().contains("groups_over_api_limit=2"));
+        assert!(gates(&over)[4].line().contains("groups_over_api_limit=2"));
     }
 
     /// Any one counted drop, limit or change fails its gate and the run: a counter is never a note.
@@ -497,12 +499,11 @@ mod tests {
     fn benchmark_receipt_fails_the_gate_of_every_violation() {
         type Break = fn(&mut Seen);
         let breaks: &[(&str, Break)] = &[
-            ("G1a", |s| s.left_out = 1),
-            ("G1a", |s| s.no_list = 1),
-            ("G1a", |s| s.indirect_dropped = 1),
-            ("G1a", |s| s.lists_lost = 1),
-            ("G1a", |s| s.wait_without_limit = false),
-            ("G1b", |s| s.rewrites = 1),
+            ("G1", |s| s.left_out = 1),
+            ("G1", |s| s.no_list = 1),
+            ("G1", |s| s.indirect_dropped = 1),
+            ("G1", |s| s.lists_lost = 1),
+            ("G1", |s| s.wait_without_limit = false),
             ("G2", |s| s.rays_on = false),
             ("G2", |s| s.ray_passes_left_out = 1),
             ("G2", |s| s.misses_without_rays = 1),
@@ -541,8 +542,8 @@ mod tests {
     fn benchmark_receipt_says_not_this_card_below_dxr_1_1_and_never_a_pass() {
         let s = Seen { traces: false, tier: Some(10), rays_on: false, ..clean() };
         assert_eq!(verdict(&s, "G2"), Verdict::NotThisCard);
-        let line = gates(&s)[3].line();
-        assert!(line.starts_with("G2 RT geometry: N/A-CARD"), "{line}");
+        let line = gates(&s)[2].line();
+        assert!(line.starts_with("G2 Ray tracing (check 2): N/A-CARD"), "{line}");
         assert!(result(&gates(&s)).contains("cannot give a full pass"));
         // Before there is a card nothing is known of it, which is not a pass either.
         assert_eq!(verdict(&Seen { card_known: false, ..clean() }, "G2"), Verdict::Hold);
@@ -565,7 +566,7 @@ mod tests {
         s.left_out = 3;
         s.presents_failed = 1;
         let result = result(&gates(&s));
-        assert_eq!(result, "REJECT (G1a, G4, G5)");
+        assert_eq!(result, "REJECT (G1, G4, G5)");
         let held = super::result(&gates(&Seen { loop_limit: 0, ..clean() }));
         assert!(held.starts_with("HOLD (G0, G3, G4)"), "{held}");
         for text in [result, held] {

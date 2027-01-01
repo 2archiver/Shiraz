@@ -65,9 +65,9 @@ Benchmark mode is for testers with ray tracing (DXR 1.1) cards who send runs to 
 - waits for every shader, and skips or cuts nothing to save time
 - keeps hardware ray tracing on and frame generation off
 - ignores your picture settings, memory budgets and mods until you turn it off
-- writes a "Shiraz benchmark receipt" to the log every 15 seconds, with a line for each of the reviewers' gates, G0 to G6 (rubric v3)
+- writes a "Shiraz benchmark receipt" to the log every 15 seconds, with a line for each of the reviewers' gates, G0 to G6 (rubric v4)
 
-A card below DXR 1.1, such as the GTX 1650, gets N/A-CARD on the ray tracing gate, which isn't a pass. No receipt from a DXR 1.1 card has come back yet, and no run passes rubric v3 for now: it bars replacement shaders, which Shiraz needs for ray tracing. [Benchmark mode in full](https://github.com/2archiver/Shiraz/blob/main/docs/BENCHMARK.md) has the presets, what each gate counts and which runs to send.
+A card below DXR 1.1, such as the GTX 1650, gets N/A-CARD on the ray tracing gate, which isn't a pass. No receipt from a DXR 1.1 card has come back yet. Shiraz runs in the rubric's native-enhanced track; for a run to send, pick the Default renderer, since Native still fails the check on loops. [Benchmark mode in full](https://github.com/2archiver/Shiraz/blob/main/docs/BENCHMARK.md) has the presets, what each gate counts and which runs to send.
 
 ## Shiraz's own switches
 
