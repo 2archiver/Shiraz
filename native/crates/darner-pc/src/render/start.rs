@@ -264,17 +264,9 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         thread("pc-alive".into(), Box::new(turns))?;
     }
     {
-        // Shiraz: a start that shows nothing says so, and whether it waits for the driver.
+        // Shiraz: a start that shows nothing says so, and whether it waits for the driver or stands still.
         let r = r.clone();
-        let first = move || {
-            let began = Instant::now();
-            for after in [15, 30, 60] {
-                if frames::next(0, Duration::from_secs(after).saturating_sub(began.elapsed())).is_some() {
-                    return;
-                }
-                tracing::warn!("PC renderer: no picture yet, {after} s after the start; draws wait for {} pipelines", r.programs.waiting());
-            }
-        };
+        let first = move || super::stuck::looks_on(&r);
         thread("pc-first".into(), Box::new(first))?;
     }
     {

@@ -3,6 +3,7 @@
 
 pub(crate) use larp_loader as loader;
 
+pub mod beat;
 pub mod beside;
 pub mod careful;
 pub mod drive;

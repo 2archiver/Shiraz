@@ -2053,6 +2053,19 @@ pub(crate) const HITCH_REFLEX: usize = 6;
 pub(crate) const HITCH_FRAME_WAIT: usize = 7;
 pub(crate) const HITCH_HEAPFEED: usize = 8;
 pub(crate) const HITCH_PSO_WAIT: usize = 9;
+/// What each of them is, for the log's line on a stutter with a beat.
+const HITCH_NAMES: [&str; 10] = [
+    "the present",
+    "frame generation",
+    "preparing submissions",
+    "waiting to prepare them",
+    "waiting for the card",
+    "waiting for a list's recording",
+    "the low latency wait",
+    "the game's own wait for a frame",
+    "the graphics heap",
+    "waiting for pipelines",
+];
 static HITCH_US: [std::sync::atomic::AtomicU64; 10] = [const { std::sync::atomic::AtomicU64::new(0) }; 10];
 static HITCH_DRAWN_PREV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -16891,6 +16904,11 @@ struct Meter {
     /// Shiraz 2.8: the seconds since the last logged line, summed for its
     /// frame rate ([`Window`]).
     window: Window,
+    /// Shiraz 4.2: the frames of the last half minute, for a stutter that
+    /// comes back with a beat ([`shiraz_fixes::beat`]), and the sums of
+    /// what held frames up since the start.
+    beat: shiraz_fixes::beat::Beat<10>,
+    held_ns: [u64; 10],
 }
 
 /// Shiraz 2.8: the frame line covers every second since the one before it
@@ -16940,6 +16958,8 @@ impl Meter {
             caption: None,
             plots: Plots::new(),
             window: Window::default(),
+            beat: shiraz_fixes::beat::Beat::new(HITCH_NAMES),
+            held_ns: [0; 10],
         }
     }
 
@@ -17001,6 +17021,15 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
+            for (sum, us) in self.held_ns.iter_mut().zip(h_us) {
+                *sum += us * 1000;
+            }
+            // (The world has thousands of draws, a menu or a film a few hundred.)
+            if let Some(line) =
+                self.beat.frame(frame_draws >= 1000, std::time::Duration::from_micros(dt_us.into()), self.held_ns)
+            {
+                tracing::info!("{line}");
+            }
             // Shiraz: at a steady low frame rate every frame passes the
             // threshold, and a warning per frame floods the log (13,000 in
             // an hour at 10 fps on a GTX 1650). Warn only for a frame that

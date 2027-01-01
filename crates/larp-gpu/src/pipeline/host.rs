@@ -1956,7 +1956,7 @@ impl HostPipeline {
                 Some((ms, ps)) => {
                     let made = make(ms, ps);
                     // (Passed over at the start: it is on disk, so there is nothing to make.)
-                    if made.is_ok() || super::blobs::passed_over() {
+                    if made.is_ok() || super::blobs::not_made_now() {
                         if made.is_ok() {
                             shiraz_fixes::mesh_room::as_before();
                         }
@@ -1968,7 +1968,7 @@ impl HostPipeline {
                 None => make(code(0), code(1)),
             };
             if let (Err(why), Some(whole)) = (&made, &whole)
-                && !super::blobs::passed_over()
+                && !super::blobs::not_made_now()
             {
                 shiraz_fixes::mesh_room::refused();
                 tracing::warn!(?shaders, %why, "host pipeline: made as it is, for the driver refuses it without what nobody reads");

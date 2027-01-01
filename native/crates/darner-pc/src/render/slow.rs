@@ -46,7 +46,7 @@ pub(crate) enum On {
 /// How many kinds there are.
 pub(crate) const KINDS: usize = 15;
 
-const NAMES: [&str; KINDS] = [
+pub(super) const NAMES: [&str; KINDS] = [
     "waiting for graphics programs",
     "waiting for textures",
     "making textures",

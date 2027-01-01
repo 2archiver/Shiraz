@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll};
 
+use shiraz_fixes::beat::Beat;
+
 use super::meanwhile::Meanwhile;
 use super::slow::Slow;
 
@@ -208,7 +210,7 @@ pub(super) fn shown() {
     let (now, drawn) = (Instant::now(), DRAWN.load(Relaxed));
     #[cfg(feature = "bench-remote")]
     let gone;
-    let (past, slow, felt) = {
+    let (past, slow, felt, beat) = {
         let mut rate = RATE.lock().unwrap_or_else(PoisonError::into_inner);
         let rate = rate.get_or_insert_with(|| Rate::from(now, Duration::ZERO, drawn));
         let (took, usual) = (now.saturating_duration_since(rate.last), SHOWN.usual());
@@ -226,15 +228,19 @@ pub(super) fn shown() {
             let parts = [super::tick::longest(took + 2 * usual), since.map(|s| s.to_string())];
             (line, parts.into_iter().flatten().map(|p| format!("; {p}")).collect::<String>())
         });
+        let beat = rate.beat.frame(somebody_plays(), took, super::slow::sums());
         let past = rate.one(now, drawn);
         let slow = if past.is_some() { rate.slow.told() } else { Vec::new() };
-        (past, slow, felt)
+        (past, slow, felt, beat)
     };
     #[cfg(feature = "bench-remote")]
     crate::bench_remote::shown(so_far(), gone, drawn, super::card::memory);
     if let Some((line, pc)) = felt {
         let memory = super::card::memory().map_or(String::new(), |memory| format!("; {}", super::card::memory_line(memory)));
         tracing::info!("{line}{memory}; the driver's own threads worked {:.1} ms a second lately{pc}", super::driver::lately());
+    }
+    if let Some(line) = beat {
+        tracing::info!("{line}");
     }
     if let Some(past) = past {
         let memory = super::card::memory();
@@ -315,6 +321,8 @@ struct Rate {
     long: u32,
     slow: Slow,
     meanwhile: Meanwhile,
+    /// Shiraz: for a stutter that comes back with a beat.
+    beat: Beat<{ super::slow::KINDS }>,
 }
 
 /// Some seconds of frames.
@@ -336,7 +344,7 @@ impl std::fmt::Display for Past {
 
 impl Rate {
     fn from(now: Instant, usual: Duration, drawn: u64) -> Rate {
-        Rate { since: now, last: now, drawn, frames: 0, longest: Duration::ZERO, usual, long: 0, slow: Slow::default(), meanwhile: Meanwhile::default() }
+        Rate { since: now, last: now, drawn, frames: 0, longest: Duration::ZERO, usual, long: 0, slow: Slow::default(), meanwhile: Meanwhile::default(), beat: Beat::new(super::slow::NAMES) }
     }
 
     /// Another frame, with so many draws since the start; what the last seconds were like, if it is time to say so.
@@ -353,7 +361,8 @@ impl Rate {
         }
         let past = Past { frames: self.frames, gone, longest: self.longest, long: self.long, draws: drawn.saturating_sub(self.drawn) };
         let (slow, meanwhile) = (std::mem::take(&mut self.slow), std::mem::take(&mut self.meanwhile));
-        *self = Rate { slow, meanwhile, ..Rate::from(now, gone / past.frames, drawn) };
+        let beat = std::mem::replace(&mut self.beat, Beat::new(super::slow::NAMES));
+        *self = Rate { slow, meanwhile, beat, ..Rate::from(now, gone / past.frames, drawn) };
         Some(past)
     }
 }

@@ -139,6 +139,7 @@ mod strangers;
 pub(crate) mod strayed;
 pub(crate) mod streamline;
 mod stretch;
+pub(crate) mod stuck;
 pub(crate) mod submit;
 pub(crate) mod targets;
 pub(crate) mod textures;
