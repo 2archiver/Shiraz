@@ -14,6 +14,7 @@ pub mod crowds;
 pub mod cutscene_bars;
 pub mod finer;
 pub mod effects;
+mod early_lists;
 pub mod first_person;
 mod instance_list;
 pub(crate) mod jobs;
@@ -121,6 +122,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         textures::install(base)?;
         small::install(base, hooks)?;
         jobs::install(base)?;
+        early_lists::install(base);
         order::install(base, hooks)?;
         phase_room::install(base)?;
         effects::install(base)?;
