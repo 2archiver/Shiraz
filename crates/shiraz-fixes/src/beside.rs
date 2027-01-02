@@ -108,6 +108,7 @@ fn again(before: (u32, u32), now: u32) -> (u32, u32) {
 pub fn begins(blake3_hex: &str, folder: Option<&Path>, renderer: &str) {
     crate::careful::begins(folder, renderer);
     crate::xess_queue::begins(folder, renderer);
+    crate::workers::begins(folder, renderer);
     if blake3_hex != crate::BUILD {
         return;
     }
@@ -175,7 +176,7 @@ fn handed_over(_: usize, _: usize) {
     let mut trial = TRIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(trial) = trial.as_mut() else { return };
     // (Two things measured at a time say nothing of either.)
-    let verdict = trial.frame(Instant::now(), paused || !trial.going && (crate::shapes::is_measured() || crate::early::is_measured()));
+    let verdict = trial.frame(Instant::now(), paused || !trial.going && (crate::shapes::is_measured() || crate::early::is_measured() || crate::workers::is_measured()));
     let may = trial.may(paused);
     MEASURES.store(trial.going, Relaxed);
     LAST.store(may, Relaxed);

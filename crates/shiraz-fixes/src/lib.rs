@@ -26,6 +26,7 @@ pub mod slow_motion;
 pub mod texture_band;
 mod trial;
 pub mod warm;
+pub mod workers;
 pub mod xess_queue;
 
 pub use fixes::*;

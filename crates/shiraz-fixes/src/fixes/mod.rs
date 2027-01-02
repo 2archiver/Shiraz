@@ -38,6 +38,7 @@ mod more_room;
 mod nearest_vehicle;
 mod no_model;
 mod no_type;
+mod no_write_back;
 mod nobody_there;
 pub(crate) mod place;
 mod pool_take;
@@ -120,6 +121,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("cars_in_view", cars_in_view::install),
         ("menu_button", crate::menu_button::install),
         ("saving", crate::saving::install),
+        ("workers", crate::workers::install),
     ];
     if has == Has::None {
         fixes.extend([
@@ -127,6 +129,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
             ("constant_room", constant_room::install),
             ("record_sets", record_sets::install),
             ("from_native", from_native::install),
+            ("no_write_back", no_write_back::install),
         ]);
     }
     if has == Has::DrawRoom {

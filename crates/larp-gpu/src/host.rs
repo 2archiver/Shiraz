@@ -17147,6 +17147,7 @@ impl Meter {
         crate::resting::frame(frame_draws);
         crate::corners::frame(frame_draws);
         crate::heapfeed::early::frame(frame_draws);
+        shiraz_fixes::workers::frame(now, !crate::corners::plays(frame_draws));
         let thresh = hitch_threshold_us();
         let [copies, back] = if thresh != 0 {
             [

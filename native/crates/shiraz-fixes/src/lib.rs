@@ -24,6 +24,8 @@ pub mod held_reads;
 pub mod look;
 #[path = "../../../../crates/shiraz-fixes/src/warm.rs"]
 pub mod warm;
+#[path = "../../../../crates/shiraz-fixes/src/workers.rs"]
+pub mod workers;
 #[path = "../../../../crates/shiraz-fixes/src/menu_button.rs"]
 pub mod menu_button;
 #[path = "../../../../crates/shiraz-fixes/src/patience.rs"]

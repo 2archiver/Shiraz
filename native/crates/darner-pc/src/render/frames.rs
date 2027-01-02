@@ -131,6 +131,7 @@ pub(super) fn ends(draws: u64) {
     if its >= WORLD {
         IN_THE_WORLD.store(true, Relaxed);
     }
+    shiraz_fixes::workers::frame(Instant::now(), its < WORLD || darner_input::paused());
 }
 
 /// How many the window has shown.

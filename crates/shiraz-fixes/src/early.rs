@@ -65,7 +65,7 @@ pub fn frame(at: Instant, paused: bool) {
     let mut all = TRIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(trial) = all.as_mut() else { return };
     // (Two things measured at a time say nothing of either.)
-    let other = (crate::beside::measures() || crate::shapes::is_measured()) && !trial.going;
+    let other = (crate::beside::measures() || crate::shapes::is_measured() || crate::workers::is_measured()) && !trial.going;
     let verdict = trial.frame(at, paused || other);
     NOW.store(trial.may(paused) != WITH_LISTS, Relaxed);
     MEASURES.store(trial.going, Relaxed);
