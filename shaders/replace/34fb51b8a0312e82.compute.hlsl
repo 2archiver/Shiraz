@@ -18,6 +18,9 @@
 // - Eliminates redundant CBV/raw/texture re-loads (cbMain+32 4x->1x, cbMain+256 5x->1x,
 //   prevExp 3x->1x, cbTonemap+672 3x->1x, expLut/cbTonemap+144 2x->1x).
 // - Unifies early-clear path and lazily skips view-ray alignment math unless specular/translucent blends.
+//
+// Not the title's: light of three frames or fewer is evened out with that round it (young_light.hlsli).
+#include "young_light.hlsli"
 
 cbuffer UserData : register(b0, space0)
 {
@@ -273,6 +276,8 @@ void main(uint3 dtid : SV_DispatchThreadID)
     int    effHistCount = 1;
     float  negMaxPrevDepth = asfloat(0x80000000u);
     float  prevExp = 0.0f;
+    float3 prevDiff = 0.0f;
+    int    lightFrames = 1;
 
     bool reprojInBounds = (enableReproj != 0u) &
         (abs(mad(prevUV.x, 2.0f, -1.0f)) < 1.0f) &
@@ -372,7 +377,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
             float4 gDiffR = prevDiffTex.GatherRed(s1, gatherUV);
             float4 gDiffG = prevDiffTex.GatherGreen(s1, gatherUV);
             float4 gDiffB = prevDiffTex.GatherBlue(s1, gatherUV);
-            float3 prevDiff = weighted_gather_rgb(reprojW, gDiffR, gDiffG, gDiffB) * prevExp;
+            prevDiff = weighted_gather_rgb(reprojW, gDiffR, gDiffG, gDiffB) * prevExp;
 
             float3 cbMain512 = asfloat(cbMain_d[32].xyz);
             float  useRoughDisocc = asfloat(cbMain_d[13].w); // +208 .w
@@ -420,12 +425,35 @@ void main(uint3 dtid : SV_DispatchThreadID)
             int clampedHist = min(select(isMat1Or2, maxHistB, maxHistA), effHistCount);
             blendFactor = 1.0f - (1.0f / (float)clampedHist);
 
-            // Perceptually compressed HDR temporal blend for diffuse GI.
-            float3 prevComp = select(prevDiff > 1.0f, sqrt(prevDiff), prevDiff);
-            float3 curComp  = select(curDiff  > 1.0f, sqrt(curDiff),  curDiff);
-            float3 blended  = lerp(curComp, prevComp, blendFactor);
-            diffOut = select(blended > 1.0f, blended * blended, blended);
+            lightFrames = clampedHist;
         }
+    }
+
+    // (Not the title's: see young_light.hlsli.)
+    if (young(lightFrames, surfaceClass))
+    {
+        YoungPoint spot;
+        spot.pixel = int2(pix);
+        spot.last = int2(maxCoord);
+        spot.kind = surfaceClass;
+        spot.normal = N;
+        spot.depth = linearZ;
+        spot.ray = rayDir;
+        spot.right = 2.0f * screenParams.z * float3(cam8.z, cam24.y, cam40.x);
+        spot.down = -2.0f * screenParams.w * float3(cam8.w, cam24.z, cam40.y);
+        spot.toDepth = cam8.xy;
+        spot.exposure = expCur.x;
+        curDiff = young_light(depthTex, gbufNormTex, gbufMatTex, curDiffTex, spot, curDiff, lightFrames);
+        diffOut = curDiff;
+    }
+
+    // Perceptually compressed HDR temporal blend for diffuse GI.
+    if (blendFactor > 0.0f)
+    {
+        float3 prevComp = select(prevDiff > 1.0f, sqrt(prevDiff), prevDiff);
+        float3 curComp  = select(curDiff  > 1.0f, sqrt(curDiff),  curDiff);
+        float3 blended  = lerp(curComp, prevComp, blendFactor);
+        diffOut = select(blended > 1.0f, blended * blended, blended);
     }
 
     // 6. Store diffuse GI, signed linear depth, octahedral normal, and packed history metadata.

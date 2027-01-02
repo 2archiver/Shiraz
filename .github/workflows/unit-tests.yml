@@ -61,6 +61,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p larp --bin vodka -- @filters
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The light of ground that has just come into view (shaders/replace/young_light.hlsli), on Windows' software card.
+          cargo test --locked -p larp-shader --features host --test young_light -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Shiraz 3.9: XeSS and its frame generation in memory of Shiraz's (`crates/larp-gpu/src/intelmem.rs`), with Intel's
       # own files, those the launcher downloads (`launcher/src-tauri/src/runtimes.rs`: the same address and SHA-256).
       - name: XeSS works in Shiraz's memory
