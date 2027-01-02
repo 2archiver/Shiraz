@@ -56,13 +56,17 @@ fn step(b: [u8; 2]) -> u16 {
     u16::from_le_bytes(b).wrapping_mul(0x3315)
 }
 
-/// Whether the steps at `next` test the one answer of the call before them: a jump on the top of
-/// the stack (`0x9f` to `0xa4`), or a small number pushed (`0x21` to `0x2b`, no operands) and a
-/// jump on the two compared (`0xa5` to `0xb5`).
-fn tests_the_answer(next: [u8; 4]) -> bool {
+/// Whether one 0 is the right answer of the call before the steps at `next`: a jump on the top of the stack (`0x9f` to `0xa4`); a small number pushed
+/// (`0x21` to `0x2b`, no operands) and a jump on the two compared (`0xa5` to `0xc4`); the function's end (`0x90`, `0x91`), which puts the stack back
+/// whatever lies on it; or one value thrown away or stored, and then the end. (The last two kinds are from Mandy, GPL-3.0-or-later.)
+fn tests_the_answer(next: [u8; 5]) -> bool {
+    let second = |at: usize| step([next[at], next[at + 1]]);
     match step([next[0], next[1]]) {
-        0x9f..=0xa4 => true,
-        0x21..=0x2b => (0xa5..=0xb5).contains(&step([next[2], next[3]])),
+        0x9f..=0xa4 | 0x90 | 0x91 => true,
+        0x21..=0x2b => (0xa5..=0xc4).contains(&second(2)),
+        0x18..=0x1e | 0x80 => second(2) == 0x90,
+        // (These have a byte of their own.)
+        0x09 | 0x17 => second(3) == 0x90,
         _ => false,
     }
 }
@@ -307,12 +311,23 @@ mod tests {
     #[test]
     fn only_steps_that_test_the_answer_count() {
         // The two scripts whose steps are known: a jump on the answer, and 2 pushed and compared.
-        assert!(tests_the_answer([0x20, 0xa6, 0xc7, 0x7a]));
-        assert!(tests_the_answer([0x57, 0x14, 0x45, 0x4c]));
+        assert!(tests_the_answer([0x20, 0xa6, 0xc7, 0x7a, 0]));
+        assert!(tests_the_answer([0x57, 0x14, 0x45, 0x4c, 0]));
         // The number pushed, then something else; and neither.
-        assert!(!tests_the_answer([0x57, 0x14, 0x57, 0x14]));
-        assert!(!tests_the_answer([0, 0, 0x45, 0x4c]));
-        assert!(!tests_the_answer([0x45, 0x4c, 0x57, 0x14]));
+        assert!(!tests_the_answer([0x57, 0x14, 0x57, 0x14, 0]));
+        assert!(!tests_the_answer([0, 0, 0x45, 0x4c, 0]));
+        assert!(!tests_the_answer([0x45, 0x4c, 0x57, 0x14, 0]));
+        // Every kind, by the steps' numbers: the first, the second (behind a byte of the first's own where it has one), and what comes of it.
+        let bytes = |n: u16| (0..=u16::MAX).find(|b| step(b.to_le_bytes()) == n).unwrap().to_le_bytes();
+        for (first, own, then, right) in [
+            (0x90, false, 0x23, true), (0x91, false, 0x23, true), (0x92, false, 0x23, false), (0x23, false, 0xc4, true), (0x23, false, 0xc5, false),
+            (0x80, false, 0x90, true), (0x80, false, 0x91, false), (0x18, false, 0x90, true), (0x1e, false, 0x90, true), (0x1f, false, 0x90, false),
+            (0x09, true, 0x90, true), (0x17, true, 0x90, true), (0x17, false, 0x90, false), (0x0a, true, 0x90, false),
+        ] {
+            let ([a, b], [c, d]) = (bytes(first), bytes(then));
+            let next = if own { [a, b, 0x55, c, d] } else { [a, b, c, d, 0x55] };
+            assert_eq!(tests_the_answer(next), right, "{first:#x} {then:#x}");
+        }
         assert_eq!((step([0x57, 0x14]), step([0x45, 0x4c]), step([0x20, 0xa6])), (0x23, 0xa9, 0xa0));
     }
 
@@ -330,7 +345,7 @@ mod tests {
         image[..READ.1.len()].copy_from_slice(&READ.1);
         image[gap..].copy_from_slice(&GO_ON.1);
         let base = image.as_ptr() as usize - READ.0;
-        let mut code = [0u8, 0, 0, 0, 0x57, 0x14, 0x45, 0x4c];
+        let mut code = [0u8, 0, 0, 0, 0x57, 0x14, 0x45, 0x4c, 0];
         let first = code.as_mut_ptr();
         let pc = first as usize + 4;
         // SAFETY: a byte of `code`, which outlives every call.

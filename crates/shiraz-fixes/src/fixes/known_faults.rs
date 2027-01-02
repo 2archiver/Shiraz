@@ -52,6 +52,15 @@ fn r12(ctx: &mut CONTEXT) -> &mut u64 {
     &mut ctx.R12
 }
 
+fn r14(ctx: &mut CONTEXT) -> &mut u64 {
+    &mut ctx.R14
+}
+
+/// The search among entities at its first read: its registers are still those it begins with, and it holds nothing yet.
+fn search_begins(ctx: &CONTEXT) -> bool {
+    (ctx.R15, ctx.Rbx, ctx.Rbp) == (0x40, 0, 0)
+}
+
 /// `N` bytes of the title's at `at`, if they can be read.
 fn number<const N: usize>(at: u64) -> Option<[u8; N]> {
     let mut bytes = [0; N];
@@ -208,7 +217,40 @@ const fn junction(at: usize, then: usize, code: &'static [(usize, Code)], what: 
     Place { name: "junction", at, fault: reads(rax, 0x8c), answer: Answer::At(then, None), code, what }
 }
 
-static PLACES: [Place; 43] = [
+static PLACES: [Place; 47] = [
+    // What an object has of its own in one of the title's tables. The title asks by way of the object and has an answer for one that has nothing there,
+    // which nearly all who ask look at; who asks for an object found by its number may come with none. (Mandy `5d09aae8b`)
+    Place {
+        name: "absent",
+        at: 0x501_ee55,
+        fault: reads(rcx, 0x58c),
+        answer: Answer::At(0x501_ef2c, None),
+        code: &[
+            (0x501_ee50, Code::new(34, 0xbe29_c39d_6e0f_a50f)),
+            (0x501_ef2c, Code::new(7, 0x820e_18a3_67db_85cf)),
+            (0x501_eeae, Code::new(6, 0xad76_53aa_e1c4_d663)),
+        ],
+        what: "an object that was not there was asked for what it has in a table: nothing",
+    },
+    // A search among entities, as for each hit of an explosion or a shot. One of them has no model, and the search reads through it, as its first read: it
+    // leaves by its own "none matches". (This and the next: Mandy's `script_guard.rs`)
+    Place {
+        name: "search",
+        at: 0x4aa_d563,
+        fault: Fault::ReadsWhere { register: r14, field: 8, so: search_begins },
+        answer: Answer::At(0x4aa_d5e9, None),
+        code: &[(0x4aa_d563, Code::new(9, 0x3bd4_e621_8ee8_7866)), (0x4aa_d5e9, Code::new(21, 0x8a61_714a_b8c6_6b6f))],
+        what: "a search among the things in the world met one without a model: it does not match",
+    },
+    // Two questions in a row for a part of an object: the title looks whether there is one the first time alone, and the second time it was gone.
+    Place {
+        name: "twice",
+        at: 0x19b_b7f5,
+        fault: reads(rax, 0x9c),
+        answer: Answer::At(0x19b_b7d1, None),
+        code: &[(0x19b_b7c0, Code::new(59, 0x2ada_cffd_df3a_69d0))],
+        what: "a part of an object went between two looks at it: as if it had none",
+    },
     // The kind of a streamed object: three tables are asked for its number, and only the first two answers are tested.
     // Met at the end of the loading, on some PCs at every start. The caller asks a table with the kind; 255 is the one
     // number that table answers "none" for, and the caller then leaves by its own way out. (But for one caller.)
@@ -394,6 +436,16 @@ static PLACES: [Place; 43] = [
     },
     // Stops of the title's own (`int3`), after which it goes on by itself where a debugger lets it.
     //
+    // Its check for frames that take long: some slow ones in a row that no job explains, as where the card's memory is short. Nothing is wrong then. (Native
+    // steps over it in its loader, too.)
+    Place {
+        name: "slow",
+        at: 0x227_9daa,
+        fault: Fault::Stop,
+        answer: Answer::At(0x227_9dab, None),
+        code: &[(0x227_9da5, Code::of(&[0xf6, 0xc3, 0x01, 0x74, 0x97, 0xcc, 0xeb, 0x94]))],
+        what: "the game's own check for slow frames would have ended it: nothing was wrong",
+    },
     // The world's paths for walkers are emptied while a piece of them is still loading or in use: the piece stays, as in
     // the two stores beside it, which look before they ask.
     Place {
@@ -616,7 +668,7 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
 }
 
 /// Reads `bytes` from `address`; `false` where not all of it can be read. Windows looks: nothing faults here.
-fn diagnostic_read(address: usize, bytes: &mut [u8]) -> bool {
+pub(super) fn diagnostic_read(address: usize, bytes: &mut [u8]) -> bool {
     if address == 0 || address.checked_add(bytes.len()).is_none() {
         return false;
     }
@@ -639,7 +691,7 @@ fn recover(fault: &EXCEPTION_RECORD, ctx: &mut CONTEXT) -> bool {
         return false;
     }
     let at = (fault.ExceptionAddress as usize).wrapping_sub(base);
-    let Some(i) = PLACES.iter().position(|place| place.at == at) else { return false };
+    let Some(i) = PLACES.iter().position(|place| place.at == at) else { return super::script_reads::recover(fault, ctx) };
     if SKIPPED.load(Relaxed) >> i & 1 != 0 {
         return false;
     }
@@ -766,7 +818,7 @@ thread_local! {
 }
 
 /// Counts an answer for `place` on this thread: false once it repeats without the title getting on.
-fn gets_on(place: usize, now: Instant) -> bool {
+pub(super) fn gets_on(place: usize, now: Instant) -> bool {
     REPEAT
         .try_with(|repeat| {
             let (last, since, times) = repeat.get();
@@ -841,6 +893,9 @@ mod tests {
                 fault.ExceptionInformation[1] = (holds[0] + field) as usize;
             }
             Fault::ReadsWhere { register, field, .. } => {
+                if place.name == "search" {
+                    ctx.R15 = 0x40;
+                }
                 *register(&mut ctx) = 0;
                 fault.ExceptionInformation[1] = field as usize;
             }

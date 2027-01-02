@@ -17,6 +17,7 @@ mod detail_points;
 mod draw_records;
 mod drawn_beside;
 mod from_native;
+mod give_back_room;
 mod gone_things;
 mod guard;
 mod in_place;
@@ -31,15 +32,20 @@ mod list_search;
 mod loading;
 mod many_doors;
 pub(crate) mod mem;
+mod menu_pages;
 mod missing_part;
+mod more_room;
 mod nearest_vehicle;
 mod no_model;
 mod no_type;
+mod nobody_there;
 pub(crate) mod place;
 mod pool_take;
 mod record_sets;
 mod reset_pass;
+mod save_wait;
 mod script_end;
+mod script_reads;
 mod slot_pools;
 mod sound_effects;
 mod spare_jobs;
@@ -48,6 +54,7 @@ pub(crate) mod switch;
 mod tables;
 mod task_end;
 mod texture_room;
+mod vehicle_buffers;
 mod wheel_contacts;
 mod world_clear;
 
@@ -75,7 +82,14 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("job_room", job_room::install),
         ("in_place", in_place::install),
         ("known_faults", known_faults::install),
+        ("script_reads", script_reads::install),
         ("gone_things", gone_things::install),
+        ("nobody_there", nobody_there::install),
+        ("menu_pages", menu_pages::install),
+        ("give_back_room", give_back_room::install),
+        ("more_room", more_room::install),
+        ("vehicle_buffers", vehicle_buffers::install),
+        ("save_wait", save_wait::install),
         ("pool_take", pool_take::install),
         ("child_guard", child_guard::install),
         ("late_unsubscribe", late_unsubscribe::install),
@@ -133,9 +147,13 @@ fn names(fixes: &[(&str, fn(&str, usize))]) -> String {
 
 /// Writes in the log, now and then, what those did that cannot write it where they stand.
 fn tell() {
+    let notices =
+        [list_search::notice, detail_points::notice, spare_jobs::notice, known_faults::notice, script_reads::notice, gone_things::notice, give_back_room::notice];
+    let mut frames = None;
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        for line in [list_search::notice(), detail_points::notice(), spare_jobs::notice(), known_faults::notice(), gone_things::notice()].into_iter().flatten() {
+        save_wait::look(&mut frames);
+        for line in notices.iter().filter_map(|notice| notice()) {
             tracing::warn!("{line}");
         }
     }
