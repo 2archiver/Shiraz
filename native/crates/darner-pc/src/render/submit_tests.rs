@@ -209,6 +209,34 @@ fn for_the_processor(which: usize) {
     b.quiet();
 }
 
+/// A word can say enough already though nobody was seen to write it: then our thread has the wait go on. So it has to where the queue that waits writes the
+/// same word behind that, before our thread has looked. (Mandy, fcfb31a15.)
+#[test]
+fn a_queue_that_writes_what_it_waited_for_goes_on() {
+    let Some(b) = Bench::new() else { return };
+    let word = AtomicU64::new(5);
+    let at = word.as_ptr() as u64;
+    let done = Arc::new(Word::default());
+    b.s.go(0, vec![Order::Wait { address: at, value: 5 }, b.copy(false, 0, 1), Order::Write { address: at, value: 6 }]);
+    b.s.signal(0, &done, 1);
+    let began = Instant::now();
+    while done.now() != 1 && began.elapsed() < Duration::from_secs(2) {
+        b.s.land();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let came = done.now() == 1;
+    // (Before anything is judged: a queue that stands would hold the test's end up.)
+    let fence = lock(&b.s.signals.all)[&at].fence.clone();
+    if !came {
+        // SAFETY: a fence of ours.
+        unsafe { fence.Signal(5) }.unwrap();
+    }
+    b.until("the batch", || done.now() == 1);
+    b.until("the word in memory", || word.load(Acquire) == 6);
+    assert!(came);
+    b.quiet();
+}
+
 /// Without Resizable BAR the frames' data may be on their way to the card when such a word is seen: the queue goes on behind them.
 #[test]
 fn a_word_nobody_says_comes_behind_the_frames_data() {

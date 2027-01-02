@@ -279,7 +279,7 @@ impl Submission {
                 Order::Write { address, value } => {
                     self.flush(which, &mut g);
                     labels::went("writes", which, address, value);
-                    self.signals.write(&card.queue, address, value);
+                    self.signals.write(&card.queue, address, value, &self.mapper);
                 }
                 Order::Note { address, value } => g.notes.push((address, value)),
             }
@@ -710,6 +710,9 @@ struct Signal {
     last: u64,
     /// The engine's processor writes it ([`Signals::told`]).
     by_processor: bool,
+    /// What memory said as the word was first written comes behind so many copies ([`Mapper::copies_sent`]): a queue that writes waits for them, or the
+    /// word would fall behind what it wrote. 0: none are on their way.
+    behind: u64,
 }
 
 /// A word and its fence that do not say the same yet.
@@ -736,6 +739,8 @@ struct Signals {
     told: AtomicU64,
     /// Waits for words nobody was seen to write; writes of less than was there; words whose memory was gone.
     strange: AtomicU64,
+    /// Of the first: those that still stood as the word was first written, though memory said enough.
+    already: AtomicU64,
     fell: AtomicU64,
     gone: AtomicU64,
 }
@@ -754,38 +759,66 @@ impl Signals {
             writes: AtomicU64::new(0),
             told: AtomicU64::new(0),
             strange: AtomicU64::new(0),
+            already: AtomicU64::new(0),
             fell: AtomicU64::new(0),
             gone: AtomicU64::new(0),
         })
     }
 
-    /// The word's fence, for one who writes `value` or waits (`None`); and whether anybody was seen to write it (now, or before).
-    fn fence(&self, address: u64, value: Option<u64>) -> Option<(ID3D12Fence, bool)> {
+    /// The word's fence, for one who writes `value` or waits (`None`); and whether anybody was seen to write it (now, or before). And whether a queue that
+    /// writes has to wait for copies on their way ([`Signal::behind`]).
+    fn fence(&self, address: u64, value: Option<(u64, &Mapper)>) -> Option<(ID3D12Fence, bool, bool)> {
         let mut all = lock(&self.all);
         let s = match all.entry(address) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
                 // SAFETY: a plain creation. (If it fails the device is gone, and the next call says it.)
                 let fence = unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.ok()?;
-                e.insert(Signal { fence, followed: false, last: 0, by_processor: false })
+                e.insert(Signal { fence, followed: false, last: 0, by_processor: false, behind: 0 })
             }
         };
-        if let Some(value) = value {
+        let mut waits = false;
+        if let Some((value, mapper)) = value {
             if value < s.last {
                 self.fell.fetch_add(1, Relaxed);
             }
             s.last = value;
             if !std::mem::replace(&mut s.followed, true) {
                 // From now on it is signalled as it is written: nothing may set it to what the memory said some time ago.
-                lock(&self.late).retain(|l| l.by_card || l.address != address);
+                let mut late = lock(&self.late);
+                // (But a queue that waits for what memory says by now has to go on, perhaps in front of this very write: it would stand until somebody else
+                // writes the word. Found by Mandy, fcfb31a15, GPL-3.0-or-later. Shiraz's own, shorter.)
+                let there = late.iter().filter(|l| !l.by_card && l.address == address).filter_map(|l| {
+                    let said = l.behind.map(|(_, said)| said).or_else(|| word(address).filter(|&now| now >= l.value))?;
+                    self.already.fetch_add(1, Relaxed);
+                    Some(said)
+                });
+                // SAFETY: a plain query, and a fence nobody else signals yet: who writes the word comes by here first, and [`Self::look`] takes this lock.
+                if let Some(there) = there.max().filter(|&there| unsafe { s.fence.GetCompletedValue() } < there) {
+                    if mapper.says(&s.fence, there) {
+                        s.behind = mapper.copies_sent();
+                    } else {
+                        // SAFETY: as above.
+                        let _ = unsafe { s.fence.Signal(there) };
+                    }
+                }
+                late.retain(|l| l.by_card || l.address != address);
+            }
+            waits = s.behind != 0 && !mapper.is_there(s.behind);
+            if !waits {
+                s.behind = 0;
             }
         }
-        Some((s.fence.clone(), s.followed))
+        Some((s.fence.clone(), s.followed, waits))
     }
 
-    fn write(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
+    fn write(&self, queue: &ID3D12CommandQueue, address: u64, value: u64, mapper: &Mapper) {
         self.writes.fetch_add(1, Relaxed);
-        let Some((fence, _)) = self.fence(address, Some(value)) else { return };
+        let Some((fence, _, waits)) = self.fence(address, Some((value, mapper))) else { return };
+        if waits {
+            // (If that fails the device is gone, and the next call says it.)
+            let _ = mapper.before(queue);
+        }
         // SAFETY: a fence that lives as long as `self`.
         let _ = unsafe { queue.Signal(&fence, value) };
         self.is_late(Late { address, value, fence, by_card: true, behind: None });
@@ -794,7 +827,7 @@ impl Signals {
     /// `true`: the engine's processor writes that word, as far as was seen.
     fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) -> bool {
         self.waits.fetch_add(1, Relaxed);
-        let Some((fence, followed)) = self.fence(address, None) else {
+        let Some((fence, followed, _)) = self.fence(address, None) else {
             super::receipt::WAITS_NOT_MADE.one();
             return false;
         };
@@ -815,7 +848,7 @@ impl Signals {
     /// (What the processor wrote before it says the word may still be on its way to the card: `mapper` has the word follow it.)
     fn told(&self, address: u64, value: u64, mapper: &Mapper) {
         self.told.fetch_add(1, Relaxed);
-        let Some((fence, _)) = self.fence(address, Some(value)) else { return };
+        let Some((fence, ..)) = self.fence(address, Some((value, mapper))) else { return };
         if let Some(s) = lock(&self.all).get_mut(&address) {
             s.by_processor = true;
         }
@@ -882,13 +915,14 @@ impl Signals {
     fn line(&self) -> String {
         let n = |v: &AtomicU64| v.load(Relaxed);
         format!(
-            "{} words between the queues: {} waits, {} writes of the card's, {} of the processor's; {} waits for one nobody was seen to write, {} \
+            "{} words between the queues: {} waits, {} writes of the card's, {} of the processor's; {} waits for one nobody was seen to write ({} went on as it was first written), {} \
              writes of less than was there, {} words whose memory was gone",
             lock(&self.all).len(),
             n(&self.waits),
             n(&self.writes),
             n(&self.told),
             n(&self.strange),
+            n(&self.already),
             n(&self.fell),
             n(&self.gone),
         )
