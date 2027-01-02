@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Shiraz 4.2: native/crates/darner-pc/shaders/estimate*.dxil are committed, for the build has no compiler. This makes them from estimate.hlsl.
+  # Shiraz 4.2: native/crates/darner-pc/shaders/estimate*.dxil and screen*.dxil are committed, for the build has no compiler. This makes them from estimate.hlsl and screen.hlsl.
   programs:
     if: ${{ inputs.programs }}
     runs-on: windows-2025
@@ -44,14 +44,14 @@ jobs:
         run: |
           $dxc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\dxc.exe' | Sort-Object FullName | Select-Object -Last 1
           & $dxc.FullName --version
-          foreach ($program in Get-ChildItem estimate_*.dxil) {
-            $entry = $program.BaseName.Substring('estimate_'.Length)
-            $kind = @{ corner = 'vs_6_6'; mirror = 'ps_6_6' }[$entry]
+          foreach ($program in Get-ChildItem estimate_*.dxil, screen_*.dxil) {
+            $source, $entry = $program.BaseName -split '_', 2
+            $kind = @{ corner = 'vs_6_6'; laid_corner = 'vs_6_6'; mirror = 'ps_6_6'; texel = 'ps_6_6'; pane = 'ps_6_6' }[$entry]
             if (-not $kind) { $kind = 'cs_6_6' }
-            & $dxc.FullName -nologo -HV 2018 -T $kind -E $entry -Fo "made_$entry.dxil" estimate.hlsl
+            & $dxc.FullName -nologo -HV 2018 -T $kind -E $entry -Fo "made_$entry.dxil" "$source.hlsl"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $bytes = [IO.File]::ReadAllBytes((Resolve-Path "made_$entry.dxil"))
-            Write-Host "PROGRAM $entry $([Convert]::ToBase64String($bytes))"
+            Write-Host "PROGRAM ${source}_$entry $([Convert]::ToBase64String($bytes))"
           }
 
   native:

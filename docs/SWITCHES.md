@@ -229,6 +229,7 @@ Most are from Mandy, so they keep their `DARNER_` names. All of this is on by it
 | `DARNER_RAY_SCENE_REST=0` | Leaving out the scene for the rays with ray tracing off. |
 | `DARNER_ROOM_IN_HEAPS=0`, `DARNER_FILES_AGAIN=0` | Counting free room in the textures' heaps as room; using a texture that was let go for the next one of its shape. |
 | `DARNER_STREAM_RAISE_EARLY=1`, `DARNER_OTHERS_MB=0` | Streaming budgets that follow what a small card really has free. |
+| `DARNER_FG_SIGNS=0` | Waypoints and other signs of the world moving in every picture with FSR's or DittoSR's frame generation. |
 | `DARNER_PARTICLES_BOUND=0` | The most particles a card is given at once. |
 
 ### New in 3.9
@@ -318,3 +319,10 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | --- | --- | --- |
 | `SHIRAZ_NATIVE_DRIVER_LEARNS` | off | Native: `1` lets the graphics driver compile shaders again beside the game, as in 4.0. Windows grants the request to stop that only with Developer Mode on; Default has made it since 2.7 (`LARP_D3D12_BG_MODE`). |
 | `SHIRAZ_CARD_LOOK` | on | Default: every three minutes of play the log has a line that says what the card spent eight frames on. `0`: it has none. (`LARP_CARD_TIMES=1` sums all the time, and costs fps.) |
+
+### New after 4.2
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SHIRAZ_TEXTURE_SPREAD` | on | Default: when many streamed textures arrive at once, they go to the card over a few frames, not all in one. `0`: all in one, as up to 4.2. |
+| `SHIRAZ_RAIN` | on | Both renderers: falling drops are at least a pixel wide and three long, where the game's own are thinner than a pixel at low resolutions and can't be seen. `0`: as the game draws them. (After LarpCity's finding) |
