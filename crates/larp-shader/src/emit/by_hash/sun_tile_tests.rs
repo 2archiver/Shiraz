@@ -175,3 +175,26 @@ fn slod_batches_wait_for_both_halves_of_a_group() {
         assert!(!count.every_host && !read.every_host, "{fnv:#018x}");
     }
 }
+
+/// The light grid's program takes the view's size while it still has the buffer that size is in, and makes a tile's four edges of it.
+#[test]
+fn a_tile_of_the_light_grid_has_its_edges_by_the_views_size() {
+    let rule = super::CODE.iter().find(|r| r.len == 47232 && r.fnv == 0xe7e7_54db_dba2_9163).unwrap();
+    // (With an end behind it: the program goes on there.)
+    const S_ENDPGM: u32 = 0xBF81_0000;
+    let code: Vec<u8> = rule.words.iter().chain([&S_ENDPGM]).flat_map(|w| w.to_le_bytes()).collect();
+    let text: Vec<String> = crate::gfx10::decode(&code).unwrap().iter().map(|i| i.text(true)).collect();
+    let at = |what: &str| text.iter().position(|t| t == what).unwrap_or_else(|| panic!("no {what} in {text:#?}"));
+    assert!(at("s_buffer_load_dwordx2 s[44:45], s[16:19], 0x000044") < at("s_buffer_load_dwordx4 s[16:19], s[16:19], 0x00001c"));
+    let loaded = text.iter().rposition(|t| t == "s_waitcnt lgkmcnt(0)").unwrap();
+    for (size, over, edges) in [
+        ("v_rcp_iflag_f32 v7, s44", "v_mul_legacy_f32 v7, lit(0x42000000), v7", ["v_mul_legacy_f32 v44, v6, v7", "v_mul_legacy_f32 v42, v5, v7 clamp"]),
+        ("v_rcp_iflag_f32 v2, s45", "v_mul_legacy_f32 v2, lit(0x42000000), v2", ["v_mul_legacy_f32 v43, v4, v2", "v_mul_legacy_f32 v41, v11, v2 clamp"]),
+    ] {
+        assert!(loaded < at(size) && at(size) < at(over));
+        assert!(edges.iter().all(|edge| at(over) < at(edge)));
+    }
+    // To the last byte of the stretch: nothing of the title's code is left standing half.
+    assert_eq!(rule.words.len() * 4, rule.to - rule.from);
+    assert_eq!(text.last().unwrap(), "s_endpgm");
+}
