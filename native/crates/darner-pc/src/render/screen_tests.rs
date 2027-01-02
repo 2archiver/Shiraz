@@ -653,7 +653,7 @@ fn a_library_makes_pictures_between_those_of_a_window() {
         fsr::install(&gpu.device);
         generate::ask_generator(Some(2));
     } else if intels {
-        xess::install();
+        xess::install(0);
         generate::ask_generator(Some(5));
     } else {
         println!("{:?}", dlss::prepare(&gpu.device, &nvidia_files::folders()));

@@ -121,7 +121,10 @@ pub(super) fn offered(who: Generator, most: Result<u32, String>) {
         Ok(most) if who == Generator::Dlss && super::streamline::has_reflex() => {
             tracing::info!("frame generation: {who} without Streamline makes up to {most} to a frame here; Streamline says how many it makes once it begins");
         }
-        Ok(most) => tracing::info!("frame generation: {who} makes up to {most} to a frame here"),
+        Ok(most) => {
+            let most = if who == Generator::Xess { (*most).min(super::xess::most()) } else { *most };
+            tracing::info!("frame generation: {who} makes up to {most} to a frame here");
+        }
         Err(why) => tracing::info!("frame generation: none by {who} here: {why}"),
     }
     let _ = OFFERED[who.place()].set(most);

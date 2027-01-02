@@ -280,7 +280,7 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks, kept: bool) -> Result<
     if !kept && let Some(card) = super::card::get() {
         super::dlss::install(&card.device);
         super::fsr::install(&card.device);
-        super::xess::install();
+        super::xess::install(card.vendor);
     }
     super::generate::camera_is(base, hooks);
     ABLE.store(base + mode.caps, Relaxed);

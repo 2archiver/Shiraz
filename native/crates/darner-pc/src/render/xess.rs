@@ -29,8 +29,9 @@ use super::generate::{self, Generator, Inputs, single};
 
 pub(super) const PART: &str = "libxess_fg.dll";
 pub(super) const LATENCY: &str = "libxell.dll";
-/// The most to a frame that it makes on any card. (What it says of this one counts once its swap chain is there.)
+/// The most to a frame that it makes on any card: on Intel's. (What it says of this one counts once its swap chain is there.)
 pub(super) const MOST: u32 = 3;
+const INTEL: u32 = 0x8086;
 /// So many frames one after the other that should have had pictures and got none: it is left alone.
 const ENOUGH: u32 = 60;
 
@@ -208,12 +209,19 @@ fn fetched_by(exe: &Path, patience: std::time::Duration) -> Result<(), String> {
     }
 }
 
-/// Says whether it can be had. Nothing of Intel's is loaded before it is chosen.
-pub(super) fn install() {
+/// What is to be expected of it on a card of `vendor`'s before it was asked. It said one to a frame on each card of NVIDIA's that a log here is of (GTX 1650
+/// and 1660 Ti), and Intel names more for Arc alone.
+fn expected(vendor: u32) -> u32 {
+    if vendor == INTEL { MOST } else { 1 }
+}
+
+/// Says whether it can be had on a card of `vendor`'s. Nothing of Intel's is loaded before it is chosen.
+pub(super) fn install(vendor: u32) {
+    HERE.store(expected(vendor), Relaxed);
     generate::offered(Generator::Xess, folder().clone().map(|_| MOST));
 }
 
-/// What its swap chain said that it makes to a frame here; [`MOST`] before that.
+/// What its swap chain said that it makes to a frame here; what is [`expected`] before that.
 static HERE: AtomicU32 = AtomicU32::new(MOST);
 
 pub(super) fn most() -> u32 {
