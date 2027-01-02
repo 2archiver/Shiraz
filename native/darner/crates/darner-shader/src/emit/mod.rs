@@ -135,6 +135,7 @@ pub use lower::{with_agreed_branches, with_fenced_lds, with_first_bits_of_nothin
     host_amd, host_float_bits, host_nvidia, host_ray_queries, host_uses_wave32, set_host_amd, set_host_max_wave,
     host_sparing_barycentrics, set_host_nvidia, set_host_ray_queries, set_host_sparing_barycentrics,
 };
+pub use lower::USER_RAIN;
 pub use lower::raw_rays::{has_raw_rays, with_raw_rays};
 pub use lower::reflection_color::raw_reflection_for;
 pub use rect::rect_list_gs;

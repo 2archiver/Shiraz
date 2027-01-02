@@ -310,7 +310,7 @@ fn build() -> &'static [u8; 32] {
         let mut hash = blake3::Hasher::new();
         for source in larp_shader::sources().iter().copied().chain([include_str!("shader_cache.rs")]) {
             /*shapes{*/
-            let kept = apart::without_shapes(source);
+            let kept = apart::of_the_translations(source);
             if kept.is_empty() {
                 continue;
             }

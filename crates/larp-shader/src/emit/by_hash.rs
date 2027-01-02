@@ -732,14 +732,23 @@ pub(super) struct Lowering {
     /// Shiraz 1.9.8: table view of a scalar unsigned SRV read through a typed load: user-data
     /// index and table dword ([`UINT_CASCADES`]).
     pub uint_srv: Option<(u8, u32)>,
+    /*later{*/
+    /// [`RAIN`].
+    pub rain: bool,
+    /*}later*/
 }
+
+/*later{*/
+/// Shiraz: the two vertex programs of falling drops (`lower/rain.rs`).
+pub(super) const RAIN: [u64; 2] = [0x97cd_f70a_c9cf_5525, 0xc184_0293_b985_a2a6];
+/*}later*/
 
 /// The lowering details of the program in `c`.
 pub(super) fn lowering(c: &Container) -> Lowering {
     lowering_of(hash(c))
 }
 
-fn lowering_of(h: u64) -> Lowering {
+/*later{*/ pub(super) /*}later*/ fn lowering_of(h: u64) -> Lowering {
     Lowering {
         alike: ALIKE.contains(&h),
         halves: HALF_WAVE_LDS.contains(&h),
@@ -755,6 +764,7 @@ fn lowering_of(h: u64) -> Lowering {
         cube_array_sample: CUBE_ARRAYS.iter().find(|e| e.0 == h && cube_arrays_on()).map(|e| e.1),
         uint_buffer: shadow_uint_buffer(h, shadow_uint()).or_else(|| classifier_flags(h, classifier_uint())),
         uint_srv: (shadow_uint() && UINT_CASCADES.contains(&h)).then_some((4, 40)),
+        /*later{*/ rain: RAIN.contains(&h), /*}later*/
     }
 }
 
@@ -897,6 +907,7 @@ thread_local! {
             cube_array_sample: None,
             uint_buffer: None,
             uint_srv: None,
+            /*later{*/ rain: false, /*}later*/
         }) };
 }
 
@@ -1091,6 +1102,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, rounded_points, local_wave_body, cube_array_sample, uint_buffer, uint_srv,
+            /*later{*/ rain, /*}later*/
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1138,6 +1150,11 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
             f.u64(14);
             f.usize(offset);
         }
+        /*later{*/
+        if rain {
+            f.u64(15);
+        }
+        /*}later*/
         any = true;
     }
     if idle_lds_reads_of(h) {

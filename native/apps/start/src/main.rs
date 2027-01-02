@@ -41,7 +41,7 @@ const LANES: &str = "lanes1";
 const REPORTS: &str = "report1";
 /// Shiraz: the word that says the lights past the sixteenth of a tile are taken (`darner_pack`'s `LIGHTS`, among those it always makes anew);
 /// and that the screens, the fire, the particles' emitters and the last pass over the picture have rules of their own (`SCREENS` there).
-const LIGHTS: &str = "lights1 stops1 screens1";
+const LIGHTS: &str = "lights1 stops1 screens1 rain1";
 /// Shiraz: the word that says the mesh programs have the vertex programs they once were with them (`render/corners.rs`); on NVIDIA's cards, which draw with
 /// those. A pack without them has its mesh programs made again, and only those.
 const SHAPES: &str = " shapes1";

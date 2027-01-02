@@ -45,6 +45,10 @@ mod glass_smudge;
 pub(super) mod raw_rays;
 #[path = "lower/raw_light.rs"]
 mod raw_light;
+/// Shiraz: falling drops at least a pixel wide, a child module likewise.
+#[path = "lower/rain.rs"]
+mod rain;
+pub use rain::USER_RAIN;
 #[cfg(test)]
 #[path = "fastfp_tests.rs"]
 mod fastfp_tests;
@@ -16699,6 +16703,10 @@ impl<'a> Lower<'a> {
             (true, false) => ("storeVertexOutput", 171),
             (true, true) => ("storePrimitiveOutput", 172),
         };
+        let apart = match e.target {
+            Target::Position(0) if !mesh && super::by_hash::current_lowering().rain => self.rain_corner(e.values)?,
+            _ => None,
+        };
         for (id, col, value, half) in stores {
             let mut x = self.i32_of(value)?;
             if let Some(high) = half {
@@ -16734,6 +16742,7 @@ impl<'a> Lower<'a> {
                 }
                 _ => (".i32", x),
             };
+            let x = apart.and_then(|xy| xy.get(usize::from(col)).copied()).unwrap_or(x);
             let mut args = vec![
                 self.s.m.i32(place as u32),
                 self.s.m.i32(0),

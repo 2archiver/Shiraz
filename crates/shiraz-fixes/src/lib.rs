@@ -17,6 +17,7 @@ pub mod menus;
 pub mod mesh_room;
 pub mod patience;
 pub mod playing;
+pub mod rain;
 pub mod reads;
 pub mod saving;
 pub mod settings_pages;

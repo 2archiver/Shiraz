@@ -9,9 +9,10 @@
 //! * [`EARLY`]: what two first runs of VODKA's asked for from the loading screen to some minutes into the first mission, the programs of compute among
 //!   them, which the Default renderer's lists leave out.
 //!
-//! * [`WAITED`]: the pairs of programs that draws of this renderer stood still for in the logs of players (4.1 and before), because the driver compiled them
-//!   in the middle of play: 578 pairs, 1,332 pipelines, 93 % of all that waiting. They are named by their hashes alone, and every form the engine has of a
-//!   pair counts. (Left out: 59 pairs with more than four forms each.)
+//! * [`WAITED`]: the pairs of programs that draws of this renderer stood still for in the logs of players (4.2 and before), because the driver compiled them
+//!   in the middle of play: 1,143 pairs, some 2,400 pipelines. They are named by their hashes alone, and every form the engine has of a pair counts. (Left
+//!   out: pairs with more than eight forms each.) Nine vertex programs are there with every pixel program the engine has for them: in a tester's 4.2 log one
+//!   frame stood still for 41 seconds while thirty of one such family were made one after the other.
 //!
 //! The first two name a pipeline by a sum over the programs and all of the fixed state as the Default renderer writes it out ([`key`]). So here the same words
 //! are written, from the same description.
@@ -228,13 +229,13 @@ mod tests {
         assert_eq!((found.len(), computes), (1587, 989));
         assert!(used.among(&all, &found).is_empty(), "each once");
         // What players' draws waited for: every pair is one of the engine's, and they are not many more to make.
-        assert_eq!(waited.len(), 578);
+        assert_eq!(waited.len(), 1143);
         let pairs: HashSet<Pair> = all.iter().filter_map(|p| Some([p.mesh.or(p.vertex).or(p.compute)?, p.pixel.unwrap_or(0)])).collect();
         assert!(waited.keys().all(|pair| pairs.contains(pair)));
         used.waited = waited;
         let more = used.among(&all, &found);
         println!("{} more that draws waited for", more.len());
-        assert!((900..=1332).contains(&more.len()), "{}", more.len());
+        assert!((1700..=2500).contains(&more.len()), "{}", more.len());
     }
 
     #[test]

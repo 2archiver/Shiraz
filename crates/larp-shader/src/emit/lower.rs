@@ -33,6 +33,11 @@ mod halves;
 /// A mesh program's own counts (`LARP_MESH_EXACT`, [`super::meshexact`]), a child module likewise.
 #[path = "meshcounts.rs"]
 mod meshcounts;
+/*later{*/
+#[path = "lower/rain.rs"]
+mod rain;
+pub use rain::USER_RAIN;
+/*}later*/
 use super::meshexact::MeshExact;
 
 type Why = &'static str;
@@ -18022,6 +18027,12 @@ impl<'a> Lower<'a> {
             (true, true) => ("storePrimitiveOutput", 172),
         };
         let color_export = self.s.pixel && matches!(e.target, Target::Color(_));
+        /*later{*/
+        let apart = match e.target {
+            Target::Position(0) if !mesh && super::by_hash::current_lowering().rain => self.rain_corner(e.values)?,
+            _ => None,
+        };
+        /*}later*/
         for (id, col, value, half) in stores {
             let mut x = self.i32_of(value)?;
             if let Some(high) = half {
@@ -18056,6 +18067,7 @@ impl<'a> Lower<'a> {
                 }
                 _ => (".i32", x),
             };
+            /*later{*/ let x = apart.and_then(|xy| xy.get(usize::from(col)).copied()).unwrap_or(x); /*}later*/
             let output_id = if mesh && !primitive && !self.linked_vertices.is_empty() {
                 let (new_id, cols) = self.linked_vertices[id];
                 if col >= cols {

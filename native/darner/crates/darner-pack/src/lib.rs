@@ -319,6 +319,9 @@ const SUBNORMAL: [u64; 3] = [0x7421_5959_5de9_348f, 0xb732_4d93_c0a2_2cfd, 0xe9c
 /// converter's own: the end of `by_hash/code.rs`). The emitters' counts there (0x369c) are among [`IDLE_SINCE`].
 const SCREENS: [u64; 3] = [0x909d_7b7a_f414_d9e0, 0x41aa_4d3d_5109_4531, 0x6318_f669_e4f1_7d65];
 
+/// The two programs of falling drops, none of which is thinner than a pixel now (the converter's `lower/rain.rs`).
+const RAIN: [u64; 2] = [0x97cd_f70a_c9cf_5525, 0xc184_0293_b985_a2a6];
+
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before.
 fn anew(hash: u64) -> bool {
     COUNTS.contains(&hash) || TILES.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || IDLE_SINCE.contains(&hash)
@@ -326,7 +329,7 @@ fn anew(hash: u64) -> bool {
         || SUBNORMAL.contains(&hash)
         || SCREENS.contains(&hash)
         || [GRID, LIGHTS, FENCED, BALANCE].contains(&hash)
-        || STOPS.binary_search(&hash).is_ok()
+        || STOPS.binary_search(&hash).is_ok() || RAIN.contains(&hash)
 }
 
 /// Runs `f` with the rules for program `hash` alone.

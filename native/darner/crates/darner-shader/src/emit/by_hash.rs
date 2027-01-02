@@ -396,6 +396,8 @@ pub(super) struct Lowering {
     pub uint_buffer: Option<(u8, u32)>,
     /// [`UNCOUNTED`].
     pub uncounted: Option<Uncounted>,
+    /// Shiraz: [`RAIN`].
+    pub rain: bool,
 }
 
 /// A loop that leaves out what is past a fixed count, made to take it all. (From an earlier port, origin: NOTICE.md.)
@@ -425,7 +427,7 @@ pub(super) fn lowering(c: &Container) -> Lowering {
     lowering_of(hash(c))
 }
 
-fn lowering_of(h: u64) -> Lowering {
+pub(super) fn lowering_of(h: u64) -> Lowering {
     Lowering {
         alike: ALIKE.contains(&h),
         halves: HALF_WAVE_LDS.contains(&h),
@@ -443,8 +445,12 @@ fn lowering_of(h: u64) -> Lowering {
         uint_buffer: matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272)
             .then_some((4, 480)),
         uncounted: UNCOUNTED.iter().find(|e| e.0 == h).map(|e| e.1),
+        rain: RAIN.contains(&h),
     }
 }
+
+/// Shiraz: the two vertex programs of falling drops (`lower/rain.rs`).
+pub(super) const RAIN: [u64; 2] = [0x97cd_f70a_c9cf_5525, 0xc184_0293_b985_a2a6];
 
 #[test]
 fn one_program_takes_the_lights_past_its_count() {
@@ -471,6 +477,7 @@ thread_local! {
             rounded_points: false,
             uint_buffer: None,
             uncounted: None,
+            rain: false,
         }) };
 }
 
@@ -738,7 +745,7 @@ fn rules_digest_with_scoped(
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part, uncounted,
+            bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part, uncounted, rain,
         } = l;
         push_tag!(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -779,6 +786,9 @@ fn rules_digest_with_scoped(
                 f.usize(at);
                 f.bool(is);
             });
+        }
+        if rain {
+            f.u64(49);
         }
         any = true;
     }

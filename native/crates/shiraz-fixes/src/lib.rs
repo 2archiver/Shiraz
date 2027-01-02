@@ -30,6 +30,8 @@ pub mod menu_button;
 pub mod patience;
 #[path = "../../../../crates/shiraz-fixes/src/playing.rs"]
 pub mod playing;
+#[path = "../../../../crates/shiraz-fixes/src/rain.rs"]
+pub mod rain;
 #[path = "../../../../crates/shiraz-fixes/src/reads.rs"]
 pub mod reads;
 #[path = "../../../../crates/shiraz-fixes/src/saving.rs"]

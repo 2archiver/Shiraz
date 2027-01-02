@@ -26,6 +26,8 @@ pub enum Source {
     /// The first group in x of the dispatch.
     FirstGroupX,
     Frames,
+    /// Shiraz: half the viewport's width (`side` 0) or height (1) in pixels (`f32`), for falling drops (`shiraz_fixes::rain`).
+    HalfViewport { side: u8 },
     /// Half of the address of the structure for rays at entry `entry` of the table at the title's root parameter `slot`, bits 32 and up
     /// where `high`. The programs tell by it which structure a hit is in; they read nothing there.
     Address { slot: u8, entry: u32, high: bool },

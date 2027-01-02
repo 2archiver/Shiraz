@@ -14,6 +14,27 @@ use super::{Cache, build, hash_source_normalized};
 
 const BEGINS: &str = concat!("/*shapes", "{*/");
 const ENDS: &str = concat!("/*}", "shapes*/");
+/*later{*/
+/// What came into the translator after 4.2: it changes the translations of the programs named in `emit/by_hash.rs` alone, whose own digest says so
+/// (`larp_shader::emit::rules_for`), so every other one a PC has stays good.
+const LATER: [&str; 2] = [concat!("/*later", "{*/"), concat!("/*}", "later*/")];
+
+fn without_later(source: &str) -> Cow<'_, str> {
+    let [begins, ends] = LATER;
+    if !source.contains(begins) {
+        return Cow::Borrowed(source);
+    }
+    let mut parts = source.split(begins);
+    let mut kept = parts.next().unwrap_or_default().to_owned();
+    parts.for_each(|part| kept.push_str(part.split_once(ends).map_or("", |rest| rest.1)));
+    Cow::Owned(kept)
+}
+
+/// `source` without either kind of marks: what the translations go by.
+pub(super) fn of_the_translations(source: &str) -> String {
+    without_shapes(&without_later(source)).into_owned()
+}
+/*}later*/
 
 /// `source` without what stands between the marks; what has no second mark goes on to the end.
 ///
@@ -62,6 +83,13 @@ fn key(container: &[u8], cached: &[u8], pixel: Option<&[u8]>, lean: bool) -> Cac
     let whole = WHOLE.get_or_init(|| {
         let mut hash = blake3::Hasher::new();
         for source in larp_shader::sources().iter().copied().chain([include_str!("apart.rs")]) {
+            /*later{*/
+            let kept = without_later(source);
+            if kept.is_empty() {
+                continue;
+            }
+            let source = &*kept;
+            /*}later*/
             hash_source_normalized(&mut hash, source);
         }
         *hash.finalize().as_bytes()
@@ -142,6 +170,7 @@ mod tests {
         let mut hash = blake3::Hasher::new();
         for source in larp_shader::sources().iter().copied().chain([include_str!("../shader_cache.rs")]) {
             // (Git on Windows gives texts over several lines other ends of lines, in 4.1's build as in this one.)
+            /*later{*/ let source = &*without_later(source); /*}later*/
             let kept = without_shapes(source).replace("\r\n", "\n");
             if !kept.is_empty() {
                 hash_source_normalized(&mut hash, &kept);
@@ -150,6 +179,29 @@ mod tests {
         // (A translator that translates something in another way has another one: then this test goes, and the marks with it.)
         assert_eq!(hash.finalize().to_hex().as_str(), "666385f2611cf9cd96b95d66b239f094d6c62c5aeb23ebd0b19cf18e85c9a08c");
     }
+
+    /*later{*/
+    /// (Here the marks of 4.2 count, and what came after does not.)
+    #[test]
+    fn the_programs_4_2_took_apart_are_still_good() {
+        let mut hash = blake3::Hasher::new();
+        for source in larp_shader::sources().iter().copied().chain([include_str!("apart.rs")]) {
+            let kept = without_later(source).replace("\r\n", "\n");
+            if !kept.is_empty() {
+                hash_source_normalized(&mut hash, &kept);
+            }
+        }
+        assert_eq!(hash.finalize().to_hex().as_str(), "d38c72b476b0a93064f2d29310ea86d2fa400783f6c81d03e9d1f3bc94702a56");
+    }
+
+    #[test]
+    fn what_came_later_is_left_out_of_both() {
+        let [begins, ends] = LATER;
+        let text = format!("a{begins}b{ends}c{BEGINS}d{begins}e{ends}{ENDS}f");
+        assert_eq!(without_later(&text), format!("ac{BEGINS}d{ENDS}f"));
+        assert_eq!(of_the_translations(&text), "acf");
+    }
+    /*}later*/
 
     #[test]
     fn what_stands_between_the_marks_is_left_out() {

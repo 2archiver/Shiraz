@@ -2879,6 +2879,10 @@ impl Recorder {
                     Source::QuadMask => quad,
                     Source::RawShifts => shifts,
                     Source::Frames => r.space.frames() as u32,
+                    Source::HalfViewport { side } => {
+                        let [_, _, width, height]: [f32; 4] = ctx!(self, at::VIEWPORT);
+                        shiraz_fixes::rain::half(width, height, side.into())
+                    }
                     Source::Other(what) => {
                         r.why(&format!("a program wants a word of kind {what:#x}"));
                         0

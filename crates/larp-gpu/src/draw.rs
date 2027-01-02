@@ -5240,6 +5240,10 @@ impl State {
         if kind == USER_ZERO {
             return 0;
         }
+        // Falling drops at least a pixel wide (`larp_shader`, `emit/lower/rain.rs`).
+        if kind == larp_shader::emit::USER_RAIN {
+            return self.viewports.first().map_or(0, |v| shiraz_fixes::rain::half(v.Width, v.Height, dword));
+        }
         // The pixels of the quad the draw enables ([`State::quad_pipeline`]).
         if kind == USER_QUAD_MASK {
             return self.quad_bits;

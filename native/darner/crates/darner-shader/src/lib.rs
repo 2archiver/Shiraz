@@ -94,6 +94,7 @@ pub fn sources() -> &'static [&'static str] {
         include_str!("emit/handed.rs"),
         include_str!("emit/lower.rs"),
         include_str!("emit/lower/glass_smudge.rs"),
+        include_str!("emit/lower/rain.rs"),
         include_str!("emit/lower/raw_light.rs"),
         include_str!("emit/lower/raw_rays.rs"),
         include_str!("emit/lower/reflection_color.rs"),

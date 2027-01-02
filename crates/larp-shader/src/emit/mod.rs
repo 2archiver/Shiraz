@@ -106,6 +106,7 @@ mod widen_tests;
 mod partial_wave_tests;
 #[cfg(test)]
 mod buffer_tests;
+/*later{*/ pub use lower::USER_RAIN; /*}later*/
 /*shapes{*/
 #[cfg(test)]
 mod shapes_tests;
