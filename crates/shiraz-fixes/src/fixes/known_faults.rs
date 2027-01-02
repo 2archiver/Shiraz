@@ -91,11 +91,16 @@ enum Fault {
 
 /// Bytes read in the place of an object that is not there, on a boundary any of the title's reads can ask for.
 #[repr(C, align(64))]
-struct Bytes([f32; 16]);
+struct Bytes([f32; 0x180 / 4]);
 
 /// Bounds, least and most, that hold nothing.
-static NO_ROOM: Bytes = Bytes([1., 1., 1., 0., -1., -1., -1., 0., 0., 0., 0., 0., 0., 0., 0., 0.]);
-static ZEROS: Bytes = Bytes([0.; 16]);
+static NO_ROOM: Bytes = {
+    let mut bounds = [0.; 0x180 / 4];
+    (bounds[0], bounds[1], bounds[2]) = (1., 1., 1.);
+    (bounds[4], bounds[5], bounds[6]) = (-1., -1., -1.);
+    Bytes(bounds)
+};
+static ZEROS: Bytes = Bytes([0.; 0x180 / 4]);
 
 /// The part with a vehicle's items as the title makes it new, before it fills it in from the vehicle's model: memory set to 0,
 /// and then what +0x32fc90 writes (the list at 0x320) and, called by it, +0xb9850 and +0xb98f0 (the rest). Of that, what the
@@ -217,7 +222,13 @@ const fn junction(at: usize, then: usize, code: &'static [(usize, Code)], what: 
     Place { name: "junction", at, fault: reads(rax, 0x8c), answer: Answer::At(then, None), code, what }
 }
 
-static PLACES: [Place; 47] = [
+/// A read of what is asked how fast it moves at a point: of an object of zeros the title says that it stands still. (Mandy a626b627b.)
+const fn still(at: usize, field: u64, code: &'static [(usize, Code)]) -> Place {
+    let what = "what was asked how fast it moves, as the ground under a wheel is, was gone: it stands still";
+    Place { name: "still", at, fault: reads(r14, field), answer: Answer::Instead(&ZEROS), code, what }
+}
+
+static PLACES: [Place; 49] = [
     // What an object has of its own in one of the title's tables. The title asks by way of the object and has an answer for one that has nothing there,
     // which nearly all who ask look at; who asks for an object found by its number may come with none. (Mandy `5d09aae8b`)
     Place {
@@ -614,6 +625,29 @@ static PLACES: [Place; 47] = [
         &[(0x4f4_a5ee, Code::new(55, 0xacb3_67ff_494c_009a)), (0x4f4_a742, Code::new(7, 0x5236_6b1c_4c91_b3f1))],
         "a vehicle's junction was gone as the vehicle set out for it: as one without a way in",
     ),
+    // How fast something moves at a point, which a vehicle asks of the ground under each wheel. It looks the ground up several times and tests all but the
+    // last look, before which another thread may let the ground go. An object of zeros is fixed to nothing, is no part of another and has no body: the title
+    // then answers 0 by its own way, as for ground that does not move, and gives back the lock it took right before the first of the two reads. The second
+    // is the first one's for a thread that had the lock already.
+    still(
+        0x26_ea7a,
+        0x38,
+        &[
+            (0x26_ea77, Code::new(16, 0x61b5_f8c4_0dd4_8f6a)),
+            (0x26_e903, Code::new(21, 0xcef6_a12f_bbe9_7a73)),
+            (0x26_e9f8, Code::new(20, 0x3ad2_e482_bec7_8bb8)),
+            (0x26_ebd2, Code::new(18, 0xb7e6_50ec_7503_9344)),
+        ],
+    ),
+    still(
+        0x26_e903,
+        0x156,
+        &[
+            (0x26_e903, Code::new(21, 0xcef6_a12f_bbe9_7a73)),
+            (0x26_e9f8, Code::new(20, 0x3ad2_e482_bec7_8bb8)),
+            (0x26_ebd2, Code::new(18, 0xb7e6_50ec_7503_9344)),
+        ],
+    ),
 ];
 
 /// Where the known image is, 0 without it or with the guard off.
@@ -925,6 +959,26 @@ mod tests {
     #[test]
     fn an_object_of_no_known_kind_has_the_title_s_kind_for_none() {
         assert_eq!(goes_on(0x56_edab), (0x56_edae, 0xff));
+    }
+
+    /// What is gone stands still, by the same read of an object that has no more than zeros as far as the title reads one.
+    #[test]
+    fn what_is_gone_stands_still() {
+        for (at, field) in [(0x26_ea7a, 0x38), (0x26_e903, 0x156)] {
+            let place = place(at);
+            let asked = |holds: u64, address: u64, stands: fn(usize, &Code) -> bool| {
+                let (mut fault, mut ctx) = faulting(place);
+                (ctx.R14, fault.ExceptionInformation[1]) = (holds, address as usize);
+                let goes = answer(place, BASE_AT, &fault, &mut ctx, stands);
+                assert_eq!(ctx.Rip, (BASE_AT + at) as u64, "the same read again, or none");
+                assert_eq!(ctx.R14, if goes { ZEROS.0.as_ptr() as u64 } else { holds });
+                goes
+            };
+            assert!(asked(0, field, there), "{at:#x}");
+            assert!(!asked(0, field + 8, there) && !asked(0x7777, 0x7777 + field, there), "{at:#x}: another read");
+            assert!(!asked(0, field, |_, _| false), "{at:#x}: other code");
+        }
+        assert!(size_of::<Bytes>() > 0x156 && ZEROS.0.iter().all(|&number| number.to_bits() == 0));
     }
 
     /// A vehicle without the part with its items: the reads are 0x10 behind nothing, and find 0. Behind 0 itself, or in other
