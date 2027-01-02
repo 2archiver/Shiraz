@@ -53,6 +53,17 @@ jobs:
             $bytes = [IO.File]::ReadAllBytes((Resolve-Path "made_$entry.dxil"))
             Write-Host "PROGRAM ${source}_$entry $([Convert]::ToBase64String($bytes))"
           }
+      # And those of the game's programs there is a shorter form of (render/shorter.rs), packed together, in pieces a log line holds.
+      - name: Make and print the shorter programs
+        working-directory: native/crates/darner-pc/shaders/shorter
+        run: |
+          rustc -O --edition 2024 make.rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\make.exe made
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path made\*.dxil -DestinationPath made.zip
+          $all = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path made.zip)))
+          for ($at = 0; $at -lt $all.Length; $at += 20000) { Write-Host "PIECE $($all.Substring($at, [Math]::Min(20000, $all.Length - $at)))" }
 
   native:
     if: ${{ !inputs.older && !inputs.programs }}

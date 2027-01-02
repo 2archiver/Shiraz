@@ -1264,7 +1264,8 @@ mod tests {
     #[test]
     fn the_places_to_leave_alone_go_by_their_names() {
         assert_eq!(skipped(""), (0, vec![]));
-        assert_eq!(skipped(" Kind, ,nothing"), (0b11, vec!["nothing"]), "both places of that name");
+        let kinds = PLACES.iter().enumerate().filter(|(_, place)| place.name == "kind").fold(0, |bits, (i, _)| bits | 1 << i);
+        assert_eq!((skipped(" Kind, ,nothing"), u64::count_ones(kinds)), ((kinds, vec!["nothing"]), 2), "both places of that name");
         assert!(PLACES.len() <= 64, "a bit each");
         for (i, place) in PLACES.iter().enumerate() {
             assert!(PLACES[..i].iter().all(|other| other.at != place.at), "{:#x} twice", place.at);

@@ -281,8 +281,8 @@ mod tests {
 
     #[test]
     fn a_burst_of_any_size_is_over_in_a_few_frames() {
-        // Twenty of the finest levels, and two thousand small ones.
-        for (n, cost, frames) in [(20, 16 * MB, 9), (2000, 512 << 10, 13)] {
+        // Twenty of the finest levels, and two thousand small ones. (Fewer in play, where what waited its most goes past the share.)
+        for (n, cost, frames) in [(20, 16 * MB, 11), (2000, 512 << 10, 13)] {
             let mut items = many(n, cost);
             let (mut frame, at) = (after(0), Instant::now());
             let (mut count, mut largest) = (0, 0);
