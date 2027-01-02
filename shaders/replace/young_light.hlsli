@@ -89,10 +89,10 @@ float3 young_light(Texture2D<float4> depths, Texture2D<float4> normals, Texture2
     {
         for (int x = -reach; x <= reach; ++x)
         {
-            // A regular stride reads the same phase of two-pixel checks
-            // or three-pixel stripes at every tap. Move diagonal pairs one
-            // pixel inward on alternating axes, keeping opposite taps paired.
-            const int2 inset = int2(x * y > 0 ? sign(x) : 0, x * y < 0 ? sign(y) : 0);
+            // A regular stride reads the same phase of two-pixel checks or three-pixel stripes at every place, so the four corners lie
+            // further in. Three apart: by one both ways, all eight on a ring, half of them on each colour of checks. Two apart: by one
+            // along one axis, opposite ones in pairs.
+            const int2 inset = apart == 3 ? (x * y != 0 ? int2(x, y) : int2(0, 0)) : int2(x * y > 0 ? x : 0, x * y < 0 ? y : 0);
             const int2 off = apart * int2(x, y) - inset;
             float3 light = own;
             float weight = 1.0f;
