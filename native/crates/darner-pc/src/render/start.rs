@@ -281,6 +281,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
             let began = Instant::now();
             let others = r.programs.usual(&lists, &places.pipelines, &before);
             let usual = others.len();
+            r.programs.reads_families(&lists);
             let took = began.elapsed().as_secs_f64() * 1000.0;
             tracing::info!("PC renderer: made ahead: of {} pipelines this PC drew with, and {usual} more that runs usually draw with ({took:.0} ms)", before.len());
             match driver::wake(&device) {

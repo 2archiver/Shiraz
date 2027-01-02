@@ -61,6 +61,7 @@ pub(crate) mod decode;
 mod ends;
 mod even;
 pub(crate) mod engine;
+mod family;
 mod fast;
 mod field;
 pub(crate) mod figures;

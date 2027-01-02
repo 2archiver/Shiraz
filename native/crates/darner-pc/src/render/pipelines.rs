@@ -486,9 +486,19 @@ fn most_ahead(threads: usize, said: Option<&str>) -> [usize; 2] {
     }
 }
 
+/// Where what is made ahead goes.
+#[derive(Clone, Copy)]
+enum Place {
+    Back,
+    Front,
+    Effect,
+}
+
 #[derive(Default)]
 struct Queues {
     now: VecDeque<Arc<Made>>,
+    /// Shiraz: of the effect a draw waits for a part of ([`super::family`]): before all others that are made ahead, on as many threads as while nobody plays.
+    effect: VecDeque<Arc<Made>>,
     ahead: VecDeque<Arc<Made>>,
     /// Threads that make something ahead now.
     at_ahead: usize,
@@ -636,22 +646,27 @@ impl Pipelines {
     /// The pipeline of description `of`, for a draw or dispatch that wants it now. `quad`: the form that leaves out pixels of each four by
     /// the quad mask (of no account for compute). Keep what it returns: each search writes the whole description down as its key.
     pub fn get(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, NOW, false, None)
+        self.shared.ask(of, quad, NOW, Place::Back, None)
     }
 
     /// [`Self::get`] for a pipeline a later draw may want: made when nothing else is to do.
     pub fn prepare(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, AHEAD, false, None)
+        self.shared.ask(of, quad, AHEAD, Place::Back, None)
     }
 
     /// [`Self::get`] or [`Self::prepare`] for a pipeline that draws for another one: counted under `name`.
     pub(super) fn drawing_for(&self, of: &Pipeline, quad: bool, name: Name, ahead: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, if ahead { AHEAD } else { NOW }, false, Some(name))
+        self.shared.ask(of, quad, if ahead { AHEAD } else { NOW }, Place::Back, Some(name))
     }
 
     /// The same for one a draw wants in a moment: before all others that are made ahead.
     pub(super) fn prepare_next(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
-        self.shared.ask(of, quad, AHEAD, true, None)
+        self.shared.ask(of, quad, AHEAD, Place::Front, None)
+    }
+
+    /// Shiraz: the same for the rest of an effect while a draw stands still for a part of it.
+    pub(super) fn prepare_beside(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
+        self.shared.ask(of, quad, AHEAD, Place::Effect, None)
     }
 
     pub fn stats(&self) -> Stats {
@@ -822,8 +837,8 @@ impl Drop for Pipelines {
         let left: Vec<Arc<Made>> = {
             let mut q = lock(&self.shared.queues);
             q.over = true;
-            let Queues { now, ahead, .. } = &mut *q;
-            now.drain(..).chain(ahead.drain(..)).collect()
+            let Queues { now, effect, ahead, .. } = &mut *q;
+            now.drain(..).chain(effect.drain(..)).chain(ahead.drain(..)).collect()
         };
         self.shared.work.notify_all();
         for t in self.threads.drain(..) {
@@ -848,8 +863,8 @@ impl Drop for Made {
 }
 
 impl Shared {
-    /// `next`: not behind what is made ahead already. `called`: the name it is counted under.
-    fn ask(&self, of: &Pipeline, quad: bool, urgency: u8, next: bool, called: Option<Name>) -> Arc<Made> {
+    /// `place`: where among what is made ahead. `called`: the name it is counted under.
+    fn ask(&self, of: &Pipeline, quad: bool, urgency: u8, place: Place, called: Option<Name>) -> Arc<Made> {
         let quad = quad && of.compute.is_none();
         let key = key(of, quad);
         let known = lock(&self.all).get(&key).cloned();
@@ -874,10 +889,11 @@ impl Shared {
             if made.failed().is_none() {
                 // One made ahead so far stands in the other queue too: whoever comes to it second finds it begun.
                 let mut q = lock(&self.queues);
-                match urgency {
-                    NOW => q.now.push_back(made.clone()),
-                    _ if next => q.ahead.push_front(made.clone()),
-                    _ => q.ahead.push_back(made.clone()),
+                match (urgency, place) {
+                    (NOW, _) => q.now.push_back(made.clone()),
+                    (_, Place::Effect) => q.effect.push_back(made.clone()),
+                    (_, Place::Front) => q.ahead.push_front(made.clone()),
+                    (_, Place::Back) => q.ahead.push_back(made.clone()),
                 }
                 drop(q);
                 self.work.notify_one();
@@ -1019,6 +1035,12 @@ impl Shared {
                 return Some((made, false));
             }
             let [in_play, else_] = self.most_ahead;
+            if q.at_ahead < else_
+                && let Some(made) = q.effect.pop_front()
+            {
+                q.at_ahead += 1;
+                return Some((made, true));
+            }
             if q.at_ahead < in_play || q.at_ahead < else_ && !super::frames::somebody_plays() {
                 if let Some(made) = q.ahead.pop_front() {
                     q.at_ahead += 1;
@@ -1943,6 +1965,23 @@ pub(crate) mod tests {
         assert!(Arc::ptr_eq(&a.plan, &c.plan) && !Arc::ptr_eq(&a, &c));
         assert_eq!((a.rectangles, c.rectangles), (Rectangles::No, Rectangles::GeometryStage));
         assert_eq!(pipelines.stats(), Stats { waiting: 4, signatures: 2, plans: 2, ..Stats::default() });
+    }
+
+    #[test]
+    fn the_rest_of_an_effect_is_made_before_what_is_made_ahead_and_by_more_threads() {
+        let (Some(device), Some(pack)) = (device(), small_pack("effect")) else { return };
+        let mut pipelines = Pipelines::new(&device, pack, 0).unwrap();
+        std::sync::Arc::get_mut(&mut pipelines.shared).unwrap().most_ahead = [0, 2];
+        let with_mask = |sample_mask| described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() });
+        pipelines.prepare(&with_mask(1), false);
+        let effect = [2, 3].map(|n| pipelines.prepare_beside(&with_mask(n), false));
+        let wanted = pipelines.get(&with_mask(9), false);
+        for (want, ahead) in [(&wanted, false), (&effect[0], true), (&effect[1], true)] {
+            let (made, was_ahead) = pipelines.shared.next().unwrap();
+            assert!(Arc::ptr_eq(&made, want) && was_ahead == ahead);
+            pipelines.shared.make_one(&made);
+        }
+        assert_eq!(lock(&pipelines.shared.queues).at_ahead, 2);
     }
 
     #[test]

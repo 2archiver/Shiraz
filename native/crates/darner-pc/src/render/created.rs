@@ -199,6 +199,19 @@ pub(crate) fn pipelines(path: &Path) -> Result<Vec<Pipeline>, String> {
     list(&data).map(|l| l.0)
 }
 
+/// Shiraz: what stands behind the length of each whole record of a list's bytes.
+pub(super) fn records(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut r = Reader(data.strip_prefix(TAG).unwrap_or(&[]));
+    std::iter::from_fn(move || r.word().and_then(|len| r.take(len as usize)).ok())
+}
+
+/// Shiraz: the vertex program of a record, if it has one. Nothing else of it is read.
+pub(super) fn vertex_of(record: &[u8]) -> Option<u64> {
+    let (&n, programs) = record.split_first()?;
+    let one = programs.get(..usize::from(n) * 9)?.chunks_exact(9).find(|p| STAGES.get(usize::from(p[0])) == Some(&"vertex"))?;
+    Some(u64::from_le_bytes(one[1..].try_into().expect("eight bytes")))
+}
+
 /// The pipelines of a list, and how many of its bytes are whole.
 pub(super) fn list(data: &[u8]) -> Result<(Vec<Pipeline>, usize), String> {
     let mut r = Reader(data.strip_prefix(TAG).ok_or("not a list of pipelines")?);

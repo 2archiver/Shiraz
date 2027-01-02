@@ -92,6 +92,8 @@ pub(crate) struct Programs {
     wait: Duration,
     /// The list of what is drawn with, for the next start.
     drawn: Option<Drawn>,
+    /// Shiraz: what is drawn together when the engine first wants an effect.
+    families: super::family::Families,
     pub(crate) counts: Counts,
     failed: Mutex<Vec<String>>,
 }
@@ -107,6 +109,8 @@ pub(crate) struct Counts {
     waited_us: AtomicU64,
     /// Made because a draw waited for one that earlier runs met beside them.
     beside: AtomicU64,
+    /// Shiraz: compiled beside one of the same effect a draw waited for.
+    effect: AtomicU64,
     /// Threads whose draw waits now.
     standing: AtomicU64,
     /// Shiraz: draws that went on with the whole form of their pipeline while the one for the quad mask came.
@@ -146,7 +150,7 @@ pub(super) const WITHOUT_LIMIT: Duration = Duration::MAX;
 
 impl Programs {
     pub(crate) fn new(pipelines: Pipelines, describe: Describe, wait: Duration) -> Programs {
-        Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, drawn: None, counts: Counts::default(), failed: Mutex::default() }
+        Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, drawn: None, families: Default::default(), counts: Counts::default(), failed: Mutex::default() }
     }
 
     /// With the raw forms of `pack`.
@@ -373,6 +377,7 @@ impl Programs {
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
         self.beside(&p.of, quad);
+        self.rest_of_the_effect(&p.of, quad);
         let there = if self.wait == WITHOUT_LIMIT { self.stand_until_made(p, quad, made) } else { self.stand(p, [Some(made), None]) };
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
@@ -463,6 +468,25 @@ impl Programs {
                 self.counts.beside.fetch_add(1, Relaxed);
                 drop(self.pipelines.prepare(of, *quad));
             });
+        }
+    }
+
+    /// Shiraz: reads what [`Self::rest_of_the_effect`] looks in, on the thread of a start.
+    pub(crate) fn reads_families(&self, lists: &[std::path::PathBuf]) {
+        self.families.read(lists);
+    }
+
+    /// Shiraz: a second draw in a short time waits for the compiler with the same vertex program: the others of that effect are compiled beside it
+    /// ([`super::family`]), not each when its own draw has come to stand.
+    fn rest_of_the_effect(&self, of: &Pipeline, quad: bool) {
+        if of.vertex.is_none() || self.wait.is_zero() || self.pipelines.at_hand(of, quad) {
+            return;
+        }
+        let others = self.families.waits(of);
+        let n = others.iter().filter(|other| !self.pipelines.at_hand(other, false)).map(|other| self.pipelines.prepare_beside(other, false)).count();
+        if n > 0 {
+            self.counts.effect.fetch_add(n as u64, Relaxed);
+            tracing::info!("PC renderer: two draws of an effect waited for the driver: the {n} others that aren't on disk are compiled beside them (SHIRAZ_NATIVE_FAMILIES=0: one after the other)");
         }
     }
 
@@ -605,7 +629,7 @@ impl Programs {
         format!(
             "pipelines: {} objects of the engine's ({} not understood), {} made in {:.0} ms of threads (longest {:.0} ms), {} of them from disk in {:.0} ms, {} gone again ({} \
              may stay), {} waiting, {} failed; \
-             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for; {} draws of what fades were whole until that form was there; {}; {}",
+             {} draws left out until theirs is there, {} for good; waited {} ms, {} of them were being made ahead; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for, {} more of its effect; {} draws of what fades were whole until that form was there; {}; {}",
             n(&c.objects),
             n(&c.unknown),
             s.made,
@@ -625,6 +649,7 @@ impl Programs {
             self.pipelines.kept(),
             self.drawn.as_ref().map_or(0, Drawn::len),
             n(&c.beside),
+            n(&c.effect),
             n(&c.whole),
             shiraz_fixes::mesh_room::line(),
             super::driver::line()
