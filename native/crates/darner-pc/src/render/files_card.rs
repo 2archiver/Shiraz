@@ -1432,6 +1432,8 @@ impl Card {
         // SAFETY: a plain query into our own structure.
         unsafe { self.adapter.as_ref()?.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }.ok()?;
         let (room, used) = (limit::of(super::card::pretended(info.Budget)), info.CurrentUsage);
+        // (After another program took some of the card, it is not filled up again at once.)
+        let room = limit::steady(room);
         self.short.store(used + SHORT > room, Relaxed);
         // (What Windows still looks for room for need not be in its figures yet.)
         let came = self.came();
