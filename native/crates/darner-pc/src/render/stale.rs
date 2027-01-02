@@ -33,9 +33,10 @@ const PICTURES: usize = 8;
 const WIDE: u64 = 640;
 
 /// Whether the card is full is looked at after so many frames, and it is when less than so much is left of what Windows gives us: what is made then
-/// lies outside, and Windows leaves it there.
+/// lies outside, and Windows leaves it there. (Shiraz: as much as where the textures of the files begin to lose detail, `card::SHORT`. With less, they
+/// did so while pictures that are surely over with still lay on a card with 6 or 8 GB. Darner's `14ea15af` found that.)
 const LOOK: u32 = 30;
-const LEFT: u64 = 256 << 20;
+const LEFT: u64 = super::card::SHORT;
 /// So many bytes go beside the card at a time, and so many textures.
 const AT_A_TIME: u64 = 32 << 20;
 const FEW: usize = 16;

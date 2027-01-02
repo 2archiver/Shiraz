@@ -175,7 +175,7 @@ pub(super) fn pretended(room: u64) -> u64 {
 }
 
 /// So much of what Windows gives us is left free, or the card's memory is short.
-const SHORT: u64 = 768 << 20;
+pub(super) const SHORT: u64 = 768 << 20;
 /// And so much more until it is not any longer: what goes back at once, or beside the card, would else come and go from frame to frame.
 /// (origin: NOTICE.md)
 const NOT_SHORT: u64 = SHORT + (256 << 20);
