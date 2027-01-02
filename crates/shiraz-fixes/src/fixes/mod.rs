@@ -55,6 +55,7 @@ mod tables;
 mod task_end;
 mod texture_room;
 mod vehicle_buffers;
+mod water_clock;
 mod wheel_contacts;
 mod world_clear;
 
@@ -115,6 +116,7 @@ pub fn install(blake3_hex: &str, base: usize, has: Has) {
         ("step_locks", step_locks::install),
         ("sound_effects", sound_effects::install),
         ("loading", loading::install),
+        ("water_clock", water_clock::install),
         ("cars_in_view", cars_in_view::install),
         ("menu_button", crate::menu_button::install),
         ("saving", crate::saving::install),

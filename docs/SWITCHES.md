@@ -326,4 +326,5 @@ The first four are for the Default renderer (`SHIRAZ_XESS_OWN_MEMORY` for both),
 | --- | --- | --- |
 | `SHIRAZ_TEXTURE_SPREAD` | on | Default: when many streamed textures arrive at once, they go to the card over a few frames, not all in one. `0`: all in one, as up to 4.2. |
 | `SHIRAZ_SHORTER` | on | Native, NVIDIA cards: 79 of the game's own light, shadow and glass programs run in a shorter form that draws the same picture. `0`: the game's own, as up to 4.2. One or more program numbers with commas between: all but those. |
+| `SHIRAZ_WATER_CLOCK` | on | Both: small water at the shore and in pools moves by the time a frame took, a thirtieth of a second at the most. `0`: a thirtieth in every frame, as the game has it, so twice as fast at 60 fps. |
 | `SHIRAZ_RAIN` | on | Both renderers: falling drops are at least a pixel wide and three long, where the game's own are thinner than a pixel at low resolutions and can't be seen. `0`: as the game draws them. (After LarpCity's finding) |

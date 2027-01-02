@@ -2296,6 +2296,15 @@ impl Recorder {
             if ready != 0 {
                 return;
             }
+            // The objects lie about in the engine's memory, others for nearly every draw, and where one's record is stands in it: all of them are asked for
+            // first, so that the waits for them overlap. (After Mandy acda3b0c9, GPL-3.0-or-later. An address of nothing is asked for in vain.)
+            let (counts, mut lines) = layout.lines();
+            for (count, (bound, record)) in counts.into_iter().zip(engine::BOUND) {
+                for line in lines.by_ref().take(count) {
+                    use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+                    _mm_prefetch::<_MM_HINT_T0>(get::<usize>(self.ctx + bound + 8 * line.slot).wrapping_add(record) as *const i8);
+                }
+            }
             let (counts, mut lines) = layout.lines();
             for (kind, count) in counts.into_iter().enumerate() {
                 for line in lines.by_ref().take(count) {
