@@ -11,12 +11,21 @@
 //! with it, and the stage goes on after it: zones end in the order they
 //! began.
 //! A reader of the trace finds the frames by "the title's present".
+//!
+//! Shiraz: every build also keeps the longest stage and the longest host call
+//! since the last present ([`longest`]), for the line on a long frame: a
+//! player's logs had 0.2 to 1.1 s "preparing" that no copy explained, and
+//! nothing said where.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+
 use larp_tracy::Zone;
 
 /// A place or stage that has a zone.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
+#[repr(u8)]
 pub(crate) enum Place {
     // `Host::submit`, stage by stage.
     /// Waiting for the submission lock.
@@ -84,7 +93,64 @@ pub(crate) enum Kind {
     Host,
 }
 
+/// The longest since the last present: its microseconds above, the [`Place`] in the low byte.
+static LONGEST: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// What is shorter is not worth a write that other threads see.
+const WORTH: Duration = Duration::from_millis(2);
+
+/// A stage, or a host call inside one, that took so long.
+fn took(host: bool, place: Place, time: Duration) {
+    if time >= WORTH {
+        LONGEST[usize::from(host)].fetch_max((time.as_micros() as u64) << 8 | place as u64, Relaxed);
+    }
+}
+
+/// The longest stage and the longest host call since the last call of this, each with its milliseconds: "Steps 212.3, host call in Steps 210.9".
+pub(crate) fn longest() -> String {
+    let [stage, host] = LONGEST.each_ref().map(|longest| longest.swap(0, Relaxed));
+    let say = |longest: u64, what: &str| {
+        let name = NAMES.iter().find(|(place, _)| *place as u64 == longest & 0xff).map_or("?", |(_, name)| name);
+        format!("{what}{name} {:.1}", (longest >> 8) as f64 / 1e3)
+    };
+    match (stage, host) {
+        (0, 0) => "none over 2 ms".into(),
+        (stage, 0) => say(stage, ""),
+        (0, host) => say(host, "host call in "),
+        (stage, host) => format!("{}, {}", say(stage, ""), say(host, "host call in ")),
+    }
+}
+
+/// Forgets the frame's longest, where no line is written.
+pub(crate) fn forget_longest() {
+    for longest in &LONGEST {
+        longest.store(0, Relaxed);
+    }
+}
+
+/// The stages by the names they have in the log.
+const NAMES: [(Place, &str); 17] = [
+    (Place::Lock, "the submission lock"),
+    (Place::Plan, "planning copies"),
+    (Place::Blocked, "waiting for earlier work"),
+    (Place::Sweep, "the sweep"),
+    (Place::Begin, "waiting slots and events"),
+    (Place::AskOnce, "asking what was written"),
+    (Place::Steps, "the lists' copies"),
+    (Place::Preludes, "helper lists"),
+    (Place::Flush, "flushing copies"),
+    (Place::Snapshots, "snapshots"),
+    (Place::PiecesSend, "geometry"),
+    (Place::TextureSend, "textures"),
+    (Place::SmallSend, "small copies and tiles"),
+    (Place::CardBefore, "copies on the card"),
+    (Place::Execute, "handing over"),
+    (Place::After, "after handing over"),
+    (Place::Sync, "a submission waited for"),
+];
+
 thread_local! {
+    /// The stage of the submission this thread is in, and since when.
+    static SINCE: Cell<Option<(Place, Instant)>> = const { Cell::new(None) };
     /// The zone of the stage this thread is in.
     static STAGE: RefCell<Option<Zone>> = const { RefCell::new(None) };
 }
@@ -127,6 +193,8 @@ fn of(place: Place) -> Zone {
 /// A place's zone and the stage it interrupts, until the guard goes.
 #[must_use]
 pub(crate) struct Opened {
+    /// A submission: its last stage ends with it.
+    submission: bool,
     zone: Option<Zone>,
     outer: Option<Zone>,
 }
@@ -134,25 +202,29 @@ pub(crate) struct Opened {
 /// In `place` until the guard goes.
 pub(crate) fn enter(place: Place) -> Opened {
     if !larp_tracy::ON {
-        return Opened { zone: None, outer: None };
+        return Opened { submission: false, zone: None, outer: None };
     }
     let zone = of(place);
     let outer = STAGE.with(|s| s.take());
-    Opened { zone: Some(zone), outer }
+    Opened { submission: false, zone: Some(zone), outer }
 }
 
 /// `Host::submit` until the guard goes: its first stage is the lock.
 pub(crate) fn submission() -> Opened {
+    SINCE.set(Some((Place::Lock, Instant::now())));
     if !larp_tracy::ON {
-        return Opened { zone: None, outer: None };
+        return Opened { submission: true, zone: None, outer: None };
     }
     let zone = larp_tracy::zone!("submission");
     let outer = STAGE.with(|s| s.replace(Some(of(Place::Lock))));
-    Opened { zone: Some(zone), outer }
+    Opened { submission: true, zone: Some(zone), outer }
 }
 
 impl Drop for Opened {
     fn drop(&mut self) {
+        if self.submission && let Some((place, since)) = SINCE.take() {
+            took(false, place, since.elapsed());
+        }
         if !larp_tracy::ON {
             return;
         }
@@ -167,6 +239,11 @@ impl Drop for Opened {
 
 /// The next stage of a submission (or the next part of a place).
 pub(crate) fn to(place: Place) {
+    if let Some((was, since)) = SINCE.get() {
+        let now = Instant::now();
+        took(false, was, now - since);
+        SINCE.set(Some((place, now)));
+    }
     if !larp_tracy::ON {
         return;
     }
@@ -191,5 +268,35 @@ pub(crate) fn within(kind: Kind) -> Zone {
 /// `f`, a host call of the layer's own ([`Kind::Host`]).
 pub(crate) fn host<R>(f: impl FnOnce() -> R) -> R {
     let _host = within(Kind::Host);
-    f()
+    let Some((place, _)) = SINCE.get() else { return f() };
+    let began = Instant::now();
+    let done = f();
+    took(true, place, began.elapsed());
+    done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_longest_stage_and_host_call_of_a_frame_are_named() {
+        forget_longest();
+        assert_eq!(longest(), "none over 2 ms");
+        {
+            let _submission = submission();
+            to(Place::TextureSend);
+            host(|| std::thread::sleep(Duration::from_millis(12)));
+            to(Place::Execute);
+        }
+        let said = longest();
+        let [stage, call] = said.split(", ").collect::<Vec<_>>()[..] else { panic!("{said}") };
+        assert!(stage.starts_with("textures ") && call.starts_with("host call in textures "), "{said}");
+        // Outside a submission nothing is kept, and a frame begins with nothing.
+        host(|| std::thread::sleep(Duration::from_millis(4)));
+        assert_eq!(longest(), "none over 2 ms");
+        for (n, (place, _)) in NAMES.iter().enumerate() {
+            assert_eq!(*place as usize, n, "{place:?}");
+        }
+    }
 }

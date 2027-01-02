@@ -3469,7 +3469,8 @@ pub(crate) fn handle_released(handle: u64) {
 /// texture at a handle with no entry yet (its first: no older texture to
 /// show; the records written before it are its creation view, null).
 /// Either way a staged view of the handle is made again at its next use.
-pub(crate) fn handle_shows(handle: u64, key: [u32; 14], first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>) {
+/// Gives whether the texture waits behind the handle's entry.
+pub(crate) fn handle_shows(handle: u64, key: [u32; 14], first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>) -> bool {
     let serial = SERIAL.fetch_add(1, Relaxed);
     let frame = crate::frame::current();
     let replaced = with_registry(|r| {
@@ -3507,6 +3508,7 @@ pub(crate) fn handle_shows(handle: u64, key: [u32; 14], first: u32, shape: Arc<S
     if replaced {
         told(handle);
     }
+    !replaced
 }
 
 /// Publish a drain's completed exchanges in queue order. Each handle

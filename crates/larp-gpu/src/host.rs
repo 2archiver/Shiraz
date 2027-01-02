@@ -2042,6 +2042,14 @@ pub(crate) fn disable_thread_power_throttling() {
     }
 }
 
+/// The next frame's longest step begins with nothing, whether or not this one's was said.
+struct ForgetLongest;
+impl Drop for ForgetLongest {
+    fn drop(&mut self) {
+        crate::submitzones::forget_longest();
+    }
+}
+
 /// Per-frame microsecond breakdown slots for hitch diagnostics (`LARP_HITCH_MS`).
 pub(crate) const HITCH_PRESENT: usize = 0;
 pub(crate) const HITCH_DLSSFG: usize = 1;
@@ -17170,6 +17178,7 @@ impl Meter {
                 Ordering::Relaxed,
             );
             let spike = typical == 0 || dt_us >= typical.saturating_mul(2);
+            let _next = ForgetLongest;
             if thresh > 0
                 && u64::from(dt_us) >= thresh
                 && spike
@@ -17195,6 +17204,7 @@ impl Meter {
                     copyback_mb = format_args!("{:.2}", back[1] as f64 / 1e6),
                     draws = frame_draws,
                     making = crate::pipeline::making(),
+                    longest_step_ms = crate::submitzones::longest(),
                     "hitch: frame interval exceeded threshold"
                 );
                 #[cfg(feature = "diagnostics")]

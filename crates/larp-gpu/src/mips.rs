@@ -760,15 +760,15 @@ pub(crate) enum Op {
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Op {}
 
-static OPS: Mutex<Vec<Op>> = Mutex::new(Vec::new());
+static OPS: Mutex<spread::Waiting> = Mutex::new(spread::Waiting::new());
 
 fn queue(ops: impl IntoIterator<Item = Op>) {
     OPS.lock().unwrap_or_else(|e| e.into_inner()).extend(ops);
 }
 
-/// What waits for the submission about to start, in order.
+/// What waits for the submission about to start, in order, less a part of a burst ([`spread`]).
 pub(crate) fn take() -> Vec<Op> {
-    std::mem::take(&mut *OPS.lock().unwrap_or_else(|e| e.into_inner()))
+    OPS.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// The record of `handle`, or the premise its use breaks: not of a
@@ -2545,12 +2545,18 @@ fn complete(
 /// behind the handle's entry until the drain that takes these ops has
 /// sent them (`crate::texevents::handle_shows`, `handles_sent`): that drain
 /// finds it waiting, as the registry has it before the ops are queued.
+/// Only finer levels than `r` shows, of a texture that waits so, may be left
+/// for a later drain ([`spread`]).
 fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>, mut ops: Vec<Op>) {
     ops.push(Op::Shows { handle, hosted: hosted.clone() });
     add(EXCHANGED, 1);
+    let finer = r.loaded.is_none() && r.shown.as_ref().is_some_and(|(shown, ..)| first < *shown);
     let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
-    crate::texevents::handle_shows(handle, r.key, first, shape, hosted);
+    let waits = crate::texevents::handle_shows(handle, r.key, first, shape, hosted);
     queued.extend(ops);
+    if !(waits && finer) {
+        queued.last_goes_now();
+    }
 }
 
 /// A plain image of a texture's level ([`cpu_image`]: level 0;
@@ -2847,6 +2853,7 @@ pub(crate) fn submission() {
 }
 
 mod maintenance;
+mod spread;
 
 /// Never queue the submission behind a storage worker just to trim the
 /// cache (the contention described in MrHumanRebel's VODKA #947). A split
@@ -3416,6 +3423,7 @@ pub fn hand_out_loaded(l: &Loaded) -> u64 {
                 let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
                 crate::texevents::handle_shows(handle, key, 0, shape, hosted.clone());
                 queued.extend(upload.into_iter().chain([Op::Shows { handle, hosted }]));
+                queued.last_goes_now();
             }
         }
         handle
@@ -3519,7 +3527,9 @@ fn publish_loaded_detile(handle: u64, job: &LoadedDetile, upload: Option<Op>, re
         {
             loading.readback = readback;
             loading.landing = None;
-            queue(upload.into_iter().chain([Op::Shows { handle, hosted: job.hosted.clone() }]));
+            let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
+            queued.extend(upload.into_iter().chain([Op::Shows { handle, hosted: job.hosted.clone() }]));
+            queued.last_goes_now();
         }
     });
 }
