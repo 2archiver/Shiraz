@@ -222,6 +222,26 @@ fn presents_go_round_with_few_lists_and_let_go_of_what_they_showed() {
     assert!(said.is_empty(), "{}", said.join(" | "));
 }
 
+/// A list that was begun for a frame that failed before it went to the card begins again for the next.
+#[test]
+fn a_list_that_never_went_to_the_card_begins_again() {
+    let Some(gpu) = Gpu::get() else { return };
+    // SAFETY: a plain creation.
+    let queue = unsafe { gpu.device.CreateCommandQueue::<ID3D12CommandQueue>(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }) }.unwrap();
+    let mut air = Air::new(&gpu.device).unwrap();
+    // Two frames fail after theirs was begun, one goes to the card, one more fails, and the next goes again.
+    for flies in [false, false, true, false, true] {
+        let i = air.open(&gpu.device).unwrap();
+        if flies {
+            air.fly(i, &queue).unwrap();
+            air.wait(air.n).unwrap();
+        }
+    }
+    assert_eq!((air.all.len(), air.n), (1, 2));
+    let said = gpu.complaints();
+    assert!(said.is_empty(), "{}", said.join(" | "));
+}
+
 /// An overlay, say, that keeps the window's buffers when they go: other ones are to be seen all the same.
 #[test]
 fn a_window_whose_old_buffers_somebody_holds_shows_new_ones() {
@@ -985,4 +1005,36 @@ fn the_game_ends_when_the_device_is_gone() {
     unsafe { device.cast::<ID3D12Device5>().unwrap().RemoveDevice() };
     ends_if_gone(&device, "a test's failure");
     println!("gone: goes on");
+}
+
+/// And when the window goes on taking pictures of a card that is gone, as Streamline's does: once a list of ours has found that out.
+#[test]
+fn the_game_ends_though_the_window_takes_pictures_of_a_card_that_is_gone() {
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4};
+    const CHILD: &str = "DARNER_TEST_GONE_UNSAID";
+    if std::env::var_os(CHILD).is_none() {
+        let name = std::thread::current().name().unwrap().to_owned();
+        let ended = std::process::Command::new(std::env::current_exe().unwrap()).args([&name, "--exact", "--nocapture"]).env(CHILD, "1").output().unwrap();
+        let said = String::from_utf8_lossy(&ended.stdout);
+        assert!(said.contains("not known yet: goes on") && !said.contains("known: ends not"), "{said}");
+        assert_eq!(ended.status.code(), Some(0x887A_0005_u32 as i32), "{said}");
+        return;
+    }
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain creations.
+    unsafe {
+        let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).unwrap();
+        let soft: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
+        D3D12CreateDevice(&soft, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
+    }
+    let device = device.unwrap();
+    ends_if_stopped(&device);
+    // SAFETY: a device of this process alone, which has no other use for it.
+    unsafe { device.cast::<ID3D12Device5>().unwrap().RemoveDevice() };
+    ends_if_stopped(&device);
+    println!("not known yet: goes on");
+    super::super::crash::stops();
+    ends_if_stopped(&device);
+    println!("known: ends not");
 }

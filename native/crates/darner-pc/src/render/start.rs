@@ -136,9 +136,12 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
             .with_vertices(super::corners::Vertices::asked()),
     );
     super::rr::raw_is_there(pack.any_raw());
-    let most = std::env::var("DARNER_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(kept_here);
+    let asked = std::env::var("DARNER_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok());
+    let most = asked.unwrap_or_else(kept_here);
     let preload = preload::asked(most);
-    let pipelines = Pipelines::with(&device, pack.clone(), PIPELINE_THREADS, compiled)?.at_most(most).without(broken(&device, folder.as_deref())).guarded(without_it);
+    let pipelines = Pipelines::with(&device, pack.clone(), PIPELINE_THREADS, compiled)?.at_most(most);
+    let pipelines = if asked.is_none() { pipelines.as_memory_allows() } else { pipelines };
+    let pipelines = pipelines.without(broken(&device, folder.as_deref())).guarded(without_it);
     let space = Arc::new(Space::new(&device)?);
     let textures = Arc::new(Textures::new(&device)?);
     // (Before the first frame nobody has asked how much memory there is: [`card::small`] does not know yet.)

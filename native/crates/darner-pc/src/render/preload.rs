@@ -62,7 +62,7 @@ fn limit(said: Option<&str>, total: u64, free: Free, most: usize) -> usize {
     match said.and_then(|n| n.trim().parse::<usize>().ok()) {
         Some(n) => room.min(n).min(most),
         // (The smallest kind of PC stays as it is: its few places are for what it draws with.)
-        None if kept_with(total) == KEPT => 0,
+        None if kept_with(total, 0, 0) == KEPT => 0,
         None => room.min(most.saturating_sub(ROOM)),
     }
 }

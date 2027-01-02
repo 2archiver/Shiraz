@@ -166,6 +166,8 @@ impl Screen {
             super::neural::not_run();
             ends_if_gone(&s.device, &why);
             note(&mut s.whys, why);
+        } else {
+            ends_if_stopped(&s.device);
         }
     }
 
@@ -197,6 +199,14 @@ fn ends_if_gone(device: &ID3D12Device, why: &str) {
         let told = super::crash::told(device);
         super::neural::lost();
         system::lost(&format!("a present: {why}{told}"));
+    }
+}
+
+/// The window took the picture. That says nothing where Streamline is between us and it: it takes every picture of a card that is gone, a tenth of a
+/// second later each time, and the game stood there with a still picture and its sound until the player ended it.
+fn ends_if_stopped(device: &ID3D12Device) {
+    if super::crash::stopped() {
+        ends_if_gone(device, "the card stopped before it, though the window took the picture");
     }
 }
 
@@ -731,6 +741,8 @@ impl Sheet {
 struct Flight {
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList7,
+    /// It was begun and has not gone to the card: something else failed before it could.
+    open: bool,
     until: u64,
     pictures: Vec<Arc<Tex>>,
     keeps: Vec<Box<dyn std::any::Any + Send>>,
@@ -817,7 +829,7 @@ impl Air {
                     list.Close().map_err(err("the present's list"))?;
                     (allocator, list.cast::<ID3D12GraphicsCommandList7>().map_err(err("a list that knows barriers"))?)
                 };
-                self.all.push(Flight { allocator, list, until: 0, pictures: Vec::new(), keeps: Vec::new() });
+                self.all.push(Flight { allocator, list, open: false, until: 0, pictures: Vec::new(), keeps: Vec::new() });
                 self.all.len() - 1
             }
         };
@@ -827,9 +839,14 @@ impl Air {
         f.keeps.clear();
         // SAFETY: the card is through with both.
         unsafe {
+            if std::mem::take(&mut f.open) {
+                // (One that is still open cannot begin again. What was recorded is not wanted, nor is what the list thinks of it.)
+                let _ = f.list.Close();
+            }
             f.allocator.Reset().map_err(err("the present's list again"))?;
             f.list.Reset(&f.allocator, None).map_err(err("the present's list again"))?;
         }
+        f.open = true;
         Ok(i)
     }
 
@@ -838,6 +855,7 @@ impl Air {
         let f = &mut self.all[i];
         self.n += 1;
         f.until = self.n;
+        f.open = false;
         // SAFETY: a list of ours, closed here; what it uses is kept with it.
         unsafe {
             f.list.Close().map_err(err("the present's list closes"))?;

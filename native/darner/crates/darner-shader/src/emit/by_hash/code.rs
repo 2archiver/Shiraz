@@ -2250,7 +2250,7 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
     },
     // Shiraz 4.2, as in the other renderer since 3.2: from Suspect (DKSus17/Suspect v2.1.0 d0ef59b, GPL-3.0,
     // engine/crates/suspect-shader/src/emit/by_hash/code.rs), unchanged:
-    // CS_Visibility (369cbe906ea72764), the particle emitters' counts. Its two nested loops run
+    // The count of what is seen (369cbe906ea72764), the particle emitters' counts. Its two nested loops run
     // over counts read from constants (512 emitters in groups of 64, 3 views): with counts of
     // other data in their place, 4,096 x 4,096 rounds held the card in one thread group until
     // Windows reset it. The groups of emitters end at 64 (s_min_u32 s94, s94, 64 after the
@@ -2271,7 +2271,7 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
     // capped by hofnim (PascalVODKA PR #36, ab32ddd21, shipped in PascalVODKA 0.9.0). The words
     // below are hofnim's, unchanged.
     //
-    // 909d7b7af414d9e0 (PS_DeferredTextured) writes the screen's emissive as its colour times
+    // 909d7b7af414d9e0 (a textured surface) writes the screen's emissive as its colour times
     // 1/L, the lux buffer's second dword; L (ComputeLuxCompressionInfoSmooth, up to 256) rises
     // with the scene's brightness, and the lighting multiplies the emissive back by L. On
     // screen that leaves the colour times the exposure alone: readable in the evening, about a
@@ -2340,7 +2340,7 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
             0x0E40_3B1B, // v_mul_legacy_f32 v32, v27, v29
         ],
     },
-    // Shiraz 4.2, as in the other renderer: small squares on burning objects where two of them meet. CS_EntityFireClassify (41aa4d3d51094531)
+    // Shiraz 4.2, as in the other renderer: small squares on burning objects where two of them meet. The sort of burning places (41aa4d3d51094531)
     // sorts tiles of 8x8 pixels, a console wave of 64 lanes each, into those with one record for all their pixels and those with several, by
     // the record of the wave's first marked lane. A wave of 32 lanes is half a tile, and each half asked its own first lane: a tile with one
     // record in its first half and another in the second passed for a tile of one. The answer is always "several" here, whose program reads the

@@ -1207,6 +1207,24 @@ fn zero_host_budget_never_allocates_snapshots() {
     b.quiet();
 }
 
+/// The line of a slot that was waited for in vain finds its texture among many, and others have the books in between.
+#[test]
+fn a_slots_textures_are_found_a_few_at_a_time() {
+    let Some(b) = Bench::new() else { return };
+    let file = File::new(described(3, 256, 256, 1, 9, 98), 3);
+    let handles: Vec<u64> = (0..2 * super::SAID_AT_ONCE + 1).map(|_| b.port.hand_out(&file.range(Kind::Whole, 0, None))).collect();
+    for (at, slot) in [(0, 7), (super::SAID_AT_ONCE - 1, 8), (super::SAID_AT_ONCE, 9), (2 * super::SAID_AT_ONCE, 10), (3, 11), (super::SAID_AT_ONCE + 3, 11)] {
+        b.port.view(handles[at], slot, slot + 100, None);
+    }
+    for slot in 7..11 {
+        let said = b.port.said_of(slot);
+        assert!(said.starts_with(&format!("turn {},", slot + 100)) && !said.contains("; "), "{said}");
+    }
+    assert_eq!(b.port.said_of(11).matches("turn 111,").count(), 2);
+    assert_eq!(b.port.said_of(12), "of nobody's");
+    b.quiet();
+}
+
 /// What a handle had comes out of the books whole, so that nobody lets go of it while they are locked.
 #[test]
 fn a_texture_nothing_names_is_let_go_of_outside_the_books() {
