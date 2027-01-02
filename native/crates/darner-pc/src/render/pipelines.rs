@@ -1200,6 +1200,19 @@ impl Programs {
         Ok(Self { first, pixel })
     }
 
+    /// What runs in the place of `first` and `pixel` where the driver refuses the two: of one of ours ([`super::renewed`], [`super::shorter`]) the pack's
+    /// own, else the plain form of the first. Nobody knows which of the two it refuses, so both go. None: there is no other form of either. (After Mandy
+    /// 23fda51d2, GPL-3.0-or-later: a pixel program of ours had no way back.)
+    fn behind(&self, pack: &Pack, first: &[u8], pixel: Option<&Taken>) -> Option<(Option<Code>, Option<Code>)> {
+        let of = &self.first;
+        let first = pack.own(of.hash, of.stage, first).or_else(|| pack.plain(of.hash, of.stage));
+        let pixel = match (&self.pixel, pixel) {
+            (Pixel::Of(p), Some(Taken::Of(code))) => pack.own(p.hash, p.stage, code),
+            _ => None,
+        };
+        (first.is_some() || pixel.is_some()).then_some((first, pixel))
+    }
+
     /// Has the pack look whether these are what was written in it, for something is wrong with them.
     fn look(&self, pack: &Pack) {
         pack.look_at(&self.first.code);
@@ -1275,7 +1288,7 @@ struct Chosen {
     name: Name,
     /// Without what nobody reads ([`mesh_room`]).
     less: bool,
-    /// Another form of the first program, in the place of one this driver cannot compile.
+    /// Another form of the programs, in the place of one this driver cannot compile.
     own: bool,
 }
 
@@ -1337,13 +1350,13 @@ impl Recipe {
         make().or_else(|why| if !own.get() && self.is_own(pack, broken) { make() } else { Err(why) }).map_err(|why: String| self.wrong(pack, &why))
     }
 
-    /// The driver refused pipeline `name`. Where the pack has its program in a plain form too, that is taken from now on: with this card, driver and
-    /// build of Direct3D, for the list is of those.
+    /// The driver refused pipeline `name`. Where there is another form of its programs ([`Programs::behind`]), that is taken from now on: with this card,
+    /// driver and build of Direct3D, for the list is of those.
     fn refused(&self, device: &ID3D12Device2, pack: &Pack, broken: Option<&Broken>, name: Name) {
-        let of = &self.programs.first;
+        let other = || self.programs.code(pack).is_ok_and(|(first, pixel)| self.programs.behind(pack, &first, pixel.as_ref()).is_some());
         // SAFETY: a plain query. (A device that is gone refuses everything.)
-        if let Some(broken) = broken.filter(|_| pack.plain(of.hash, of.stage).is_some() && unsafe { device.GetDeviceRemovedReason() }.is_ok()) {
-            tracing::warn!("PC renderer: the driver refuses {}, so its plain form is made ({name:032x})", self.programs);
+        if let Some(broken) = broken.filter(|_| other() && unsafe { device.GetDeviceRemovedReason() }.is_ok()) {
+            tracing::warn!("PC renderer: the driver refuses {}, so its other form is made ({name:032x})", self.programs);
             broken.add(name, &self.programs.to_string());
         }
     }
@@ -1362,10 +1375,10 @@ impl Recipe {
         }
         let name = self.name_with(&first, pixel.as_deref(), false);
         if cannot(name) {
-            let of = &self.programs.first;
-            if let Some(own) = pack.own(of.hash, of.stage, &first).or_else(|| pack.plain(of.hash, of.stage)) {
-                let name = self.name_with(&own, pixel.as_deref(), false);
-                return Ok(Chosen { first: own, pixel, name, less: false, own: true });
+            if let Some((own, own_pixel)) = self.programs.behind(pack, &first, pixel.as_ref()) {
+                let (first, pixel) = (own.unwrap_or(first), own_pixel.map(Taken::Of).or(pixel));
+                let name = self.name_with(&first, pixel.as_deref(), false);
+                return Ok(Chosen { first, pixel, name, less: false, own: true });
             }
         }
         Ok(Chosen { first, pixel, name, less: false, own: false })
@@ -2434,7 +2447,10 @@ pub(crate) mod tests {
         let broken = pipelines.broken().unwrap();
         let Chosen { first: code, name, own: is, .. } = recipe.code(&pack, Some(broken)).unwrap();
         assert!(*code == *ours && !is);
-        broken.add(name, "compute 0e90505eff274aa4");
+        // (The pack has no plain form of it: that it is one of ours is enough.)
+        assert!(pack.plain(RENEWED, Stage::Compute).is_none());
+        recipe.refused(&pipelines.shared.device, &pack, Some(broken), name);
+        assert!(broken.has(name));
         let Chosen { first: code, name: other, own: is, .. } = recipe.code(&pack, Some(broken)).unwrap();
         assert!(*code == *own && other != name && is && recipe.is_own(&pack, Some(broken)));
         assert_eq!(pipelines.missing(&of, false).unwrap(), (Missing::Whole, other), "it is one to be made");

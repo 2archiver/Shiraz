@@ -125,6 +125,11 @@ impl Ready {
             compiled::name(compiled::name(of, &is.map_or(u64::MAX, |m| m.len()).to_le_bytes()), &time.to_le_bytes())
         });
         let of = super::kin::word(of);
+        // (Other programs in a shorter form: their pipelines are others, and are made before play and not in it.)
+        let of = match super::shorter::named() {
+            NAMELESS => of,
+            named => compiled::name(of, &named.to_le_bytes()),
+        };
         Ready { folder: folder.to_owned(), file: folder.join(format!("ready-{:016x}.bin", program as u64)), of }
     }
 

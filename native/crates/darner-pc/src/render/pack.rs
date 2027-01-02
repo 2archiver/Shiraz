@@ -375,7 +375,7 @@ impl Pack {
         let code = self.other(hash, stage).unwrap_or_else(|| {
             let code = self.code(entry);
             // (The newer ones are all of the usual form: in the place of a raw one it would be as if nobody had asked for that.)
-            match super::renewed::of(hash, stage, &code).filter(|_| !self.is_raw) {
+            match self.newer(entry, hash, stage, &code).filter(|_| !self.is_raw) {
                 Some(newer) => Code { map: Arc::new(Map::ours(newer)), at: 0, len: newer.len() },
                 None => code,
             }
@@ -385,8 +385,22 @@ impl Pack {
 
     /// The pack's own code of program `hash`, where `ours` is the newer one that runs in its place.
     pub(super) fn own(&self, hash: u64, stage: Stage, ours: &[u8]) -> Option<Code> {
-        let code = self.code(self.entry((hash, stage, USUAL))?);
-        (super::renewed::of(hash, stage, &code)? == ours && *code != *ours).then_some(code)
+        let entry = self.entry((hash, stage, USUAL))?;
+        let code = self.code(entry);
+        (self.newer(entry, hash, stage, &code)? == ours && *code != *ours).then_some(code)
+    }
+
+    /// What runs in the place of the pack's `code` of program `hash`: a newer one, or a shorter one ([`super::shorter`]).
+    fn newer(&self, entry: &Entry, hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
+        super::renewed::of(hash, stage, code).or_else(|| super::shorter::of(hash, stage, &self.map.bytes()[entry.at..entry.at + entry.bindings], code))
+    }
+
+    /// Says how many shorter programs run in the place of these ([`super::shorter`]).
+    pub(super) fn say_shorter(&self) {
+        super::shorter::say(|hash, stage| {
+            let entry = self.entry((hash, stage, USUAL))?;
+            Some((&self.map.bytes()[entry.at..entry.at + entry.bindings], self.code(entry)))
+        });
     }
 
     /// The code of a joined program: of `stage` `Mesh` under a key of [`super::joined`], of `Pixel` or `Quad` under the program's hash.

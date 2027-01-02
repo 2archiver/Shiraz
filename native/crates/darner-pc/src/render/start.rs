@@ -136,6 +136,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
             .with_vertices(super::corners::Vertices::asked()),
     );
     super::rr::raw_is_there(pack.any_raw());
+    pack.say_shorter();
     let asked = std::env::var("DARNER_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok());
     let most = asked.unwrap_or_else(kept_here);
     let preload = preload::asked(most);

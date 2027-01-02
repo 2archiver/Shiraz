@@ -128,6 +128,7 @@ mod rows_asked;
 mod runaway;
 mod sampler_places;
 pub(crate) mod samplers;
+mod shorter;
 mod sizes;
 pub(crate) mod slow;
 pub(crate) mod smooth;

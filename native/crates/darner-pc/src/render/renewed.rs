@@ -79,12 +79,12 @@ fn sun_holds(vendor: u32, name: &str, driver: u64, wine: bool) -> bool {
     vendor == NVIDIA && !wine && !(wrong && classify_adapter_description(name) == Arch::Blackwell)
 }
 
-fn word(bytes: &[u8], at: usize) -> Option<u32> {
+pub(super) fn word(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
 /// A part of a program's container.
-fn part<'a>(code: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
+pub(super) fn part<'a>(code: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
     let parts = word(code, 28)?.min(64) as usize;
     let part = (0..parts).filter_map(|i| word(code, 32 + 4 * i)).map(|at| at as usize).find(|&at| code.get(at..at + 4) == Some(name))?;
     code.get(part + 8..part + 8 + word(code, part + 4)? as usize)
@@ -96,7 +96,7 @@ fn traces(code: &[u8]) -> bool {
 }
 
 /// Kind, space, first and last register of everything a program declares to bind (the `PSV0` part of its container), in order.
-fn declared(code: &[u8]) -> Option<Vec<[u32; 4]>> {
+pub(super) fn declared(code: &[u8]) -> Option<Vec<[u32; 4]>> {
     let data = part(code, b"PSV0")?;
     let list = 4 + word(data, 0)? as usize;
     let count = word(data, list)? as usize;
