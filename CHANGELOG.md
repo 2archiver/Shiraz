@@ -1,5 +1,42 @@
 # Changelog
 
+## 4.3 — Shiraz 4.3: rain you can see, fewer crashes, steadier frames in both renderers
+
+Nothing here needs a setting, and there's no new one. The GTX 1650 is still the card Shiraz is made for. What helps other cards is in here where it costs a 1650 nothing.
+
+**Both renderers**
+
+- **Falling rain can be seen.** The game always drew the drops that fall in front of the camera, but on a PC they came out about an eighth of a pixel wide, so hardly any of them ever hit a pixel. They now have a smallest size, a little over one pixel across. LarpCity found the cause. Everything else about rain is as it was. Two shaders are made again for it. `SHIRAZ_RAIN=0` turns it off.
+- **Thirteen more causes of crashes and standstills are closed.** Ground that goes away under a car's wheel, parts of an object that has just broken, a hit that belongs to nobody, a menu page on another screen, scripts that read or copy through nothing, and lists and pools that were full. Most were found by Mandy, others by Coroq, LarpCity, Darner, PengVIn, Tequila and larp-more-better.
+- **Fewer of the game's workers run at once on processors with 12 threads or fewer.** In a player's log they got in each other's way: a worker that was woken often started 45 to 94 millionths of a second late, thousands of times a frame. Shiraz times both ways once while you play and keeps the new one only if frames get shorter. If jobs have to wait, all workers are woken again. The idea is LarpCity's. `SHIRAZ_WORKERS=0` turns it off.
+- **Water near the shore moves at the right speed.** It moved a thirtieth of a second in every frame, however long the frame took, so at 12 fps it was in slow motion. From Mandy.
+
+**Default**
+
+- **A burst of new textures no longer holds one frame up.** Logs show single frames of 0.2 to 1.1 seconds with no reason given. When many textures arrive together, the finer versions of textures you already see now go out over a few frames. Anything you couldn't see without still goes at once. The log names the step that took long in any long frame.
+- **Lamps no longer go missing in triangles on glass.** It happened at picture heights like 608 or 368, which is what the upscalers use. Native had this already, from Darner.
+- **No dark grain on ground a moving car uncovers.** That ground showed coarse, noisy light for up to 15 frames. Its light is now evened out until there's enough of it. Native had this already, from Darner; this form is after LarpCity's.
+- **A loop in the game that only costs time on a PC is left out.** It wrote the processor's memory back for a console's card. From LarpCity.
+
+**Native**
+
+- **The longest freeze we've seen should be gone.** On a player's GTX 1660 Ti the game stood still for 41 seconds while 30 shaders of one effect were made one after the other. Two things stop that: Prepare Shaders now makes them before you play, with more than 500 others that players had to wait for, and if an effect is missing anyway, its shaders are made side by side. `SHIRAZ_NATIVE_FAMILIES=0` turns the second off.
+- **Native can't stand still for good while two parts of the card wait for each other.** That was possible since 4.2. Found by Mandy.
+- **79 of the game's light, shadow and glass shaders run in a shorter form on NVIDIA cards**, with the same picture. Most are Tequila's, by way of Mandy. On a GTX 1650 we expect 1 to 2 % of a frame, which is an estimate. `SHIRAZ_SHORTER=0` turns them off.
+- **Less is copied to the card each frame, and finished work goes to it sooner**, so it stands idle less. From Mandy. `SHIRAZ_EARLY_LISTS=0` turns off the second.
+- **The card isn't filled up again right after another program took some of its memory.** Windows moved textures off the card each time. Native now stays at the lower limit for two minutes. From Mandy. `SHIRAZ_CARD_STEADY=0` turns it off.
+- **Old pictures leave a full card earlier**, when less than 768 MB is free instead of 256.
+- **PCs with 16 GB keep twice as many shaders ready**, if they have the memory. From Darner.
+- **Without ray tracing, a street seen from inside a garage keeps the light of the sky.** From Darner.
+- **Frame generation with FSR leaves no light trail behind cars and no bright edges.** Waypoints move smoothly in the frames between, with FSR and with DittoSR. From Darner.
+- **The log and the menu say what XeSS frame generation really makes on your card.** On anything that isn't an Intel card that's one frame between two, so 2x. Native said "up to 3".
+
+**About 4.2:** its notes said that a missing shader holds the game up for a quarter of a second at most. In Native that's only true for solid shapes in the world. Light, shadows and effects still wait for theirs, because leaving them out would show. That's what the two changes above are for.
+
+**Still open:** 4.3 passes the checks on Windows, but it hasn't been played on a real graphics card yet, so what it gives in fps and smoothness isn't measured. In Benchmark mode Native still fails one check, the one about loop limits. One of Native's renderer tests fails on the test PC's software graphics, as it has since 3.8.
+
+Thanks to Mandy, Darner, LarpCity, Tequila, Coroq, NebulaLauncher and the others whose work is in here, to Dagorhir for showing what steady frames come from, and to the players who sent logs. docs/CREDITS.md and UPSTREAMS.md name the work, and docs/OWN_AND_PORTED.md says what is Shiraz's own.
+
 ## 4.2 — Shiraz 4.2: shorter shader freezes, more cars in view, better light in Native without ray tracing
 
 **You pick the renderer on the Play page now**, Default or Native. Default is still the one you get. Nothing here needs a setting. One setting changes by itself: Quick Start is off now, see Default.

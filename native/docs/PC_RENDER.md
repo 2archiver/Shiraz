@@ -1066,6 +1066,18 @@ the place of every thread, and after 90 the player is asked: Retry starts the ga
 `crates/shiraz-fixes/src/beat.rs`, for both renderers. Where long frames come at even distances, one line says how far apart they are, how long they and the frames between take,
 and which waits are longer in them. `SHIRAZ_BEAT=0`: no such line.
 
+### The shaders of one effect
+
+`render/family.rs`. The engine draws some effects with one vertex program and many pixel programs in the same frame, thirty for the one behind the longest freeze a log has
+(41 s). Each draw stands still for its own pipeline, so the driver made them one after the other. When a second draw within ten seconds waits for the compiler with the same
+vertex program, the lists say what else the effect has, and what is not on disk is made beside it: before all else that is made ahead, and on as many threads as in a menu.
+Families are read from the lists once, on the thread of a start. `SHIRAZ_NATIVE_FAMILIES=0`: nothing of it.
+
+### Room on the card after another program took some
+
+`render/limit.rs` `steady`. Windows lowers what this program may have when another one wants memory, and raises it again a moment later. Filling the room at once had Windows move
+textures off again the next time. The textures go by the lowest limit of the last two minutes. `SHIRAZ_CARD_STEADY=0`: by the limit of the moment.
+
 ## Looking at it
 
 * Every twenty seconds, and every minute after the first ten (`DARNER_PC_RENDER_EVERY=<n>`: every n frames), each part writes a line of counts. What was refused, and why, is in the first and the last line.

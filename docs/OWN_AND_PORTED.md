@@ -1,4 +1,4 @@
-# Shiraz 4.2: what is Shiraz's own, and what is ported
+# Shiraz 4.3: what is Shiraz's own, and what is ported
 
 Shiraz has two renderers: Default, built on VODKA, and Native. This list is about Native. Its base is Darner's native program (Darner v2026.12.26.01, `152ae6a2a`,
 https://git.gtahub.st/TrustNo1/Darner, GPL-3.0-or-later), with its keyboard and mouse layer TrueKeys by FiveNine (GPL-3.0-only). This list says, part
@@ -6,7 +6,7 @@ by part, what Shiraz wrote, what it took and changed, and what it took as it was
 
 **Share of the code.** In 3.9, of about 490,100 lines of Rust under `native/`, about 7,300 (1.49%) were Shiraz's own, written since the import. Most of
 the renderer is still Darner's code as it was. What makes Shiraz different is in the parts below, not in the size of the change. 3.8 brought in about 8,400 lines ported from
-Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. In 4.2 it is about 11,900 of 499,200 lines (2.4%), without the taking apart of mesh programs, which is SlopFactory's and Visix's, and without the light for probes, which is Darner's. The fixes both
+Mandy and Vodka Continued, and 3.9 about 3,000 from Darner, Beer and Visix. None of these are counted as Shiraz's. **In 4.0** the count is about 8,300 of 491,700 lines (1.69%). The three rewritten programs for clouds and fog, about 2,000 lines of shader code, are not in it, because only Rust is counted. In 4.1 it is about 9,500 of 493,800 lines (1.9%), with what came from Darner, Mandy, Tequila, clancy-larp and Vodka Continued left out. In 4.2 it is about 11,900 of 499,200 lines (2.4%), without the taking apart of mesh programs, which is SlopFactory's and Visix's, and without the light for probes, which is Darner's. In 4.3 it is about 12,900 of 502,700 lines (2.6%): some 1,050 lines more, without what came from Darner and Mandy. The fixes both
 renderers share (`crates/shiraz-fixes`) are not under `native/` either: about 2,100 lines of 3.9's there are Shiraz's own, and are not in the share.
 
 How it is counted: `git blame` of every Rust file under `native/` changed since the import (`4fa7cd620`), counting the lines whose last change is a
@@ -29,6 +29,11 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | What it is | Where |
 | --- | --- | --- |
+| 4.3: rain that can be seen | The drops before the eye have a smallest size in pixels. In both renderers, with a switch and tests. That they are thinner than a pixel was found by LarpCity (`66822712`). | `larp-shader` and `darner-shader` `emit/lower/rain.rs`, `crates/shiraz-fixes/src/rain.rs` |
+| 4.3: an effect's shaders side by side | Native: when a second draw waits for the compiler with the same vertex program, the lists say what else the effect is drawn with, and all of it is compiled at once. | `render/family.rs` |
+| 4.3: a burst of textures over a few frames | Default: what a texture costs and what a frame may spend on them. What may wait and what stays together is from larp-more-better, by way of Tequila and Mandy. | `larp-gpu/src/mips/spread.rs` |
+| 4.3: how many workers are awake | On processors with few threads: measured once in play, kept only if frames get shorter, and all are woken where jobs wait. In both renderers. That fewer may be better is LarpCity's find. | `crates/shiraz-fixes/src/workers.rs` |
+| 4.3: the step a long frame spent its time in | Default's log names it. | `larp-gpu/src/submitzones.rs` |
 | 4.2: which way shapes are drawn | The game's mesh programs or the vertex programs inside them, measured in play on each PC, and the faster way stays; nothing is compiled in play for it. How the numbers of the corners get to the draws is written for each renderer. In both. (Taking the programs apart is under "Ported and changed".) | `crates/shiraz-fixes/src/shapes.rs`, `trial.rs`, `larp-gpu/src/corners.rs`, `render/corners.rs` |
 | 4.2: a frame's data ahead of it | Default: what the game writes is taken as it writes, and a second queue copies it while the card still draws; which copy is the newest is kept for every 256 bytes, so nothing old overwrites anything new. Measured in play, and the faster way stays. | `larp-gpu/src/heapfeed/early.rs`, `crates/shiraz-fixes/src/early.rs` |
 | 4.2: a stutter with a beat | Long frames that come at even distances are found while you play, and the log says what took longer in them than in the frames between. In both renderers. | `crates/shiraz-fixes/src/beat.rs` |
@@ -81,6 +86,13 @@ More of 3.9, in both renderers. Shiraz's own: the health bar that makes room for
 
 | Part | From | What Shiraz changed |
 | --- | --- | --- |
+| 4.3: more crash places (both) | Mandy (`a626b627b`, `91c7aedc6` in NebulaLauncher's form, and others), Coroq, LarpCity, Darner, PengVIn, Tequila, larp-more-better | The places are theirs; the crate for both renderers, its switches and tests are Shiraz's. |
+| 4.3: 79 programs in a shorter form (Native) | Mandy `568196797`, most of them Tequila's, one Coroq's | Used only where the pack's own program has the same bindings, and the pack's own comes back where a driver refuses one. |
+| 4.3: a queue that writes the word it waited for (Native) | Mandy `fcfb31a15` | The find is theirs, the change is shorter and Shiraz's. |
+| 4.3: the list of lights, draw tables, finished lists sooner, the card's lower limit kept (Native), the shore's water (both) | Mandy `0c8ca6dc0`, `acda3b0c9`, `15d6202cb`, `47da4f9ed`, `bdd29c859`, `762c88a6f` | Close to the source. |
+| 4.3: more shaders ready with 16 GB, a street seen from a garage, FSR's generated pictures, waypoints in them, small waits and faults (Native) | Darner v2027.01.01.01 (`63499d5a`, `b3b300d5`, `b988c26b`, `895df906`, `5339114f` to `1900765c`, `a324549b`, `f2dfbb30` and others) | Close to the source; the programs are built here, and waypoints rest while F9 moves the health bar. |
+| 4.3: lamps on glass, light of ground that has just come into view (Default) | Darner's rule; LarpCity `f72da684e`, `56f63a372` (after Darner) | Written into Default's own shaders, the second with a third of the reads. |
+| 4.3: no write-back loop (Default) | LarpCity, and the Snap contributors | Written anew. |
 | 4.2: mesh programs taken apart into the vertex programs they were (both) | SlopFactory 0.1.x (`mesh2vertex.py`), read in Visix 1.0.7 (both GPL-3.0-or-later) | The taking apart is close to theirs, inside each renderer's own converter. More programs that stay as they are when something in them isn't understood. |
 | 4.2: no line through bright clouds with sharpening (both) | Darner `965dd4ff` | Taken as it is in Native. Default's own sharpening keeps its curve and its limits, with each colour by itself. |
 | 4.2: pictures whose turn is over (Native) | Tequila, read in Visix | The find is theirs; it is joined to Shiraz's own rule for pictures that lie over one another. |

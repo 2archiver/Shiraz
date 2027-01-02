@@ -257,6 +257,12 @@ translation over the wave's textures (the console compiler's loop that serves on
 Others started from the translation without an entry, its walks left in: the starting point of a replacement
 converted by hand, as `6d7fe7745ab9c6d8`'s was.
 
+## Files with `#include`
+
+What more than one program uses, or what has a test of its own, is in a `.hlsli` file here: `young_light.hlsli` (Shiraz 4.3) evens out the
+light of ground that has only just come into view for `34fb51b8a0312e82`, and `crates/larp-shader/tests/young_light.rs` runs it on Windows'
+software card.
+
 ## Compiling
 
 The program's build compiles this folder into `target/shader-replace/` and copies the `.views` declarations
